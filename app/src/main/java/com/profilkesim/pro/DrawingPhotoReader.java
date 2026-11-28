@@ -35,11 +35,14 @@ final class DrawingPhotoReader {
    Scan second = read(enhanced, recognizer, 0, enhanced.getWidth(), enhanced.getHeight());
    result = result.withFallback(DrawingDimensions.readSketch(second.text, second.lines, outline));
    if (complete(result)) return result;
-   if (outline == null && Math.abs(first.angle()) >= 2) {
+   if (Math.abs(first.angle()) >= 2) {
     Bitmap flat = CutPhotoReader.rotate(enhanced, -first.angle());
     try {
      CutSheet.Bounds flattened = frame(flat);
-     if (flattened != null) return result.withFallback(scanAligned(flat, flattened, recognizer));
+     if (flattened != null) {
+      result = result.withFallback(scanAligned(flat, flattened, recognizer));
+      if (complete(result)) return result;
+     }
     } finally {
      if (flat != enhanced) flat.recycle();
     }

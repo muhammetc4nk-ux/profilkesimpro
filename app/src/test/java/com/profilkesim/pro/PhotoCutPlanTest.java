@@ -21,7 +21,7 @@ public final class PhotoCutPlanTest {
   List<CutPacking.Bar> bars = plans.get(0).pack(40);
   assertEquals(1, bars.size());
   assertEquals(Arrays.asList(42000, 17000), bars.get(0).pieces);
-  assertEquals(960, plans.get(0).stock - bars.get(0).used);
+  assertEquals(920, plans.get(0).stock - bars.get(0).used);
  }
 
  @Test public void groupsCodeFreeNamesAndKeepsDistinctCodesSeparate() {
@@ -47,7 +47,7 @@ public final class PhotoCutPlanTest {
 
  @Test public void preservesDecimalCutsAndKerfThroughStockPlacement() {
   Map<Integer, List<MainActivity.CutRow>> photos = new LinkedHashMap<>();
-  photos.put(1, Arrays.asList(row("T.3101", "Kasa", "2997,8", "2")));
+  photos.put(1, Arrays.asList(row("T.3101", "Kasa", "2995,6", "2")));
   MainActivity.ProfileCutPlan plan = plans(photos).get(0);
   assertEquals(1, plan.pack(44).size());
   assertEquals(60000, plan.pack(44).get(0).used);

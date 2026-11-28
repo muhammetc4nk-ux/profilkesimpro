@@ -41,7 +41,38 @@ final class CutPacking {
     leastWaste = waste;
    }
   }
+  if (stocks.size() == 1 && sorted.size() <= 80) {
+   long total = 0;
+   for (int piece : sorted) total += (long) piece + kerf;
+   int capacity = stocks.get(0);
+   int minimum = (int) ((total + capacity - 1) / capacity);
+   int[] budget = {100_000};
+   for (int count = minimum; count < best.size() && budget[0] > 0; count++) {
+    List<Bar> trial = new ArrayList<>();
+    for (int i = 0; i < count; i++) trial.add(new Bar(capacity));
+    if (fitWithin(sorted, kerf, trial, 0, budget)) return trial;
+   }
+  }
   return best;
+ }
+
+ private static boolean fitWithin(List<Integer> pieces, int kerf, List<Bar> bars, int index, int[] budget) {
+  if (index == pieces.size()) return true;
+  if (budget[0] <= 0) return false;
+  budget[0]--;
+  int piece = pieces.get(index), needed = piece + kerf;
+  java.util.Set<Integer> tried = new java.util.HashSet<>();
+  for (Bar bar : bars) {
+   int remaining = bar.remaining();
+   if (remaining < needed || !tried.add(remaining)) continue;
+   bar.used += needed;
+   bar.pieces.add(piece);
+   if (fitWithin(pieces, kerf, bars, index + 1, budget)) return true;
+   bar.pieces.remove(bar.pieces.size() - 1);
+   bar.used -= needed;
+   if (budget[0] <= 0) break;
+  }
+  return false;
  }
 
  private static List<Bar> exact(List<Integer> pieces, List<Integer> stocks, int kerf) {
