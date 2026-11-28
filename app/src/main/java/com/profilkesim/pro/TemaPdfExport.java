@@ -34,10 +34,10 @@ final class TemaPdfExport {
   boolean landscape = order.width > order.height;
   int pageWidth = landscape ? 842 : 595, pageHeight = landscape ? 595 : 842;
   PdfDocument pdf = new PdfDocument();
-  Pages pages = new Pages(pdf, pageWidth, pageHeight, series.label + " · " + name,
-   WorkshopClock.format(timestamp, "dd.MM.yyyy  HH:mm:ss"));
-  Map<Integer, Bitmap> sections = new LinkedHashMap<>();
   Bitmap balcony = BitmapFactory.decodeResource(resources, R.drawable.pdf_balcony);
+  Pages pages = new Pages(pdf, pageWidth, pageHeight, series.label + " · " + name,
+   WorkshopClock.format(timestamp, "dd.MM.yyyy  HH:mm:ss"), balcony);
+  Map<Integer, Bitmap> sections = new LinkedHashMap<>();
   try {
    pages.next("İmalat çizimi");
    pages.line("Dış kasa  " + size(order.width, order.height) + "   ·   " + order.quantity + " doğrama", "", false);
@@ -47,14 +47,6 @@ final class TemaPdfExport {
    canvas.save();
    canvas.translate(MARGIN, top);
    canvas.clipRect(0, 0, width, height);
-   if (balcony != null) {
-    Paint backdrop = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-    backdrop.setAlpha(34);
-    float scale = Math.max(width / (float) balcony.getWidth(), height / (float) balcony.getHeight());
-    float dx = (width - balcony.getWidth() * scale) / 2;
-    float dy = (height - balcony.getHeight() * scale) / 2;
-    canvas.drawBitmap(balcony, null, new RectF(dx, dy, width - dx, height - dy), backdrop);
-   }
    new TemaDiagramRenderer(order, plan, series, leftHinges, .86f, true).draw(canvas, width, height);
    canvas.restore();
    pages.y = pageHeight - MARGIN - 15;
@@ -184,6 +176,7 @@ final class TemaPdfExport {
   final PdfDocument pdf;
   final int width, height;
   final String title, timestamp;
+  final Bitmap backdrop;
   final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
   final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
   final RectF picture = new RectF();
@@ -192,22 +185,42 @@ final class TemaPdfExport {
   int number;
   float y;
 
-  Pages(PdfDocument pdf, int width, int height, String title, String timestamp) {
+  Pages(PdfDocument pdf, int width, int height, String title, String timestamp, Bitmap backdrop) {
    this.pdf = pdf;
    this.width = width;
    this.height = height;
    this.title = title;
    this.timestamp = timestamp;
+   this.backdrop = backdrop;
   }
 
   void next(String label) {
    finish();
    page = pdf.startPage(new PdfDocument.PageInfo.Builder(width, height, ++number).create());
+   drawPageBackground(page.getCanvas());
    float timestampWidth = 132;
    text(label, MARGIN, MARGIN, 10, MUTED, true, width - 2 * MARGIN - timestampWidth - 8);
    text(timestamp, width - MARGIN - timestampWidth, MARGIN, 10, MUTED, true, timestampWidth);
    text(title, MARGIN, MARGIN + 26, 22, INK, true, width - 2 * MARGIN);
    y = MARGIN + 49;
+  }
+
+  private void drawPageBackground(Canvas canvas) {
+   canvas.drawColor(android.graphics.Color.WHITE);
+   if (backdrop != null) {
+    float scale = Math.max(width / (float) backdrop.getWidth(), height / (float) backdrop.getHeight());
+    float dx = (width - backdrop.getWidth() * scale) / 2;
+    float dy = (height - backdrop.getHeight() * scale) / 2;
+    canvas.drawBitmap(backdrop, null, new RectF(dx, dy, width - dx, height - dy), bitmapPaint);
+   }
+   Paint decoration = new Paint(Paint.ANTI_ALIAS_FLAG);
+   decoration.setColor(0xebffffff);
+   float inset = MARGIN - 16;
+   canvas.drawRoundRect(inset, 19, width - inset, height - 19, 10, 10, decoration);
+   int[] colors = {0xffff48a8, 0xff784cff, 0xff15dfea, 0xff4ade80, 0xffffc145};
+   decoration.setShader(new android.graphics.LinearGradient(0, 0, width, 0, colors, null, android.graphics.Shader.TileMode.CLAMP));
+   canvas.drawRoundRect(inset, 10, width - inset, 14, 2, 2, decoration);
+   canvas.drawRoundRect(inset, height - 14, width - inset, height - 10, 2, 2, decoration);
   }
 
   void heading(String value) {

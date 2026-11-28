@@ -1932,7 +1932,7 @@ final class TemaWorkshop {
  private void exportDrawing(TemaPosition position, TemaJoinery.Order order, TemaJoinery.Plan plan) {
   int stock = ShopDimensions.tenths(stockText, "Stok boyu");
   int kerf = ShopDimensions.tenths(kerfText, "Testere payı");
-  app.exportTemaPdf(position.name, series, order, plan, leftHinges(), stock, kerf);
+  app.previewTemaPdf(position.name, series, order, plan, leftHinges(), stock, kerf);
  }
 
  private int[] glassDeductions(TemaLayout.Section sash, TemaLayout.Section skirt) {

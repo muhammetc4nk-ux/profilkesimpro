@@ -31,6 +31,43 @@ final class InterfaceMotion {
 
  interface AnimationState { boolean isRunning(); }
 
+ static final class BeatStrip extends View {
+  private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+  private final float density;
+  private final float[] hsv = {0, .79f, 1};
+  private float phase;
+
+  BeatStrip(Context context) {
+   super(context);
+   density = getResources().getDisplayMetrics().density;
+   setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+  }
+
+  @Override protected void onDraw(Canvas canvas) {
+   boolean animate = getWindowVisibility() == VISIBLE && enabled(getContext());
+   float beat = animate ? WorkshopMusic.pulse() : 0;
+   if (animate) phase = (phase + .75f + beat * 4f) % 360;
+   float step = getWidth() / 36f;
+   float middle = getHeight() / 2f;
+   for (int i = 0; i < 36; i++) {
+    float wave = (float) (.5 + .5 * Math.sin(i * .44 - phase * Math.PI / 90));
+    float height = density * (2 + 3 * wave + beat * (3 + 7 * wave));
+    float x = step * (i + .5f);
+    hsv[0] = (phase + i * 10f) % 360;
+    paint.setColor(android.graphics.Color.HSVToColor(hsv));
+    paint.setAlpha((int) (110 + 145 * beat));
+    canvas.drawRoundRect(x - step * .31f, middle - height / 2, x + step * .31f,
+     middle + height / 2, density * 2, density * 2, paint);
+   }
+   if (animate) postInvalidateDelayed(33);
+  }
+
+  @Override protected void onWindowVisibilityChanged(int visibility) {
+   super.onWindowVisibilityChanged(visibility);
+   if (visibility == VISIBLE) invalidate();
+  }
+ }
+
  static boolean enabled(Context context) {
   PowerManager power = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
   if (power != null && power.isPowerSaveMode()) return false;

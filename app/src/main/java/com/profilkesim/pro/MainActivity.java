@@ -458,6 +458,7 @@ public class MainActivity extends Activity {
  void home(){
   historyId=null;historyRestore=null;
   page(getApplicationInfo().loadLabel(getPackageManager()).toString(), true);
+  body.addView(new InterfaceMotion.BeatStrip(this), new LinearLayout.LayoutParams(-1, dp(22)));
   homeSearch();
   homeButton("İşlem geçmişi", android.R.drawable.ic_menu_recent_history, WorkshopActions.Tone.NAVIGATION, 0xffa9c4e1, this::history);
   temaMenu(TemaCatalog.Series.ALDOKS);
@@ -687,6 +688,46 @@ public class MainActivity extends Activity {
   camera.setClipData(android.content.ClipData.newRawUri("Çizim fotoğrafı", uri));
   camera.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
   startActivityForResult(camera, request);
+ }
+
+ void previewTemaPdf(String name, TemaCatalog.Series series, TemaJoinery.Order order,
+                     TemaJoinery.Plan plan, Set<Integer> leftHinges, int stock, int kerf) {
+  if (preparingTemaPdf || pendingTemaPdf != null) {
+   pdfMessage("Önce açık PDF işlemini tamamlayın.");
+   return;
+  }
+  preparingTemaPdf = true;
+  pdfMessage("PDF önizleme hazırlanıyor…");
+  Runnable download = () -> exportTemaPdf(name, series, order, plan, leftHinges, stock, kerf);
+  new Thread(() -> {
+   java.io.File file = null;
+   try {
+    file = java.io.File.createTempFile("tema_preview_", ".pdf", getCacheDir());
+    try (java.io.OutputStream output = new java.io.FileOutputStream(file)) {
+     TemaPdfExport.write(output, getResources(), name, series, order, plan, leftHinges, clock.forDocument(), stock, kerf);
+    }
+   } catch (java.io.IOException | RuntimeException error) {
+    if (file != null) file.delete();
+    runOnUiThread(() -> {
+     preparingTemaPdf = false;
+     if (!isDestroyed() && !isFinishing()) pdfMessage("PDF önizleme hazırlanamadı.");
+    });
+    return;
+   }
+   java.io.File prepared = file;
+   runOnUiThread(() -> {
+    preparingTemaPdf = false;
+    if (!isDestroyed() && !isFinishing()) {
+     try {
+      TemaPdfPreview.show(this, prepared, download);
+      return;
+     } catch (java.io.IOException | RuntimeException error) {
+      pdfMessage("PDF önizleme açılamadı.");
+     }
+    }
+    prepared.delete();
+   });
+  }, "tema-pdf-preview").start();
  }
 
  void exportTemaPdf(String name, TemaCatalog.Series series, TemaJoinery.Order order,
