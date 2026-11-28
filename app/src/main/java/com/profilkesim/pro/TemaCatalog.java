@@ -28,13 +28,13 @@ final class TemaCatalog {
   ALDOKS("Aldoks", "ALDOKS", 0xffffb86d,
    new Profile[]{profile(3001, "Dar kasa", 250, 455, 11, 71, R.drawable.tema_3001),
     profile(3004, "Geniş kasa", 420, 454, 11, 71, R.drawable.tema_3004),
-    profile(3007, "Ekstra geniş kasa", 907, 455, 15, 71, R.drawable.tema_3007), ALDOKS_SKIRT, ALDOKS_ANGLE},
+    profile(3007, "Ekstra geniş kasa", 740, 455, 15, 71, R.drawable.tema_3007), ALDOKS_SKIRT, ALDOKS_ANGLE},
    new Profile[]{profile(3003, "Standart kayıt", 250, 455, 11, 73, R.drawable.tema_3003),
     profile(3006, "Geniş kayıt", 430, 454, 11, 73, R.drawable.tema_3006),
-    profile(3009, "Ekstra geniş kayıt", 1100, 455, 17, 73, R.drawable.tema_3009)},
-   new Profile[]{profile(3002, "Standart kanat", 590, 455, 11, 72, R.drawable.tema_3002),
+    profile(3009, "Ekstra geniş kayıt", 760, 455, 17, 73, R.drawable.tema_3009)},
+   new Profile[]{profile(3002, "Standart kanat", 420, 455, 11, 72, R.drawable.tema_3002),
     profile(3005, "Geniş kanat", 595, 454, 11, 72, R.drawable.tema_3005),
-    profile(3008, "Ekstra geniş kanat", 1100, 454, 14, 72, R.drawable.tema_3008)},
+    profile(3008, "Ekstra geniş kanat", 930, 454, 14, 72, R.drawable.tema_3008)},
    new Profile[]{profile(3020, "Cam çıtası · geniş", 170, 291, 0, 74, R.drawable.tema_3020),
     profile(3021, "Cam çıtası · dar", 170, 140, 0, 74, R.drawable.tema_3021)});
 

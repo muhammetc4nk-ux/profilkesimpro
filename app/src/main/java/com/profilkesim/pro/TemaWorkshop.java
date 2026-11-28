@@ -119,11 +119,27 @@ final class TemaWorkshop {
  private void migrateCatalogueFaces() {
   if (series == TemaCatalog.Series.ALDOKS && !draft.containsKey("catalogueFaces")) {
    if ("T.3004".equals(value("code0")) && "58,5".equals(value("face0"))) draft.put("face0", "42");
-   if ("T.3002".equals(value("code2")) && "60".equals(value("face2"))) draft.put("face2", "59");
    draft.put("catalogueFaces", "1");
+  }
+  if (series == TemaCatalog.Series.ALDOKS) {
+   updateOldCatalogueFace(0, "T.3007", 907);
+   updateOldCatalogueFace(1, "T.3009", 1100);
+   updateOldCatalogueFace(2, "T.3002", 590);
+   updateOldCatalogueFace(2, "T.3002", 600);
+   updateOldCatalogueFace(2, "T.3008", 1100);
   }
   if (series == TemaCatalog.Series.ALDOKS && "T.3005".equals(value("code2"))) {
    draft.put("face2", mm(series.find("T.3005").face));
+  }
+ }
+
+ private void updateOldCatalogueFace(int role, String code, int oldFace) {
+  if (!code.equals(value("code" + role))) return;
+  String key = "face" + role;
+  try {
+   if (ShopDimensions.tenths(value(key), "Profil payı") == oldFace) draft.put(key, mm(series.find(code).face));
+  } catch (IllegalArgumentException ignored) {
+   // Leave incomplete or manually entered values available in the editor.
   }
  }
 

@@ -206,23 +206,29 @@ public final class TemaJoineryTest {
  }
 
  @Test public void aldoksUsesTheActualProfileOfEachPlacedSashForBeadDeductions() {
-  TemaJoinery.Order order = order(22000, 19000, 250);
+  TemaCatalog.Series catalog = TemaCatalog.Series.ALDOKS;
+  assertEquals(740, catalog.find("T.3007").face);
+  assertEquals(760, catalog.find("T.3009").face);
+  assertEquals(420, catalog.find("T.3002").face);
+  assertEquals(930, catalog.find("T.3008").face);
+  TemaJoinery.Order order = order(22000, 19000, catalog.find("T.3007").face);
   order.vertical = 1;
-  order.mullionFace = 430;
+  order.mullionFace = catalog.find("T.3009").face;
   order.sashFace = 595;
   order.sashCode = "T.3005";
   order.openingSashes = new java.util.LinkedHashSet<>(Arrays.asList(1, 2));
   order.sashProfiles = new java.util.LinkedHashMap<>();
-  order.sashProfiles.put(1, new TemaLayout.Section("T.3002", 590));
-  order.sashProfiles.put(2, new TemaLayout.Section("T.3008", 1100));
+  order.sashProfiles.put(1, new TemaLayout.Section("T.3002", catalog.find("T.3002").face));
+  order.sashProfiles.put(2, new TemaLayout.Section("T.3008", catalog.find("T.3008").face));
   order.aldoksBeads = true;
   order.sashBead = new TemaJoinery.Bead("T.3020", 170, 0, TemaJoinery.Corner.HORIZONTAL_FULL);
   TemaJoinery.Plan plan = TemaJoinery.calculate(order);
   TemaLayout.Opening first = plan.layout.bays.get(0), second = plan.layout.bays.get(1);
+  assertEquals(order.width - 2 * 740 - 760, first.width() + second.width());
   assertCut(plan, "T.3020", "Kanat cam çıtası yatay", first.width() - 100 - 840, 90, 2);
-  assertCut(plan, "T.3020", "Kanat cam çıtası dikey", first.height() - 100 - 1180 - 340, 90, 2);
+  assertCut(plan, "T.3020", "Kanat cam çıtası dikey", first.height() - 100 - 840 - 340, 90, 2);
   assertCut(plan, "T.3020", "Kanat cam çıtası yatay", second.width() - 100 - 1860, 90, 2);
-  assertCut(plan, "T.3020", "Kanat cam çıtası dikey", second.height() - 100 - 2200 - 340, 90, 2);
+  assertCut(plan, "T.3020", "Kanat cam çıtası dikey", second.height() - 100 - 1860 - 340, 90, 2);
  }
 
  @Test public void c60FrameAndContinuousRecordsProduceGlassCutSizes() {
