@@ -25,6 +25,10 @@ final class TemaPdfExport {
 
  private TemaPdfExport() {}
 
+ private static int wholeMm(int value) {
+  return Math.round(value / (float) ShopDimensions.PER_MM);
+ }
+
  static void write(OutputStream output, Resources resources, String name, TemaCatalog.Series series,
                    TemaJoinery.Order order, TemaJoinery.Plan plan, Set<Integer> leftHinges, long timestamp, int stock, int kerf) throws IOException {
   boolean landscape = order.width > order.height;
@@ -33,6 +37,7 @@ final class TemaPdfExport {
   Pages pages = new Pages(pdf, pageWidth, pageHeight, series.label + " · " + name,
    WorkshopClock.format(timestamp, "dd.MM.yyyy  HH:mm:ss"));
   Map<Integer, Bitmap> sections = new LinkedHashMap<>();
+  Bitmap balcony = BitmapFactory.decodeResource(resources, R.drawable.pdf_balcony);
   try {
    pages.next("İmalat çizimi");
    pages.line("Dış kasa  " + size(order.width, order.height) + "   ·   " + order.quantity + " doğrama", "", false);
@@ -42,6 +47,11 @@ final class TemaPdfExport {
    canvas.save();
    canvas.translate(MARGIN, top);
    canvas.clipRect(0, 0, width, height);
+   if (balcony != null) {
+    Paint backdrop = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    backdrop.setAlpha(34);
+    canvas.drawBitmap(balcony, null, new RectF(0, 0, width, height), backdrop);
+   }
    new TemaDiagramRenderer(order, plan, series, leftHinges, .86f, true).draw(canvas, width, height);
    canvas.restore();
    pages.y = pageHeight - MARGIN - 15;
@@ -90,7 +100,12 @@ final class TemaPdfExport {
     pages.next("Cam kesim ölçüleri");
     pages.heading("Cam kesim listesi");
     pages.glassHeader();
-    for (TemaJoinery.Pane pane : plan.panes) pages.glassRow(pane, order.quantity);
+    Map<String, List<TemaJoinery.Pane>> glassGroups = new LinkedHashMap<>();
+    for (TemaJoinery.Pane pane : plan.panes) {
+     String key = wholeMm(pane.width) + "×" + wholeMm(pane.height);
+     glassGroups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(pane);
+    }
+    for (List<TemaJoinery.Pane> group : glassGroups.values()) pages.glassRow(group, order.quantity);
    }
    pages.finish();
    pdf.writeTo(output);
@@ -101,6 +116,7 @@ final class TemaPdfExport {
     try {
      pdf.close();
     } finally {
+     if (balcony != null) balcony.recycle();
      for (Bitmap bitmap : sections.values()) if (bitmap != null) bitmap.recycle();
     }
    }
@@ -124,7 +140,7 @@ final class TemaPdfExport {
                                        String name, TemaCatalog.Series series,
                                        TemaJoinery.Plan plan, int stock, int kerf) {
   pages.next("Profil bazında kesim optimizasyonu");
-  pages.line("Stok boyu " + metres(stock) + " · Testere payı " + mm(kerf) + " mm/ara", "", false);
+  pages.line("Stok boyu " + metres(stock) + " · Testere payı " + mm(kerf) + " mm/kesim", "", false);
   TemaCutBatch.Result result;
   try {
    result = TemaCutBatch.packPlan(name, plan, stock, kerf);
@@ -140,8 +156,8 @@ final class TemaPdfExport {
    long net = 0, fire = 0, saw = 0;
    for (TemaCutBatch.Bar bar : profile.bars) {
     fire += bar.layout.remaining();
-    saw += (long) kerf * (bar.pieces.size() - 1);
-    net += bar.layout.used - (long) kerf * (bar.pieces.size() - 1);
+    saw += (long) kerf * bar.pieces.size();
+    net += bar.layout.used - (long) kerf * bar.pieces.size();
    }
    String title = profile.key + " · " + series.nameOf(profile.key);
    Bitmap section = profileImage(resources, sections, series.find(profile.key));
@@ -300,8 +316,8 @@ final class TemaPdfExport {
    y += 6;
    float left = MARGIN, scale = (width - 2f * MARGIN) / bar.layout.stock;
    for (int i = 0; i < bar.pieces.size(); i++) {
-    if (i > 0 && kerf > 0) left = segment(left, kerf * scale, KERF);
     left = segment(left, bar.pieces.get(i).length * scale, CUT);
+    if (kerf > 0) left = segment(left, kerf * scale, KERF);
     if (i + 1 < bar.pieces.size()) {
      paint.setColor(0xffeef8f0);
      paint.setStrokeWidth(.45f);
@@ -352,7 +368,16 @@ final class TemaPdfExport {
    alternate = false;
   }
 
-  void glassRow(TemaJoinery.Pane pane, int quantity) {
+  void glassRow(List<TemaJoinery.Pane> group, int quantity) {
+   TemaJoinery.Pane first = group.get(0);
+   StringBuilder bays = new StringBuilder();
+   boolean fixed = false, sash = false;
+   for (TemaJoinery.Pane pane : group) {
+    if (bays.length() > 0) bays.append(", ");
+    bays.append(pane.number);
+    fixed |= pane.sash == null;
+    sash |= pane.sash != null;
+   }
    if (y + 30 > height - MARGIN) {
     next("Cam kesim ölçüleri · Devam");
     glassHeader();
@@ -363,8 +388,9 @@ final class TemaPdfExport {
     canvas.drawRect(MARGIN, y, width - MARGIN, y + 30, paint);
    }
    alternate = !alternate;
-   glassColumns(String.valueOf(pane.number), pane.sash == null ? "Sabit" : "Kanat", mm(pane.width),
-    mm(pane.height), String.valueOf(quantity), y + 19, false);
+   glassColumns(bays.toString(), fixed && sash ? "Sabit / Kanat" : fixed ? "Sabit" : "Kanat",
+    String.valueOf(wholeMm(first.width)), String.valueOf(wholeMm(first.height)),
+    String.valueOf(group.size() * quantity), y + 19, false);
    y += 30;
    paint.setColor(RULE);
    paint.setStrokeWidth(.55f);

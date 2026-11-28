@@ -182,11 +182,11 @@ public final class TemaJoineryTest {
   assertCut(plan, "T.3005", "Kanat yatay", sashWidth, 90, 4);
   assertCut(plan, "T.3005", "Kanat dikey", sashHeight, 90, 4);
   assertCut(plan, "T.3021", "Kanat cam çıtası yatay", sashWidth - 1190, 90, 4);
-  assertCut(plan, "T.3021", "Kanat cam çıtası dikey", sashHeight - 1530, 90, 4);
+  assertCut(plan, "T.3021", "Kanat cam çıtası dikey", opening.height() - 100 - 1190 - 340, 90, 4);
   assertEquals(fixed.width() - 110, plan.panes.get(0).width);
   assertEquals(fixed.height() - 440, plan.panes.get(0).height);
   assertEquals(sashWidth - 1290, plan.panes.get(1).width);
-  assertEquals(sashHeight - 1630, plan.panes.get(1).height);
+  assertEquals(opening.height() - 100 - 1190 - 440, plan.panes.get(1).height);
   assertEquals("Sabit cam çıtası yatay", plan.cuts.get(plan.cuts.size() - 4).role);
   assertEquals("Kanat cam çıtası yatay", plan.cuts.get(plan.cuts.size() - 3).role);
  }
@@ -206,9 +206,9 @@ public final class TemaJoineryTest {
   TemaJoinery.Plan plan = TemaJoinery.calculate(order);
   TemaLayout.Opening first = plan.layout.bays.get(0), second = plan.layout.bays.get(1);
   assertCut(plan, "T.3020", "Kanat cam çıtası yatay", first.width() - 100 - 840, 90, 2);
-  assertCut(plan, "T.3020", "Kanat cam çıtası dikey", first.height() - 100 - 840 - 340, 90, 2);
+  assertCut(plan, "T.3020", "Kanat cam çıtası dikey", first.height() - 100 - 1180 - 340, 90, 2);
   assertCut(plan, "T.3020", "Kanat cam çıtası yatay", second.width() - 100 - 1860, 90, 2);
-  assertCut(plan, "T.3020", "Kanat cam çıtası dikey", second.height() - 100 - 1860 - 340, 90, 2);
+  assertCut(plan, "T.3020", "Kanat cam çıtası dikey", second.height() - 100 - 2200 - 340, 90, 2);
  }
 
  @Test public void c60FrameAndContinuousRecordsProduceGlassCutSizes() {
@@ -268,7 +268,7 @@ public final class TemaJoineryTest {
  }
 
  @Test public void packingSupportsMixedStockAndKerfOnlyBetweenPieces() {
-  List<CutPacking.Bar> stock = CutPacking.pack(Arrays.asList(7000, 2998, 2998), Arrays.asList(6000, 7000), 4);
+  List<CutPacking.Bar> stock = CutPacking.pack(Arrays.asList(6996, 2996, 2996), Arrays.asList(6000, 7000), 4);
   assertEquals(2, stock.size());
   assertEquals(7000, stock.get(0).stock);
   assertEquals(7000, stock.get(0).used);

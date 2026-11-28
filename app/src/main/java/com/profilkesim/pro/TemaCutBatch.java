@@ -80,7 +80,7 @@ final class TemaCutBatch {
      throw new IllegalArgumentException(position.getKey() + " · " + line.label + " satırını kontrol edin.");
     }
     if (line.length == 0 || line.quantity == 0) continue;
-    if (line.length > stock) {
+    if ((long) line.length + kerf > stock) {
      throw new IllegalArgumentException(position.getKey() + " · " + line.label + " · "
       + ShopDimensions.mm(line.length) + " mm kesim, " + ShopDimensions.mm(stock) + " mm stoğa sığmıyor.");
     }

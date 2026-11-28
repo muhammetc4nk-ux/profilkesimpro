@@ -27,7 +27,7 @@ final class CutPacking {
   List<Integer> sorted = new ArrayList<>(pieces);
   Collections.sort(sorted, Collections.reverseOrder());
   for (int piece : sorted) {
-   if (piece <= 0 || piece > largest) throw new IllegalArgumentException("Bir kesim stok boyuna sığmıyor.");
+   if (piece <= 0 || (long) piece + kerf > largest) throw new IllegalArgumentException("Bir kesim stok boyuna sığmıyor.");
   }
   if (sorted.size() <= 13) return exact(sorted, stocks, kerf);
   List<Bar> best = null;
@@ -51,7 +51,7 @@ final class CutPacking {
   int max = stocks.get(stocks.size() - 1);
   for (int mask = 1; mask < states; mask++) {
    int lower = mask & (mask - 1);
-   used[mask] = used[lower] + pieces.get(Integer.numberOfTrailingZeros(mask)) + (lower == 0 ? 0 : kerf);
+   used[mask] = used[lower] + pieces.get(Integer.numberOfTrailingZeros(mask)) + kerf;
    if (used[mask] <= max) stock[mask] = fitting(stocks, (int) used[mask]);
   }
   for (int mask = 1; mask < states; mask++) {
@@ -96,12 +96,10 @@ final class CutPacking {
     }
    }
    if (target == null) {
-    target = new Bar(fitting(stocks, Math.max(piece, preferred)));
+    target = new Bar(fitting(stocks, Math.max(piece + kerf, preferred)));
     bars.add(target);
-   } else {
-    target.used += kerf;
    }
-   target.used += piece;
+   target.used += piece + kerf;
    target.pieces.add(piece);
   }
   for (Bar bar : bars) bar.stock = fitting(stocks, bar.used);

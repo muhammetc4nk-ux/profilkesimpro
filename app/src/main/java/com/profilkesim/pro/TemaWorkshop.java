@@ -93,7 +93,12 @@ final class TemaWorkshop {
    if (index == null) index = selections.get("frame");
    sides[i] = index == null ? fallback : section(series.frames[index]);
   }
-  return new TemaLayout.Frame(sides[0], sides[1], sides[2], sides[3]);
+  TemaJoinery.Corner[] corners = new TemaJoinery.Corner[4];
+  for (int i = 0; i < corners.length; i++) {
+   Integer index = selections.get("corner" + i);
+   if (index != null) corners[i] = TemaJoinery.Corner.values()[index];
+  }
+  return new TemaLayout.Frame(sides[0], sides[1], sides[2], sides[3], corners);
  }
 
  private List<TemaLayout.Record> layoutRecords(List<int[]> lines) {
@@ -130,7 +135,7 @@ final class TemaWorkshop {
   LinearLayout material = section("Stok ve testere");
   LinearLayout row = horizontal(material);
   EditText stock = app.input(column(row), "Stok boyu (mm)", stockText);
-  EditText kerf = app.input(column(row), "Testere payı (mm/ara)", kerfText);
+  EditText kerf = app.input(column(row), "Testere payı (mm/kesim)", kerfText);
   stock.setInputType(DECIMAL);
   kerf.setInputType(DECIMAL);
   Runnable save = () -> {
@@ -294,7 +299,7 @@ final class TemaWorkshop {
   }
 
   for(int i=0;i<3;i++){ if(picks[i]<0||picks[i]>=groups[i].length)picks[i]=0; profileButtons[i].setText(names[i]+" · "+groups[i][picks[i]].label()); }
-  lineProfiles.entrySet().removeIf(e->{int role=e.getKey().startsWith("frame")?0:e.getKey().startsWith("s")?2:1;return e.getValue()<0||e.getValue()>=groups[role].length;});
+  lineProfiles.entrySet().removeIf(e->{int role=e.getKey().startsWith("frame")?0:e.getKey().startsWith("s")?2:1;return e.getValue()<0||e.getValue()>=(e.getKey().startsWith("corner")?TemaJoinery.Corner.values().length:groups[role].length);});
   localLines.removeIf(q->q[4]<0||q[4]>=groups[1].length);
   if(imported!=null){
    frameAdded[0]=true;xs.clear();ys.clear();localLines.clear();openings.clear();leftCells.clear();emptyCells.clear();lineProfiles.clear();
@@ -822,6 +827,35 @@ final class TemaWorkshop {
   redoButton.setOnClickListener(v->{pendingRecord[0]=null;board.invalidate();if(redo.isEmpty()){toast("İleri alınacak işlem yok.");return;}undo.push(snapshot.get());redo.pop().run();persistDrawing.run();board.invalidate();});
   undoButton.setOnClickListener(v->{pendingRecord[0]=null;board.invalidate();if(undo.isEmpty()){toast("Geri alınacak işlem yok.");return;}redo.push(snapshot.get());undo.pop().run();persistDrawing.run();drawingStatus.setText("Son işlem geri alındı.");board.invalidate();});
   Button frameButton=new Button(app);frameButton.setText("+ Kasa ekle");panel.addView(frameButton);frameButton.setOnClickListener(v->{try { if(ShopDimensions.tenths(sizes[0].getText().toString(),"Dış en")<=0 || ShopDimensions.tenths(sizes[1].getText().toString(),"Dış boy")<=0) throw new IllegalArgumentException("Önce dış ölçüleri girin."); } catch(IllegalArgumentException ex){toast(ex.getMessage());return;} chooseProfile("Kasa",groups[0],picks[0],index->{checkpoint.run();frameAdded[0]=true;picks[0]=index;lineProfiles.put("frame",index);profileButtons[0].setText(names[0]+" · "+groups[0][index].label());drawingStatus.setText("Kasa eklendi: "+groups[0][index].label());persistDrawing.run();board.invalidate();});});
+  Button cornerButton = new Button(app);
+  cornerButton.setText("Kasa köşe kesimleri");
+  panel.addView(cornerButton);
+  cornerButton.setOnClickListener(v -> {
+   if (!frameAdded[0]) { toast("Önce kasa ekleyin."); return; }
+   String[] sideNames = {"Üst kasa", "Alt kasa", "Sol kasa", "Sağ kasa"};
+   int[][] sideCorners = {{0, 1}, {2, 3}, {0, 2}, {1, 3}};
+   new android.app.AlertDialog.Builder(app).setTitle("Kasa profili seçin")
+    .setItems(sideNames, (sideDialog, side) -> {
+     boolean horizontal = side < 2;
+     String[] ends = horizontal ? new String[]{"Sol uç", "Sağ uç"} : new String[]{"Üst uç", "Alt uç"};
+     new android.app.AlertDialog.Builder(app).setTitle(sideNames[side])
+      .setItems(ends, (endDialog, end) -> {
+       String key = "corner" + sideCorners[side][end];
+       new android.app.AlertDialog.Builder(app).setTitle(sideNames[side] + " · " + ends[end])
+        .setItems(new String[]{"45°", "90° · Bu profil dış boyda", "Varsayılan"}, (angleDialog, option) -> {
+         checkpoint.run();
+         if (option == 2) lineProfiles.remove(key);
+         else {
+          TemaJoinery.Corner cut = option == 0 ? TemaJoinery.Corner.MITER
+           : horizontal ? TemaJoinery.Corner.HORIZONTAL_FULL : TemaJoinery.Corner.VERTICAL_FULL;
+          lineProfiles.put(key, cut.ordinal());
+         }
+         persistDrawing.run();
+         board.invalidate();
+        }).show();
+      }).show();
+    }).show();
+  });
   Button sashButton=new Button(app);sashButton.setText("+ Kanat ekle");panel.addView(sashButton);sashButton.setOnClickListener(v->{if(!frameAdded[0]){toast("Önce kasa ekleyin.");return;}chooseProfile("Kanat",sashOptions,picks[2],index->{placementProfile[0]=index;mode[0]=2;pendingRecord[0]=null;drawingStatus.setText(sashOptions[index].label()+" · Kanat için bölmeye dokunun.");board.invalidate();});});
   String[] modes = {"↕ Dikey kayıt", "↔ Yatay kayıt", "Sol kanat", "Kaydı sil", "Boş kasa",
    "Sabit cam", "Sağ kanat", "Profil seç", "Net ölçü"};
@@ -1719,7 +1753,7 @@ final class TemaWorkshop {
    if (selected != null) for (java.util.Iterator<String> keys = selected.keys(); keys.hasNext();) {
     String key = keys.next();
     int index = selected.getInt(key);
-    int limit = key.startsWith("frame") ? series.frames.length : key.startsWith("s") ? series.sashes.length : series.mullions.length;
+    int limit = key.startsWith("corner") ? TemaJoinery.Corner.values().length : key.startsWith("frame") ? series.frames.length : key.startsWith("s") ? series.sashes.length : series.mullions.length;
     if (index >= 0 && index < limit) selections.put(key,index);
    }
   } catch (org.json.JSONException ignored) {}

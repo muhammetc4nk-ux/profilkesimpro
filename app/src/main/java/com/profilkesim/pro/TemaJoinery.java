@@ -311,7 +311,8 @@ final class TemaJoinery {
   if (isAngleProfile(jamb)) return Corner.VERTICAL_FULL;
   if (isSkirt(rail)) return Corner.VERTICAL_FULL;
   if (isSkirt(jamb)) return Corner.HORIZONTAL_FULL;
-  return configured;
+  Corner selected = frame.corner(top, left);
+  return selected == null ? configured : selected;
  }
 
  private static boolean isAngleProfile(TemaLayout.Section section) {
@@ -369,11 +370,10 @@ final class TemaJoinery {
  private static int[] aldoksBeadDimensions(int width, int height, TemaLayout.Section sash, TemaLayout.Section skirt,
                                            Corner corner, boolean drawing) {
   if (sash == null) return new int[]{width - ShopDimensions.PER_MM, height - 2 * ALDOKS_BEAD_END};
-  if (skirt != null) return new int[]{aldoksHorizontalBead(width, sash, Corner.MITER, drawing),
-   height - 2 * SASH_GAP - sash.face - skirt.face - 2 * ALDOKS_BEAD_END};
-  int cutHeight = height + (drawing ? -8 * ShopDimensions.PER_MM : -2 * SASH_GAP);
-  return new int[]{aldoksHorizontalBead(width, sash, corner, drawing),
-   verticalLength(cutHeight, sash.face, corner) - 2 * aldoksBeadCheek(sash) - 2 * ALDOKS_BEAD_END};
+  int bottomFace = skirt == null ? sash.face : skirt.face;
+  int insideHeight = height - 2 * SASH_GAP - sash.face - bottomFace;
+  return new int[]{aldoksHorizontalBead(width, sash, skirt == null ? corner : Corner.MITER, drawing),
+   insideHeight - 2 * ALDOKS_BEAD_END};
  }
 
  private static int aldoksHorizontalBead(int openingWidth, TemaLayout.Section sash, Corner corner, boolean drawing) {

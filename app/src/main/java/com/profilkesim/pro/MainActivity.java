@@ -20,7 +20,7 @@ import java.util.*;
 
 public class MainActivity extends Activity {
  static final int DEFAULT_PROFILE_STOCK = 6000;
- static final int DEFAULT_KERF = 4;
+ static final int DEFAULT_KERF = 5;
  LinearLayout root,body;
  private FrameLayout shell;
  private BalconyBackdrop backdrop;
@@ -436,9 +436,36 @@ public class MainActivity extends Activity {
   homeButton("Fotoğraftan kesim listesi oku", android.R.drawable.ic_menu_camera, WorkshopActions.Tone.IMPORT, 0xff96c0ff,
    () -> openPhotoReview(generalReview));
   homeButton("Profil kesim optimizasyonu", android.R.drawable.ic_menu_sort_by_size, WorkshopActions.Tone.PRIMARY, 0xff6bedae, this::opt);
+  homeButton("Motor kumanda tanıtımları", android.R.drawable.ic_lock_lock,
+   WorkshopActions.Tone.DOCUMENT, 0xffffd192, this::openMotorGate);
   homeButton("Cam m² hesaplama", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.EDIT, 0xffd7b7ff, this::glass);
   homeButton("Albert Genau İmalat Kesim Listesi", android.R.drawable.ic_lock_lock, WorkshopActions.Tone.DOCUMENT, 0xffffd192,
    this::openDealerGate);
+ }
+
+ private void openMotorGate() {
+  page("Motor kumanda tanıtımları");
+  LinearLayout card = planCard(body, 0xff162b40, 0xff24445b, 0xff93daea);
+  planLabel(card, "Kilitli klasör", 23, 0xffe5faff);
+  EditText password = input(card, "Klasör şifresi", "");
+  password.setSingleLine(true);
+  password.setTransformationMethod(android.text.method.PasswordTransformationMethod.getInstance());
+  CheckBox visible = new CheckBox(this);
+  visible.setText("Şifreyi göster");
+  visible.setTextColor(0xffe5faff);
+  card.addView(visible);
+  visible.setOnCheckedChangeListener((view, checked) -> {
+   password.setTransformationMethod(checked ? null : android.text.method.PasswordTransformationMethod.getInstance());
+   password.setSelection(password.length());
+  });
+  button("Klasörü aç", () -> {
+   if (!"alb12".contentEquals(password.getText())) {
+    password.setError("Şifre yanlış");
+    return;
+   }
+   page("Motor kumanda tanıtımları");
+   note("Henüz motor veya kumanda tanıtım belgesi eklenmedi.");
+  });
  }
 
  private void temaMenu(TemaCatalog.Series series) {
@@ -1165,7 +1192,7 @@ public class MainActivity extends Activity {
    addPhotoBackButton();
    return;
   }
-  EditText saw = input("TESTERE PAYI (mm / parça arası)", photoReview.extraDraft[4]);
+  EditText saw = input("TESTERE PAYI (mm / kesim)", photoReview.extraDraft[4]);
   saw.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
   note("Elle kesim ekle");
   EditText extraName = input("Profil kodu / adı", photoReview.extraDraft[0]);
@@ -1336,7 +1363,7 @@ public class MainActivity extends Activity {
     CutPacking.Bar bar = bars.get(i);
     int waste = plan.stock - bar.used;
     remaining += waste;
-    net += bar.used - (long) kerf * (bar.pieces.size() - 1);
+    net += bar.used - (long) kerf * bar.pieces.size();
     planBar(group, i + 1, bar.pieces, plan.stock, kerf, waste, allBars < 12, ShopDimensions.PER_MM);
     allBars++;
    }
@@ -1439,10 +1466,10 @@ public class MainActivity extends Activity {
   planLabel(card, bars + " stok profili  ·  " + count + " parça", 23, Color.WHITE)
    .setTypeface(null, Typeface.BOLD);
   String stockLabel = length > 0 ? "Stok " + formatMm(length, unitsPerMm) + " mm" : "Karma stok boyları";
-  planLabel(card, stockLabel + "  ·  Testere payı " + formatMm(kerf, unitsPerMm) + " mm/ara", 14, 0xffd2e8f4);
+  planLabel(card, stockLabel + "  ·  Testere payı " + formatMm(kerf, unitsPerMm) + " mm/kesim", 14, 0xffd2e8f4);
   planLabel(card, "Kesim " + formatMm(net, unitsPerMm) + " mm", 16, 0xffff8c9d);
   planLabel(card, "Kalan " + formatMm(remaining, unitsPerMm) + " mm", 16, 0xff6af5c0);
-  long sawUsed = (long) kerf * (count - bars);
+  long sawUsed = (long) kerf * count;
   if (kerf > 0) planLabel(card, "Toplam testere payı " + formatMm(sawUsed, unitsPerMm) + " mm", 14, KERF_GOLD);
   long stockTotal = net + remaining + sawUsed;
   if (stockTotal > 0) planLabel(card, String.format(new Locale("tr", "TR"), "Kalan stok %% %.1f", 100d * remaining / stockTotal), 14, 0xffb4e3e3);
@@ -1551,10 +1578,9 @@ public class MainActivity extends Activity {
    long offset = 0;
    for (int i = 0; i < cuts.size(); i++) {
     int cut = cuts.get(i);
-    paint.setColor(CUT_RED);
+    paint.setColor(REMAIN_GREEN);
     canvas.drawRect(offset * scale, 0, (offset + cut) * scale, getHeight(), paint);
     offset += cut;
-    if (i == cuts.size() - 1) break;
     paint.setColor(KERF_GOLD);
     canvas.drawRect(offset * scale, 0, (offset + kerf) * scale, getHeight(), paint);
     offset += kerf;
@@ -1563,7 +1589,7 @@ public class MainActivity extends Activity {
      canvas.drawLine(offset * scale, 0, offset * scale, getHeight(), paint);
     }
    }
-   paint.setColor(REMAIN_GREEN);
+   paint.setColor(CUT_RED);
    canvas.drawRect(offset * scale, 0, getWidth(), getHeight(), paint);
    paint.setShader(bevel);
    canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
@@ -1582,25 +1608,61 @@ public class MainActivity extends Activity {
   }
  }
 
+ private void addOptimizationRow(LinearLayout panel, List<EditText[]> rows, String size, String count) {
+  LinearLayout row = new LinearLayout(this);
+  row.setOrientation(LinearLayout.HORIZONTAL);
+  panel.addView(row);
+  EditText length = input(row, "Ölçü (mm)", size);
+  EditText quantity = input(row, "Adet", count);
+  length.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+  quantity.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+  length.setLayoutParams(new LinearLayout.LayoutParams(0, dp(58), 2));
+  quantity.setLayoutParams(new LinearLayout.LayoutParams(0, dp(58), 1));
+  EditText[] fields = {length, quantity};
+  rows.add(fields);
+  Button remove = new Button(this);
+  remove.setText("×");
+  remove.setContentDescription("Kesim satırını kaldır");
+  row.addView(remove, new LinearLayout.LayoutParams(dp(48), dp(58)));
+  remove.setOnClickListener(v -> {
+   rows.remove(fields);
+   panel.removeView(row);
+  });
+ }
+
  void opt() {
   page("Profil kesim optimizasyonu");
   button("Fotoğraflardan kesim planı oluştur", () -> photo());
   EditText profileName = input("PROFİL İSMİ", "");
   profileName.setSingleLine(true);
-  note("Her satıra ölçü × adet girin. Stok boylarını noktalı virgülle ayırabilirsiniz. Testere payı parçaların arasına eklenir.");
+  note("Her satıra ölçü × adet girin. Stok boylarını noktalı virgülle ayırabilirsiniz. Testere payı her kesimde stok boyundan düşülür.");
   EditText stock = input("HAM PROFİL BOYU (mm)", String.valueOf(DEFAULT_PROFILE_STOCK));
-  EditText kerf = input("TESTERE PAYI (mm / parça arası)", String.valueOf(DEFAULT_KERF));
+  EditText kerf = input("TESTERE PAYI (mm / kesim)", String.valueOf(DEFAULT_KERF));
   kerf.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
-  EditText cuts = input("KESİM ÖLÇÜSÜ × ADET · örnek 1250×3", "");
-  cuts.setSingleLine(false);
-  cuts.setMinLines(4);
-  cuts.getLayoutParams().height = dp(140);
-  restoreFields(profileName,stock,kerf,cuts);
+  EditText cuts = new EditText(this);
+  restoreFields(profileName, stock, kerf, cuts);
+  List<EditText[]> rows = new ArrayList<>();
+  LinearLayout fieldsPanel = planCard(body, 0xff172b44, 0xff254662, 0xff597d9b);
+  for (String saved : cuts.getText().toString().split("[\\n;]+")) {
+   if (saved.trim().isEmpty()) continue;
+   String[] pair = saved.split("(?i)\\s*[x×*]\\s*", 2);
+   addOptimizationRow(fieldsPanel, rows, pair[0], pair.length > 1 ? pair[1] : "1");
+  }
+  if (rows.isEmpty()) addOptimizationRow(fieldsPanel, rows, "", "1");
+  button("+ Kesim satırı ekle", () -> addOptimizationRow(fieldsPanel, rows, "", "1"));
   button("Kesim planı oluştur", () -> {
    try {
     List<Integer> stocks = ShopDimensions.stocks(stock.getText().toString());
     int saw = ShopDimensions.tenths(kerf.getText().toString(), "Testere payı");
     List<Integer> pieces = new ArrayList<>();
+    StringBuilder entries = new StringBuilder();
+    for (EditText[] row : rows) {
+     String length = row[0].getText().toString().trim();
+     if (length.isEmpty()) continue;
+     if (entries.length() > 0) entries.append('\n');
+     entries.append(length).append('×').append(row[1].getText().toString().trim());
+    }
+    cuts.setText(entries);
     for (String row : cuts.getText().toString().split("[\\n;]+")) {
      if (row.trim().isEmpty()) continue;
      String[] fields = row.split("(?i)\\s*[x×*]\\s*", -1);

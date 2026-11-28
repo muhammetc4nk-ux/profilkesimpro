@@ -22,11 +22,19 @@ final class TemaLayout {
 
  static final class Frame {
   final Section left, top, right, bottom;
+  private final TemaJoinery.Corner[] corners;
   Frame(Section left, Section top, Section right, Section bottom) {
+   this(left, top, right, bottom, new TemaJoinery.Corner[4]);
+  }
+  Frame(Section left, Section top, Section right, Section bottom, TemaJoinery.Corner[] corners) {
+   this.corners = corners.clone();
    this.left = left;
    this.top = top;
    this.right = right;
    this.bottom = bottom;
+  }
+  TemaJoinery.Corner corner(boolean top, boolean left) {
+   return corners[(top ? 0 : 2) + (left ? 0 : 1)];
   }
   Frame(Section section) { this(section, section, section, section); }
  }

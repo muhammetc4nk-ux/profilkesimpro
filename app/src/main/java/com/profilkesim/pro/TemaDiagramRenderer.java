@@ -1,6 +1,10 @@
 package com.profilkesim.pro;
 
 import android.graphics.Canvas;
+import android.graphics.DashPathEffect;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -56,6 +60,10 @@ final class TemaDiagramRenderer {
   for (TemaJoinery.ProfileMark mark : plan.profileMarks) {
    if (mark.role != TemaJoinery.ProfileRole.SASH) drawProfileMark(canvas, mark, left, top, scale);
   }
+  if (print) {
+   drawDimensionChain(canvas, false, left, top, width, height, scale);
+   drawDimensionChain(canvas, true, left, top, width, height, scale);
+  }
   paint.setColor(print ? 0xff526775 : 0xffecc78f);
   paint.setStrokeWidth(density);
   float dimensionY = top - 29f * density;
@@ -65,7 +73,7 @@ final class TemaDiagramRenderer {
   drawLabel(canvas, "Dış en " + ShopDimensions.mm(order.width) + " mm", viewWidth / 2f,
    dimensionY - 3f * density, 9f * density, print ? 0xff243645 : 0xffe8f8f8);
   paint.setColor(print ? 0xff526775 : 0xffecc78f);
-  float dimensionX = left + width + 29 * density;
+  float dimensionX = left + width + (print ? 39 : 29) * density;
   canvas.drawLine(dimensionX, top, dimensionX, top + height, paint);
   canvas.drawLine(dimensionX - 2 * density, top, dimensionX + 2 * density, top, paint);
   canvas.drawLine(dimensionX - 2 * density, top + height, dimensionX + 2 * density, top + height, paint);
@@ -75,6 +83,63 @@ final class TemaDiagramRenderer {
   drawLabel(canvas, "Dış boy " + ShopDimensions.mm(order.height) + " mm", dimensionX,
    middle - 3 * density, 9f * density, print ? 0xff243645 : 0xffe8f8f8);
   canvas.restore();
+ }
+
+ private void drawDimensionChain(Canvas canvas, boolean vertical, float left, float top,
+                                 float width, float height, float scale) {
+  List<TemaLayout.Opening> bays = new ArrayList<>();
+  int guide = 0;
+  for (TemaLayout.Opening bay : plan.layout.bays) {
+   guide = Math.max(guide, vertical ? bay.right : bay.bottom);
+  }
+  if (guide == 0) return;
+  for (TemaLayout.Opening bay : plan.layout.bays) {
+   int near = vertical ? bay.left : bay.top;
+   int far = vertical ? bay.right : bay.bottom;
+   if (near < guide && guide <= far) bays.add(bay);
+  }
+  bays.sort(Comparator.comparingInt(bay -> vertical ? bay.top : bay.left));
+  canvas.save();
+  if (vertical) {
+   canvas.translate(left + width, top);
+   canvas.rotate(90);
+   canvas.scale(1, -1);
+  } else canvas.translate(left, top + height);
+  int previous = 0;
+  for (TemaLayout.Opening bay : bays) {
+   int near = vertical ? bay.top : bay.left;
+   int far = vertical ? bay.bottom : bay.right;
+   dimensionSegment(canvas, previous, near, scale, true, vertical);
+   dimensionSegment(canvas, near, far, scale, false, vertical);
+   previous = far;
+  }
+  dimensionSegment(canvas, previous, vertical ? order.height : order.width, scale, true, vertical);
+  canvas.restore();
+ }
+
+ private void dimensionSegment(Canvas canvas, int start, int end, float scale,
+                               boolean profile, boolean vertical) {
+  if (end <= start) return;
+  float a = start * scale, b = end * scale;
+  float line = 14 * density;
+  paint.setColor(0xff526775);
+  paint.setStrokeWidth(.65f * density);
+  paint.setPathEffect(new DashPathEffect(new float[]{2 * density, 2 * density}, 0));
+  canvas.drawLine(a, 0, a, line, paint);
+  canvas.drawLine(b, 0, b, line, paint);
+  paint.setPathEffect(null);
+  canvas.drawLine(a, line, b, line, paint);
+  int mm = Math.round(end / (float) ShopDimensions.PER_MM)
+   - Math.round(start / (float) ShopDimensions.PER_MM);
+  float center = (a + b) / 2;
+  int color = profile ? 0xffa82432 : 0xff192f3e;
+  if (vertical) {
+   canvas.save();
+   canvas.translate(center, line + 6 * density);
+   canvas.scale(1, -1);
+   drawLabel(canvas, String.valueOf(mm), 0, 0, 7 * density, color);
+   canvas.restore();
+  } else drawLabel(canvas, String.valueOf(mm), center, line + 7 * density, 7 * density, color);
  }
 
  private void drawBay(Canvas canvas, int number, TemaLayout.Opening bay, TemaJoinery.Pane pane,
