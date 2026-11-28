@@ -97,8 +97,13 @@ final class InterfaceMotion {
    long time = SystemClock.uptimeMillis();
    boolean running = motion.isRunning();
    float phase = running ? (time % 3600L) / 3600f : .26f;
-   rail(canvas, top, left, right, bounds.top + 5.2f * density, phase, .68f, .9f);
-   rail(canvas, bottom, left, right, bounds.bottom - 5.2f * density, 1 - phase, .34f, .62f);
+   float pulse = running ? WorkshopMusic.pulse() : 0;
+   rail(canvas, top, left, right, bounds.top + 5.2f * density, phase, .68f + .23f * pulse, .82f + .18f * pulse);
+   rail(canvas, bottom, left, right, bounds.bottom - 5.2f * density, 1 - phase, .34f + .50f * pulse, .62f + .38f * pulse);
+   if (pulse > .04f && bounds.height() >= 42 * density) {
+    rail(canvas, bottom, left, right, bounds.top + 10 * density, 1 - phase, .34f + .48f * pulse, .77f * pulse);
+    rail(canvas, top, left, right, bounds.bottom - 10 * density, phase, .34f + .48f * pulse, .77f * pulse);
+   }
    if (running && isVisible()) {
     unscheduleSelf(frame);
     scheduleSelf(frame, time + 32);

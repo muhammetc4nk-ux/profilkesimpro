@@ -4,7 +4,9 @@ import android.graphics.Canvas;
 import android.graphics.DashPathEffect;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.TreeSet;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -37,10 +39,16 @@ final class TemaDiagramRenderer {
 
  void draw(Canvas canvas, int viewWidth, int viewHeight) {
   float margin = 50f * density;
-  if (viewWidth <= 2 * margin || viewHeight <= 2 * margin) return;
-  float scale = Math.min((viewWidth - 2 * margin) / order.width, (viewHeight - 2 * margin) / order.height);
+  Set<List<TemaLayout.Opening>> horizontal = print ? dimensionChains(false) : java.util.Collections.emptySet();
+  Set<List<TemaLayout.Opening>> vertical = print ? dimensionChains(true) : java.util.Collections.emptySet();
+  float rightMargin = margin + Math.min(10, Math.max(0, vertical.size() - 1)) * 14 * density;
+  float bottomMargin = margin + Math.min(10, Math.max(0, horizontal.size() - 1)) * 14 * density;
+  if (viewWidth <= margin + rightMargin || viewHeight <= margin + bottomMargin) return;
+  float scale = Math.min((viewWidth - margin - rightMargin) / order.width,
+   (viewHeight - margin - bottomMargin) / order.height);
   float width = order.width * scale, height = order.height * scale;
-  float left = (viewWidth - width) / 2f, top = (viewHeight - height) / 2f;
+  float left = (viewWidth - width + margin - rightMargin) / 2f;
+  float top = (viewHeight - height + margin - bottomMargin) / 2f;
   paint.setColor(print ? 0x16224e65 : 0x1238cfe0);
   paint.setStrokeWidth(density / 2f);
   Rect visible = canvas.getClipBounds();
@@ -61,8 +69,16 @@ final class TemaDiagramRenderer {
    if (mark.role != TemaJoinery.ProfileRole.SASH) drawProfileMark(canvas, mark, left, top, scale);
   }
   if (print) {
-   drawDimensionChain(canvas, false, left, top, width, height, scale);
-   drawDimensionChain(canvas, true, left, top, width, height, scale);
+   int lane = 0;
+   for (List<TemaLayout.Opening> chain : horizontal) {
+    if (lane >= 11) break;
+    drawDimensionChain(canvas, chain, false, left, top + height, scale, lane++);
+   }
+   lane = 0;
+   for (List<TemaLayout.Opening> chain : vertical) {
+    if (lane >= 11) break;
+    drawDimensionChain(canvas, chain, true, left + width, top, scale, lane++);
+   }
   }
   paint.setColor(print ? 0xff526775 : 0xffecc78f);
   paint.setStrokeWidth(density);
@@ -70,10 +86,10 @@ final class TemaDiagramRenderer {
   canvas.drawLine(left, dimensionY, left + width, dimensionY, paint);
   canvas.drawLine(left, dimensionY - 2f * density, left, dimensionY + 2f * density, paint);
   canvas.drawLine(left + width, dimensionY - 2f * density, left + width, dimensionY + 2f * density, paint);
-  drawLabel(canvas, "Dış en " + ShopDimensions.mm(order.width) + " mm", viewWidth / 2f,
+  drawLabel(canvas, "Dış en " + ShopDimensions.mm(order.width) + " mm", left + width / 2f,
    dimensionY - 3f * density, 9f * density, print ? 0xff243645 : 0xffe8f8f8);
   paint.setColor(print ? 0xff526775 : 0xffecc78f);
-  float dimensionX = left + width + (print ? 39 : 29) * density;
+  float dimensionX = left + width + (print ? 39 + 14 * Math.min(10, Math.max(0, vertical.size() - 1)) : 29) * density;
   canvas.drawLine(dimensionX, top, dimensionX, top + height, paint);
   canvas.drawLine(dimensionX - 2 * density, top, dimensionX + 2 * density, top, paint);
   canvas.drawLine(dimensionX - 2 * density, top + height, dimensionX + 2 * density, top + height, paint);
@@ -85,61 +101,82 @@ final class TemaDiagramRenderer {
   canvas.restore();
  }
 
- private void drawDimensionChain(Canvas canvas, boolean vertical, float left, float top,
-                                 float width, float height, float scale) {
-  List<TemaLayout.Opening> bays = new ArrayList<>();
-  int guide = 0;
+ private Set<List<TemaLayout.Opening>> dimensionChains(boolean vertical) {
+  TreeSet<Integer> boundaries = new TreeSet<>();
   for (TemaLayout.Opening bay : plan.layout.bays) {
-   guide = Math.max(guide, vertical ? bay.right : bay.bottom);
+   boundaries.add(vertical ? bay.left : bay.top);
+   boundaries.add(vertical ? bay.right : bay.bottom);
   }
-  if (guide == 0) return;
-  for (TemaLayout.Opening bay : plan.layout.bays) {
-   int near = vertical ? bay.left : bay.top;
-   int far = vertical ? bay.right : bay.bottom;
-   if (near < guide && guide <= far) bays.add(bay);
+  Set<List<TemaLayout.Opening>> chains = new LinkedHashSet<>();
+  Integer previous = null;
+  for (int end : boundaries.descendingSet()) {
+   if (previous != null) {
+    double sample = (previous + (double) end) / 2;
+    List<TemaLayout.Opening> bays = new ArrayList<>();
+    for (TemaLayout.Opening bay : plan.layout.bays) {
+     if (vertical ? bay.left < sample && sample < bay.right : bay.top < sample && sample < bay.bottom) bays.add(bay);
+    }
+    if (!bays.isEmpty()) {
+     bays.sort(Comparator.comparingInt(bay -> vertical ? bay.top : bay.left));
+     chains.add(bays);
+    }
+   }
+   previous = end;
   }
-  bays.sort(Comparator.comparingInt(bay -> vertical ? bay.top : bay.left));
+  Set<List<TemaLayout.Opening>> complete = new LinkedHashSet<>(chains);
+  for (List<TemaLayout.Opening> chain : chains) {
+   for (List<TemaLayout.Opening> other : chains) {
+    if (other.size() > chain.size() && other.containsAll(chain)) {
+     complete.remove(chain);
+     break;
+    }
+   }
+  }
+  return complete;
+ }
+
+ private void drawDimensionChain(Canvas canvas, List<TemaLayout.Opening> bays, boolean vertical,
+                                 float left, float top, float scale, int lane) {
   canvas.save();
+  canvas.translate(left, top);
   if (vertical) {
-   canvas.translate(left + width, top);
    canvas.rotate(90);
    canvas.scale(1, -1);
-  } else canvas.translate(left, top + height);
+  }
   int previous = 0;
   for (TemaLayout.Opening bay : bays) {
    int near = vertical ? bay.top : bay.left;
    int far = vertical ? bay.bottom : bay.right;
-   dimensionSegment(canvas, previous, near, scale, true, vertical);
-   dimensionSegment(canvas, near, far, scale, false, vertical);
+   dimensionSegment(canvas, previous, near, scale, true, vertical, lane);
+   dimensionSegment(canvas, near, far, scale, false, vertical, lane);
    previous = far;
   }
-  dimensionSegment(canvas, previous, vertical ? order.height : order.width, scale, true, vertical);
+  dimensionSegment(canvas, previous, vertical ? order.height : order.width, scale, true, vertical, lane);
   canvas.restore();
  }
 
  private void dimensionSegment(Canvas canvas, int start, int end, float scale,
-                               boolean profile, boolean vertical) {
+                               boolean profile, boolean vertical, int lane) {
   if (end <= start) return;
   float a = start * scale, b = end * scale;
-  float line = 14 * density;
+  float line = (14 + 14 * lane) * density;
   paint.setColor(0xff526775);
   paint.setStrokeWidth(.65f * density);
   paint.setPathEffect(new DashPathEffect(new float[]{2 * density, 2 * density}, 0));
-  canvas.drawLine(a, 0, a, line, paint);
-  canvas.drawLine(b, 0, b, line, paint);
+  canvas.drawLine(a, lane == 0 ? 0 : line - 5 * density, a, line, paint);
+  canvas.drawLine(b, lane == 0 ? 0 : line - 5 * density, b, line, paint);
   paint.setPathEffect(null);
   canvas.drawLine(a, line, b, line, paint);
-  int mm = Math.round(end / (float) ShopDimensions.PER_MM)
-   - Math.round(start / (float) ShopDimensions.PER_MM);
+  String mm = ShopDimensions.mm(end - start);
   float center = (a + b) / 2;
   int color = profile ? 0xffa82432 : 0xff192f3e;
   if (vertical) {
    canvas.save();
    canvas.translate(center, line + 6 * density);
    canvas.scale(1, -1);
-   drawLabel(canvas, String.valueOf(mm), 0, 0, 7 * density, color);
+   drawLabel(canvas, mm, 0, 0, 7 * density, color);
    canvas.restore();
-  } else drawLabel(canvas, String.valueOf(mm), center, line + 7 * density, 7 * density, color);
+  } else drawLabel(canvas, mm, center, line + 7 * density, 7 * density, color);
  }
 
  private void drawBay(Canvas canvas, int number, TemaLayout.Opening bay, TemaJoinery.Pane pane,

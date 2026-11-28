@@ -50,7 +50,10 @@ final class TemaPdfExport {
    if (balcony != null) {
     Paint backdrop = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     backdrop.setAlpha(34);
-    canvas.drawBitmap(balcony, null, new RectF(0, 0, width, height), backdrop);
+    float scale = Math.max(width / (float) balcony.getWidth(), height / (float) balcony.getHeight());
+    float dx = (width - balcony.getWidth() * scale) / 2;
+    float dy = (height - balcony.getHeight() * scale) / 2;
+    canvas.drawBitmap(balcony, null, new RectF(dx, dy, width - dx, height - dy), backdrop);
    }
    new TemaDiagramRenderer(order, plan, series, leftHinges, .86f, true).draw(canvas, width, height);
    canvas.restore();

@@ -99,6 +99,8 @@ public class MainActivity extends Activity {
  private WorkshopClock clock;
  private boolean screenResumed;
  private TextView homeTime, homeDate, homeTimeSource;
+ private Button musicButton;
+ private boolean musicStarted;
  private final android.os.Handler clockHandler = new android.os.Handler(android.os.Looper.getMainLooper());
  private final Runnable clockTick = this::updateHomeClock;
 
@@ -123,6 +125,7 @@ public class MainActivity extends Activity {
   scanPanel = null;
   clockHandler.removeCallbacks(clockTick);
   homeTime = homeDate = homeTimeSource = null;
+  musicButton = null;
   if (shell == null) {
    shell = new FrameLayout(this);
    backdrop = new BalconyBackdrop(this);
@@ -243,7 +246,27 @@ public class MainActivity extends Activity {
   homeTime.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
   homeDate = planLabel(clockPanel, "", 12, 0xfff7e0b6);
   homeTimeSource = planLabel(clockPanel, "", 10, 0xffb5d8e1);
+  musicButton = new Button(this);
+  WorkshopActions.style(this, musicButton, WorkshopActions.Tone.PRIMARY);
+  musicButton.setAllCaps(false);
+  musicButton.setTextSize(11);
+  musicButton.setPadding(dp(3), 0, dp(3), 0);
+  clockPanel.addView(musicButton, new LinearLayout.LayoutParams(-1, dp(44)));
+  musicButton.setOnClickListener(v -> {
+   WorkshopMusic.setEnabled(this, !WorkshopMusic.enabled(this));
+   updateMusicButton();
+  });
+  updateMusicButton();
   updateHomeClock();
+ }
+
+ private void updateMusicButton() {
+  if (musicButton != null) musicButton.setText(WorkshopMusic.enabled(this) ? "Şarkıyı kapat" : "Şarkıyı aç");
+ }
+
+ @Override public void onWindowFocusChanged(boolean hasFocus) {
+  super.onWindowFocusChanged(hasFocus);
+  if (hasFocus) updateMusicButton();
  }
 
  void note(String s){
@@ -372,6 +395,11 @@ public class MainActivity extends Activity {
  }
  @Override protected void onResume() {
   super.onResume();
+  if (!musicStarted && WorkshopMusic.enabled(this)) {
+   musicStarted = true;
+   WorkshopMusic.setEnabled(this, true);
+  }
+  updateMusicButton();
   screenResumed = true;
   clock.refresh();
   updateHomeClock();
