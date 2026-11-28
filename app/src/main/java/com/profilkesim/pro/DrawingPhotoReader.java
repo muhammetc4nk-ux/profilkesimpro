@@ -33,6 +33,17 @@ final class DrawingPhotoReader {
    String transcript = mergeText(first.text, second.text);
    result = result.withFallback(DrawingDimensions.readSketch(second.text, second.lines, outline));
    if (complete(result)) return attach(result, transcript, enhanced, outline);
+   if (darkPage(original)) {
+    Bitmap negative = invert(original);
+    try {
+     Scan lightInk = read(negative, recognizer, 0, negative.getWidth(), negative.getHeight());
+     transcript = mergeText(transcript, lightInk.text);
+     result = result.withFallback(DrawingDimensions.readSketch(lightInk.text, lightInk.lines, outline));
+     if (complete(result)) return attach(result, transcript, enhanced, outline);
+    } finally {
+     negative.recycle();
+    }
+   }
    if (Math.abs(first.angle()) >= 2) {
     Bitmap flat = CutPhotoReader.rotate(enhanced, -first.angle());
     try {
@@ -55,7 +66,11 @@ final class DrawingPhotoReader {
      CutSheet.Bounds rotatedOutline = frame(rotated);
      Scan scan = read(rotated, recognizer, 0, rotated.getWidth(), rotated.getHeight());
      DrawingDimensions alternate = DrawingDimensions.readSketch(scan.text, scan.lines, rotatedOutline);
-     if (complete(alternate)) return attach(result.withFallback(alternate), scan.text, rotated, rotatedOutline);
+     DrawingDimensions combined = result.withFallback(alternate);
+     if (complete(combined)) {
+      return attach(combined, mergeText(transcript, scan.text),
+       complete(alternate) ? rotated : enhanced, complete(alternate) ? rotatedOutline : outline);
+     }
     } finally {
      if (rotated != enhanced) rotated.recycle();
     }
@@ -64,6 +79,26 @@ final class DrawingPhotoReader {
   } finally {
    enhanced.recycle();
   }
+ }
+
+ private static boolean darkPage(Bitmap image) {
+  int dark = 0, total = 0;
+  for (int y = 1; y <= 10; y++) for (int x = 1; x <= 10; x++) {
+   int color = image.getPixel(x * (image.getWidth() - 1) / 11, y * (image.getHeight() - 1) / 11);
+   if (3 * ((color >> 16) & 255) + 6 * ((color >> 8) & 255) + (color & 255) < 1100) dark++;
+   total++;
+  }
+  return dark * 5 >= total * 3;
+ }
+
+ private static Bitmap invert(Bitmap source) {
+  Bitmap result = Bitmap.createBitmap(source.getWidth(), source.getHeight(), Bitmap.Config.ARGB_8888);
+  android.graphics.Paint paint = new android.graphics.Paint();
+  paint.setColorFilter(new android.graphics.ColorMatrixColorFilter(new float[]{
+   -1, 0, 0, 0, 255, 0, -1, 0, 0, 255, 0, 0, -1, 0, 255, 0, 0, 0, 1, 0
+  }));
+  new android.graphics.Canvas(result).drawBitmap(source, 0, 0, paint);
+  return result;
  }
 
  private static String mergeText(String first, String second) {

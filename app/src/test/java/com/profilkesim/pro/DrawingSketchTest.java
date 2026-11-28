@@ -7,6 +7,15 @@ import java.util.Collections;
 import org.junit.Test;
 
 public final class DrawingSketchTest {
+ @Test public void prefersManufacturingSheetDimensionsOverTheIndividualBays() {
+  String labels = "Dış en 3000 mm\nB1 · Sabit\nEn 900,8 mm\nBoy 2919,6 mm\n"
+   + "B4 · Kapı\nEn 1000 mm\nBoy 2000 mm\nPay 59 mm · Kesim 1990 mm";
+  DrawingDimensions dimensions = DrawingDimensions.read(labels + "\n3000 × 3000 mm · 1 doğrama");
+  assertEquals(30000, dimensions.width);
+  assertEquals(30000, dimensions.height);
+  assertEquals(-1, DrawingDimensions.read(labels).height);
+  assertEquals(30000, DrawingDimensions.read(labels + "\nDış boy 3000 mm").height);
+ }
  @Test public void preservesUnequalRecordPositionsFromTheSketch() {
   int width = 401, height = 301;
   java.util.List<Integer> vertical = DrawingFrame.recordAxes((y, row) -> {

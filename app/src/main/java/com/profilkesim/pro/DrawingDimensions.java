@@ -15,6 +15,13 @@ final class DrawingDimensions {
  private static final String VALUE = "[ \\t]*[:=]?[ \\t]*(" + NUMBER + ")[ \\t]*(MM|CM|M)?(?=$|[^A-Z0-9.,])";
  private static final Pattern WIDTH = Pattern.compile("(?m)\\b(?:GENISLIGI|GENISLIK|ENI|EN)" + VALUE);
  private static final Pattern HEIGHT = Pattern.compile("(?m)\\b(?:YUKSEKLIGI|YUKSEKLIK|BOYU|BOY)" + VALUE);
+ private static final Pattern OUTER_WIDTH = Pattern.compile("\\bDIS[ \\t]+(?:ENI|EN|GENISLIGI|GENISLIK)" + VALUE);
+ private static final Pattern OUTER_HEIGHT = Pattern.compile("\\bDIS[ \\t]+(?:BOYU|BOY|YUKSEKLIGI|YUKSEKLIK)" + VALUE);
+ private static final Pattern SHEET_TOTAL = Pattern.compile("(?m)^[ \\t]*(" + NUMBER
+  + ")[ \\t]*(MM|CM|M)?[ \\t]*[X×*][ \\t]*(" + NUMBER
+  + ")[ \\t]*(MM|CM|M)?[ \\t]*[·•|–-][ \\t]*[0-9]+[ \\t]+DOGRAMA\\b");
+ private static final Pattern INNER_LABEL = Pattern.compile("(?m)^[ \\t]*(?:B[ \\t]*[0-9]+|BOLME(?:[ \\t]+[0-9]+)?)"
+  + "[^\\n]*(?:SABIT|KAPI|KANAT|ACILIR)[^\\n]*(?:\\n[ \\t]*(?:EN|BOY|YUKSEKLIK)[ \\t]*[:=]?[ \\t]*[0-9][^\\n]*){0,2}");
  private static final Pattern NON_FRAME = Pattern.compile(".*\\b(?:CAM|KANAT|PROFIL|KAYIT|STOK|CITA)(?: DIS)?[ \\t]*$");
  private static final Pattern PAIR = Pattern.compile("(?m)^\\s*(?:(?:KASA|DOGRAMA|SISTEM)(?:NIN|IN)?\\s+)?"
   + "(?:DIS\\s+)?(?:OLCU(?:SU|LERI?)?|BOYUT(?:U|LARI?)?)[ \\t]*[:=]?[ \\t]*(" + NUMBER + ")"
@@ -77,8 +84,8 @@ final class DrawingDimensions {
 
  static DrawingDimensions readSketch(String text, List<CutSheet.Word> lines, CutSheet.Bounds frame) {
   String normalized = normalize(text);
-  Set<Integer> widths = axisValues(normalized, WIDTH), heights = axisValues(normalized, HEIGHT);
-  for (Pattern format : new Pattern[]{PAIR, FRAME_PAIR}) {
+  Set<Integer> widths = axisValues(normalized, OUTER_WIDTH), heights = axisValues(normalized, OUTER_HEIGHT);
+  for (Pattern format : new Pattern[]{PAIR, FRAME_PAIR, SHEET_TOTAL}) {
    Matcher pair = format.matcher(normalized);
    while (pair.find()) {
     String widthUnit = pair.group(2), heightUnit = pair.group(4);
@@ -86,6 +93,9 @@ final class DrawingDimensions {
     heights.add(length(pair.group(3), heightUnit == null ? widthUnit : heightUnit));
    }
   }
+  String axisText = INNER_LABEL.matcher(normalized).replaceAll("");
+  if (widths.isEmpty()) widths.addAll(axisValues(axisText, WIDTH));
+  if (heights.isEmpty()) heights.addAll(axisValues(axisText, HEIGHT));
   Set<Integer> looseWidths = new LinkedHashSet<>(), looseHeights = new LinkedHashSet<>();
   for (CutSheet.Word line : lines) {
    Matcher values = BARE_PAIR.matcher(normalize(line.text).trim());
