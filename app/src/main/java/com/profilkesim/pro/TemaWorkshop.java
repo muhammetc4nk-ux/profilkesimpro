@@ -703,6 +703,13 @@ final class TemaWorkshop {
     if(!frameAdded[0]){toast("Önce kasa ekleyin.");return;}
     if (innerRight <= innerLeft || innerBottom <= innerTop
      || touchX < left || touchX > right || touchY < top || touchY > bottom) return;
+    if (mode[0] == 10) {
+     float[] distance = {touchY - top, bottom - touchY, touchX - left, right - touchX};
+     int side = 0;
+     for (int i = 1; i < distance.length; i++) if (distance[i] < distance[side]) side = i;
+     editFrameCuts(side, editorFrame.get(), lineProfiles, checkpoint, persistDrawing, this::invalidate);
+     return;
+    }
     int x=Math.round(DRAWING_SCALE*(touchX-innerLeft)/(innerRight-innerLeft));
     int y=Math.round(DRAWING_SCALE*(touchY-innerTop)/(innerBottom-innerTop));
     int tolX = Math.max(1, Math.round(DRAWING_SCALE * drawingPixels(app.dp(16)) / (innerRight - innerLeft)));
@@ -828,33 +835,14 @@ final class TemaWorkshop {
   undoButton.setOnClickListener(v->{pendingRecord[0]=null;board.invalidate();if(undo.isEmpty()){toast("Geri alınacak işlem yok.");return;}redo.push(snapshot.get());undo.pop().run();persistDrawing.run();drawingStatus.setText("Son işlem geri alındı.");board.invalidate();});
   Button frameButton=new Button(app);frameButton.setText("+ Kasa ekle");panel.addView(frameButton);frameButton.setOnClickListener(v->{try { if(ShopDimensions.tenths(sizes[0].getText().toString(),"Dış en")<=0 || ShopDimensions.tenths(sizes[1].getText().toString(),"Dış boy")<=0) throw new IllegalArgumentException("Önce dış ölçüleri girin."); } catch(IllegalArgumentException ex){toast(ex.getMessage());return;} chooseProfile("Kasa",groups[0],picks[0],index->{checkpoint.run();frameAdded[0]=true;picks[0]=index;lineProfiles.put("frame",index);profileButtons[0].setText(names[0]+" · "+groups[0][index].label());drawingStatus.setText("Kasa eklendi: "+groups[0][index].label());persistDrawing.run();board.invalidate();});});
   Button cornerButton = new Button(app);
-  cornerButton.setText("Kasa köşe kesimleri");
+  cornerButton.setText("Seçilen profilin derecesini değiştir");
   panel.addView(cornerButton);
   cornerButton.setOnClickListener(v -> {
    if (!frameAdded[0]) { toast("Önce kasa ekleyin."); return; }
-   String[] sideNames = {"Üst kasa", "Alt kasa", "Sol kasa", "Sağ kasa"};
-   int[][] sideCorners = {{0, 1}, {2, 3}, {0, 2}, {1, 3}};
-   new android.app.AlertDialog.Builder(app).setTitle("Kasa profili seçin")
-    .setItems(sideNames, (sideDialog, side) -> {
-     boolean horizontal = side < 2;
-     String[] ends = horizontal ? new String[]{"Sol uç", "Sağ uç"} : new String[]{"Üst uç", "Alt uç"};
-     new android.app.AlertDialog.Builder(app).setTitle(sideNames[side])
-      .setItems(ends, (endDialog, end) -> {
-       String key = "corner" + sideCorners[side][end];
-       new android.app.AlertDialog.Builder(app).setTitle(sideNames[side] + " · " + ends[end])
-        .setItems(new String[]{"45°", "90° · Bu profil dış boyda", "Varsayılan"}, (angleDialog, option) -> {
-         checkpoint.run();
-         if (option == 2) lineProfiles.remove(key);
-         else {
-          TemaJoinery.Corner cut = option == 0 ? TemaJoinery.Corner.MITER
-           : horizontal ? TemaJoinery.Corner.HORIZONTAL_FULL : TemaJoinery.Corner.VERTICAL_FULL;
-          lineProfiles.put(key, cut.ordinal());
-         }
-         persistDrawing.run();
-         board.invalidate();
-        }).show();
-      }).show();
-    }).show();
+   mode[0] = 10;
+   pendingRecord[0] = null;
+   drawingStatus.setText("Kesim açısını değiştirmek için çizimde kasa profiline dokunun.");
+   board.invalidate();
   });
   Button sashButton=new Button(app);sashButton.setText("+ Kanat ekle");panel.addView(sashButton);sashButton.setOnClickListener(v->{if(!frameAdded[0]){toast("Önce kasa ekleyin.");return;}chooseProfile("Kanat",sashOptions,picks[2],index->{placementProfile[0]=index;mode[0]=2;pendingRecord[0]=null;drawingStatus.setText(sashOptions[index].label()+" · Kanat için bölmeye dokunun.");board.invalidate();});});
   String[] modes = {"↕ Dikey kayıt", "↔ Yatay kayıt", "Sol kanat", "Kaydı sil", "Boş kasa",
@@ -2105,9 +2093,60 @@ final class TemaWorkshop {
   app.button("Ana menü", app::home);
  }
 
- private void showPhotoCard() {
-  while (photoCard.getChildCount() > 1) photoCard.removeViewAt(1);
-  chooseButton(photoCard, "Çizim fotoğrafı ekle", () -> new AlertDialog.Builder(app).setTitle("Çizim fotoğrafı")
+ private void editFrameCuts(int side, TemaLayout.Frame frame, Map<String,Integer> profiles,
+                            Runnable checkpoint, Runnable persist, Runnable redraw) {
+  String[] sides = {"Üst kasa", "Alt kasa", "Sol kasa", "Sağ kasa"};
+  int[][] corners = {{0, 1}, {2, 3}, {0, 2}, {1, 3}};
+  boolean horizontal = side < 2;
+  LinearLayout content = new LinearLayout(app);
+  content.setOrientation(LinearLayout.VERTICAL);
+  content.setPadding(app.dp(20), app.dp(8), app.dp(20), app.dp(8));
+  String[] labels = horizontal ? new String[]{"Sol uç", "Sağ uç"} : new String[]{"Üst uç", "Alt uç"};
+  TemaJoinery.Corner[] options = {null, TemaJoinery.Corner.MITER,
+   horizontal ? TemaJoinery.Corner.HORIZONTAL_FULL : TemaJoinery.Corner.VERTICAL_FULL,
+   horizontal ? TemaJoinery.Corner.VERTICAL_FULL : TemaJoinery.Corner.HORIZONTAL_FULL};
+  android.widget.Spinner[] fields = new android.widget.Spinner[2];
+  String[] keys = new String[2];
+  for (int i = 0; i < fields.length; i++) {
+   int point = corners[side][i];
+   keys[i] = "corner" + point;
+   TextView label = new TextView(app);
+   TemaJoinery.Corner angle = TemaJoinery.frameCorner(frame, TemaJoinery.Corner.values()[corner], point < 2, point % 2 == 0);
+   label.setText(labels[i] + " · " + (angle == TemaJoinery.Corner.MITER ? "45°" : "90°"));
+   content.addView(label);
+   fields[i] = new android.widget.Spinner(app);
+   android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<>(app,
+    android.R.layout.simple_spinner_dropdown_item, new String[]{"Otomatik", "45°", "90° · Bu profil boydan", "90° · Komşu profil boydan"});
+   fields[i].setAdapter(adapter);
+   Integer saved = profiles.get(keys[i]);
+   for (int j = 1; j < options.length; j++) if (saved != null && saved == options[j].ordinal()) fields[i].setSelection(j);
+   content.addView(fields[i], new LinearLayout.LayoutParams(-1, app.dp(48)));
+  }
+  new AlertDialog.Builder(app).setTitle(sides[side] + " · Kesim açıları").setView(content)
+   .setNegativeButton("Vazgeç", null).setPositiveButton("Uygula", (dialog, which) -> {
+    checkpoint.run();
+    for (int i = 0; i < fields.length; i++) {
+     TemaJoinery.Corner selected = options[fields[i].getSelectedItemPosition()];
+     if (selected == null) profiles.remove(keys[i]);
+     else profiles.put(keys[i], selected.ordinal());
+    }
+    persist.run();
+    redraw.run();
+   }).show();
+ }
+
+ void openDrawingScan() {
+  open();
+  pickDrawingPhoto();
+ }
+
+ void openNewDrawing() {
+  open();
+  newPosition(null);
+ }
+
+ private void pickDrawingPhoto() {
+  new AlertDialog.Builder(app).setTitle("Çizim fotoğrafı")
    .setItems(new String[]{"Galeriden seç", "Kamerayla çek"}, (dialog, index) -> {
     if (index == 1) takePhoto();
     else {
@@ -2117,7 +2156,12 @@ final class TemaWorkshop {
      picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
      app.startActivityForResult(picker, DRAWING_FILE);
     }
-   }).show());
+   }).show();
+ }
+
+ private void showPhotoCard() {
+  while (photoCard.getChildCount() > 1) photoCard.removeViewAt(1);
+  chooseButton(photoCard, "Çizim fotoğrafı ekle", this::pickDrawingPhoto);
   if (drawingReading) {
    app.planLabel(photoCard, "Çizim taranıyor…", 14, series.accent);
    photoCard.addView(new PhotoScanView(app, CutPhotoReader.thumbnail(drawing, 840), null, true),

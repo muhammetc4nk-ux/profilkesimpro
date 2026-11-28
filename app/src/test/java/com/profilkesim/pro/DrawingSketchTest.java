@@ -7,6 +7,11 @@ import java.util.Collections;
 import org.junit.Test;
 
 public final class DrawingSketchTest {
+ @Test public void readsOuterDimensionsFromShortHandwrittenFrameLabel() {
+  DrawingDimensions dimensions = DrawingDimensions.read("Kasa:3000 x 1800 mm\nCam 1500 x 800");
+  assertEquals(30000, dimensions.width);
+  assertEquals(18000, dimensions.height);
+ }
  @Test public void readsBarePairAndKeepsItsSharedUnit() {
   DrawingDimensions dimensions = DrawingDimensions.readSketch("245 × 153 cm", Collections.singletonList(
    label("245 × 153 cm", 196, 72, 274, 90)), null);

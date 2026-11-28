@@ -458,6 +458,7 @@ public class MainActivity extends Activity {
  void home(){
   historyId=null;historyRestore=null;
   page(getApplicationInfo().loadLabel(getPackageManager()).toString(), true);
+  homeSearch();
   homeButton("İşlem geçmişi", android.R.drawable.ic_menu_recent_history, WorkshopActions.Tone.NAVIGATION, 0xffa9c4e1, this::history);
   temaMenu(TemaCatalog.Series.ALDOKS);
   temaMenu(TemaCatalog.Series.C60);
@@ -469,6 +470,69 @@ public class MainActivity extends Activity {
   homeButton("Cam m² hesaplama", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.EDIT, 0xffd7b7ff, this::glass);
   homeButton("Albert Genau İmalat Kesim Listesi", android.R.drawable.ic_lock_lock, WorkshopActions.Tone.DOCUMENT, 0xffffd192,
    this::openDealerGate);
+ }
+
+ private void homeSearch() {
+  EditText search = input("Ne yapmak istiyorsun?", "");
+  search.setSingleLine(true);
+  search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+  LinearLayout results = new LinearLayout(this);
+  results.setOrientation(LinearLayout.VERTICAL);
+  body.addView(results);
+  String[] labels = {"ALDOX · Kendin çiz", "C60 · Kendin çiz", "ALDOX · Çizim fotoğrafı tara",
+   "C60 · Çizim fotoğrafı tara", "Fotoğraftan kesim listesi oku", "Profil kesim optimizasyonu",
+   "Cam m² hesaplama", "İşlem geçmişi", "Motor kumanda tanıtımları", "Albert Genau imalat"};
+  String[] keywords = {"kasa kanat profil açı derece 45 90 imalat pdf çizim", "kasa kanat profil açı derece 45 90 imalat pdf çizim",
+   "fotoğrafla kağıt resim el yazısı eskiz ölçü al kamera", "fotoğrafla kağıt resim el yazısı eskiz ölçü al kamera",
+   "liste tarama kamera ocr", "fire stok testere hesap", "cam metrekare alan", "kayıt geçmiş",
+   "motor kumanda şifre", "albert bayi kesim listesi"};
+  Runnable[] routes = {() -> openSearchTema(TemaCatalog.Series.ALDOKS, false),
+   () -> openSearchTema(TemaCatalog.Series.C60, false), () -> openSearchTema(TemaCatalog.Series.ALDOKS, true),
+   () -> openSearchTema(TemaCatalog.Series.C60, true), () -> openPhotoReview(generalReview), this::opt,
+   this::glass, this::history, this::openMotorGate, this::openDealerGate};
+  List<Runnable> matches = new ArrayList<>();
+  search.addTextChangedListener(new android.text.TextWatcher() {
+   @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+   @Override public void afterTextChanged(android.text.Editable s) {}
+   @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+    results.removeAllViews();
+    matches.clear();
+    String query = searchText(s.toString()).trim();
+    if (query.isEmpty()) return;
+    String[] words = query.split("\\s+");
+    for (int i = 0; i < labels.length; i++) {
+     String terms = searchText(labels[i] + " " + keywords[i]);
+     boolean match = true;
+     for (String word : words) if (!terms.contains(word)) { match = false; break; }
+     if (!match) continue;
+     Runnable route = routes[i];
+     matches.add(route);
+     Button result = new Button(MainActivity.this);
+     result.setText(labels[i]);
+     result.setAllCaps(false);
+     WorkshopActions.style(MainActivity.this, result, WorkshopActions.Tone.NAVIGATION);
+     results.addView(result, new LinearLayout.LayoutParams(-1, dp(48)));
+     result.setOnClickListener(v -> route.run());
+    }
+    if (matches.isEmpty()) planLabel(results, "Sonuç bulunamadı", 14, 0xffd2e8f4);
+   }
+  });
+  search.setOnEditorActionListener((v, action, event) -> {
+   if (action != android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH || matches.size() != 1) return false;
+   matches.get(0).run();
+   return true;
+  });
+ }
+
+ private static String searchText(String value) {
+  return java.text.Normalizer.normalize(value.toLowerCase(Locale.ROOT).replace('ı', 'i'),
+   java.text.Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
+ }
+
+ private void openSearchTema(TemaCatalog.Series series, boolean scan) {
+  temaWorkshop = temaWorkshops.get(series);
+  if (scan) temaWorkshop.openDrawingScan();
+  else temaWorkshop.openNewDrawing();
  }
 
  private void openMotorGate() {

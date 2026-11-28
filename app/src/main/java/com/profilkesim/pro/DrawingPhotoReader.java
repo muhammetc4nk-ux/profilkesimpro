@@ -47,8 +47,22 @@ final class DrawingPhotoReader {
      if (flat != enhanced) flat.recycle();
     }
    }
-   return outline != null && result.height < 0
-    ? result.withFallback(readSideNumbers(enhanced, outline, recognizer)) : result;
+   if (outline != null && result.height < 0) {
+    result = result.withFallback(readSideNumbers(enhanced, outline, recognizer));
+    if (complete(result)) return result;
+   }
+   for (int degrees : new int[]{90, -90, 180}) {
+    Bitmap rotated = CutPhotoReader.rotate(enhanced, degrees);
+    try {
+     CutSheet.Bounds rotatedOutline = frame(rotated);
+     Scan scan = read(rotated, recognizer, 0, rotated.getWidth(), rotated.getHeight());
+     DrawingDimensions alternate = DrawingDimensions.readSketch(scan.text, scan.lines, rotatedOutline);
+     if (complete(alternate)) return result.withFallback(alternate);
+    } finally {
+     if (rotated != enhanced) rotated.recycle();
+    }
+   }
+   return result;
   } finally {
    enhanced.recycle();
   }
