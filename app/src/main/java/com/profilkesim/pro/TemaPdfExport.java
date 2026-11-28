@@ -21,7 +21,7 @@ final class TemaPdfExport {
  private static final int INK = 0xff192f3e;
  private static final int MUTED = 0xff4d6372;
  private static final int RULE = 0xffd7e4ea;
- private static final int CUT = 0xff16864d, WASTE = 0xffc53340, KERF = 0xffd48b08;
+ private static final int CUT = 0xff16864d, WASTE = 0xffc53340, KERF = 0xffffca28, KERF_INK = 0xff785000;
 
  private TemaPdfExport() {}
 
@@ -146,6 +146,7 @@ final class TemaPdfExport {
   }
   pages.line("Toplam " + result.barCount + " boy · " + result.pieceCount + " parça",
    "Stok " + metres((long) stock * result.barCount) + " · Fire " + metres(result.remaining), true);
+  pages.line("Toplam testere kaybı", mm((long) kerf * result.pieceCount) + " mm", true);
   pages.legend();
   for (TemaCutBatch.Profile profile : result.profiles.values()) {
    long net = 0, fire = 0, saw = 0;
@@ -170,6 +171,9 @@ final class TemaPdfExport {
  }
 
  private static String mm(int value) { return ShopDimensions.mm(value); }
+ private static String mm(long value) {
+  return java.math.BigDecimal.valueOf(value, 1).stripTrailingZeros().toPlainString().replace('.', ',');
+ }
  private static String size(int width, int height) { return TemaBayDimensions.size(width, height); }
 
  private static final class Pages {
@@ -322,7 +326,7 @@ final class TemaPdfExport {
   }
 
   void stockBar(String profile, Bitmap section, int number, TemaCutBatch.Bar bar, int kerf) {
-   roomForBar(profile, section, 56);
+   roomForBar(profile, section, 70);
    String label = "Boy " + number + " · " + mm(bar.layout.stock) + " mm";
    text(label, MARGIN, y, 10, INK, true, width / 2f);
    String fire = "Fire " + mm(bar.layout.remaining()) + " mm";
@@ -333,15 +337,23 @@ final class TemaPdfExport {
    float left = MARGIN, scale = (width - 2f * MARGIN) / bar.layout.stock;
    for (int i = 0; i < bar.pieces.size(); i++) {
     left = segment(left, bar.pieces.get(i).length * scale, CUT);
-    if (kerf > 0) left = segment(left, kerf * scale, KERF);
     if (i + 1 < bar.pieces.size()) {
      paint.setColor(0xffeef8f0);
      paint.setStrokeWidth(.45f);
      page.getCanvas().drawLine(left, y, left, y + 9, paint);
     }
    }
+   long saw = (long) kerf * bar.pieces.size();
+   left = segment(left, saw * scale, KERF);
    segment(left, bar.layout.remaining() * scale, WASTE);
    y += 24;
+   if (saw > 0) {
+    paint.setColor(KERF);
+    page.getCanvas().drawRect(MARGIN, y - 8, MARGIN + 8, y, paint);
+    text("Testere kaybı " + bar.pieces.size() + " × " + mm(kerf) + " = " + mm(saw) + " mm",
+     MARGIN + 13, y, 9, KERF_INK, true, width - 2 * MARGIN - 13);
+    y += 14;
+   }
    StringBuilder row = new StringBuilder();
    for (TemaCutBatch.Piece piece : bar.pieces) {
     String entry = mm(piece.length) + " mm (" + piece.ends + ")";

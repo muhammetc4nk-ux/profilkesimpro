@@ -467,7 +467,9 @@ final class TemaWorkshop {
       left + bay.right * sx, top + bay.bottom * sy);
      String glass = measured && !empty ? glassSize(bay, sash, skirt) : null;
      bayDimensions.draw(c, bounds, bay, number, TemaBayDimensions.kind(bay, opening, empty), measured, annotation, glass);
+     if (!empty) elevation.openingAngles(c, bay, sash, skirt, TemaJoinery.Corner.values()[sashCorner], left, top, sx, sy);
     }
+    elevation.structureAngles(c, layout, members, TemaJoinery.Corner.values()[corner], left, top, sx, sy);
     labelStructure(c, layout, members, sx, sy);
     drawRecordGuide(c);
    }
@@ -1021,17 +1023,6 @@ final class TemaWorkshop {
   settings.setTextSize(12);
   positionsButton.setTextSize(12);
 
-  for (int start = 0; start < 6; start += 3) {
-   LinearLayout toolsRow = horizontal(workspace);
-   int[] order = {0, 1, 8, 2, 6, 7};
-   for (int i = start; i < start + 3; i++) {
-    Button button = toolButtons[order[i]];
-    styleTool(button, mode[0] == order[i]);
-    LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, app.dp(44), 1);
-    size.setMargins(app.dp(2), app.dp(2), app.dp(2), app.dp(2));
-    toolsRow.addView(button, size);
-   }
-  }
   LinearLayout dimensionTools = horizontal(workspace);
   Runnable alignDoor = () -> {
    try {
@@ -1140,12 +1131,14 @@ final class TemaWorkshop {
     + " mm · Alt profili değiştirmek için kanada dokunun.");
    board.invalidate();
   });
-  for (Button button : new Button[]{skirtButton, undoButton, redoButton, toolButtons[3], toolButtons[4], toolButtons[5],
+  for (Button button : new Button[]{toolButtons[0], toolButtons[1], toolButtons[8], cornerButton,
+   toolButtons[2], toolButtons[6], toolButtons[7], skirtButton, undoButton, redoButton, toolButtons[3], toolButtons[4], toolButtons[5],
    frameButton, sashButton, clear}) {
    if (button.getParent() instanceof android.view.ViewGroup) {
     ((android.view.ViewGroup) button.getParent()).removeView(button);
    }
    styleTool(button, false);
+   if (button == cornerButton) button.setTextColor(0xffff696f);
    LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-2, app.dp(42));
    size.setMargins(app.dp(2), app.dp(2), app.dp(2), app.dp(2));
    ribbon.addView(button, size);
@@ -1159,7 +1152,6 @@ final class TemaWorkshop {
    else if (child instanceof TextView) ((TextView) child).setTextColor(0xffe2f6ff);
   }
   scroll.setFillViewport(true);
-  workspace.addView(cornerButton, new LinearLayout.LayoutParams(-1, app.dp(46)));
   String importedText = value("drawingScanText");
   if (!importedText.isEmpty()) {
    Button notes = new Button(app);
@@ -1235,16 +1227,6 @@ final class TemaWorkshop {
   AlertDialog dialog = new AlertDialog.Builder(app).setTitle(editingPosition.name + " · " + series.label)
    .setView(workspace).setNegativeButton("Taslağı kaydet", null)
    .setPositiveButton("Kesim listesi oluştur", null).create();
-  LinearLayout confirmation = horizontal(workspace);
-  chooseButton(column(confirmation), "Tamam · Kaydet", () -> {
-   saveDraft.run();
-   handled[0] = true;
-   saveOpenEditor = null;
-   dialog.dismiss();
-   open();
-  });
-  chooseButton(column(confirmation), "Kesim listesi", () ->
-   dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick());
   positionsButton.setOnClickListener(v -> {
    saveDraft.run();
    handled[0] = true;

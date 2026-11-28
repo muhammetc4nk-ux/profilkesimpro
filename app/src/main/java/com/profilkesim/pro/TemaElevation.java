@@ -95,6 +95,76 @@ final class TemaElevation {
   hardware(canvas, bay.door, leftHinge, lx, ty, rx, by, fx);
  }
 
+ void structureAngles(Canvas canvas, TemaLayout layout, List<TemaLayout.Member> members,
+                      TemaJoinery.Corner setting, float x, float y, float sx, float sy) {
+  float right = x + layout.width * sx, bottom = y + layout.height * sy;
+  int tl = cutAngle(TemaJoinery.frameCorner(layout.frame, setting, true, true));
+  int tr = cutAngle(TemaJoinery.frameCorner(layout.frame, setting, true, false));
+  int bl = cutAngle(TemaJoinery.frameCorner(layout.frame, setting, false, true));
+  int br = cutAngle(TemaJoinery.frameCorner(layout.frame, setting, false, false));
+  boolean leftSill = false, rightSill = false;
+  ends(canvas, false, x, right, y + layout.frame.top.face * sy / 2, tl, tr);
+  for (TemaLayout.Span span : layout.rails) {
+   boolean left = span.start == 0, rightEdge = span.end == layout.width;
+   leftSill |= left;
+   rightSill |= rightEdge;
+   ends(canvas, false, x + span.start * sx, x + span.end * sx, bottom - layout.bottomFace * sy / 2,
+    left ? bl : 90, rightEdge ? br : 90);
+  }
+  ends(canvas, true, y, bottom, x + layout.frame.left.face * sx / 2, tl, leftSill ? bl : 90);
+  ends(canvas, true, y, bottom, right - layout.frame.right.face * sx / 2, tr, rightSill ? br : 90);
+  for (TemaLayout.Member member : members) {
+   ends(canvas, member.vertical,
+    member.vertical ? y + member.start * sy : x + member.start * sx,
+    member.vertical ? y + member.end * sy : x + member.end * sx,
+    member.vertical ? x + member.axis * sx : y + member.axis * sy, 90, 90);
+  }
+ }
+
+ void openingAngles(Canvas canvas, TemaLayout.Opening bay, TemaLayout.Section sash, TemaLayout.Section skirt,
+                    TemaJoinery.Corner setting, float x, float y, float sx, float sy) {
+  if (sash == null) return;
+  float left = x + (bay.left + TemaJoinery.SASH_GAP) * sx, right = x + (bay.right - TemaJoinery.SASH_GAP) * sx;
+  float top = y + (bay.top + TemaJoinery.SASH_GAP) * sy, bottom = y + (bay.bottom - TemaJoinery.SASH_GAP) * sy;
+  float fx = sash.face * sx, fy = sash.face * sy, foot = skirt == null ? fy : skirt.face * sy;
+  if (right - left <= 2 * fx || bottom - top <= fy + foot) return;
+  int upper = skirt == null ? cutAngle(setting) : 45;
+  int lower = skirt == null ? upper : 90;
+  ends(canvas, false, left, right, top + fy / 2, upper, upper);
+  ends(canvas, false, left, right, bottom - foot / 2, lower, lower);
+  ends(canvas, true, top, bottom, left + fx / 2, upper, lower);
+  ends(canvas, true, top, bottom, right - fx / 2, upper, lower);
+ }
+
+ private static int cutAngle(TemaJoinery.Corner setting) {
+  return setting == TemaJoinery.Corner.MITER ? 45 : 90;
+ }
+
+ private void ends(Canvas canvas, boolean vertical, float start, float end, float axis, int first, int last) {
+  float inset = Math.min((end - start) / 4, 25 * annotationDensity);
+  if (end <= start) return;
+  if (end - start < 36 * annotationDensity) {
+   angleBadge(canvas, vertical, (start + end) / 2, axis, first + "°/" + last + "°");
+  } else {
+   angleBadge(canvas, vertical, start + inset, axis, first + "°");
+   angleBadge(canvas, vertical, end - inset, axis, last + "°");
+  }
+ }
+
+ private void angleBadge(Canvas canvas, boolean vertical, float along, float axis, String label) {
+  canvas.save();
+  canvas.translate(vertical ? axis : along, vertical ? along : axis);
+  if (vertical) canvas.rotate(-90);
+  float size = 7.5f * annotationDensity;
+  paint.setTextSize(size);
+  float half = paint.measureText(label) / 2 + 2 * annotationDensity;
+  paint.setColor(0xff162e41);
+  canvas.drawRoundRect(-half, -size * .72f, half, size * .72f, 2, 2, paint);
+  paint.setColor(0xffffe39b);
+  canvas.drawText(label, -paint.measureText(label) / 2, size * .34f, paint);
+  canvas.restore();
+ }
+
  private void rail(Canvas c, float left, float right, float y, float face, float leftFace, float rightFace,
                    boolean bottom, TemaJoinery.Corner corner, boolean leaf) {
   rail(c, left, right, y, face, leftFace, rightFace, bottom, corner, corner, leaf);

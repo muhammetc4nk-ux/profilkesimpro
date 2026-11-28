@@ -68,6 +68,13 @@ final class TemaDiagramRenderer {
   for (TemaJoinery.ProfileMark mark : plan.profileMarks) {
    if (mark.role != TemaJoinery.ProfileRole.SASH) drawProfileMark(canvas, mark, left, top, scale);
   }
+  for (int i = 0; i < panes.length; i++) {
+   TemaJoinery.Pane pane = panes[i];
+   if (pane != null) elevation.openingAngles(canvas, plan.layout.bays.get(i), pane.sash, pane.skirt,
+    order.sashCorner, left, top, scale, scale);
+  }
+  elevation.structureAngles(canvas, plan.layout, plan.layout.members(order.continuous), order.corner,
+   left, top, scale, scale);
   if (print) {
    int lane = 0;
    for (List<TemaLayout.Opening> chain : horizontal) {
