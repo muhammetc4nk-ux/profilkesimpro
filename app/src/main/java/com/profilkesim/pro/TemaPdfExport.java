@@ -54,21 +54,15 @@ final class TemaPdfExport {
 
    writeOptimization(pages, resources, sections, name, series, plan, stock, kerf);
    pages.next("Profil kesim listesi");
-   String[] titles = {"Kasa kesim ölçüleri", "Kanat kesim ölçüleri", "Çıta kesim ölçüleri", "Orta kayıt ve diğer kesimler"};
-   List<List<TemaJoinery.Cut>> groups = new ArrayList<>();
-   for (String ignored : titles) groups.add(new ArrayList<>());
-   for (TemaJoinery.Cut cut : plan.cuts) groups.get(cutSection(series, cut)).add(cut);
-   for (int group = 0; group < titles.length; group++) {
-    if (groups.get(group).isEmpty()) continue;
-    if (pages.y + 104 > pages.height - MARGIN) pages.next("Profil kesim listesi · Devam");
-    pages.heading(titles[group]);
+   for (Map.Entry<String, List<TemaJoinery.Cut>> group : plan.cutsByProfile().entrySet()) {
+    TemaCatalog.Profile profile = series.find(group.getKey());
+    Bitmap symbol = profileImage(resources, sections, profile);
+    String label = series.displayOf(group.getKey());
+    if (pages.y + 110 > pages.height - MARGIN) pages.next("Profil kesim listesi · Devam");
+    pages.profileBox(label);
     pages.cutHeader();
-    for (TemaJoinery.Cut cut : groups.get(group)) {
-     TemaCatalog.Profile profile = series.find(cut.code);
-     Bitmap symbol = profileImage(resources, sections, profile);
-     String label = profile == null ? cut.code : cut.code + " · " + profile.label();
-     pages.cutRow(label, cut, symbol, titles[group]);
-    }
+    for (TemaJoinery.Cut cut : group.getValue()) pages.cutRow(label, cut, symbol, label);
+    pages.y += 12;
    }
 
    pages.next("Bölme ölçüleri ve profil payları");
@@ -118,13 +112,6 @@ final class TemaPdfExport {
   }
  }
 
- private static int cutSection(TemaCatalog.Series series, TemaJoinery.Cut cut) {
-  if (series.isBead(cut.code, cut.role)) return 2;
-  if (cut.role.startsWith("Kasa")) return 0;
-  if (cut.role.startsWith("Kanat")) return 1;
-  return 3;
- }
-
  private static Bitmap profileImage(Resources resources, Map<Integer, Bitmap> sections, TemaCatalog.Profile profile) {
   if (profile == null || profile.image == 0) return null;
   if (!sections.containsKey(profile.image)) sections.put(profile.image, BitmapFactory.decodeResource(resources, profile.image));
@@ -147,6 +134,19 @@ final class TemaPdfExport {
   pages.line("Toplam " + result.barCount + " boy · " + result.pieceCount + " parça",
    "Stok " + metres((long) stock * result.barCount) + " · Fire " + metres(result.remaining), true);
   pages.line("Toplam testere kaybı", mm((long) kerf * result.pieceCount) + " mm", true);
+  pages.profileBox("Gerekli malzeme · Stok boyu adedi");
+  for (TemaCutBatch.Profile profile : result.profiles.values()) {
+   if (pages.y + 24 > pages.height - MARGIN) {
+    pages.next("Gerekli malzeme · Devam");
+    pages.profileBox("Gerekli malzeme · Stok boyu adedi");
+   }
+   long length = 0;
+   for (TemaCutBatch.Bar bar : profile.bars) length += bar.layout.stock;
+   pages.line(series.displayOf(profile.key), profile.bars.size() + " boy × " + metres(stock)
+    + " = " + metres(length), true);
+  }
+  pages.y += 12;
+  if (pages.y + 24 > pages.height - MARGIN) pages.next("Kesim optimizasyonu · Devam");
   pages.legend();
   for (TemaCutBatch.Profile profile : result.profiles.values()) {
    long net = 0, fire = 0, saw = 0;
@@ -157,6 +157,7 @@ final class TemaPdfExport {
    }
    String title = profile.key + " · " + series.nameOf(profile.key);
    Bitmap section = profileImage(resources, sections, series.find(profile.key));
+   if (pages.y + 190 > pages.height - MARGIN) pages.next("Kesim optimizasyonu · Devam");
    pages.optimizationProfile(title, section);
    pages.line(profile.bars.size() + " boy × " + metres(stock) + " = " + metres((long) stock * profile.bars.size()), "", false);
    pages.line("Net kesim " + metres(net) + " · Testere " + metres(saw) + " · Fire " + metres(fire), "", true);
@@ -252,6 +253,13 @@ final class TemaPdfExport {
 
   private float quantityColumn() { return width - MARGIN - 226; }
 
+  void profileBox(String title) {
+   paint.setColor(0xff25485d);
+   page.getCanvas().drawRoundRect(MARGIN, y, width - MARGIN, y + 27, 5, 5, paint);
+   text(title, MARGIN + 9, y + 17, 11, 0xfff4fbff, true, width - 2 * MARGIN - 18);
+   y += 27;
+  }
+
   void cutHeader() {
    Canvas canvas = page.getCanvas();
    paint.setColor(0xffdcecf4);
@@ -272,7 +280,7 @@ final class TemaPdfExport {
    float rowHeight = 49;
    if (y + rowHeight > height - MARGIN) {
     next("Profil kesim listesi · Devam");
-    heading(heading);
+    profileBox(heading);
     cutHeader();
    }
    Canvas canvas = page.getCanvas();
@@ -310,13 +318,12 @@ final class TemaPdfExport {
 
   void optimizationProfile(String title, Bitmap section) {
    if (y + 132 > height - MARGIN) next("Kesim optimizasyonu · Devam");
+   profileBox(title);
    if (section == null) {
-    heading(title);
     return;
    }
-   drawPicture(section, MARGIN + 36, y + 10, 68, 44);
-   text(title, MARGIN + 82, y + 13, 13, INK, true, width - 2 * MARGIN - 82);
-   y += 38;
+   drawPicture(section, MARGIN + 36, y + 24, 68, 40);
+   y += 49;
   }
 
   void roomForBar(String profile, Bitmap section, float space) {
@@ -355,8 +362,13 @@ final class TemaPdfExport {
     y += 14;
    }
    StringBuilder row = new StringBuilder();
+   Map<String, Integer> counts = new LinkedHashMap<>();
    for (TemaCutBatch.Piece piece : bar.pieces) {
-    String entry = mm(piece.length) + " mm (" + piece.ends + ")";
+    String spec = mm(piece.length) + " mm (" + piece.ends + ")";
+    counts.put(spec, counts.getOrDefault(spec, 0) + 1);
+   }
+   for (Map.Entry<String, Integer> group : counts.entrySet()) {
+    String entry = group.getValue() + " × " + group.getKey();
     paint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
     paint.setTextSize(9);
     if (row.length() > 0 && paint.measureText(row + "  ·  " + entry) > width - 2 * MARGIN) {

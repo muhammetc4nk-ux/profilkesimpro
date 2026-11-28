@@ -2080,7 +2080,6 @@ final class TemaWorkshop {
  private void showCuts(LinearLayout parent, TemaJoinery.Plan plan) {
   int index = 0;
   for (Map.Entry<String, List<TemaJoinery.Cut>> group : plan.cutsByProfile().entrySet()) {
-   if (series == TemaCatalog.Series.ALDOKS && series.isBead(group.getKey())) continue;
    LinearLayout card = app.planCard(parent, 0xff172b3c, 0xff224655, series.accent);
    TemaCatalog.Profile item = series.find(group.getKey());
    android.graphics.Bitmap bitmap = item == null || item.image == 0 ? null : BitmapFactory.decodeResource(app.getResources(), item.image);
@@ -2091,13 +2090,6 @@ final class TemaWorkshop {
     app.planLabel(card, cut.role + "\n" + mm(cut.length) + " mm × " + cut.quantity + " adet  ·  " + angle, 15, Color.WHITE);
    }
    app.reveal(card, Math.min(160, index++ * 35));
-  }
-  LinearLayout beads = null;
-  if (series == TemaCatalog.Series.ALDOKS) for (TemaJoinery.Cut cut : plan.cuts) {
-   if (!series.isBead(cut.code)) continue;
-   if (beads == null) beads = section("Cam çıtası kesimleri · Önce yataylar");
-   app.planLabel(beads, series.displayOf(cut.code) + " · " + cut.role + "\n"
-    + mm(cut.length) + " mm × " + cut.quantity + " adet · " + cut.angle + "°", 15, Color.WHITE);
   }
  }
 
@@ -2121,6 +2113,7 @@ final class TemaWorkshop {
   int animated = 0;
   for (TemaCutBatch.Profile profile : result.profiles.values()) {
    LinearLayout group = section(cutTitle(profile.key, profile.label));
+   app.planLabel(group, profile.bars.size() + " boy × " + mm(stock) + " mm", 15, Color.WHITE);
    TemaCatalog.Profile item = series.find(profile.key);
    if (item != null) app.profileHeading(group, item.dimensions(),
     item.image == 0 ? null : BitmapFactory.decodeResource(app.getResources(), item.image));
