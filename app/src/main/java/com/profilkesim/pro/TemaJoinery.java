@@ -21,6 +21,7 @@ final class TemaJoinery {
 
  static final class Order {
   TemaLayout layout;
+  Map<String,Integer> recordAngles = Collections.emptyMap();
   Map<Integer,TemaLayout.Section> sashProfiles = Collections.emptyMap();
   Map<Integer,TemaLayout.Section> skirtProfiles = Collections.emptyMap();
   boolean removeDoorSills;
@@ -200,10 +201,10 @@ final class TemaJoinery {
   addFrame(o, plan);
   int frameJoint = o.frameJoint == null ? o.joint : o.frameJoint;
   int mullionJoint = o.mullionJoint == null ? o.joint : o.mullionJoint;
-  for (TemaLayout.Member member : plan.layout.members(o.continuous)) {
+  for (TemaLayout.Member member : plan.layout.members(o.continuous, o.recordAngles)) {
    int length = member.cutLength(frameJoint, mullionJoint);
    plan.addCut(member.section.code, member.vertical ? "Dikey orta kayıt" : "Yatay orta kayıt",
-    length, 90, o.quantity);
+    length, member.startAngle, member.endAngle, o.quantity);
    plan.profileMarks.add(new ProfileMark(member.section, length, member.axis, member.start,
     member.end, member.vertical, ProfileRole.MULLION));
    plan.mullionEnds += (member.floorEnd ? 1 : 2) * o.quantity;

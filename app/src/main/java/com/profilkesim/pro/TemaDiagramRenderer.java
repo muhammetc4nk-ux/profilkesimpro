@@ -61,7 +61,8 @@ final class TemaDiagramRenderer {
        y < Math.min(visible.bottom, viewHeight - margin); y += gridStep) {
    canvas.drawLine(margin, y, viewWidth - margin, y, paint);
   }
-  elevation.structure(canvas, plan.layout, plan.layout.members(order.continuous), order.corner, left, top, scale, scale);
+  java.util.List<TemaLayout.Member> members = plan.layout.members(order.continuous, order.recordAngles);
+  elevation.structure(canvas, plan.layout, members, order.corner, left, top, scale, scale);
   for (int i = 0; i < panes.length; i++) {
    drawBay(canvas, i + 1, plan.layout.bays.get(i), panes[i], left, top, scale);
   }
@@ -73,7 +74,7 @@ final class TemaDiagramRenderer {
    if (pane != null) elevation.openingAngles(canvas, plan.layout.bays.get(i), pane.sash, pane.skirt,
     order.sashCorner, left, top, scale, scale);
   }
-  elevation.structureAngles(canvas, plan.layout, plan.layout.members(order.continuous), order.corner,
+  elevation.structureAngles(canvas, plan.layout, members, order.corner,
    left, top, scale, scale);
   if (print) {
    int lane = 0;

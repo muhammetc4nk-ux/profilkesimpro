@@ -9,6 +9,20 @@ import java.util.List;
 import org.junit.Test;
 
 public final class TemaJoineryTest {
+ @Test public void bottomMiterReplacesOnlyItsOwnStraightConnectionAllowance() {
+  TemaJoinery.Order order = order(18000, 20000, 400);
+  order.vertical = 1;
+  order.mullionFace = 590;
+  order.frameJoint = -20;
+  TemaJoinery.Plan straight = TemaJoinery.calculate(order);
+  TemaLayout.Member record = straight.layout.members(order.continuous).get(0);
+  assertCut(straight, "KAYIT", "Dikey orta kayıt", 19160, 90, 90, 1);
+
+  order.recordAngles = Collections.singletonMap(record.angleKey + ":1", 45);
+  TemaJoinery.Plan mitered = TemaJoinery.calculate(order);
+  assertCut(mitered, "KAYIT", "Dikey orta kayıt", 19770, 90, 45, 1);
+  assertEquals(straight.layout.bays.get(0).height(), mitered.layout.bays.get(0).height());
+ }
  @Test public void regionalWidthIncludesEachProfileFaceOnce() {
   TemaLayout.Section left = new TemaLayout.Section("left", 402);
   TemaLayout.Section right = new TemaLayout.Section("right", 598);

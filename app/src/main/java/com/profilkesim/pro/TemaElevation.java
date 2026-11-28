@@ -47,11 +47,15 @@ final class TemaElevation {
    int low = member.axis - member.section.face / 2;
    if (member.vertical) {
     float edge = x + low * sx;
-    band(canvas, true, y + member.start * sy, y + member.end * sy, y + member.end * sy, y + member.start * sy,
+    band(canvas, true, y + member.start * sy, y + member.end * sy,
+     y + (member.end + (member.endAngle == 45 ? member.section.face : 0)) * sy,
+     y + (member.start - (member.startAngle == 45 ? member.section.face : 0)) * sy,
      edge, edge + member.section.face * sx, false);
    } else {
     float edge = y + low * sy;
-    band(canvas, false, x + member.start * sx, x + member.end * sx, x + member.end * sx, x + member.start * sx,
+    band(canvas, false, x + member.start * sx, x + member.end * sx,
+     x + (member.end + (member.endAngle == 45 ? member.section.face : 0)) * sx,
+     x + (member.start - (member.startAngle == 45 ? member.section.face : 0)) * sx,
      edge, edge + member.section.face * sy, false);
    }
   }
@@ -117,7 +121,7 @@ final class TemaElevation {
    ends(canvas, member.vertical,
     member.vertical ? y + member.start * sy : x + member.start * sx,
     member.vertical ? y + member.end * sy : x + member.end * sx,
-    member.vertical ? x + member.axis * sx : y + member.axis * sy, 90, 90);
+    member.vertical ? x + member.axis * sx : y + member.axis * sy, member.startAngle, member.endAngle);
   }
  }
 

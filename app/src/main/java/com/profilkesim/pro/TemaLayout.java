@@ -79,8 +79,10 @@ final class TemaLayout {
   final Section section;
   final boolean vertical, frameStart, frameEnd, floorEnd;
   final int axis, start, end;
+  final String angleKey;
+  final int startAngle, endAngle;
   Member(Section section, boolean vertical, int axis, int start, int end,
-         boolean frameStart, boolean frameEnd, boolean floorEnd) {
+         boolean frameStart, boolean frameEnd, boolean floorEnd, String angleKey, int startAngle, int endAngle) {
    this.section = section;
    this.vertical = vertical;
    this.axis = axis;
@@ -89,11 +91,14 @@ final class TemaLayout {
    this.frameStart = frameStart;
    this.frameEnd = frameEnd;
    this.floorEnd = floorEnd;
+   this.angleKey = angleKey;
+   this.startAngle = startAngle;
+   this.endAngle = floorEnd ? 90 : endAngle;
   }
   int cutLength(int frameJoint, int mullionJoint) {
-   if (floorEnd && frameStart) return end - start;
-   return end - start + (frameStart ? frameJoint : mullionJoint)
-    + (floorEnd ? 0 : frameEnd ? frameJoint : mullionJoint);
+   int startPay = startAngle == 45 ? section.face : floorEnd && frameStart ? 0 : frameStart ? frameJoint : mullionJoint;
+   int endPay = floorEnd ? 0 : endAngle == 45 ? section.face : frameEnd ? frameJoint : mullionJoint;
+   return end - start + startPay + endPay;
   }
  }
 
@@ -203,6 +208,10 @@ final class TemaLayout {
  int y(int at) { return frame.top.face + (int) Math.round((double) innerHeight * at / scale); }
 
  List<Member> members(TemaJoinery.Continuous continuous) {
+  return members(continuous, Collections.emptyMap());
+ }
+
+ List<Member> members(TemaJoinery.Continuous continuous, java.util.Map<String,Integer> angles) {
   List<Member> members = new ArrayList<>();
   for (Record record : records) {
    TreeSet<Integer> ends = new TreeSet<>();
@@ -220,7 +229,9 @@ final class TemaLayout {
     boolean floor = record.vertical && end == scale && !hasSillAt(fixed, record.section.face);
     int first = coordinate(record, start) + afterCentre(contactFace(record, start));
     int last = floor ? height : coordinate(record, end) - contactFace(record, end) / 2;
-    members.add(new Member(record.section, record.vertical, fixed, first, last, start == 0, end == scale, floor));
+    String key = "a:" + (record.vertical ? "v:" : "h:") + record.axis + ":" + start + ":" + end;
+    members.add(new Member(record.section, record.vertical, fixed, first, last, start == 0, end == scale, floor, key,
+     angles.getOrDefault(key + ":0", 90), angles.getOrDefault(key + ":1", 90)));
     start = end;
    }
   }
