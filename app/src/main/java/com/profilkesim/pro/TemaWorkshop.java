@@ -302,6 +302,7 @@ final class TemaWorkshop {
   lineProfiles.entrySet().removeIf(e->{int role=e.getKey().startsWith("frame")?0:e.getKey().startsWith("s")?2:1;return e.getValue()<0||e.getValue()>=(e.getKey().startsWith("corner")?TemaJoinery.Corner.values().length:groups[role].length);});
   localLines.removeIf(q->q[4]<0||q[4]>=groups[1].length);
   if(imported!=null){
+   draft.put("drawingScanText", imported.sourceText);
    frameAdded[0]=true;xs.clear();ys.clear();localLines.clear();openings.clear();leftCells.clear();emptyCells.clear();lineProfiles.clear();
    if(imported.width>0)sizes[0].setText(mm(imported.width));
    if(imported.height>0)sizes[1].setText(mm(imported.height));
@@ -841,7 +842,6 @@ final class TemaWorkshop {
   cornerButton.setAllCaps(false);
   cornerButton.setTextColor(0xffff696f);
   cornerButton.setTypeface(null, android.graphics.Typeface.BOLD);
-  panel.addView(cornerButton);
   cornerButton.setOnClickListener(v -> {
    if (!frameAdded[0]) { toast("Önce kasa ekleyin."); return; }
    mode[0] = 10;
@@ -1159,6 +1159,15 @@ final class TemaWorkshop {
    else if (child instanceof TextView) ((TextView) child).setTextColor(0xffe2f6ff);
   }
   scroll.setFillViewport(true);
+  workspace.addView(cornerButton, new LinearLayout.LayoutParams(-1, app.dp(46)));
+  String importedText = value("drawingScanText");
+  if (!importedText.isEmpty()) {
+   Button notes = new Button(app);
+   notes.setText("Taramadan aktarılan ölçüler ve notlar");
+   styleTool(notes, false);
+   notes.setOnClickListener(v -> showDrawingTranscript(importedText));
+   workspace.addView(notes, new LinearLayout.LayoutParams(-1, app.dp(42)));
+  }
   workspace.addView(board, new LinearLayout.LayoutParams(-1, 0, 1));
   drawingStatus.setTextColor(0xff70f5be);
   drawingStatus.setPadding(app.dp(8), app.dp(3), app.dp(8), app.dp(3));
@@ -2177,15 +2186,7 @@ final class TemaWorkshop {
   photoCard.addView(new PhotoScanView(app, CutPhotoReader.thumbnail(drawing, 840), null, false),
    new LinearLayout.LayoutParams(-1, app.dp(168)));
   if (!recognized.sourceText.isEmpty()) {
-   chooseButton(photoCard, "Okunan ölçüleri ve notları göster", () -> {
-    TextView transcript = new TextView(app);
-    transcript.setTextIsSelectable(true);
-    transcript.setText(recognized.sourceText);
-    transcript.setPadding(app.dp(18), app.dp(12), app.dp(18), app.dp(12));
-    ScrollView scroll = new ScrollView(app);
-    scroll.addView(transcript);
-    new AlertDialog.Builder(app).setTitle("Taranan metin").setView(scroll).setPositiveButton("Kapat", null).show();
-   });
+   chooseButton(photoCard, "Okunan ölçüleri ve notları göster", () -> showDrawingTranscript(recognized.sourceText));
   }
   if (recognized.hasValues() || !recognized.xRecords.isEmpty() || !recognized.yRecords.isEmpty()) {
    List<String> details = new ArrayList<>();
@@ -2200,6 +2201,16 @@ final class TemaWorkshop {
   }
   chooseButton(photoCard, "Ölçüleri kontrol et ve çizime aktar", this::reviewDrawingImport);
   chooseButton(photoCard, "Referansla çizim üzerinde ölç", this::measurePhoto);
+ }
+
+ private void showDrawingTranscript(String text) {
+  TextView transcript = new TextView(app);
+  transcript.setTextIsSelectable(true);
+  transcript.setText(text);
+  transcript.setPadding(app.dp(18), app.dp(12), app.dp(18), app.dp(12));
+  ScrollView scroll = new ScrollView(app);
+  scroll.addView(transcript);
+  new AlertDialog.Builder(app).setTitle("Taranan metin").setView(scroll).setPositiveButton("Kapat", null).show();
  }
 
  private void reviewDrawingImport() {
