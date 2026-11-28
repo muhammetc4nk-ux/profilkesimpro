@@ -466,8 +466,8 @@ final class TemaWorkshop {
     elevation.structure(c, layout, members, TemaJoinery.Corner.values()[corner], left, top, sx, sy);
     if (measured) {
      float off = app.dp(22);
-     measure(c, left, top - off, right, top - off, sizes[0].getText() + " mm");
-     measure(c, left - off, top, left - off, bottom, sizes[1].getText() + " mm");
+     measure(c, left, top - off, right, top - off, ShopDimensions.roundedMm(layout.width) + " mm");
+     measure(c, left - off, top, left - off, bottom, ShopDimensions.roundedMm(layout.height) + " mm");
     }
     float annotation = drawingPixels(app.getResources().getDisplayMetrics().density);
     for (int i = 0; i < layout.bays.size(); i++) {
@@ -668,7 +668,7 @@ final class TemaWorkshop {
       TemaOpeningResize.Drawing changed = TemaOpeningResize.resize(current, index, insideWidth,
        insideHeight, deductions, resizeLayout);
       applyDrawing.accept(changed);
-      drawingStatus.setText("Ölçüler güncellendi · Dış kasa " + mm(changed.width) + " × " + mm(changed.height) + " mm");
+      drawingStatus.setText("Ölçüler güncellendi · Dış kasa " + ShopDimensions.roundedMm(changed.width) + " × " + ShopDimensions.roundedMm(changed.height) + " mm");
       dialog.dismiss();
       invalidate();
      } catch (IllegalArgumentException error) {
@@ -1089,7 +1089,7 @@ final class TemaWorkshop {
      String[] options = new String[references.size()];
      for (int i = 0; i < references.size(); i++) {
       int index = references.get(i);
-      options[i] = "Kapı " + (index + 1) + " · Üst nokta " + mm(layout.bays.get(index).top) + " mm (üstten)";
+      options[i] = "Kapı " + (index + 1) + " · Üst nokta " + ShopDimensions.roundedMm(layout.bays.get(index).top) + " mm (üstten)";
      }
      new AlertDialog.Builder(app).setTitle("Referans kapıyı seç")
       .setItems(options, (dialog, index) -> apply.accept(references.get(index)))
@@ -1167,7 +1167,7 @@ final class TemaWorkshop {
   skirtButton.setOnClickListener(view -> {
    mode[0] = 9;
    pendingRecord[0] = null;
-   drawingStatus.setText(skirtProfile.code + " · " + mm(skirtProfile.face)
+   drawingStatus.setText(skirtProfile.code + " · " + ShopDimensions.roundedMm(skirtProfile.face)
     + " mm · Alt profili değiştirmek için kanada dokunun.");
    board.invalidate();
   });
@@ -1862,7 +1862,7 @@ final class TemaWorkshop {
   for (TemaCutBatch.Line line : position.cuts) {
    if (series != TemaCatalog.Series.ALDOKS && series.isBead(line.key, line.label)) continue;
    LinearLayout row = section(cutTitle(line.key, line.label));
-   app.planLabel(row, mm(line.length) + " mm × " + line.quantity + " adet", 15, Color.WHITE);
+   app.planLabel(row, ShopDimensions.roundedMm(line.length) + " mm × " + line.quantity + " adet", 15, Color.WHITE);
   }
   app.button("Pozlara dön", this::open);
  }
@@ -2028,7 +2028,7 @@ final class TemaWorkshop {
   drawingCard.addView(expand, new LinearLayout.LayoutParams(-1, app.dp(48)));
   expand.setOnClickListener(view -> showDetailedDrawing(order, plan, leftHinges));
   chooseButton(drawingCard, "Çizimi PDF al", () -> exportDrawing(position, order, plan));
-  app.planLabel(drawingCard, mm(order.width) + " × " + mm(order.height) + " mm  ·  " + order.quantity + " doğrama", 15, 0xffecf5f7);
+  app.planLabel(drawingCard, ShopDimensions.roundedMm(order.width) + " × " + ShopDimensions.roundedMm(order.height) + " mm  ·  " + order.quantity + " doğrama", 15, 0xffecf5f7);
   int open = order.openingSashes.size();
   int verticalRecords = 0;
   for (TemaLayout.Record record : plan.layout.records) if (record.vertical) verticalRecords++;
@@ -2045,7 +2045,7 @@ final class TemaWorkshop {
 
   for (TemaJoinery.Pane pane : plan.panes) {
    app.planLabel(panes, "Bölme " + pane.number + (pane.sash != null ? " · Kanat" : " · Sabit") + "  ·  "
-    + mm(pane.width) + " × " + mm(pane.height) + " mm  ·  " + order.quantity + " adet", 15, Color.WHITE);
+    + ShopDimensions.roundedMm(pane.width) + " × " + ShopDimensions.roundedMm(pane.height) + " mm  ·  " + order.quantity + " adet", 15, Color.WHITE);
   }
   app.planLabel(panes, "Toplam " + ShopDimensions.squareMeters(plan.glassArea)
    + " m² · " + plan.panes.size() * order.quantity + " cam", 17, 0xffa7ffdd);
@@ -2087,7 +2087,7 @@ final class TemaWorkshop {
    for (TemaJoinery.Cut cut : group.getValue()) {
     String angle = cut.angle == cut.endAngle ? (cut.angle == 45 ? "45° gönye · uzun uç" : "90° düz")
      : cut.angle + "° / " + cut.endAngle + "° · uzun uç";
-    app.planLabel(card, cut.role + "\n" + mm(cut.length) + " mm × " + cut.quantity + " adet  ·  " + angle, 15, Color.WHITE);
+    app.planLabel(card, cut.role + "\n" + ShopDimensions.roundedMm(cut.length) + " mm × " + cut.quantity + " adet  ·  " + angle, 15, Color.WHITE);
    }
    app.reveal(card, Math.min(160, index++ * 35));
   }
@@ -2113,7 +2113,7 @@ final class TemaWorkshop {
   int animated = 0;
   for (TemaCutBatch.Profile profile : result.profiles.values()) {
    LinearLayout group = section(cutTitle(profile.key, profile.label));
-   app.planLabel(group, profile.bars.size() + " boy × " + mm(stock) + " mm", 15, Color.WHITE);
+   app.planLabel(group, profile.bars.size() + " boy × " + ShopDimensions.roundedMm(stock) + " mm", 15, Color.WHITE);
    TemaCatalog.Profile item = series.find(profile.key);
    if (item != null) app.profileHeading(group, item.dimensions(),
     item.image == 0 ? null : BitmapFactory.decodeResource(app.getResources(), item.image));

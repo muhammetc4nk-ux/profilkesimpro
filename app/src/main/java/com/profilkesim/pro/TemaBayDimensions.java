@@ -18,7 +18,7 @@ final class TemaBayDimensions {
  }
 
  static String size(int width, int height) {
-  return ShopDimensions.mm(width) + " × " + ShopDimensions.mm(height) + " mm";
+  return ShopDimensions.roundedMm(width) + " × " + ShopDimensions.roundedMm(height) + " mm";
  }
 
  static String caption(int number, String kind) { return "Bölme " + number + " · " + kind; }
@@ -36,14 +36,14 @@ final class TemaBayDimensions {
    return;
   }
   if (width >= 70 * unit && height >= 55 * unit) guidelines(canvas, bounds, unit);
-  String en = "En " + ShopDimensions.mm(bay.width()) + " mm";
-  String boy = "Boy " + ShopDimensions.mm(bay.height()) + " mm";
+  String en = "En " + ShopDimensions.roundedMm(bay.width()) + " mm";
+  String boy = "Boy " + ShopDimensions.roundedMm(bay.height()) + " mm";
   if (height >= 48 * unit && width >= 60 * unit && glassSize != null) {
    chip(canvas, width, height, x, y, unit, "B" + badge + " · " + kind, en, boy, "Cam " + glassSize);
   } else if (height >= 32 * unit && width >= 45 * unit) {
    chip(canvas, width, height, x, y, unit, "B" + badge + " · " + kind, en, boy);
   } else {
-   chip(canvas, width, height, x, y, unit, ShopDimensions.mm(bay.width()) + " × " + ShopDimensions.mm(bay.height()));
+   chip(canvas, width, height, x, y, unit, ShopDimensions.roundedMm(bay.width()) + " × " + ShopDimensions.roundedMm(bay.height()));
   }
  }
 

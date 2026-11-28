@@ -94,7 +94,7 @@ final class TemaDiagramRenderer {
   canvas.drawLine(left, dimensionY, left + width, dimensionY, paint);
   canvas.drawLine(left, dimensionY - 2f * density, left, dimensionY + 2f * density, paint);
   canvas.drawLine(left + width, dimensionY - 2f * density, left + width, dimensionY + 2f * density, paint);
-  drawLabel(canvas, "Dış en " + ShopDimensions.mm(order.width) + " mm", left + width / 2f,
+  drawLabel(canvas, "Dış en " + ShopDimensions.roundedMm(order.width) + " mm", left + width / 2f,
    dimensionY - 3f * density, 9f * density, print ? 0xff243645 : 0xffe8f8f8);
   paint.setColor(print ? 0xff526775 : 0xffecc78f);
   float dimensionX = left + width + (print ? 39 + 14 * Math.min(10, Math.max(0, vertical.size() - 1)) : 29) * density;
@@ -104,7 +104,7 @@ final class TemaDiagramRenderer {
   float middle = top + height / 2;
   canvas.save();
   canvas.rotate(90, dimensionX, middle);
-  drawLabel(canvas, "Dış boy " + ShopDimensions.mm(order.height) + " mm", dimensionX,
+  drawLabel(canvas, "Dış boy " + ShopDimensions.roundedMm(order.height) + " mm", dimensionX,
    middle - 3 * density, 9f * density, print ? 0xff243645 : 0xffe8f8f8);
   canvas.restore();
  }
@@ -175,7 +175,7 @@ final class TemaDiagramRenderer {
   canvas.drawLine(b, lane == 0 ? 0 : line - 5 * density, b, line, paint);
   paint.setPathEffect(null);
   canvas.drawLine(a, line, b, line, paint);
-  String mm = ShopDimensions.mm(end - start);
+  String mm = ShopDimensions.roundedMm(end - start);
   float center = (a + b) / 2;
   int color = profile ? 0xffa82432 : 0xff192f3e;
   if (vertical) {

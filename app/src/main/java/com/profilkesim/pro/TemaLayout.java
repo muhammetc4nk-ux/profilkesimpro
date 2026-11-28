@@ -188,8 +188,8 @@ final class TemaLayout {
   int openings = 0, profiles = 0;
   for (int i = 0; i < chain.size(); i += 2) profiles += chain.get(i);
   for (int i = 1; i < chain.size(); i += 2) openings += chain.get(i);
-  return "Net " + ShopDimensions.mm(openings) + " + profil " + ShopDimensions.mm(profiles)
-   + " = " + ShopDimensions.mm(openings + profiles) + " mm";
+  return "Net " + ShopDimensions.roundedMm(openings) + " · Profil " + ShopDimensions.roundedMm(profiles)
+   + " · Dış en " + ShopDimensions.roundedMm(openings + profiles) + " mm";
  }
 
  static List<Span> bottomRails(int width, List<Span> gaps) {

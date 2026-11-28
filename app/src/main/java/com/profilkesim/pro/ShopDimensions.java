@@ -28,6 +28,10 @@ final class ShopDimensions {
   return BigDecimal.valueOf(tenths, 1).stripTrailingZeros().toPlainString().replace('.', ',');
  }
 
+ static String roundedMm(long tenths) {
+  return BigDecimal.valueOf(tenths, 1).setScale(0, RoundingMode.HALF_UP).toPlainString();
+ }
+
  static List<Integer> stocks(String text) {
   String[] values = text.trim().split("[;\\n]+");
   List<Integer> stocks = new ArrayList<>();

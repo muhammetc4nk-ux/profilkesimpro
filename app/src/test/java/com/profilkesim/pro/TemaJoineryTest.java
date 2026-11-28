@@ -9,6 +9,13 @@ import java.util.List;
 import org.junit.Test;
 
 public final class TemaJoineryTest {
+ @Test public void presentsWholeMillimetresWithoutChangingInputPrecision() {
+  assertEquals("900", ShopDimensions.roundedMm(9004));
+  assertEquals("901", ShopDimensions.roundedMm(9005));
+  assertEquals("901", ShopDimensions.roundedMm(9008));
+  assertEquals("900,5", ShopDimensions.mm(9005));
+  assertEquals("900 × 901 mm", TemaBayDimensions.size(9004, 9005));
+ }
  @Test public void bottomMiterReplacesOnlyItsOwnStraightConnectionAllowance() {
   TemaJoinery.Order order = order(18000, 20000, 400);
   order.vertical = 1;

@@ -89,7 +89,7 @@ final class TemaElevation {
   rail(canvas, lx, rx, by - bottomFace, bottomFace, fx, fx, true, bottomJoint, true);
   if (skirt != null) {
    float center = (lx + rx) / 2;
-   String pay = "Pay " + ShopDimensions.mm(skirt.face) + " mm";
+   String pay = "Pay " + ShopDimensions.roundedMm(skirt.face) + " mm";
    drawProfileText(canvas, skirt.code + " · Etek", skirt.code, pay, pay, false, center, by - bottomFace / 2,
     rx - lx - 2 * fx, 0xee284756);
   }
@@ -316,7 +316,7 @@ final class TemaElevation {
   TemaCatalog.Profile profile = series.find(code);
   if (face <= 0 && profile != null) face = profile.face;
   String name = series.nameOf(code);
-  String width = face > 0 ? ShopDimensions.mm(face) + " mm" : "";
+  String width = face > 0 ? ShopDimensions.roundedMm(face) + " mm" : "";
   String combined = width.isEmpty() ? name : name + " · " + width;
   paint.setTextSize(8 * annotationDensity);
   if (paint.measureText(combined) <= (span - 8 * annotationDensity) / .8f) {
@@ -328,15 +328,15 @@ final class TemaElevation {
 
  void fabricationLabel(Canvas c, TemaJoinery.ProfileMark mark, float x, float y, float span, int background) {
   String name = series.nameOf(mark.code);
-  String allowance = mark.allowanceText();
-  String detail = allowance + " · Kesim " + ShopDimensions.mm(mark.length) + " mm";
+  String allowance = "Pay " + ShopDimensions.roundedMm(mark.face) + " mm";
+  String detail = allowance + " · Kesim " + ShopDimensions.roundedMm(mark.length) + " mm";
   drawProfileText(c, name, name, detail, allowance, mark.vertical, x, y, span, background);
  }
 
  void accessoryLabel(Canvas c, String code, float x, float y, float span, int background) {
   TemaCatalog.Profile profile = series.find(code);
   String name = series.nameOf(code);
-  String face = profile == null ? "" : ShopDimensions.mm(profile.face) + " mm";
+  String face = profile == null ? "" : ShopDimensions.roundedMm(profile.face) + " mm";
   drawProfileText(c, name, name, face, face, false, x, y, span, background);
  }
 

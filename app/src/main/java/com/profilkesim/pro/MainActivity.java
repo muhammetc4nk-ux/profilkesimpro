@@ -1649,7 +1649,7 @@ public class MainActivity extends Activity {
 
  static String formatMm(long value, int unitsPerMm) {
   if (unitsPerMm == 1) return Long.toString(value);
-  return java.math.BigDecimal.valueOf(value, 1).stripTrailingZeros().toPlainString().replace('.', ',');
+  return ShopDimensions.roundedMm(value);
  }
 
  final class StockBar extends android.view.View {

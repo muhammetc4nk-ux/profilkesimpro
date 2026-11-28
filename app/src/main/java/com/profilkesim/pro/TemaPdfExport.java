@@ -50,7 +50,7 @@ final class TemaPdfExport {
    new TemaDiagramRenderer(order, plan, series, leftHinges, .86f, true).draw(canvas, width, height);
    canvas.restore();
    pages.y = pageHeight - MARGIN - 15;
-   pages.line("Tüm ölçüler mm. Profil payı toplam düşümü gösterir.", "", false);
+   pages.line("Ölçüler tam milimetreye yuvarlanarak gösterilir.", "", false);
 
    writeOptimization(pages, resources, sections, name, series, plan, stock, kerf);
    pages.next("Profil kesim listesi");
@@ -83,7 +83,7 @@ final class TemaPdfExport {
    }
    for (TemaJoinery.ProfileMark mark : marks.values()) {
     String role = mark.role == TemaJoinery.ProfileRole.FRAME ? "Kasa" : "Orta kayıt";
-    pages.line(series.nameOf(mark.code) + " · " + role, mark.allowanceText(), true);
+    pages.line(series.nameOf(mark.code) + " · " + role, "Pay " + mm(mark.face) + " mm", true);
    }
    if (!plan.panes.isEmpty()) {
     pages.next("Cam kesim ölçüleri");
@@ -171,10 +171,7 @@ final class TemaPdfExport {
   return java.math.BigDecimal.valueOf(amount, 4).stripTrailingZeros().toPlainString().replace('.', ',') + " m";
  }
 
- private static String mm(int value) { return ShopDimensions.mm(value); }
- private static String mm(long value) {
-  return java.math.BigDecimal.valueOf(value, 1).stripTrailingZeros().toPlainString().replace('.', ',');
- }
+ private static String mm(long value) { return ShopDimensions.roundedMm(value); }
  private static String size(int width, int height) { return TemaBayDimensions.size(width, height); }
 
  private static final class Pages {
@@ -357,18 +354,20 @@ final class TemaPdfExport {
    if (saw > 0) {
     paint.setColor(KERF);
     page.getCanvas().drawRect(MARGIN, y - 8, MARGIN + 8, y, paint);
-    text("Testere kaybı " + bar.pieces.size() + " × " + mm(kerf) + " = " + mm(saw) + " mm",
+    text("Testere kaybı " + bar.pieces.size() + " kesimde toplam " + mm(saw) + " mm",
      MARGIN + 13, y, 9, KERF_INK, true, width - 2 * MARGIN - 13);
     y += 14;
    }
    StringBuilder row = new StringBuilder();
    Map<String, Integer> counts = new LinkedHashMap<>();
+   Map<String, String> labels = new LinkedHashMap<>();
    for (TemaCutBatch.Piece piece : bar.pieces) {
-    String spec = mm(piece.length) + " mm (" + piece.ends + ")";
+    String spec = piece.length + "/" + piece.ends;
     counts.put(spec, counts.getOrDefault(spec, 0) + 1);
+    labels.putIfAbsent(spec, mm(piece.length) + " mm (" + piece.ends + ")");
    }
    for (Map.Entry<String, Integer> group : counts.entrySet()) {
-    String entry = group.getValue() + " × " + group.getKey();
+    String entry = group.getValue() + " × " + labels.get(group.getKey());
     paint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
     paint.setTextSize(9);
     if (row.length() > 0 && paint.measureText(row + "  ·  " + entry) > width - 2 * MARGIN) {
