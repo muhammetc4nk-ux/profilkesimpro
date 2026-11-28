@@ -7,6 +7,14 @@ import java.util.Collections;
 import org.junit.Test;
 
 public final class DrawingSketchTest {
+ @Test public void preservesUnequalRecordPositionsFromTheSketch() {
+  int width = 401, height = 301;
+  java.util.List<Integer> vertical = DrawingFrame.recordAxes((y, row) -> {
+   Arrays.fill(row, 0xffffffff);
+   row[0] = row[100] = row[280] = row[400] = 0xff151515;
+  }, width, height, true);
+  assertEquals(Arrays.asList(250000, 700000), vertical);
+ }
  @Test public void readsOuterDimensionsFromShortHandwrittenFrameLabel() {
   DrawingDimensions dimensions = DrawingDimensions.read("Kasa:3000 x 1800 mm\nCam 1500 x 800");
   assertEquals(30000, dimensions.width);

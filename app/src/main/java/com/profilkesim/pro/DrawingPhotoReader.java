@@ -25,23 +25,21 @@ final class DrawingPhotoReader {
 
  private static DrawingDimensions scanImage(Bitmap original, TextRecognizer recognizer) throws InterruptedException, ExecutionException {
   Scan first = read(original, recognizer, 0, original.getWidth(), original.getHeight());
-  DrawingDimensions labelled = DrawingDimensions.read(first.text);
-  if (complete(labelled)) return labelled;
   Bitmap enhanced = CutPhotoReader.localContrast(original);
   try {
    CutSheet.Bounds outline = frame(enhanced);
    DrawingDimensions result = DrawingDimensions.readSketch(first.text, first.lines, outline);
-   if (complete(result)) return result;
    Scan second = read(enhanced, recognizer, 0, enhanced.getWidth(), enhanced.getHeight());
+   String transcript = mergeText(first.text, second.text);
    result = result.withFallback(DrawingDimensions.readSketch(second.text, second.lines, outline));
-   if (complete(result)) return result;
+   if (complete(result)) return attach(result, transcript, enhanced, outline);
    if (Math.abs(first.angle()) >= 2) {
     Bitmap flat = CutPhotoReader.rotate(enhanced, -first.angle());
     try {
      CutSheet.Bounds flattened = frame(flat);
      if (flattened != null) {
       result = result.withFallback(scanAligned(flat, flattened, recognizer));
-      if (complete(result)) return result;
+      if (complete(result)) return attach(result, transcript, flat, flattened);
      }
     } finally {
      if (flat != enhanced) flat.recycle();
@@ -49,7 +47,7 @@ final class DrawingPhotoReader {
    }
    if (outline != null && result.height < 0) {
     result = result.withFallback(readSideNumbers(enhanced, outline, recognizer));
-    if (complete(result)) return result;
+    if (complete(result)) return attach(result, transcript, enhanced, outline);
    }
    for (int degrees : new int[]{90, -90, 180}) {
     Bitmap rotated = CutPhotoReader.rotate(enhanced, degrees);
@@ -57,14 +55,37 @@ final class DrawingPhotoReader {
      CutSheet.Bounds rotatedOutline = frame(rotated);
      Scan scan = read(rotated, recognizer, 0, rotated.getWidth(), rotated.getHeight());
      DrawingDimensions alternate = DrawingDimensions.readSketch(scan.text, scan.lines, rotatedOutline);
-     if (complete(alternate)) return result.withFallback(alternate);
+     if (complete(alternate)) return attach(result.withFallback(alternate), scan.text, rotated, rotatedOutline);
     } finally {
      if (rotated != enhanced) rotated.recycle();
     }
    }
-   return result;
+   return attach(result, transcript, enhanced, outline);
   } finally {
    enhanced.recycle();
+  }
+ }
+
+ private static String mergeText(String first, String second) {
+  java.util.Set<String> lines = new java.util.LinkedHashSet<>();
+  for (String line : (first + "\n" + second).split("\n")) if (!line.trim().isEmpty()) lines.add(line.trim());
+  return android.text.TextUtils.join("\n", lines);
+ }
+
+ private static DrawingDimensions attach(DrawingDimensions result, String transcript, Bitmap image, CutSheet.Bounds outline) {
+  if (outline == null) return result.withSource(transcript, Collections.emptyList(), Collections.emptyList());
+  Bitmap crop = Bitmap.createBitmap(image, outline.left, outline.top,
+   Math.min(image.getWidth() - outline.left, outline.right - outline.left + 1),
+   Math.min(image.getHeight() - outline.top, outline.height() + 1));
+  Bitmap small = CutPhotoReader.thumbnail(crop, 805);
+  try {
+   int width = small.getWidth(), height = small.getHeight();
+   return result.withSource(transcript,
+    DrawingFrame.recordAxes((y, row) -> small.getPixels(row, 0, width, 0, y, width, 1), width, height, true),
+    DrawingFrame.recordAxes((y, row) -> small.getPixels(row, 0, width, 0, y, width, 1), width, height, false));
+  } finally {
+   if (small != crop) small.recycle();
+   if (crop != image) crop.recycle();
   }
  }
 

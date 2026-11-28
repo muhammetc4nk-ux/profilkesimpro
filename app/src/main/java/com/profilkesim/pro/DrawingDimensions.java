@@ -30,6 +30,8 @@ final class DrawingDimensions {
  private static final Pattern FIXED = countPattern("SABIT (?:BOLME|CAM)");
 
  final int width, height, vertical, horizontal, fixed;
+ final String sourceText;
+ final List<Integer> xRecords, yRecords;
  private final boolean widthConflict, heightConflict;
 
  DrawingDimensions(int width, int height) { this(width, height, -1, -1, -1); }
@@ -40,6 +42,13 @@ final class DrawingDimensions {
 
  private DrawingDimensions(int width, int height, int vertical, int horizontal, int fixed,
                            boolean widthConflict, boolean heightConflict) {
+  this(width, height, vertical, horizontal, fixed, widthConflict, heightConflict,
+   "", Collections.emptyList(), Collections.emptyList());
+ }
+
+ private DrawingDimensions(int width, int height, int vertical, int horizontal, int fixed,
+                           boolean widthConflict, boolean heightConflict, String sourceText,
+                           List<Integer> xRecords, List<Integer> yRecords) {
   this.width = width;
   this.height = height;
   this.vertical = vertical;
@@ -47,6 +56,17 @@ final class DrawingDimensions {
   this.fixed = fixed;
   this.widthConflict = widthConflict;
   this.heightConflict = heightConflict;
+  this.sourceText = sourceText;
+  this.xRecords = xRecords;
+  this.yRecords = yRecords;
+ }
+
+ DrawingDimensions withSource(String text, List<Integer> xs, List<Integer> ys) {
+  return new DrawingDimensions(width, height, vertical, horizontal, fixed, widthConflict, heightConflict, text, xs, ys);
+ }
+
+ DrawingDimensions withOuterSize(int width, int height) {
+  return new DrawingDimensions(width, height, vertical, horizontal, fixed, false, false, sourceText, xRecords, yRecords);
  }
 
  boolean hasValues() { return width > 0 || height > 0 || vertical >= 0 || horizontal >= 0 || fixed >= 0; }

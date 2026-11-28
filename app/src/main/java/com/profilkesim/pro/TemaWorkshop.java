@@ -306,8 +306,10 @@ final class TemaWorkshop {
    if(imported.width>0)sizes[0].setText(mm(imported.width));
    if(imported.height>0)sizes[1].setText(mm(imported.height));
    int nx=Math.max(0,Math.min(12,imported.vertical)),ny=Math.max(0,Math.min(12,imported.horizontal));
-   for(int i=1;i<=nx;i++)xs.add(Math.round(1000000f*i/(nx+1)));
-   for(int i=1;i<=ny;i++)ys.add(Math.round(1000000f*i/(ny+1)));
+   if (!imported.xRecords.isEmpty()) xs.addAll(imported.xRecords);
+   else for(int i=1;i<=nx;i++)xs.add(Math.round(1000000f*i/(nx+1)));
+   if (!imported.yRecords.isEmpty()) ys.addAll(imported.yRecords);
+   else for(int i=1;i<=ny;i++)ys.add(Math.round(1000000f*i/(ny+1)));
   }
   java.util.ArrayDeque<Runnable> redo=new java.util.ArrayDeque<>();
   java.util.function.Supplier<Runnable> snapshot=()->{
@@ -835,7 +837,10 @@ final class TemaWorkshop {
   undoButton.setOnClickListener(v->{pendingRecord[0]=null;board.invalidate();if(undo.isEmpty()){toast("Geri alınacak işlem yok.");return;}redo.push(snapshot.get());undo.pop().run();persistDrawing.run();drawingStatus.setText("Son işlem geri alındı.");board.invalidate();});
   Button frameButton=new Button(app);frameButton.setText("+ Kasa ekle");panel.addView(frameButton);frameButton.setOnClickListener(v->{try { if(ShopDimensions.tenths(sizes[0].getText().toString(),"Dış en")<=0 || ShopDimensions.tenths(sizes[1].getText().toString(),"Dış boy")<=0) throw new IllegalArgumentException("Önce dış ölçüleri girin."); } catch(IllegalArgumentException ex){toast(ex.getMessage());return;} chooseProfile("Kasa",groups[0],picks[0],index->{checkpoint.run();frameAdded[0]=true;picks[0]=index;lineProfiles.put("frame",index);profileButtons[0].setText(names[0]+" · "+groups[0][index].label());drawingStatus.setText("Kasa eklendi: "+groups[0][index].label());persistDrawing.run();board.invalidate();});});
   Button cornerButton = new Button(app);
-  cornerButton.setText("Seçilen profilin derecesini değiştir");
+  cornerButton.setText("Profil kesim açısı · 45° / 90°");
+  cornerButton.setAllCaps(false);
+  cornerButton.setTextColor(0xffff696f);
+  cornerButton.setTypeface(null, android.graphics.Typeface.BOLD);
   panel.addView(cornerButton);
   cornerButton.setOnClickListener(v -> {
    if (!frameAdded[0]) { toast("Önce kasa ekleyin."); return; }
@@ -2146,13 +2151,13 @@ final class TemaWorkshop {
  }
 
  private void pickDrawingPhoto() {
-  new AlertDialog.Builder(app).setTitle("Çizim fotoğrafı")
-   .setItems(new String[]{"Galeriden seç", "Kamerayla çek"}, (dialog, index) -> {
+  new AlertDialog.Builder(app).setTitle("Çizim tara")
+   .setItems(new String[]{"Galeriden seç", "Kamerayla çek", "PDF seç"}, (dialog, index) -> {
     if (index == 1) takePhoto();
     else {
      Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
      picker.addCategory(Intent.CATEGORY_OPENABLE);
-     picker.setType("image/*");
+     picker.setType(index == 2 ? "application/pdf" : "image/*");
      picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
      app.startActivityForResult(picker, DRAWING_FILE);
     }
@@ -2161,7 +2166,7 @@ final class TemaWorkshop {
 
  private void showPhotoCard() {
   while (photoCard.getChildCount() > 1) photoCard.removeViewAt(1);
-  chooseButton(photoCard, "Çizim fotoğrafı ekle", this::pickDrawingPhoto);
+  chooseButton(photoCard, "Çizim fotoğrafı veya PDF ekle", this::pickDrawingPhoto);
   if (drawingReading) {
    app.planLabel(photoCard, "Çizim taranıyor…", 14, series.accent);
    photoCard.addView(new PhotoScanView(app, CutPhotoReader.thumbnail(drawing, 840), null, true),
@@ -2171,7 +2176,18 @@ final class TemaWorkshop {
   if (drawing == null) return;
   photoCard.addView(new PhotoScanView(app, CutPhotoReader.thumbnail(drawing, 840), null, false),
    new LinearLayout.LayoutParams(-1, app.dp(168)));
-  if (recognized.hasValues()) {
+  if (!recognized.sourceText.isEmpty()) {
+   chooseButton(photoCard, "Okunan ölçüleri ve notları göster", () -> {
+    TextView transcript = new TextView(app);
+    transcript.setTextIsSelectable(true);
+    transcript.setText(recognized.sourceText);
+    transcript.setPadding(app.dp(18), app.dp(12), app.dp(18), app.dp(12));
+    ScrollView scroll = new ScrollView(app);
+    scroll.addView(transcript);
+    new AlertDialog.Builder(app).setTitle("Taranan metin").setView(scroll).setPositiveButton("Kapat", null).show();
+   });
+  }
+  if (recognized.hasValues() || !recognized.xRecords.isEmpty() || !recognized.yRecords.isEmpty()) {
    List<String> details = new ArrayList<>();
    if (recognized.width > 0) details.add("En " + mm(recognized.width) + " mm");
    if (recognized.height > 0) details.add("Yükseklik " + mm(recognized.height) + " mm");
@@ -2179,16 +2195,37 @@ final class TemaWorkshop {
    if (recognized.horizontal >= 0) details.add(recognized.horizontal + " yatay kayıt");
    if (recognized.fixed >= 0) details.add(recognized.fixed + " sabit");
    app.planLabel(photoCard, android.text.TextUtils.join(" · ", details), 14, series.accent);
-   chooseButton(photoCard, "Fotoğrafı çizime aktar", () -> {
-    if(recognized.width<=0||recognized.height<=0||recognized.vertical<0||recognized.horizontal<0){
-     toast("Eksik ölçü veya kayıt sayısı var; çizimde doğrulayın.");
-    }
-    new AlertDialog.Builder(app).setTitle("Fotoğraf taslağı").setMessage("Okunan kayıt sayıları eşit aralıklarla çizilir. Gerçek konumları ve kanatları kontrol edin. Yeni bir poz açılır.").setNegativeButton("Vazgeç",null).setPositiveButton("Çizime aktar",(d,k)->newPosition(recognized)).show();
-   });
   } else {
    app.planLabel(photoCard, "Okunabilir dış ölçü bulunamadı. Çizime en ve yüksekliği yazabilir veya referansla ölçebilirsiniz.", 13, 0xffffce83);
   }
+  chooseButton(photoCard, "Ölçüleri kontrol et ve çizime aktar", this::reviewDrawingImport);
   chooseButton(photoCard, "Referansla çizim üzerinde ölç", this::measurePhoto);
+ }
+
+ private void reviewDrawingImport() {
+  DrawingDimensions scanned = recognized;
+  LinearLayout fields = new LinearLayout(app);
+  fields.setOrientation(LinearLayout.VERTICAL);
+  fields.setPadding(app.dp(18), app.dp(8), app.dp(18), 0);
+  EditText width = app.input(fields, "Dış en (mm)", scanned.width > 0 ? mm(scanned.width) : "");
+  EditText height = app.input(fields, "Dış boy (mm)", scanned.height > 0 ? mm(scanned.height) : "");
+  width.setInputType(DECIMAL);
+  height.setInputType(DECIMAL);
+  AlertDialog dialog = new AlertDialog.Builder(app).setTitle("Çizime aktar")
+   .setMessage("Dış ölçüleri doğrulayın. Bulunan tam boy kayıt çizgileri konumlarıyla aktarılır.")
+   .setView(fields).setNegativeButton("Vazgeç", null).setPositiveButton("Aktar", null).create();
+  dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+   try {
+    int w = ShopDimensions.tenths(width.getText().toString(), "Dış en");
+    int h = ShopDimensions.tenths(height.getText().toString(), "Dış boy");
+    if (w <= 0 || h <= 0) throw new IllegalArgumentException("Dış ölçüler sıfırdan büyük olmalı.");
+    dialog.dismiss();
+    newPosition(scanned.withOuterSize(w, h));
+   } catch (IllegalArgumentException error) {
+    toast(error.getMessage());
+   }
+  }));
+  dialog.show();
  }
 
  private void takePhoto() {
@@ -2212,8 +2249,51 @@ final class TemaWorkshop {
     // The provider may only offer temporary access for the current activity.
    }
   }
-  loadDrawing(uri, true);
+  if (request == DRAWING_FILE) loadDrawingDocument(uri);
+  else loadDrawing(uri, true);
   return true;
+ }
+
+ private void loadDrawingDocument(Uri uri) {
+  int requestId = ++photoRequest;
+  drawingReading = true;
+  if (photoCard != null && app.body == form) showPhotoCard();
+  new Thread(() -> {
+   List<CutDocumentPages.Page> pages;
+   try {
+    pages = CutDocumentPages.read(app, uri);
+   } catch (java.io.IOException | RuntimeException error) {
+    app.runOnUiThread(() -> {
+     if (app.isDestroyed() || requestId != photoRequest) return;
+     drawingReading = false;
+     if (photoCard != null && app.body == form) showPhotoCard();
+     toast("Çizim dosyası açılamadı.");
+    });
+    return;
+   }
+   app.runOnUiThread(() -> {
+    if (app.isDestroyed() || requestId != photoRequest || app.body != form) {
+     for (CutDocumentPages.Page page : pages) CutDocumentPages.deleteRendered(app, page.uri);
+     if (requestId == photoRequest) drawingReading = false;
+     return;
+    }
+    drawingReading = false;
+    if (pages.size() == 1) {
+     loadDrawing(pages.get(0).uri, true);
+     return;
+    }
+    showPhotoCard();
+    String[] labels = new String[pages.size()];
+    for (int i = 0; i < labels.length; i++) labels[i] = pages.get(i).label;
+    new AlertDialog.Builder(app).setTitle("Çizim içeren PDF sayfası")
+     .setItems(labels, (dialog, index) -> {
+      for (int i = 0; i < pages.size(); i++) if (i != index) CutDocumentPages.deleteRendered(app, pages.get(i).uri);
+      loadDrawing(pages.get(index).uri, true);
+     }).setOnCancelListener(dialog -> {
+      for (CutDocumentPages.Page page : pages) CutDocumentPages.deleteRendered(app, page.uri);
+     }).show();
+   });
+  }, "tema-drawing-document").start();
  }
 
  private void loadDrawing(Uri uri, boolean announce) {

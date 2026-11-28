@@ -8,6 +8,28 @@ import java.util.List;
 final class DrawingFrame {
  private DrawingFrame() {}
 
+ static List<Integer> recordAxes(CutTableGrid.Pixels pixels, int width, int height, boolean vertical) {
+  int across = vertical ? width : height;
+  int along = vertical ? height : width;
+  int[] ink = new int[across], row = new int[width];
+  for (int y = 0; y < height; y++) {
+   pixels.readRow(y, row);
+   for (int x = 0; x < width; x++) {
+    int color = row[x];
+    if (3 * ((color >> 16) & 255) + 6 * ((color >> 8) & 255) + (color & 255) < 1590) ink[vertical ? x : y]++;
+   }
+  }
+  List<Integer> axes = new ArrayList<>();
+  int inset = Math.max(3, across / 34), threshold = Math.max(8, along * 3 / 4);
+  for (int i = inset; i < across - inset && axes.size() < 12;) {
+   if (ink[i] < threshold) { i++; continue; }
+   int start = i++;
+   while (i < across - inset && ink[i] >= threshold) i++;
+   axes.add(Math.round(1_000_000f * (start + i - 1) / (2 * (across - 1))));
+  }
+  return axes;
+ }
+
  static CutSheet.Bounds find(CutTableGrid.Pixels pixels, int width, int height) {
   if (width < 100 || height < 100) return null;
   boolean[][] ink = new boolean[height][width];
