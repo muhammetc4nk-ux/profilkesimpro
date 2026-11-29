@@ -23,11 +23,23 @@ final class TemaLayout {
  static final class Frame {
   final Section left, top, right, bottom;
   private final TemaJoinery.Corner[] corners;
+  private final int[][] angles;
+  private final java.util.Map<String,Integer> railAngles;
   Frame(Section left, Section top, Section right, Section bottom) {
    this(left, top, right, bottom, new TemaJoinery.Corner[4]);
   }
   Frame(Section left, Section top, Section right, Section bottom, TemaJoinery.Corner[] corners) {
+   this(left, top, right, bottom, corners, new int[4][2]);
+  }
+  Frame(Section left, Section top, Section right, Section bottom, TemaJoinery.Corner[] corners, int[][] angles) {
+   this(left, top, right, bottom, corners, angles, Collections.emptyMap());
+  }
+  Frame(Section left, Section top, Section right, Section bottom, TemaJoinery.Corner[] corners,
+        int[][] angles, java.util.Map<String,Integer> railAngles) {
    this.corners = corners.clone();
+   this.railAngles = new java.util.LinkedHashMap<>(railAngles);
+   this.angles = new int[4][];
+   for (int i = 0; i < this.angles.length; i++) this.angles[i] = angles[i].clone();
    this.left = left;
    this.top = top;
    this.right = right;
@@ -36,8 +48,12 @@ final class TemaLayout {
   TemaJoinery.Corner corner(boolean top, boolean left) {
    return corners[(top ? 0 : 2) + (left ? 0 : 1)];
   }
+  int explicitAngle(int side, int end) { return angles[side][end]; }
+  int railAngle(int rail, int end) { return railAngles.getOrDefault(railAngleKey(rail, end), 0); }
   Frame(Section section) { this(section, section, section, section); }
  }
+
+ static String railAngleKey(int rail, int end) { return "a:rail:" + rail + ":" + end; }
 
  static final class Span {
   final int start, end;
@@ -78,11 +94,15 @@ final class TemaLayout {
  static final class Member {
   final Section section;
   final boolean vertical, frameStart, frameEnd, floorEnd;
-  final int axis, start, end;
+  final int axis, start, end, gridAxis, gridStart, gridEnd;
   final String angleKey;
   final int startAngle, endAngle;
   Member(Section section, boolean vertical, int axis, int start, int end,
-         boolean frameStart, boolean frameEnd, boolean floorEnd, String angleKey, int startAngle, int endAngle) {
+         boolean frameStart, boolean frameEnd, boolean floorEnd, String angleKey, int startAngle, int endAngle,
+         int gridAxis, int gridStart, int gridEnd) {
+   this.gridAxis = gridAxis;
+   this.gridStart = gridStart;
+   this.gridEnd = gridEnd;
    this.section = section;
    this.vertical = vertical;
    this.axis = axis;
@@ -95,18 +115,43 @@ final class TemaLayout {
    this.startAngle = startAngle;
    this.endAngle = floorEnd ? 90 : endAngle;
   }
-  int cutLength(int frameJoint, int mullionJoint) {
-   int startPay = startAngle == 45 ? section.face : floorEnd && frameStart ? 0 : frameStart ? frameJoint : mullionJoint;
-   int endPay = floorEnd ? 0 : endAngle == 45 ? section.face : frameEnd ? frameJoint : mullionJoint;
+  int startAllowance(int frameJoint, int mullionJoint) {
+   if (startAngle != 90) return cutProjection(section.face, startAngle);
+   return floorEnd && frameStart ? 0 : frameStart ? frameJoint : mullionJoint;
+  }
+
+  int endAllowance(int frameJoint, int mullionJoint) {
+   if (floorEnd) return 0;
+   if (endAngle != 90) return cutProjection(section.face, endAngle);
+   return frameEnd ? frameJoint : mullionJoint;
+  }
+
+  int edgeLength(boolean outer, int frameJoint, int mullionJoint) {
+   int startPay = (outer ? startAngle <= 90 : startAngle >= 90) ? startAllowance(frameJoint, mullionJoint) : 0;
+   int endPay = (outer ? endAngle <= 90 : endAngle >= 90) ? endAllowance(frameJoint, mullionJoint) : 0;
    return end - start + startPay + endPay;
   }
+
+  int cutLength(int frameJoint, int mullionJoint) {
+   return Math.max(edgeLength(true, frameJoint, mullionJoint), edgeLength(false, frameJoint, mullionJoint));
+  }
+ }
+
+ static int insideCutAngle(int angle) { return 180 - angle; }
+
+ static boolean isCutAngle(int angle) { return angle > 0 && angle < 180; }
+
+ static int cutProjection(int face, int angle) {
+  if (angle == 90) return 0;
+  return (int) Math.round(Math.abs(face / Math.tan(Math.toRadians(angle))));
  }
 
  final int width, height, scale, innerWidth, innerHeight, bottomFace;
  final Frame frame;
  final List<Opening> bays = new ArrayList<>();
+ final List<int[]> cells = new ArrayList<>();
  final List<Span> rails;
- final List<List<Integer>> widthChains;
+ final List<List<Integer>> widthChains, heightChains;
  final List<Record> records;
 
  TemaLayout(int width, int height, Frame frame, int scale, List<int[]> cells, List<Record> records,
@@ -116,6 +161,7 @@ final class TemaLayout {
   this.frame = frame;
   this.scale = scale;
   this.records = Collections.unmodifiableList(new ArrayList<>(records));
+  for (int[] cell : cells) this.cells.add(cell.clone());
   if (scale <= 0 || cells.isEmpty()) throw new IllegalArgumentException("Çizimde en az bir bölme olmalı.");
   for (Record record : records) {
    if (record.axis <= 0 || record.axis >= scale || record.start < 0 || record.end > scale) {
@@ -157,39 +203,61 @@ final class TemaLayout {
     x(cell[RIGHT]) - wallFace(cell, RIGHT) / 2,
     door ? height : y(cell[BOTTOM]) - wallFace(cell, BOTTOM) / 2, door));
   }
-  widthChains = widthChains(cells);
+  widthChains = dimensionChains(cells, false);
+  heightChains = dimensionChains(cells, true);
  }
 
- private List<List<Integer>> widthChains(List<int[]> cells) {
+ private List<List<Integer>> dimensionChains(List<int[]> cells, boolean vertical) {
+  int low = vertical ? LEFT : TOP, high = vertical ? RIGHT : BOTTOM;
+  int firstEdge = vertical ? TOP : LEFT, lastEdge = vertical ? BOTTOM : RIGHT;
   Set<Integer> levels = new TreeSet<>();
-  for (int[] cell : cells) levels.add(cell[TOP]);
+  for (int[] cell : cells) levels.add(cell[low]);
   List<List<Integer>> chains = new ArrayList<>();
   for (int level : levels) {
-   List<Opening> row = new ArrayList<>();
+   List<Integer> row = new ArrayList<>();
    for (int i = 0; i < cells.size(); i++) {
     int[] cell = cells.get(i);
-    if (cell[TOP] <= level && level < cell[BOTTOM]) row.add(bays.get(i));
+    if (cell[low] <= level && level < cell[high]) row.add(i);
    }
-   row.sort((a, b) -> Integer.compare(a.left, b.left));
+   row.sort((a, b) -> Integer.compare(cells.get(a)[firstEdge], cells.get(b)[firstEdge]));
    List<Integer> chain = new ArrayList<>();
-   int end = 0;
-   for (Opening bay : row) {
-    chain.add(bay.left - end);
-    chain.add(bay.width());
-    end = bay.right;
+   int trailingPay = 0;
+   for (int index : row) {
+    int[] cell = cells.get(index);
+    Opening bay = bays.get(index);
+    int leadingPay = cell[firstEdge] == 0 ? (vertical ? frame.top.face : frame.left.face)
+     : afterCentre(wallFace(cell, firstEdge));
+    chain.add(trailingPay + leadingPay);
+    chain.add(vertical ? bay.height() : bay.width());
+    trailingPay = cell[lastEdge] == scale ? (vertical ? (bay.door ? 0 : bottomFace) : frame.right.face)
+     : wallFace(cell, lastEdge) / 2;
    }
-   chain.add(width - end);
+   chain.add(trailingPay);
    if (!chains.contains(chain)) chains.add(Collections.unmodifiableList(chain));
   }
   return Collections.unmodifiableList(chains);
  }
 
- String widthBreakdown(List<Integer> chain) {
+ String allowanceBreakdown(List<Integer> chain, boolean vertical) {
   int openings = 0, profiles = 0;
-  for (int i = 0; i < chain.size(); i += 2) profiles += chain.get(i);
-  for (int i = 1; i < chain.size(); i += 2) openings += chain.get(i);
-  return "Net " + ShopDimensions.roundedMm(openings) + " · Profil " + ShopDimensions.roundedMm(profiles)
-   + " · Dış en " + ShopDimensions.roundedMm(openings + profiles) + " mm";
+  StringBuilder terms = new StringBuilder();
+  for (int i = 0; i < chain.size(); i++) {
+   int value = chain.get(i);
+   if (i % 2 == 0) {
+    profiles += value;
+    if (terms.length() != 0) terms.append(" + ");
+    terms.append(ShopDimensions.mm(value));
+   } else openings += value;
+  }
+  int total = openings + profiles;
+  int outside = vertical ? height : width;
+  int difference = outside - total;
+  String status = difference == 0 ? "Tam · fark 0 mm"
+   : ShopDimensions.mm(Math.abs(difference)) + (difference > 0 ? " mm eksik" : " mm fazla");
+  return (vertical ? "Boy" : "En") + " · Paylar " + terms + " = "
+   + ShopDimensions.mm(profiles) + " mm\nDış " + ShopDimensions.mm(outside) + " − Net "
+   + ShopDimensions.mm(openings) + " − Pay " + ShopDimensions.mm(profiles) + " = "
+   + ShopDimensions.mm(difference) + " mm · " + status;
  }
 
  static List<Span> bottomRails(int width, List<Span> gaps) {
@@ -231,7 +299,8 @@ final class TemaLayout {
     int last = floor ? height : coordinate(record, end) - contactFace(record, end) / 2;
     String key = "a:" + (record.vertical ? "v:" : "h:") + record.axis + ":" + start + ":" + end;
     members.add(new Member(record.section, record.vertical, fixed, first, last, start == 0, end == scale, floor, key,
-     angles.getOrDefault(key + ":0", 90), angles.getOrDefault(key + ":1", 90)));
+     angles.getOrDefault(key + ":0", 90), angles.getOrDefault(key + ":1", 90),
+     record.axis, start, end));
     start = end;
    }
   }

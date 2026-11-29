@@ -98,7 +98,21 @@ final class TemaWorkshop {
    Integer index = selections.get("corner" + i);
    if (index != null) corners[i] = TemaJoinery.Corner.values()[index];
   }
-  return new TemaLayout.Frame(sides[0], sides[1], sides[2], sides[3], corners);
+  int[][] angles = new int[4][2];
+  for (int side = 0; side < angles.length; side++) {
+   for (int end = 0; end < angles[side].length; end++) {
+    angles[side][end] = selections.getOrDefault(frameAngleKey(side, end), 0);
+   }
+  }
+  Map<String,Integer> rails = new LinkedHashMap<>();
+  for (Map.Entry<String,Integer> entry : selections.entrySet()) {
+   if (entry.getKey().startsWith("a:rail:")) rails.put(entry.getKey(), entry.getValue());
+  }
+  return new TemaLayout.Frame(sides[0], sides[1], sides[2], sides[3], corners, angles, rails);
+ }
+
+ private static String frameAngleKey(int side, int end) {
+  return "a:frame:" + side + ":" + end;
  }
 
  private List<TemaLayout.Record> layoutRecords(List<int[]> lines) {
@@ -193,6 +207,7 @@ final class TemaWorkshop {
   choiceControl(panel, "Kanat köşesi", corners, sashCorner, i -> sashCorner = i);
   choiceControl(panel, "Kayıt birleşimi", new String[]{"Dikey kayıtlar sürekli", "Yatay kayıtlar sürekli"},
    continuous, i -> continuous = i);
+  app.note("Cam çıtaları standartta 90° düz kesilir. 45° yalnız kasa/kanat gönye birleşimi içindir; açılı çizim seçerseniz çıta açıları şekilden ayrıca gösterilir.");
   if (series == TemaCatalog.Series.ALDOKS) {
    chooseBead(panel, 3, "Sabit cam çıtası");
    chooseBead(panel, 4, "Kanat cam çıtası");
@@ -315,7 +330,7 @@ final class TemaWorkshop {
   }
 
   for(int i=0;i<3;i++){ if(picks[i]<0||picks[i]>=groups[i].length)picks[i]=0; profileButtons[i].setText(names[i]+" · "+groups[i][picks[i]].label()); }
-  lineProfiles.entrySet().removeIf(e->{if(e.getKey().startsWith("a:"))return e.getValue()!=45;int role=e.getKey().startsWith("frame")?0:e.getKey().startsWith("s")?2:1;return e.getValue()<0||e.getValue()>=(e.getKey().startsWith("corner")?TemaJoinery.Corner.values().length:groups[role].length);});
+  lineProfiles.entrySet().removeIf(e->{if(e.getKey().startsWith(TemaMiterGeometry.PREFIX))return e.getValue()<=0||e.getValue()>=1800;if(e.getKey().equals(TemaAngledLayout.TOP)||e.getKey().equals(TemaAngledLayout.BOTTOM))return Math.abs(e.getValue())>=900;if(e.getKey().startsWith("a:"))return !TemaLayout.isCutAngle(e.getValue());int role=e.getKey().startsWith("frame")?0:e.getKey().startsWith("s")?2:1;return e.getValue()<0||e.getValue()>=(e.getKey().startsWith("corner")?TemaJoinery.Corner.values().length:groups[role].length);});
   localLines.removeIf(q->q[4]<0||q[4]>=groups[1].length);
   if(imported!=null){
    draft.put("drawingScanText", imported.sourceText);
@@ -390,6 +405,8 @@ final class TemaWorkshop {
   };
   java.util.function.IntFunction<TemaLayout.Section> selectedSkirt = number ->
    openings.contains(number) && lineProfiles.containsKey("e" + number) ? skirtProfile : null;
+  java.util.function.Supplier<TemaJoinery.Order> editorOrder = () ->
+   angledEditorOrder(geometry.get(), lineProfiles, openings, emptyCells, selectedSash, selectedSkirt);
   java.util.function.IntFunction<int[]> allowances = count -> {
    int[] deductions = new int[count];
    for (int i = 0; i < count; i++) {
@@ -434,6 +451,8 @@ final class TemaWorkshop {
   TemaDrawingViewport board = new TemaDrawingViewport(app) {
    android.graphics.Paint paint=new android.graphics.Paint(3);
    float left=24,top=24,right,bottom, innerLeft,innerRight,innerTop,innerBottom;
+   TemaAngledLayout angled;
+   final TemaAngledDiagram angledDiagram = new TemaAngledDiagram();
    final android.graphics.Paint dim=new android.graphics.Paint(3);
    final TemaElevation elevation = new TemaElevation(series, app.getResources().getDisplayMetrics().density);
    final TemaBayDimensions bayDimensions = new TemaBayDimensions();
@@ -445,6 +464,7 @@ final class TemaWorkshop {
    }
    @Override protected void drawBoard(android.graphics.Canvas c){ if(getWidth()<=app.dp(54)||getHeight()<=app.dp(70))return; left=app.dp(42);top=app.dp(52);right=getWidth()-app.dp(42);bottom=getHeight()-app.dp(42);if(right<=left||bottom<=top)return;try{float ratio=Float.parseFloat(sizes[0].getText().toString().replace(',','.'))/Float.parseFloat(sizes[1].getText().toString().replace(',','.'));if(ratio>0&&Float.isFinite(ratio)){float w=right-left,h=bottom-top;if(w/h>ratio){float d=(w-h*ratio)/2;left+=d;right-=d;}else{float d=(h-w/ratio)/2;top+=d;bottom-=d;}}}catch(RuntimeException ignored){} paint.setStyle(android.graphics.Paint.Style.FILL);
     c.drawColor(0xff061426);paint.setShader(new android.graphics.LinearGradient(0,0,getWidth(),getHeight(),0xff07192e,0xff020b18,android.graphics.Shader.TileMode.CLAMP));c.drawRect(0,0,getWidth(),getHeight(),paint);paint.setShader(null); paint.setColor(0xff18334d);paint.setStrokeWidth(1);for(int x=0;x<getWidth();x+=app.dp(20))c.drawLine(x,0,x,getHeight(),paint);for(int y=0;y<getHeight();y+=app.dp(20))c.drawLine(0,y,getWidth(),y,paint); paint.setColor(0xff34495e); paint.setStrokeWidth(7);paint.setStyle(android.graphics.Paint.Style.STROKE);
+    angled = null;
     if(!frameAdded[0])return;
     TemaLayout layout;
     boolean measured = true;
@@ -461,6 +481,24 @@ final class TemaWorkshop {
     innerTop = top + layout.frame.top.face * sy;
     innerRight = right - layout.frame.right.face * sx;
     innerBottom = bottom - layout.bottomFace * sy;
+    if (hasOutlineSlope(lineProfiles)) {
+     try {
+      TemaJoinery.Order order = angledEditorOrder(layout, lineProfiles, openings, emptyCells, selectedSash, selectedSkirt);
+      boolean[] status = null;
+      if (TemaMiterGeometry.active(lineProfiles)) {
+       TemaMiterGeometry.Result fit = TemaMiterGeometry.solve(layout, lineProfiles, order.continuous);
+       status = fit.green.clone();
+       angled = fit.shape == null ? new TemaAngledLayout(layout, 0, 0, order.continuous) : fit.shape;
+       if (fit.error != null) drawingStatus.setText(fit.error);
+       angled.makeCuts(order, new TemaJoinery.Plan(java.util.Collections.emptyList(),
+        java.util.Collections.emptyList(), layout));
+      } else angled = TemaJoinery.calculate(order).angled;
+      angledDiagram.structure(c, angled, left - 31, top - 31, right - left + 62, bottom - top + 62, false, status, 0);
+     } catch (IllegalArgumentException error) {
+      drawingStatus.setText(error.getMessage());
+     }
+     return;
+    }
     List<TemaLayout.Member> members = layout.members(TemaJoinery.Continuous.values()[continuous], lineProfiles);
     elevation.setAnnotationDensity(drawingPixels(app.getResources().getDisplayMetrics().density));
     elevation.structure(c, layout, members, TemaJoinery.Corner.values()[corner], left, top, sx, sy);
@@ -475,15 +513,26 @@ final class TemaWorkshop {
      int number = i + 1;
      boolean empty = emptyCells.contains(number), opening = openings.contains(number);
      TemaLayout.Section sash = selectedSash.apply(number), skirt = selectedSkirt.apply(number);
+     Map<String,Integer> visibleAngles = lineProfiles;
+     if (sash != null) {
+      int[][] inherited = TemaJoinery.openingFrameAngles(layout, bay);
+      visibleAngles = new LinkedHashMap<>();
+      for (int side = 0; side < inherited.length; side++) {
+       for (int end = 0; end < inherited[side].length; end++) {
+        String key = TemaJoinery.sashAngleKey(number, side, end);
+        visibleAngles.put(key, lineProfiles.getOrDefault(key, inherited[side][end]));
+       }
+      }
+     }
      if (!empty) {
       elevation.opening(c, bay, sash, skirt, leftCells.contains(number),
-       TemaJoinery.Corner.values()[sashCorner], left, top, sx, sy);
+       TemaJoinery.Corner.values()[sashCorner], number, visibleAngles, left, top, sx, sy);
      }
      android.graphics.RectF bounds = new android.graphics.RectF(left + bay.left * sx, top + bay.top * sy,
       left + bay.right * sx, top + bay.bottom * sy);
      String glass = measured && !empty ? glassSize(bay, sash, skirt) : null;
      bayDimensions.draw(c, bounds, bay, number, TemaBayDimensions.kind(bay, opening, empty), measured, annotation, glass);
-     if (!empty) elevation.openingAngles(c, bay, sash, skirt, TemaJoinery.Corner.values()[sashCorner], left, top, sx, sy);
+     if (!empty) elevation.openingAngles(c, bay, sash, skirt, TemaJoinery.Corner.values()[sashCorner], number, visibleAngles, left, top, sx, sy);
     }
     elevation.structureAngles(c, layout, members, TemaJoinery.Corner.values()[corner], left, top, sx, sy);
     labelStructure(c, layout, members, sx, sy);
@@ -724,6 +773,16 @@ final class TemaWorkshop {
     if(!frameAdded[0]){toast("Önce kasa ekleyin.");return;}
     if (innerRight <= innerLeft || innerBottom <= innerTop
      || touchX < left || touchX > right || touchY < top || touchY > bottom) return;
+    if (angled != null) {
+     if (mode[0] == 10) {
+      editMiterGeometry(editorOrder, lineProfiles, checkpoint, persistDrawing, this::invalidate, null);
+      return;
+     }
+     double modelX = (touchX - left) * angled.outside.width() / (right - left);
+     double modelY = (touchY - top) * angled.outside.height() / (bottom - top);
+     double north = angled.inside.edge(0).yAt(modelX), south = angled.inside.edge(2).yAt(modelX);
+     touchY = innerTop + (float) ((modelY - north) / (south - north)) * (innerBottom - innerTop);
+    }
     if (mode[0] == 10) {
      float[] distance = {touchY - top, bottom - touchY, touchX - left, right - touchX};
      int side = 0;
@@ -744,15 +803,78 @@ final class TemaWorkshop {
         best = gap;
        }
       }
+      for (int number : openings) {
+       if (number < 1 || number > layout.bays.size()) continue;
+       TemaLayout.Opening bay = layout.bays.get(number - 1);
+       TemaLayout.Section sash = selectedSash.apply(number);
+       if (sash == null) continue;
+       float x = left + (bay.left + TemaJoinery.SASH_GAP) * sx;
+       float y = top + (bay.top + TemaJoinery.SASH_GAP) * sy;
+       int width = bay.width() - 2 * TemaJoinery.SASH_GAP, height = bay.height() - 2 * TemaJoinery.SASH_GAP;
+       float localX = (touchX - x) / sx, localY = (touchY - y) / sy;
+       if (localX < 0 || localX > width || localY < 0 || localY > height) continue;
+       int edge = -1;
+       List<TemaJoinery.FramePiece> pieces = TemaJoinery.sashPieces(number, sash, selectedSkirt.apply(number),
+        TemaJoinery.Corner.values()[sashCorner], width, height, lineProfiles);
+       for (TemaJoinery.FramePiece piece : pieces) {
+        float gap = piece.side == 0 ? localY : piece.side == 1 ? height - localY
+         : piece.side == 2 ? localX : width - localX;
+        float screenGap = Math.abs(gap - piece.section.face / 2f) * (piece.side < 2 ? sy : sx);
+        if (gap <= piece.section.face && screenGap < best) {
+         best = screenGap;
+         edge = piece.side;
+        }
+       }
+       if (edge >= 0) {
+        TemaJoinery.FramePiece piece = pieces.get(edge);
+        TemaJoinery.FramePiece automatic = TemaJoinery.sashPieces(number, sash, selectedSkirt.apply(number),
+         TemaJoinery.Corner.values()[sashCorner], width, height, java.util.Collections.emptyMap()).get(edge);
+        int[] defaults = {automatic.startAngle, automatic.endAngle};
+        int[] inherited = TemaJoinery.openingFrameAngles(layout, bay)[edge];
+        for (int end = 0; end < defaults.length; end++) {
+         if (inherited[end] != 0) defaults[end] = inherited[end];
+        }
+        editProfileCuts("Kanat " + number, edge, defaults, end -> TemaJoinery.sashAngleKey(number, piece.side, end),
+         lineProfiles, checkpoint, persistDrawing, this::invalidate, null);
+        return;
+       }
+      }
       if (selected != null) {
        editRecordCuts(selected, lineProfiles, checkpoint, persistDrawing, this::invalidate);
        return;
       }
+      if (side == 1) {
+       float along = (touchX - left) / sx;
+       for (int index = 0; index < layout.rails.size(); index++) {
+        TemaLayout.Span railSpan = layout.rails.get(index);
+        if (along < railSpan.start || along > railSpan.end) continue;
+        if (railSpan.start == 0 && railSpan.end == layout.width) {
+         editMiterGeometry(editorOrder, lineProfiles, checkpoint, persistDrawing, this::invalidate,
+          () -> editFrameCuts(1, layout, lineProfiles, checkpoint, persistDrawing, this::invalidate));
+         return;
+        }
+        final int rail = index;
+        TemaJoinery.Corner setting = TemaJoinery.Corner.values()[corner];
+        int[] defaults = {TemaJoinery.defaultFrameAngle(layout, setting, side, 0),
+         TemaJoinery.defaultFrameAngle(layout, setting, side, 1)};
+        if (railSpan.start != 0) defaults[0] = 90;
+        if (railSpan.end != layout.width) defaults[1] = 90;
+        editProfileCuts("Kasa", side, defaults, end -> (end == 0 ? railSpan.start == 0 : railSpan.end == layout.width)
+          ? frameAngleKey(1, end) : TemaLayout.railAngleKey(rail, end),
+         lineProfiles, checkpoint, persistDrawing, this::invalidate, (end, angle) ->
+          (end == 0 ? railSpan.start == 0 : railSpan.end == layout.width)
+           ? frameEndColor(layout, setting, 1, end, angle) : squareEndColor(angle));
+        return;
+       }
+       toast("Kesim açısını değiştirmek için bir profile dokunun.");
+       return;
+      }
+      final int pickedSide = side;
+      editMiterGeometry(editorOrder, lineProfiles, checkpoint, persistDrawing, this::invalidate,
+       () -> editFrameCuts(pickedSide, layout, lineProfiles, checkpoint, persistDrawing, this::invalidate));
      } catch (IllegalArgumentException error) {
       toast(error.getMessage());
-      return;
      }
-     editFrameCuts(side, editorFrame.get(), lineProfiles, checkpoint, persistDrawing, this::invalidate);
      return;
     }
     int x=Math.round(DRAWING_SCALE*(touchX-innerLeft)/(innerRight-innerLeft));
@@ -764,7 +886,14 @@ final class TemaWorkshop {
     if(y>DRAWING_SCALE && touchY<=bottom && mode[0]!=7)y=DRAWING_SCALE-1;
     if (mode[0] == 8) {
      int cell = hit.apply(x, y);
-     if (cell != 0) editOpening(cell - 1);
+     if (cell != 0) {
+      if (angled != null) {
+       LinearLayout data = new LinearLayout(app);
+       data.setOrientation(LinearLayout.VERTICAL);
+       showMeasuredShape(data, cell + ". bölme", angled.openings.get(cell - 1), 0xff1b4154);
+       new AlertDialog.Builder(app).setTitle("Net açıklık").setView(data).setPositiveButton("Kapat", null).show();
+      } else editOpening(cell - 1);
+     }
      return;
     }
     if (mode[0] == 9) {
@@ -846,6 +975,7 @@ final class TemaWorkshop {
      openings.remove(cell);
      lineProfiles.remove("s"+cell);
      lineProfiles.remove("e"+cell);
+     lineProfiles.keySet().removeIf(key -> key.startsWith("a:sash:" + cell + ":"));
      leftCells.remove(cell);
      if (mode[0] == 4) emptyCells.add(cell);
      else emptyCells.remove(cell);
@@ -880,7 +1010,7 @@ final class TemaWorkshop {
   undoButton.setOnClickListener(v->{pendingRecord[0]=null;board.invalidate();if(undo.isEmpty()){toast("Geri alınacak işlem yok.");return;}redo.push(snapshot.get());undo.pop().run();persistDrawing.run();drawingStatus.setText("Son işlem geri alındı.");board.invalidate();});
   Button frameButton=new Button(app);frameButton.setText("+ Kasa ekle");panel.addView(frameButton);frameButton.setOnClickListener(v->{try { if(ShopDimensions.tenths(sizes[0].getText().toString(),"Dış en")<=0 || ShopDimensions.tenths(sizes[1].getText().toString(),"Dış boy")<=0) throw new IllegalArgumentException("Önce dış ölçüleri girin."); } catch(IllegalArgumentException ex){toast(ex.getMessage());return;} chooseProfile("Kasa",groups[0],picks[0],index->{checkpoint.run();frameAdded[0]=true;picks[0]=index;lineProfiles.put("frame",index);profileButtons[0].setText(names[0]+" · "+groups[0][index].label());drawingStatus.setText("Kasa eklendi: "+groups[0][index].label());persistDrawing.run();board.invalidate();});});
   Button cornerButton = new Button(app);
-  cornerButton.setText("Profil kesim açısı · 45° / 90°");
+  cornerButton.setText("Profil kesim açısı");
   cornerButton.setAllCaps(false);
   cornerButton.setTextColor(0xffff696f);
   cornerButton.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -888,8 +1018,20 @@ final class TemaWorkshop {
    if (!frameAdded[0]) { toast("Önce kasa ekleyin."); return; }
    mode[0] = 10;
    pendingRecord[0] = null;
-   drawingStatus.setText("Kesim açısını değiştirmek için kasa veya orta kayda dokunun.");
+   drawingStatus.setText("Kesim açısını değiştirmek için kasa, kanat veya orta kayda dokunun.");
    board.invalidate();
+  });
+  Button miterButton = new Button(app);
+  miterButton.setText("Açıyla şekillendir");
+  miterButton.setOnClickListener(v -> {
+   if (!frameAdded[0]) { toast("Önce kasa ekleyin."); return; }
+   editMiterGeometry(editorOrder, lineProfiles, checkpoint, persistDrawing, board::invalidate, null);
+  });
+  Button slopeButton = new Button(app);
+  slopeButton.setText("Kenar eğimi");
+  slopeButton.setOnClickListener(v -> {
+   if (!frameAdded[0]) { toast("Önce kasa ekleyin."); return; }
+   editOutlineSlope(geometry, lineProfiles, checkpoint, persistDrawing, board::invalidate);
   });
   Button sashButton=new Button(app);sashButton.setText("+ Kanat ekle");panel.addView(sashButton);sashButton.setOnClickListener(v->{if(!frameAdded[0]){toast("Önce kasa ekleyin.");return;}chooseProfile("Kanat",sashOptions,picks[2],index->{placementProfile[0]=index;mode[0]=2;pendingRecord[0]=null;drawingStatus.setText(sashOptions[index].label()+" · Kanat için bölmeye dokunun.");board.invalidate();});});
   String[] modes = {"↕ Dikey kayıt", "↔ Yatay kayıt", "Sol kanat", "Kaydı sil", "Boş kasa",
@@ -1009,6 +1151,10 @@ final class TemaWorkshop {
   netSizes.setText("Kasa içi net en ve boy gir");
   panel.addView(netSizes);
   netSizes.setOnClickListener(v -> {
+   if (hasOutlineSlope(lineProfiles)) {
+    toast("Eğimli kasada net kenar boyları dış ölçüler ve kenar eğiminden hesaplanır.");
+    return;
+   }
    LinearLayout inputs = new LinearLayout(app);
    inputs.setOrientation(LinearLayout.VERTICAL);
    inputs.setPadding(app.dp(18), app.dp(8), app.dp(18), app.dp(8));
@@ -1106,7 +1252,11 @@ final class TemaWorkshop {
   align.setTextSize(13);
   Button openingsButton = chooseButton(column(dimensionTools), "Bölme iç ölçüleri", () -> {
    try {
-    showBayMeasurements(geometry.get(), openings, emptyCells);
+    TemaLayout layout = geometry.get();
+    if (hasOutlineSlope(lineProfiles)) {
+     showAngledMeasurements(angledEditorPlan(layout, lineProfiles, openings, emptyCells,
+      selectedSash, selectedSkirt).angled, false);
+    } else showBayMeasurements(layout, openings, emptyCells);
    } catch (IllegalArgumentException error) {
     toast(error.getMessage());
    }
@@ -1116,13 +1266,17 @@ final class TemaWorkshop {
   chooseButton(column(glassAndSashes), "Cam ölçüleri", () -> {
    try {
     TemaLayout layout = geometry.get();
-    showGlassMeasurements(layout, selectedSash, selectedSkirt, emptyCells);
+    if (hasOutlineSlope(lineProfiles)) {
+     showAngledMeasurements(angledEditorPlan(layout, lineProfiles, openings, emptyCells,
+      selectedSash, selectedSkirt).angled, true);
+    } else showGlassMeasurements(layout, selectedSash, selectedSkirt, emptyCells);
    } catch (IllegalArgumentException error) {
     toast(error.getMessage());
    }
   }).setTextSize(13);
   chooseButton(column(glassAndSashes), "Kanat boşluklarını eşitle", () -> {
    try {
+    if (hasOutlineSlope(lineProfiles)) throw new IllegalArgumentException("Eğimli bölmelerde dört kenar ayrı ölçülür.");
     if (openings.size() < 2) throw new IllegalArgumentException("Çizime en az iki kanat ekleyin.");
     TemaOpeningResize.Drawing drawing = resizeDrawing.get();
     TemaLayout layout = resizeLayout.layout(drawing);
@@ -1171,7 +1325,7 @@ final class TemaWorkshop {
     + " mm · Alt profili değiştirmek için kanada dokunun.");
    board.invalidate();
   });
-  for (Button button : new Button[]{toolButtons[0], toolButtons[1], toolButtons[8], cornerButton,
+  for (Button button : new Button[]{toolButtons[0], toolButtons[1], toolButtons[8], cornerButton, miterButton, slopeButton,
    toolButtons[2], toolButtons[6], toolButtons[7], skirtButton, undoButton, redoButton, toolButtons[3], toolButtons[4], toolButtons[5],
    frameButton, sashButton, clear}) {
    if (button.getParent() instanceof android.view.ViewGroup) {
@@ -1290,11 +1444,7 @@ final class TemaWorkshop {
     TemaJoinery.Order order = createOrder();
     TemaJoinery.Plan plan = buildPlan(order);
     editingPosition.drawing = snapshotDraft();
-    editingPosition.cuts = new ArrayList<>();
-    for (TemaJoinery.Cut cut : plan.cuts) {
-     String ends = cut.angle + "°" + (cut.angle == cut.endAngle ? "" : "/" + cut.endAngle + "°");
-     editingPosition.cuts.add(new TemaCutBatch.Line(cut.code, series.displayOf(cut.code), cut.length, cut.quantity, ends));
-    }
+    editingPosition.cuts = planLines(plan);
     savePositions();
     Bundle history = new Bundle(editingPosition.drawing);
     history.putString("temaPositionId", editingPosition.id);
@@ -1329,7 +1479,15 @@ final class TemaWorkshop {
     if (empty.contains(from)) keptEmpty.add(to);
     Integer profile = overrides.get("s" + from);
     if (profile != null && keptSashes.contains(to)) keptOverrides.put("s" + to, profile);
-    if (keptSashes.contains(to) && overrides.containsKey("e" + from)) keptOverrides.put("e" + to, 0);
+    if (keptSashes.contains(to)) {
+     if (overrides.containsKey("e" + from)) keptOverrides.put("e" + to, 0);
+     for (int side = 0; side < 4; side++) {
+      for (int end = 0; end < 2; end++) {
+       Integer angle = overrides.get(TemaJoinery.sashAngleKey(from, side, end));
+       if (angle != null) keptOverrides.put(TemaJoinery.sashAngleKey(to, side, end), angle);
+      }
+     }
+    }
     break;
    }
   }
@@ -1339,7 +1497,7 @@ final class TemaWorkshop {
   left.addAll(keptLeft);
   empty.clear();
   empty.addAll(keptEmpty);
-  overrides.keySet().removeIf(key -> key.startsWith("s") || key.startsWith("e"));
+  overrides.keySet().removeIf(key -> key.startsWith("s") || key.startsWith("e") || key.startsWith("a:sash:"));
   overrides.putAll(keptOverrides);
  }
 
@@ -1731,11 +1889,9 @@ final class TemaWorkshop {
   boolean regional = !value("regionalBays").isEmpty();
   order.aldoksBeads = series == TemaCatalog.Series.ALDOKS;
   order.aldoksDrawing = regional && order.aldoksBeads;
-  if (order.aldoksBeads) {
-   TemaCatalog.Profile fixed = series.beads[profileIndices[3]];
-   TemaCatalog.Profile sash = series.beads[profileIndices[4]];
-   order.fixedBead = new TemaJoinery.Bead(fixed.code, fixed.face, 0, TemaJoinery.Corner.HORIZONTAL_FULL);
-   order.sashBead = new TemaJoinery.Bead(sash.code, sash.face, 0, TemaJoinery.Corner.HORIZONTAL_FULL);
+  order.beadsOnlyWithAngles = regional && !order.aldoksBeads;
+  if (order.aldoksBeads || regional) {
+   configureBeads(order);
   }
   boolean hasRecords = order.vertical + order.horizontal > 0 || !value("regionalRecords").isEmpty();
   if (hasRecords) {
@@ -1777,8 +1933,16 @@ final class TemaWorkshop {
    if (selected != null) for (java.util.Iterator<String> keys = selected.keys(); keys.hasNext();) {
     String key = keys.next();
     int index = selected.getInt(key);
+    if (key.startsWith(TemaMiterGeometry.PREFIX)) {
+     if (index > 0 && index < 1800) selections.put(key, index);
+     continue;
+    }
+    if (key.equals(TemaAngledLayout.TOP) || key.equals(TemaAngledLayout.BOTTOM)) {
+     if (index > -900 && index < 900) selections.put(key, index);
+     continue;
+    }
     if (key.startsWith("a:")) {
-     if (index == 45) selections.put(key, index);
+     if (TemaLayout.isCutAngle(index)) selections.put(key, index);
      continue;
     }
     int limit = key.startsWith("corner") ? TemaJoinery.Corner.values().length : key.startsWith("frame") ? series.frames.length : key.startsWith("s") ? series.sashes.length : series.mullions.length;
@@ -1786,6 +1950,8 @@ final class TemaWorkshop {
    }
   } catch (org.json.JSONException ignored) {}
   order.recordAngles = selections;
+  order.topSlope = selections.getOrDefault(TemaAngledLayout.TOP, 0);
+  order.bottomSlope = selections.getOrDefault(TemaAngledLayout.BOTTOM, 0);
   order.layout = new TemaLayout(order.width, order.height,
    frame(new TemaLayout.Section(order.frameCode, order.frameFace), selections),
    "1000000".equals(value("regionalScale")) ? DRAWING_SCALE : 1000, cells, records, order.openingSashes);
@@ -1835,8 +2001,14 @@ final class TemaWorkshop {
  private TemaJoinery.Plan buildPlan(TemaJoinery.Order order) {
   TemaJoinery.Plan plan = TemaJoinery.calculate(order);
   TemaJoinery.addManualCuts(plan, value("extraCuts"));
-  if (!order.aldoksBeads) plan.cuts.removeIf(cut -> series.isBead(cut.code));
+  if (!order.aldoksBeads) plan.cuts.removeIf(cut -> series.isBead(cut.code) && !cut.angledBead);
   return plan;
+ }
+
+ private List<TemaCutBatch.Line> planLines(TemaJoinery.Plan plan) {
+  List<TemaCutBatch.Line> lines = new ArrayList<>();
+  for (TemaJoinery.Cut cut : plan.cuts) TemaCutBatch.appendCut(lines, cut, series.displayOf(cut.code));
+  return lines;
  }
 
  private void openPositionSheet(TemaPosition position) {
@@ -1849,7 +2021,10 @@ final class TemaWorkshop {
     loadDraft(position.drawing);
     activePosition = position;
     TemaJoinery.Order order = createOrder();
-    showPlan(position, order, buildPlan(order));
+    TemaJoinery.Plan plan = buildPlan(order);
+    position.cuts = planLines(plan);
+    savePositions();
+    showPlan(position, order, plan);
    } catch (IllegalArgumentException error) {
     toast(error.getMessage());
    }
@@ -1902,7 +2077,9 @@ final class TemaWorkshop {
   Map<String, List<TemaCutBatch.Line>> ready = new LinkedHashMap<>();
   for (TemaPosition position : positions) {
    List<TemaCutBatch.Line> visible = new ArrayList<>();
-   for (TemaCutBatch.Line line : position.cuts) if (series == TemaCatalog.Series.ALDOKS || !series.isBead(line.key, line.label)) visible.add(line);
+   for (TemaCutBatch.Line line : position.cuts) {
+    if (position.drawing != null || series == TemaCatalog.Series.ALDOKS || !series.isBead(line.key, line.label)) visible.add(line);
+   }
    if (!visible.isEmpty()) ready.put(position.name, visible);
   }
   return ready;
@@ -1990,6 +2167,72 @@ final class TemaWorkshop {
    .setView(scroll).setPositiveButton("Kapat", null).show();
  }
 
+ private void configureBeads(TemaJoinery.Order order) {
+  TemaCatalog.Profile fixed = series.beads[profileIndices[3]], sash = series.beads[profileIndices[4]];
+  TemaJoinery.Corner beadCorner = TemaJoinery.Corner.HORIZONTAL_FULL;
+  order.fixedBead = new TemaJoinery.Bead(fixed.code, fixed.face, 0, beadCorner);
+  order.sashBead = new TemaJoinery.Bead(sash.code, sash.face, 0, beadCorner);
+ }
+
+ private static boolean hasOutlineSlope(Map<String,Integer> profiles) {
+  return profiles.getOrDefault(TemaAngledLayout.TOP, 0) != 0 || profiles.getOrDefault(TemaAngledLayout.BOTTOM, 0) != 0
+   || TemaMiterGeometry.active(profiles);
+ }
+
+ private TemaJoinery.Plan angledEditorPlan(TemaLayout layout, Map<String,Integer> profiles,
+                      Set<Integer> openings, Set<Integer> empty,
+                      java.util.function.IntFunction<TemaLayout.Section> sash,
+                      java.util.function.IntFunction<TemaLayout.Section> skirt) {
+  return TemaJoinery.calculate(angledEditorOrder(layout, profiles, openings, empty, sash, skirt));
+ }
+
+ private TemaJoinery.Order angledEditorOrder(TemaLayout layout, Map<String,Integer> profiles,
+                      Set<Integer> openings, Set<Integer> empty,
+                      java.util.function.IntFunction<TemaLayout.Section> sash,
+                      java.util.function.IntFunction<TemaLayout.Section> skirt) {
+  TemaJoinery.Order order = new TemaJoinery.Order();
+  order.layout = layout;
+  order.width = layout.width;
+  order.height = layout.height;
+  order.frameFace = layout.frame.top.face;
+  order.sashFace = series.sashes[0].face;
+  order.quantity = 1;
+  order.topSlope = profiles.getOrDefault(TemaAngledLayout.TOP, 0);
+  order.bottomSlope = profiles.getOrDefault(TemaAngledLayout.BOTTOM, 0);
+  order.continuous = TemaJoinery.Continuous.values()[continuous];
+  order.aldoksBeads = series == TemaCatalog.Series.ALDOKS;
+  order.aldoksDrawing = order.aldoksBeads;
+  order.sashCorner = TemaJoinery.Corner.values()[sashCorner];
+  order.openingSashes = openings;
+  order.emptyCells = empty;
+  Map<Integer,TemaLayout.Section> sashes = new LinkedHashMap<>(), skirts = new LinkedHashMap<>();
+  for (int number : openings) {
+   TemaLayout.Section selected = sash.apply(number), bottom = skirt.apply(number);
+   if (selected != null) sashes.put(number, selected);
+   if (bottom != null) skirts.put(number, bottom);
+  }
+  order.sashProfiles = sashes;
+  order.skirtProfiles = skirts;
+  order.recordAngles = profiles;
+  configureBeads(order);
+  return order;
+ }
+
+ private void showAngledMeasurements(TemaAngledLayout angled, boolean glass) {
+  LinearLayout list = new LinearLayout(app);
+  list.setOrientation(LinearLayout.VERTICAL);
+  list.setPadding(app.dp(16), app.dp(8), app.dp(16), app.dp(8));
+  if (glass) {
+   for (TemaAngledLayout.Glass pane : angled.glass)
+    showMeasuredShape(list, pane.number + ". bölme · Cam", pane.outline, 0xff1b4154);
+  } else {
+   for (int i = 0; i < angled.openings.size(); i++)
+    showMeasuredShape(list, (i + 1) + ". bölme", angled.openings.get(i), 0xff1b4154);
+  }
+  new AlertDialog.Builder(app).setTitle(glass ? "Açılı cam ölçüleri" : "Net açıklıklar")
+   .setView(scrollCutEditor(list)).setPositiveButton("Kapat", null).show();
+ }
+
  private void showBayMeasurements(TemaLayout layout, Set<Integer> openings, Set<Integer> empty) {
   ScrollView scroll = new ScrollView(app);
   LinearLayout list = new LinearLayout(app);
@@ -2001,8 +2244,10 @@ final class TemaWorkshop {
  }
 
  private void listBayMeasurements(LinearLayout list, TemaLayout layout, Set<Integer> openings, Set<Integer> empty, int color) {
-  app.planLabel(list, "Dış en hesabı", 14, color);
-  for (List<Integer> chain : layout.widthChains) app.planLabel(list, layout.widthBreakdown(chain), 14, color);
+  app.planLabel(list, "Dış ölçü ve pay kontrolü", 15, color);
+  app.planLabel(list, "Turuncu: profil payı   ·   Mavi: net açıklık", 13, color);
+  for (List<Integer> chain : layout.widthChains) showAllowance(list, layout, chain, false, color);
+  for (List<Integer> chain : layout.heightChains) showAllowance(list, layout, chain, true, color);
   for (int i = 0; i < layout.bays.size(); i++) {
    int number = i + 1;
    TemaLayout.Opening bay = layout.bays.get(i);
@@ -2010,6 +2255,18 @@ final class TemaWorkshop {
    app.planLabel(list, TemaBayDimensions.caption(number, kind) + "  ·  "
     + TemaBayDimensions.size(bay.width(), bay.height()), 14, color);
   }
+ }
+
+ private void showAllowance(LinearLayout list, TemaLayout layout, List<Integer> chain, boolean vertical, int color) {
+  View diagram = new View(app) {
+   private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+   @Override protected void onDraw(android.graphics.Canvas canvas) {
+    TemaElevation.allowanceChain(canvas, paint, chain, app.dp(4), app.dp(2),
+     getWidth() - app.dp(8), app.dp(14));
+   }
+  };
+  list.addView(diagram, new LinearLayout.LayoutParams(-1, app.dp(19)));
+  app.planLabel(list, layout.allowanceBreakdown(chain, vertical), 14, color);
  }
 
  private void showPlan(TemaPosition position, TemaJoinery.Order order, TemaJoinery.Plan plan) {
@@ -2020,7 +2277,15 @@ final class TemaWorkshop {
   Set<Integer> leftHinges = leftHinges();
   drawingCard.addView(new TemaDiagramView(app, order, plan, series, leftHinges),
    new LinearLayout.LayoutParams(-1, app.dp(344)));
-  app.planLabel(drawingCard, "Pay, profilin net açıklıktan aldığı toplam ölçüdür.", 13, 0xffc9dbe3);
+  if (plan.angled == null) for (int row = 0; row < 2; row++) {
+   for (int col = 0; col < 2; col++) {
+    boolean top = row == 0, left = col == 0;
+    if (!TemaJoinery.hasFrameCorner(plan.layout, top, left)) continue;
+    TemaJoinery.CornerFit fit = TemaJoinery.frameFit(plan.layout, order.corner, top, left);
+    if (fit.edited) app.planLabel(drawingCard, fit.message(top, left), 14, fit.fits ? 0xff80ef9a : 0xffff9696);
+   }
+  }
+  if (plan.angled == null) app.planLabel(drawingCard, "Profil payları en ve boy boyunca aşağıdaki ölçü zincirlerinde gösterilir.", 13, 0xffc9dbe3);
   Button expand = new Button(app);
   expand.setText("Çizimi büyüt");
   WorkshopActions.style(app, expand, WorkshopActions.Tone.EDIT);
@@ -2032,10 +2297,17 @@ final class TemaWorkshop {
   int open = order.openingSashes.size();
   int verticalRecords = 0;
   for (TemaLayout.Record record : plan.layout.records) if (record.vertical) verticalRecords++;
-  app.planLabel(drawingCard, (plan.panes.size() - open) + " sabit  ·  " + open + " açılır  ·  "
+  int paneCount = plan.angled == null ? plan.panes.size() : plan.angled.glass.size();
+  app.planLabel(drawingCard, (paneCount - open) + " sabit  ·  " + open + " açılır  ·  "
    + verticalRecords + " dikey, " + (plan.layout.records.size() - verticalRecords) + " yatay kayıt", 14, 0xffa7e9e3);
-  listBayMeasurements(section("Bölme iç ölçüleri · En × Boy"), plan.layout,
-   order.openingSashes, order.emptyCells, 0xffecf5f7);
+  if (plan.angled == null) {
+   listBayMeasurements(section("Bölme iç ölçüleri · En × Boy"), plan.layout,
+    order.openingSashes, order.emptyCells, 0xffecf5f7);
+  } else {
+   LinearLayout openings = section("Net açıklıklar");
+   for (int i = 0; i < plan.angled.openings.size(); i++)
+    showMeasuredShape(openings, (i + 1) + ". bölme", plan.angled.openings.get(i));
+  }
   addOptimizationLink(section("Birleşik stok planı"), position);
   LinearLayout profiles = section("Profil ve orta kayıt kesimleri");
   showCuts(profiles, plan);
@@ -2047,11 +2319,30 @@ final class TemaWorkshop {
    app.planLabel(panes, "Bölme " + pane.number + (pane.sash != null ? " · Kanat" : " · Sabit") + "  ·  "
     + ShopDimensions.roundedMm(pane.width) + " × " + ShopDimensions.roundedMm(pane.height) + " mm  ·  " + order.quantity + " adet", 15, Color.WHITE);
   }
+  if (plan.angled != null) for (TemaAngledLayout.Glass glass : plan.angled.glass)
+   showMeasuredShape(panes, glass.number + ". bölme · " + order.quantity + " adet cam", glass.outline);
   app.planLabel(panes, "Toplam " + ShopDimensions.squareMeters(plan.glassArea)
-   + " m² · " + plan.panes.size() * order.quantity + " cam", 17, 0xffa7ffdd);
+   + " m² · " + paneCount * order.quantity + " cam", 17, 0xffa7ffdd);
   app.button("Çizimi düzenle", () -> { open(); editPosition(position, null); });
   app.button("Pozlara dön", this::open);
   app.button("Ana menü", app::home);
+ }
+
+ private void showMeasuredShape(LinearLayout panel, String name, TemaAngledLayout.Quad quad) {
+  showMeasuredShape(panel, name, quad, Color.WHITE);
+ }
+
+ private void showMeasuredShape(LinearLayout panel, String name, TemaAngledLayout.Quad quad, int color) {
+  app.planLabel(panel, name, 15, color);
+  View view = new View(app) {
+   private final TemaAngledDiagram diagram = new TemaAngledDiagram();
+   @Override protected void onDraw(android.graphics.Canvas canvas) {
+    diagram.measured(canvas, quad, 0, 0, getWidth(), getHeight());
+   }
+  };
+  panel.addView(view, new LinearLayout.LayoutParams(-1, app.dp(200)));
+  app.planLabel(panel, "A–C " + TemaAngledDiagram.millimetres(quad.diagonal(0))
+   + " · B–D " + TemaAngledDiagram.millimetres(quad.diagonal(1)), 14, color);
  }
 
  private void showDetailedDrawing(TemaJoinery.Order order, TemaJoinery.Plan plan, Set<Integer> leftHinges) {
@@ -2070,6 +2361,10 @@ final class TemaWorkshop {
   chooseButton(column(controls), "Uzaklaştır", () -> viewport.zoomBy(1 / 1.4f));
   chooseButton(column(controls), "Sığdır", viewport::fit);
   chooseButton(column(controls), "Yakınlaştır", () -> viewport.zoomBy(1.4f));
+  if (plan.angled != null) content.addView(angledLayerPicker(index -> {
+   renderer.angledLayer = index;
+   viewport.invalidate();
+  }));
   int screenHeight = app.getResources().getDisplayMetrics().heightPixels;
   content.addView(viewport, new LinearLayout.LayoutParams(-1, screenHeight / 2));
   viewport.zoomBy(1.6f);
@@ -2085,9 +2380,16 @@ final class TemaWorkshop {
    android.graphics.Bitmap bitmap = item == null || item.image == 0 ? null : BitmapFactory.decodeResource(app.getResources(), item.image);
    app.profileHeading(card, series.displayOf(group.getKey()), bitmap);
    for (TemaJoinery.Cut cut : group.getValue()) {
-    String angle = cut.angle == cut.endAngle ? (cut.angle == 45 ? "45° gönye · uzun uç" : "90° düz")
-     : cut.angle + "° / " + cut.endAngle + "° · uzun uç";
-    app.planLabel(card, cut.role + "\n" + ShopDimensions.roundedMm(cut.length) + " mm × " + cut.quantity + " adet  ·  " + angle, 15, Color.WHITE);
+    String angle = cut.endAngles() + (cut.firstDegrees == 90 && cut.lastDegrees == 90 ? " · Düz"
+     : plan.angled == null ? " · Uzun kenar boyu" : " · Gerekli stok boyu");
+    String edges = cut.outerLength < 0 ? "" : "\nDış kenar " + ShopDimensions.mm(cut.outerLength)
+     + " mm · İç kenar " + ShopDimensions.mm(cut.innerLength) + " mm";
+    String length = cut.developed ? ShopDimensions.mm(cut.length) : ShopDimensions.roundedMm(cut.length);
+    app.planLabel(card, cut.role + "\n" + length + " mm × " + cut.quantity
+     + " adet  ·  " + angle + edges, 15, Color.WHITE);
+    for (Map.Entry<String,Integer> part : cut.locations.entrySet()) {
+     app.planLabel(card, cut.instructions(part.getKey()) + " · " + part.getValue() + " adet", 14, 0xffc9e8f1);
+    }
    }
    app.reveal(card, Math.min(160, index++ * 35));
   }
@@ -2127,85 +2429,427 @@ final class TemaWorkshop {
   app.button("Ana menü", app::home);
  }
 
+ private void editMiterGeometry(java.util.function.Supplier<TemaJoinery.Order> source,
+                       Map<String,Integer> profiles, Runnable checkpoint, Runnable persist, Runnable redraw, Runnable squareEditor) {
+  TemaJoinery.Order order;
+  try { order = source.get(); }
+  catch (IllegalArgumentException error) { toast(error.getMessage()); return; }
+  LinearLayout content = new LinearLayout(app);
+  content.setOrientation(LinearLayout.VERTICAL);
+  TextView result = new TextView(app);
+  result.setPadding(app.dp(14), app.dp(4), app.dp(14), app.dp(4));
+  TemaAngledLayout[] previewShape = new TemaAngledLayout[1];
+  boolean[] canApply = {false};
+  boolean[][] status = new boolean[1][];
+  Map<String,Integer> proposal = new LinkedHashMap<>(profiles);
+  int[] layer = {0}, selectedCorner = {0};
+  View drawing = new View(app) {
+   private final TemaAngledDiagram diagram = new TemaAngledDiagram();
+   @Override protected void onDraw(android.graphics.Canvas canvas) {
+    diagram.selectedCorner = selectedCorner[0];
+    if (previewShape[0] != null) diagram.structure(canvas, previewShape[0], 0, 0, getWidth(), getHeight(), false, status[0], layer[0]);
+   }
+  };
+  content.addView(drawing, new LinearLayout.LayoutParams(-1, 0, .43f));
+  content.addView(result);
+  content.addView(angledLayerPicker(index -> {
+   layer[0] = index;
+   drawing.invalidate();
+  }));
+  LinearLayout entries = new LinearLayout(app);
+  entries.setOrientation(LinearLayout.VERTICAL);
+  entries.setPadding(app.dp(14), 0, app.dp(14), app.dp(8));
+  TextView guide = new TextView(app);
+   guide.setText("Önce çizimdeki harfe göre köşeyi seç. Her köşede iki uç vardır: yatay profil (üst/alt) ve dikey profil (sol/sağ). Açı, testerenin profil ucuna göre kesim açısıdır: 90° = düz, 45° = gönye. Boş bırakırsan karşı uçtan otomatik hesaplanır; kırmızı köşe birleşmiyor demektir.");
+  entries.addView(guide);
+  EditText[][] fields = new EditText[4][2];
+  TextView[] notes = new TextView[4];
+  LinearLayout[] cornerFields = new LinearLayout[4];
+  Button[] pick = new Button[4];
+  LinearLayout topRow = horizontal(entries), bottomRow = horizontal(entries);
+  int[] buttonOrder = {0, 1, 3, 2};
+  for (int index : buttonOrder) {
+   LinearLayout row = index < 2 ? topRow : bottomRow;
+   pick[index] = new Button(app);
+   pick[index].setAllCaps(false);
+   pick[index].setText((char) ('A' + index) + " · " + TemaMiterGeometry.NAMES[index]);
+   row.addView(pick[index], new LinearLayout.LayoutParams(0, -2, 1));
+  }
+  for (int corner = 0; corner < 4; corner++) {
+   boolean top = corner < 2, left = corner == 0 || corner == 3;
+   LinearLayout block = new LinearLayout(app);
+   block.setOrientation(LinearLayout.VERTICAL);
+   cornerFields[corner] = block;
+   entries.addView(block);
+   LinearLayout row = horizontal(block);
+   for (int edge = 0; edge < 2; edge++) {
+    int current = profiles.getOrDefault(TemaMiterGeometry.key(corner, edge), 0);
+    if (!hasOutlineSlope(profiles) && current == 0) {
+     String prior = edge == 0 ? frameAngleKey(top ? 0 : 1, left ? 0 : 1)
+      : frameAngleKey(left ? 2 : 3, top ? 0 : 1);
+     int legacy = profiles.getOrDefault(prior, 0);
+     if (legacy > 0 && legacy < 90) current = legacy * 10;
+    }
+    LinearLayout field = column(row);
+    String endLabel = edge == 0
+     ? (top ? "Üst profil · " : "Alt profil · ") + (left ? "sol uç" : "sağ uç")
+     : (left ? "Sol profil · " : "Sağ profil · ") + (top ? "üst uç" : "alt uç");
+    fields[corner][edge] = app.input(field, endLabel + " · derece (boş = otomatik)",
+     current == 0 ? "" : ShopDimensions.mm(current));
+    fields[corner][edge].setInputType(DECIMAL);
+   }
+   notes[corner] = new TextView(app);
+   notes[corner].setTextSize(13);
+   block.addView(notes[corner]);
+   final int cornerIndex = corner;
+   LinearLayout quick = horizontal(block);
+   Button square = new Button(app);
+   square.setAllCaps(false);
+   square.setText("İki ucu 90° düz yap");
+   square.setOnClickListener(v -> {
+    fields[cornerIndex][0].setText("90");
+    fields[cornerIndex][1].setText("90");
+   });
+   quick.addView(square, new LinearLayout.LayoutParams(0, -2, 1));
+   Button automatic = new Button(app);
+   automatic.setAllCaps(false);
+   automatic.setText("Otomatik hesapla");
+   automatic.setOnClickListener(v -> {
+    fields[cornerIndex][0].setText("");
+    fields[cornerIndex][1].setText("");
+   });
+   quick.addView(automatic, new LinearLayout.LayoutParams(0, -2, 1));
+  }
+  java.util.function.IntConsumer selectCorner = index -> {
+   selectedCorner[0] = index;
+   for (int i = 0; i < pick.length; i++) {
+    cornerFields[i].setVisibility(i == index ? View.VISIBLE : View.GONE);
+    pick[i].setSelected(i == index);
+    pick[i].setTextColor(i == index ? 0xff1a4db3 : 0xff344552);
+   }
+   drawing.invalidate();
+  };
+  for (int i = 0; i < pick.length; i++) {
+   final int index = i;
+   pick[i].setOnClickListener(v -> selectCorner.accept(index));
+  }
+  selectCorner.accept(0);
+  content.addView(scrollCutEditor(entries), new LinearLayout.LayoutParams(-1, 0, .57f));
+  Runnable refresh = () -> {
+   proposal.keySet().removeIf(key -> key.startsWith(TemaMiterGeometry.PREFIX));
+   boolean[] badInput = new boolean[4];
+   for (int corner = 0; corner < 4; corner++) {
+    for (int edge = 0; edge < 2; edge++) {
+     String input = fields[corner][edge].getText().toString().trim();
+     if (input.isEmpty()) continue;
+     try {
+      int value = ShopDimensions.tenths(input, "Kesim açısı");
+      if (value <= 0 || value >= 1800) throw new IllegalArgumentException();
+      proposal.put(TemaMiterGeometry.key(corner, edge), value);
+     } catch (IllegalArgumentException error) { badInput[corner] = true; }
+    }
+   }
+   TemaMiterGeometry.Result fit = TemaMiterGeometry.solve(order.layout, proposal, order.continuous);
+   previewShape[0] = fit.shape;
+   status[0] = fit.green.clone();
+   boolean valid = fit.error == null;
+   for (int corner = 0; corner < 4; corner++) {
+    if (badInput[corner]) status[0][corner] = false;
+    valid &= status[0][corner];
+    notes[corner].setText(badInput[corner] ? "0° ile 180° arasında, en çok bir ondalık basamak girin." : fit.notes[corner]);
+
+   }
+   String error = fit.error;
+   if (previewShape[0] != null) {
+    try {
+     previewShape[0].makeCuts(order, new TemaJoinery.Plan(java.util.Collections.emptyList(),
+      java.util.Collections.emptyList(), order.layout));
+    } catch (IllegalArgumentException failure) {
+     error = failure.getMessage();
+     valid = false;
+     java.util.Arrays.fill(status[0], false);
+    }
+   } else {
+    try { previewShape[0] = new TemaAngledLayout(order.layout, order.topSlope, order.bottomSlope, order.continuous); }
+    catch (IllegalArgumentException ignored) { }
+   }
+   for (int corner = 0; corner < 4; corner++) {
+    notes[corner].setTextColor(status[0][corner] ? TemaElevation.VALID_CUT : TemaElevation.INVALID_CUT);
+    pick[corner].setAlpha(status[0][corner] ? 1f : .85f);
+    pick[corner].setContentDescription(TemaMiterGeometry.NAMES[corner] + (status[0][corner] ? " · Uygun" : " · Uyuşmuyor"));
+    pick[corner].setBackgroundTintList(android.content.res.ColorStateList.valueOf(status[0][corner] ? 0xffe6f2ea : 0xffffdede));
+   }
+   result.setText(error != null ? error : (valid ? "Birleşimler uygun" : "Kırmızı köşeleri düzeltin")
+    + " · Üst " + slopeLabel(fit.top) + " · Alt " + slopeLabel(fit.bottom));
+   result.setTextColor(valid ? TemaElevation.VALID_CUT : TemaElevation.INVALID_CUT);
+   canApply[0] = valid;
+   drawing.invalidate();
+  };
+  for (EditText[] corner : fields) for (EditText field : corner) field.addTextChangedListener(watcher(refresh));
+  AlertDialog.Builder builder = new AlertDialog.Builder(app).setTitle("Kasa açı geometrisi").setView(content)
+   .setNegativeButton("Vazgeç", null).setPositiveButton("Uygula", null);
+  if (squareEditor != null) builder.setNeutralButton("Dikdörtgen uç", (dialog, which) -> squareEditor.run());
+  AlertDialog dialog = builder.create();
+  dialog.setOnShowListener(ignored -> {
+   dialog.getWindow().setLayout(-1, -1);
+   dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+    | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+   dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+    if (!canApply[0]) {
+     toast("Kesim listesi için önce kırmızı köşeleri düzeltin.");
+     return;
+    }
+    checkpoint.run();
+    profiles.clear();
+    profiles.putAll(proposal);
+    persist.run();
+    redraw.run();
+    dialog.dismiss();
+   });
+  });
+  refresh.run();
+  dialog.show();
+ }
+
+ private android.widget.Spinner angledLayerPicker(java.util.function.IntConsumer select) {
+  android.widget.Spinner picker = new android.widget.Spinner(app);
+  android.widget.ArrayAdapter<String> choices = new android.widget.ArrayAdapter<>(app, android.R.layout.simple_spinner_item,
+   new String[]{"Doğrama görünüşü", "Kayıt uç açıları", "Kanat uç açıları", "Çıta uç açıları", "Net açıklık ölçüleri", "Kasa uç açıları"});
+  choices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+  picker.setAdapter(choices);
+  picker.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+   @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int index, long id) {
+    select.accept(index);
+   }
+   @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+  });
+  return picker;
+ }
+
+ private static String slopeLabel(double tenths) {
+  return Math.abs(tenths) < .001 ? "Düz" : (tenths > 0 ? "sağa alçalan " : "sola alçalan ")
+   + TemaJoinery.degree(Math.abs(tenths / 10));
+ }
+
+ private void editOutlineSlope(java.util.function.Supplier<TemaLayout> geometry, Map<String,Integer> profiles,
+                               Runnable checkpoint, Runnable persist, Runnable redraw) {
+  LinearLayout content = new LinearLayout(app);
+  content.setOrientation(LinearLayout.VERTICAL);
+  content.setPadding(app.dp(20), app.dp(8), app.dp(20), app.dp(8));
+  TextView help = new TextView(app);
+  help.setText("Pozitif eğim sağa doğru alçalır. Negatif eğim sağa doğru yükselir. Düz kenar için 0° girin. Kesim ve cam ölçüleri bu dış hattan hesaplanır.");
+  content.addView(help);
+  String[] keys = {TemaAngledLayout.TOP, TemaAngledLayout.BOTTOM};
+  String[] names = {"Üst kenar eğimi (°)", "Alt kenar eğimi (°)"};
+  EditText[] fields = new EditText[2];
+  for (int i = 0; i < fields.length; i++) {
+   fields[i] = app.input(content, names[i], ShopDimensions.mm(profiles.getOrDefault(keys[i], 0)));
+   fields[i].setInputType(SIGNED);
+  }
+  AlertDialog dialog = new AlertDialog.Builder(app).setTitle("Kasa kenar eğimi").setView(content)
+   .setNegativeButton("Vazgeç", null).setPositiveButton("Uygula", null).create();
+  dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+   int[] slopes = new int[2];
+   try {
+    for (int i = 0; i < fields.length; i++) {
+     slopes[i] = ShopDimensions.tenths(fields[i].getText().toString(), names[i]);
+     if (slopes[i] <= -900 || slopes[i] >= 900)
+      throw new IllegalArgumentException("Eğim −90° ile 90° arasında olmalı.");
+    }
+    if (slopes[0] != 0 || slopes[1] != 0)
+     new TemaAngledLayout(geometry.get(), slopes[0], slopes[1], TemaJoinery.Continuous.values()[continuous]);
+   } catch (IllegalArgumentException error) {
+    toast(error.getMessage());
+    return;
+   }
+   checkpoint.run();
+   profiles.keySet().removeIf(key -> key.startsWith(TemaMiterGeometry.PREFIX));
+   for (int i = 0; i < keys.length; i++) {
+    if (slopes[i] == 0) profiles.remove(keys[i]); else profiles.put(keys[i], slopes[i]);
+   }
+   persist.run();
+   redraw.run();
+   dialog.dismiss();
+  }));
+  dialog.show();
+ }
+
  private void editRecordCuts(TemaLayout.Member record, Map<String,Integer> profiles,
                              Runnable checkpoint, Runnable persist, Runnable redraw) {
   LinearLayout content = new LinearLayout(app);
   content.setOrientation(LinearLayout.VERTICAL);
   content.setPadding(app.dp(20), app.dp(8), app.dp(20), app.dp(8));
+  TextView guide = new TextView(app);
+  guide.setText("Bu profilin iki ucunu ayrı girin. 90° düz kesimdir; 45° gönye kesimidir. Boş bırakırsanız 90° kullanılır.");
+  guide.setTextSize(14);
+  guide.setPadding(0, 0, 0, app.dp(8));
+  content.addView(guide);
   String[] names = record.vertical ? new String[]{"Üst uç", "Alt uç"} : new String[]{"Sol uç", "Sağ uç"};
-  android.widget.RadioGroup[] angles = new android.widget.RadioGroup[2];
+  EditText[] angles = new EditText[2];
   for (int i = 0; i < angles.length; i++) {
    TextView label = new TextView(app);
    label.setText(names[i]);
    content.addView(label);
-   android.widget.RadioGroup options = new android.widget.RadioGroup(app);
-   options.setOrientation(LinearLayout.HORIZONTAL);
-   for (int angle : new int[]{90, 45}) {
-    android.widget.RadioButton option = new android.widget.RadioButton(app);
-    option.setId(android.view.View.generateViewId());
-    option.setText(angle + "°");
-    option.setTag(angle);
-    options.addView(option);
-    if (angle == (i == 0 ? record.startAngle : record.endAngle)) options.check(option.getId());
-    if (i == 1 && record.floorEnd && angle == 45) option.setEnabled(false);
-   }
-   angles[i] = options;
-   content.addView(options);
+   angles[i] = app.input(content, "Açı (1–179°)", String.valueOf(i == 0 ? record.startAngle : record.endAngle));
+   angles[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+   if (i == 1 && record.floorEnd) angles[i].setEnabled(false);
   }
-  new AlertDialog.Builder(app).setTitle("Orta kayıt · Kesim açıları").setView(content)
-   .setNegativeButton("Vazgeç", null).setPositiveButton("Uygula", (dialog, which) -> {
+  addCutPreview(content, angles, names, new int[]{90, 90}, null);
+  AlertDialog dialog = new AlertDialog.Builder(app).setTitle("Orta kayıt · Kesim açıları").setView(scrollCutEditor(content))
+   .setNegativeButton("Vazgeç", null).setPositiveButton("Uygula", null).create();
+  dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+    int[] values = new int[angles.length];
+    for (int i = 0; i < angles.length; i++) {
+     try {
+      String input = angles[i].getText().toString().trim();
+      values[i] = input.isEmpty() ? 90 : Integer.parseInt(input);
+      if (!TemaLayout.isCutAngle(values[i])) throw new NumberFormatException();
+     } catch (NumberFormatException error) {
+      angles[i].setError("1 ile 179 arasında bir tam derece girin.");
+      return;
+     }
+    }
     checkpoint.run();
     for (int i = 0; i < angles.length; i++) {
      String key = record.angleKey + ":" + i;
-     int angle = (int) angles[i].findViewById(angles[i].getCheckedRadioButtonId()).getTag();
-     if (angle == 45) profiles.put(key, angle);
+     int angle = values[i];
+     if (angle != 90) profiles.put(key, angle);
      else profiles.remove(key);
     }
     persist.run();
     redraw.run();
-   }).show();
+    dialog.dismiss();
+   }));
+  dialog.show();
  }
 
- private void editFrameCuts(int side, TemaLayout.Frame frame, Map<String,Integer> profiles,
+ private void editFrameCuts(int side, TemaLayout layout, Map<String,Integer> profiles,
                             Runnable checkpoint, Runnable persist, Runnable redraw) {
-  String[] sides = {"Üst kasa", "Alt kasa", "Sol kasa", "Sağ kasa"};
-  int[][] corners = {{0, 1}, {2, 3}, {0, 2}, {1, 3}};
+  int[] defaults = new int[2];
+  for (int end = 0; end < defaults.length; end++) {
+   defaults[end] = TemaJoinery.defaultFrameAngle(layout, TemaJoinery.Corner.values()[corner], side, end);
+  }
+  editProfileCuts("Kasa", side, defaults, end -> frameAngleKey(side, end),
+   profiles, checkpoint, persist, redraw, (end, angle) ->
+    frameEndColor(layout, TemaJoinery.Corner.values()[corner], side, end, angle));
+ }
+
+ private static int squareEndColor(int angle) {
+  return angle == 0 || angle == 90 ? TemaElevation.VALID_CUT : TemaElevation.INVALID_CUT;
+ }
+
+ private static int frameEndColor(TemaLayout layout, TemaJoinery.Corner setting, int side, int end, int angle) {
+  boolean across = side < 2, top = across ? side == 0 : end == 0, left = across ? end == 0 : side == 2;
+  if (!TemaJoinery.hasFrameCorner(layout, top, left)) return squareEndColor(angle);
+  int mate = layout.frame.explicitAngle(across ? (left ? 2 : 3) : (top ? 0 : 1),
+   across ? (top ? 0 : 1) : (left ? 0 : 1));
+  TemaJoinery.CornerFit fit = TemaJoinery.frameFit(layout, setting, top, left, across ? angle : mate, across ? mate : angle);
+  return fit.fits ? TemaElevation.VALID_CUT : TemaElevation.INVALID_CUT;
+ }
+
+ private void editProfileCuts(String profile, int side, int[] defaults, java.util.function.IntFunction<String> keyForEnd,
+                              Map<String,Integer> profiles, Runnable checkpoint, Runnable persist, Runnable redraw,
+                              java.util.function.IntBinaryOperator endColor) {
+  String[] sides = {"Üst profil", "Alt profil", "Sol profil", "Sağ profil"};
   boolean horizontal = side < 2;
+  String[] labels = horizontal ? new String[]{"Sol uç", "Sağ uç"} : new String[]{"Üst uç", "Alt uç"};
   LinearLayout content = new LinearLayout(app);
   content.setOrientation(LinearLayout.VERTICAL);
   content.setPadding(app.dp(20), app.dp(8), app.dp(20), app.dp(8));
-  String[] labels = horizontal ? new String[]{"Sol uç", "Sağ uç"} : new String[]{"Üst uç", "Alt uç"};
-  TemaJoinery.Corner[] options = {null, TemaJoinery.Corner.MITER,
-   horizontal ? TemaJoinery.Corner.HORIZONTAL_FULL : TemaJoinery.Corner.VERTICAL_FULL,
-   horizontal ? TemaJoinery.Corner.VERTICAL_FULL : TemaJoinery.Corner.HORIZONTAL_FULL};
-  android.widget.Spinner[] fields = new android.widget.Spinner[2];
-  String[] keys = new String[2];
+  TextView guide = new TextView(app);
+  guide.setText("Soldaki alan profilin başlangıç ucunu, sağdaki alan bitiş ucunu gösterir. 90° düz kesimdir; 45° gönye kesimidir. Boş bırakırsanız otomatik değer kullanılır.");
+  guide.setTextSize(14);
+  guide.setPadding(0, 0, 0, app.dp(8));
+  content.addView(guide);
+  EditText[] fields = new EditText[2];
   for (int i = 0; i < fields.length; i++) {
-   int point = corners[side][i];
-   keys[i] = "corner" + point;
+   int saved = profiles.getOrDefault(keyForEnd.apply(i), 0);
    TextView label = new TextView(app);
-   TemaJoinery.Corner angle = TemaJoinery.frameCorner(frame, TemaJoinery.Corner.values()[corner], point < 2, point % 2 == 0);
-   label.setText(labels[i] + " · " + (angle == TemaJoinery.Corner.MITER ? "45°" : "90°"));
+   label.setText(labels[i]);
    content.addView(label);
-   fields[i] = new android.widget.Spinner(app);
-   android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<>(app,
-    android.R.layout.simple_spinner_dropdown_item, new String[]{"Otomatik", "45°", "90° · Bu profil boydan", "90° · Komşu profil boydan"});
-   fields[i].setAdapter(adapter);
-   Integer saved = profiles.get(keys[i]);
-   for (int j = 1; j < options.length; j++) if (saved != null && saved == options[j].ordinal()) fields[i].setSelection(j);
-   content.addView(fields[i], new LinearLayout.LayoutParams(-1, app.dp(48)));
+   fields[i] = app.input(content, "Açı (°) · Otomatik " + defaults[i] + "°", saved == 0 ? "" : String.valueOf(saved));
+   fields[i].setInputType(InputType.TYPE_CLASS_NUMBER);
   }
-  new AlertDialog.Builder(app).setTitle(sides[side] + " · Kesim açıları").setView(content)
-   .setNegativeButton("Vazgeç", null).setPositiveButton("Uygula", (dialog, which) -> {
-    checkpoint.run();
-    for (int i = 0; i < fields.length; i++) {
-     TemaJoinery.Corner selected = options[fields[i].getSelectedItemPosition()];
-     if (selected == null) profiles.remove(keys[i]);
-     else profiles.put(keys[i], selected.ordinal());
+  addCutPreview(content, fields, labels, defaults, endColor);
+  AlertDialog dialog = new AlertDialog.Builder(app).setTitle(profile + " · " + sides[side] + " kesim açıları").setView(scrollCutEditor(content))
+   .setNegativeButton("Vazgeç", null).setPositiveButton("Uygula", null).create();
+  dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+   int[] angles = new int[fields.length];
+   for (int i = 0; i < fields.length; i++) {
+    String value = fields[i].getText().toString().trim();
+    if (value.isEmpty()) continue;
+    try {
+     angles[i] = Integer.parseInt(value);
+     if (!TemaLayout.isCutAngle(angles[i])) throw new NumberFormatException();
+    } catch (NumberFormatException error) {
+     fields[i].setError("1 ile 179 arasında bir tam derece girin.");
+     return;
     }
-    persist.run();
-    redraw.run();
-   }).show();
+   }
+   checkpoint.run();
+   for (int i = 0; i < fields.length; i++) {
+    String key = keyForEnd.apply(i);
+    if (angles[i] == 0) profiles.remove(key);
+    else profiles.put(key, angles[i]);
+   }
+   persist.run();
+   redraw.run();
+   dialog.dismiss();
+   if (endColor != null && (endColor.applyAsInt(0, angles[0]) == TemaElevation.INVALID_CUT
+     || endColor.applyAsInt(1, angles[1]) == TemaElevation.INVALID_CUT)) {
+    toast("Kırmızı uçta kesimler birleşime uymuyor. Çizimde iç açıyı ve karşı ucu kontrol edin.");
+   }
+  }));
+  dialog.show();
+ }
+
+ private ScrollView scrollCutEditor(LinearLayout content) {
+  ScrollView scroll = new ScrollView(app);
+  scroll.addView(content);
+  return scroll;
+ }
+
+ private void addCutPreview(LinearLayout content, EditText[] fields, String[] ends, int[] defaults,
+                           java.util.function.IntBinaryOperator endColor) {
+  int[] angles = new int[2], colors = new int[2];
+  TextView summary = new TextView(app);
+  summary.setTextSize(14);
+  summary.setPadding(0, app.dp(5), 0, app.dp(7));
+  View profile = new View(app) {
+   private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+   @Override protected void onDraw(android.graphics.Canvas canvas) {
+    if (angles[0] == 0 || angles[1] == 0) return;
+    TemaElevation.cutPreview(canvas, paint, getWidth(), getHeight(), app.dp(10), angles[0], angles[1], colors[0], colors[1]);
+   }
+  };
+  profile.setBackgroundColor(0xffeaf3f7);
+  profile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+  content.addView(profile, new LinearLayout.LayoutParams(-1, app.dp(74)));
+  content.addView(summary);
+  Runnable refresh = () -> {
+   StringBuilder text = new StringBuilder();
+   for (int i = 0; i < fields.length; i++) {
+    String input = fields[i].getText().toString().trim();
+    int angle = defaults[i];
+    if (!input.isEmpty()) {
+     try { angle = Integer.parseInt(input); }
+     catch (NumberFormatException error) { angle = 0; }
+    }
+    angles[i] = TemaLayout.isCutAngle(angle) ? angle : 0;
+    colors[i] = endColor == null ? 0xffa6521c : angles[i] == 0 ? TemaElevation.INVALID_CUT
+     : endColor.applyAsInt(i, input.isEmpty() ? 0 : angle);
+    if (i > 0) text.append('\n');
+    text.append(ends[i]).append(" · İç açı ");
+    if (angles[i] == 0) text.append("—");
+    else text.append(TemaLayout.insideCutAngle(angles[i])).append('°');
+    if (endColor != null && angles[i] != 0) text.append(colors[i] == TemaElevation.VALID_CUT
+     ? " · Birleşime uygun" : " · Birleşime uymuyor");
+   }
+   summary.setText(text);
+   profile.invalidate();
+  };
+  for (EditText field : fields) field.addTextChangedListener(watcher(refresh));
+  refresh.run();
  }
 
  void openDrawingScan() {

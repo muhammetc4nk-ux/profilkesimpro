@@ -24,6 +24,8 @@ final class TemaDiagramRenderer {
  private final Set<Integer> leftCells;
  private final TemaJoinery.Pane[] panes;
  private final boolean print;
+ int angledLayer;
+ enum View { SCREEN, FABRICATION, ANGLES }
 
  TemaDiagramRenderer(TemaJoinery.Order order, TemaJoinery.Plan plan, TemaCatalog.Series series,
                      Set<Integer> leftCells, float density, boolean print) {
@@ -38,9 +40,19 @@ final class TemaDiagramRenderer {
  }
 
  void draw(Canvas canvas, int viewWidth, int viewHeight) {
+  draw(canvas, viewWidth, viewHeight, View.SCREEN);
+ }
+
+ void draw(Canvas canvas, int viewWidth, int viewHeight, View view) {
+  // The fabrication view is intentionally the nominal, rectangular drawing.
+  // The developed/angled geometry belongs to the separate angle sheet.
+  if (plan.angled != null && view != View.FABRICATION) {
+   new TemaAngledDiagram().structure(canvas, plan.angled, 0, 0, viewWidth, viewHeight, print, null, angledLayer);
+   return;
+  }
   float margin = 50f * density;
-  Set<List<TemaLayout.Opening>> horizontal = print ? dimensionChains(false) : java.util.Collections.emptySet();
-  Set<List<TemaLayout.Opening>> vertical = print ? dimensionChains(true) : java.util.Collections.emptySet();
+  Set<List<TemaLayout.Opening>> horizontal = view == View.FABRICATION ? dimensionChains(false) : java.util.Collections.emptySet();
+  Set<List<TemaLayout.Opening>> vertical = view == View.FABRICATION ? dimensionChains(true) : java.util.Collections.emptySet();
   float rightMargin = margin + Math.min(10, Math.max(0, vertical.size() - 1)) * 14 * density;
   float bottomMargin = margin + Math.min(10, Math.max(0, horizontal.size() - 1)) * 14 * density;
   if (viewWidth <= margin + rightMargin || viewHeight <= margin + bottomMargin) return;
@@ -66,17 +78,19 @@ final class TemaDiagramRenderer {
   for (int i = 0; i < panes.length; i++) {
    drawBay(canvas, i + 1, plan.layout.bays.get(i), panes[i], left, top, scale);
   }
-  for (TemaJoinery.ProfileMark mark : plan.profileMarks) {
+  if (view != View.ANGLES) for (TemaJoinery.ProfileMark mark : plan.profileMarks) {
    if (mark.role != TemaJoinery.ProfileRole.SASH) drawProfileMark(canvas, mark, left, top, scale);
   }
-  for (int i = 0; i < panes.length; i++) {
-   TemaJoinery.Pane pane = panes[i];
-   if (pane != null) elevation.openingAngles(canvas, plan.layout.bays.get(i), pane.sash, pane.skirt,
-    order.sashCorner, left, top, scale, scale);
+  if (view != View.FABRICATION) {
+   for (int i = 0; i < panes.length; i++) {
+    TemaJoinery.Pane pane = panes[i];
+    if (pane != null) elevation.openingAngles(canvas, plan.layout.bays.get(i), pane.sash, pane.skirt,
+     order.sashCorner, i + 1, plan.sashAngles, left, top, scale, scale);
+   }
+   elevation.structureAngles(canvas, plan.layout, members, order.corner,
+    left, top, scale, scale, view == View.ANGLES);
   }
-  elevation.structureAngles(canvas, plan.layout, members, order.corner,
-   left, top, scale, scale);
-  if (print) {
+  if (view == View.FABRICATION) {
    int lane = 0;
    for (List<TemaLayout.Opening> chain : horizontal) {
     if (lane >= 11) break;
@@ -196,7 +210,7 @@ final class TemaDiagramRenderer {
   boolean sash = pane != null && pane.sash != null;
   String glass = null;
   if (pane != null) {
-   elevation.opening(canvas, bay, pane.sash, pane.skirt, leftCells.contains(number), order.sashCorner, x, y, scale, scale);
+   elevation.opening(canvas, bay, pane.sash, pane.skirt, leftCells.contains(number), order.sashCorner, number, plan.sashAngles, x, y, scale, scale);
    glass = TemaBayDimensions.size(pane.width, pane.height);
    if (pane.adapterCode != null && bounds.height() >= 115 * density && bounds.width() >= 65 * density) {
     elevation.accessoryLabel(canvas, pane.adapterCode, bounds.centerX(), bounds.top + 14 * density,

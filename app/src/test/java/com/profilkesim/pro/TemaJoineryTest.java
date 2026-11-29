@@ -9,6 +9,82 @@ import java.util.List;
 import org.junit.Test;
 
 public final class TemaJoineryTest {
+ @Test public void automaticCornerMatePreservesEnteredAngleAndChecksTheActualSeam() {
+  TemaJoinery.Corner miter = TemaJoinery.Corner.MITER;
+  TemaJoinery.CornerFit fitting = new TemaJoinery.CornerFit(miter, 60, 0, 500, 289);
+  assertEquals(60, fitting.railAngle);
+  assertEquals(30, fitting.jambAngle);
+  assertEquals(90, fitting.inside);
+  assertTrue(fitting.fits);
+  assertEquals("Sağa eğimli", fitting.direction(true, true));
+  assertEquals("Sola eğimli", fitting.direction(true, false));
+
+  TemaJoinery.CornerFit wrongFaces = new TemaJoinery.CornerFit(miter, 60, 0, 500, 500);
+  assertFalse(wrongFaces.fits);
+  assertEquals(90, wrongFaces.inside);
+
+  TemaJoinery.CornerFit wrongPair = new TemaJoinery.CornerFit(miter, 60, 45, 500, 500);
+  assertEquals(105, wrongPair.inside);
+  assertFalse(wrongPair.fits);
+  TemaJoinery.CornerFit straight = new TemaJoinery.CornerFit(miter, 90, 0, 500, 500);
+  assertEquals(TemaJoinery.Corner.HORIZONTAL_FULL, straight.joint);
+  assertEquals(90, straight.jambAngle);
+  assertTrue(straight.fits);
+ }
+
+
+ @Test public void transfersFrameEndsToSashAndBeadAndNamesTheOptimizedCut() {
+  TemaJoinery.Order order = order(14000, 16000, 500);
+  order.sashFace = 500;
+  order.openingSashes = Collections.singleton(1);
+  order.sashBead = new TemaJoinery.Bead("CITA", 200, 0, TemaJoinery.Corner.MITER);
+  TemaLayout.Section frame = new TemaLayout.Section(order.frameCode, order.frameFace);
+  int[][] angles = {{0, 0}, {0, 0}, {0, 45}, {60, 0}};
+  order.layout = new TemaLayout(order.width, order.height,
+   new TemaLayout.Frame(frame, frame, frame, frame, new TemaJoinery.Corner[4], angles), 1000,
+   Collections.singletonList(new int[]{0, 0, 1000, 1000}), Collections.emptyList(), Collections.emptySet());
+  TemaJoinery.Plan plan = TemaJoinery.calculate(order);
+  TemaJoinery.Cut topSash = plan.cuts.stream().filter(cut -> cut.locations.containsKey("1. bölme · Üst kanat")).findFirst().get();
+  TemaJoinery.Cut topBead = plan.cuts.stream().filter(cut -> cut.locations.containsKey("1. bölme · Üst çıta")).findFirst().get();
+  assertEquals(30, topSash.endAngle);
+  assertEquals(90, topBead.endAngle);
+  assertEquals(topBead.outerLength, topBead.innerLength);
+  TemaCutBatch.Result packed = TemaCutBatch.packPlan("Poz 1", plan, 60000, 30);
+  assertTrue(packed.profiles.get(order.frameCode).bars.stream().flatMap(bar -> bar.pieces.stream())
+   .anyMatch(piece -> piece.ends.equals("Sol kasa · Üst 45° · Alt 45°")));
+  assertTrue(packed.profiles.get(order.frameCode).bars.stream().flatMap(bar -> bar.pieces.stream())
+   .anyMatch(piece -> piece.ends.equals("Sağ kasa · Üst 60° · Alt 45°")));
+ }
+
+
+ @Test public void customFrameCutKeepsTheLeftAngleFirstAndMeasuresBothEdges() {
+  TemaJoinery.Order order = order(30000, 22000, 500);
+  TemaLayout.Section frame = new TemaLayout.Section(order.frameCode, order.frameFace);
+  int[][] angles = {{45, 120}, {0, 0}, {0, 0}, {0, 0}};
+  order.layout = new TemaLayout(order.width, order.height,
+   new TemaLayout.Frame(frame, frame, frame, frame, new TemaJoinery.Corner[4], angles), 1000,
+   Collections.singletonList(new int[]{0, 0, 1000, 1000}), Collections.emptyList(), Collections.emptySet());
+  TemaJoinery.Plan plan = TemaJoinery.calculate(order);
+  TemaJoinery.Cut top = plan.cuts.get(0);
+  assertEquals("45°/120°", top.endAngles());
+  assertEquals(135, TemaLayout.insideCutAngle(top.angle));
+  assertEquals(60, TemaLayout.insideCutAngle(top.endAngle));
+  assertEquals(45, TemaJoinery.defaultFrameAngle(order.layout, order.corner, 0, 1));
+  assertEquals(29711, top.outerLength);
+  assertEquals(29500, top.innerLength);
+  assertEquals(top.outerLength, top.length);
+  assertEquals(4, plan.cuts.stream().mapToInt(cut -> cut.quantity).sum());
+ }
+
+ @Test public void allowanceCheckDetectsAnUncoveredWidth() {
+  TemaLayout.Section frame = new TemaLayout.Section("K", 500);
+  TemaLayout layout = new TemaLayout(30000, 22000, new TemaLayout.Frame(frame), 1000,
+   Collections.singletonList(new int[]{0, 0, 900, 1000}), Collections.emptyList(), Collections.emptySet());
+  assertTrue(layout.allowanceBreakdown(layout.widthChains.get(0), false).contains("340 mm eksik"));
+  assertTrue(layout.allowanceBreakdown(layout.heightChains.get(0), true).contains("fark 0 mm"));
+ }
+
+
  @Test public void presentsWholeMillimetresWithoutChangingInputPrecision() {
   assertEquals("900", ShopDimensions.roundedMm(9004));
   assertEquals("901", ShopDimensions.roundedMm(9005));
@@ -347,8 +423,8 @@ public final class TemaJoineryTest {
   order.fixedBead = new TemaJoinery.Bead("T.3112", 220, 0, TemaJoinery.Corner.MITER);
   order.sashBead = new TemaJoinery.Bead("T.3111", 170, 5, TemaJoinery.Corner.HORIZONTAL_FULL);
   TemaJoinery.Plan plan = TemaJoinery.calculate(order);
-  assertCut(plan, "T.3112", "Sabit cam çıtası yatay", 9265, 45, 4);
-  assertCut(plan, "T.3112", "Sabit cam çıtası dikey", 14020, 45, 4);
+  assertCut(plan, "T.3112", "Sabit cam çıtası yatay", 9265, 90, 4);
+  assertCut(plan, "T.3112", "Sabit cam çıtası dikey", 13580, 90, 4);
   assertCut(plan, "T.3107", "Kanat adaptörü yatay", 9265, 45, 4);
   assertCut(plan, "T.3111", "Kanat cam çıtası yatay", 7855, 90, 4);
   assertCut(plan, "T.3111", "Kanat cam çıtası dikey", 12270, 90, 4);

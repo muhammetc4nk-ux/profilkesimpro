@@ -39,18 +39,26 @@ final class TemaPdfExport {
    WorkshopClock.format(timestamp, "dd.MM.yyyy  HH:mm:ss"), balcony);
   Map<Integer, Bitmap> sections = new LinkedHashMap<>();
   try {
-   pages.next("İmalat çizimi");
+   TemaDiagramRenderer renderer = new TemaDiagramRenderer(order, plan, series, leftHinges, .86f, true);
+   pages.next("Gerçek imalat çizimi");
    pages.line("Dış kasa  " + size(order.width, order.height) + "   ·   " + order.quantity + " doğrama", "", false);
-   Canvas canvas = pages.page.getCanvas();
-   int top = Math.round(pages.y);
-   int width = pageWidth - 2 * MARGIN, height = pageHeight - top - MARGIN - 20;
-   canvas.save();
-   canvas.translate(MARGIN, top);
-   canvas.clipRect(0, 0, width, height);
-   new TemaDiagramRenderer(order, plan, series, leftHinges, .86f, true).draw(canvas, width, height);
-   canvas.restore();
-   pages.y = pageHeight - MARGIN - 15;
-   pages.line("Ölçüler tam milimetreye yuvarlanarak gösterilir.", "", false);
+   pages.line("Ölçüler ve paylar çizimin altında ve yanında gösterilir.", "", false);
+   pages.drawing(renderer, TemaDiagramRenderer.View.FABRICATION);
+   if (plan.angled != null) {
+     pages.next("Açılı çizim ve köşe detayları");
+     pages.line("İç açılar, uç kesimleri ve pay yönleri şeklin üzerinde gösterilir.", "", false);
+     renderer.angledLayer = 5;
+     pages.drawing(renderer, TemaDiagramRenderer.View.ANGLES);
+    String[] layers = {"Orta kayıt", "Kanat", "Çıta"};
+    String[] parts = {"orta kayıt", "kanat", "çıta"};
+    for (int i = 0; i < layers.length; i++) {
+     String part = parts[i];
+     if (!plan.angled.endDetails.stream().anyMatch(detail -> detail.name.contains(part))) continue;
+     pages.next("Açılı çizim · " + layers[i] + " kesimleri");
+     renderer.angledLayer = i + 1;
+     pages.drawing(renderer, TemaDiagramRenderer.View.ANGLES);
+    }
+   }
 
    writeOptimization(pages, resources, sections, name, series, plan, stock, kerf);
    pages.next("Profil kesim listesi");
@@ -61,40 +69,60 @@ final class TemaPdfExport {
     if (pages.y + 110 > pages.height - MARGIN) pages.next("Profil kesim listesi · Devam");
     pages.profileBox(label);
     pages.cutHeader();
-    for (TemaJoinery.Cut cut : group.getValue()) pages.cutRow(label, cut, symbol, label);
+    for (TemaJoinery.Cut cut : group.getValue()) pages.cutRow(cut, symbol, label);
     pages.y += 12;
    }
 
-   pages.next("Bölme ölçüleri ve profil payları");
-   pages.heading("Dış en hesabı");
-   for (List<Integer> chain : plan.layout.widthChains) pages.line(plan.layout.widthBreakdown(chain), "", true);
-   pages.heading("Bölme iç ölçüleri · En × Boy");
-   for (int i = 0; i < plan.layout.bays.size(); i++) {
-    int number = i + 1;
-    TemaLayout.Opening bay = plan.layout.bays.get(i);
-    String kind = TemaBayDimensions.kind(bay, order.openingSashes.contains(number), order.emptyCells.contains(number));
-    pages.line(TemaBayDimensions.caption(number, kind), size(bay.width(), bay.height()), true);
-   }
-   pages.heading("Çizimdeki profil payları");
-   Map<String, TemaJoinery.ProfileMark> marks = new LinkedHashMap<>();
-   for (TemaJoinery.ProfileMark mark : plan.profileMarks) {
-    if (mark.role == TemaJoinery.ProfileRole.SASH) continue;
-    marks.putIfAbsent(mark.code + ":" + mark.face + ":" + mark.role, mark);
-   }
-   for (TemaJoinery.ProfileMark mark : marks.values()) {
-    String role = mark.role == TemaJoinery.ProfileRole.FRAME ? "Kasa" : "Orta kayıt";
-    pages.line(series.nameOf(mark.code) + " · " + role, "Pay " + mm(mark.face) + " mm", true);
-   }
-   if (!plan.panes.isEmpty()) {
-    pages.next("Cam kesim ölçüleri");
-    pages.heading("Cam kesim listesi");
-    pages.glassHeader();
-    Map<String, List<TemaJoinery.Pane>> glassGroups = new LinkedHashMap<>();
-    for (TemaJoinery.Pane pane : plan.panes) {
-     String key = wholeMm(pane.width) + "×" + wholeMm(pane.height);
-     glassGroups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(pane);
+   pages.next("Profil uç açıları");
+   pages.line("Kesim sapması: dik kesime göre testere açısı.", "", false);
+   for (TemaJoinery.Cut cut : plan.cuts) pages.angleDetail(cut);
+
+   if (plan.angled != null) {
+    writeRealAllowanceDetails(pages, plan, order, series);
+    pages.next("Eğimli doğrama · Dış kasa ölçüleri");
+    pages.dimensioned(plan.angled.outside, "Kasa dış hattı");
+    for (int i = 0; i < plan.angled.openings.size(); i++) {
+     pages.next((i + 1) + ". bölme · Net iç açıklık");
+     pages.dimensioned(plan.angled.openings.get(i), "Net açıklık");
     }
-    for (List<TemaJoinery.Pane> group : glassGroups.values()) pages.glassRow(group, order.quantity);
+    for (TemaAngledLayout.Glass glass : plan.angled.glass) {
+     pages.next(glass.number + ". bölme · Açılı cam kesim şablonu");
+     pages.dimensioned(glass.outline, order.quantity + " adet · Cam kesim ölçüleri");
+    }
+   } else {
+    pages.next("Bölme ölçüleri ve profil payları");
+    pages.heading("Dış ölçü ve pay kontrolü");
+    pages.line("Turuncu: profil payı   ·   Mavi: net açıklık", "", false);
+    for (List<Integer> chain : plan.layout.widthChains) pages.allowance(plan.layout, chain, false);
+    for (List<Integer> chain : plan.layout.heightChains) pages.allowance(plan.layout, chain, true);
+    pages.heading("Bölme iç ölçüleri · En × Boy");
+    for (int i = 0; i < plan.layout.bays.size(); i++) {
+     int number = i + 1;
+     TemaLayout.Opening bay = plan.layout.bays.get(i);
+     String kind = TemaBayDimensions.kind(bay, order.openingSashes.contains(number), order.emptyCells.contains(number));
+     pages.line(TemaBayDimensions.caption(number, kind), size(bay.width(), bay.height()), true);
+    }
+    pages.heading("Çizimdeki profil payları");
+    Map<String, TemaJoinery.ProfileMark> marks = new LinkedHashMap<>();
+    for (TemaJoinery.ProfileMark mark : plan.profileMarks) {
+     if (mark.role == TemaJoinery.ProfileRole.SASH) continue;
+     marks.putIfAbsent(mark.code + ":" + mark.face + ":" + mark.role, mark);
+    }
+    for (TemaJoinery.ProfileMark mark : marks.values()) {
+     String role = mark.role == TemaJoinery.ProfileRole.FRAME ? "Kasa" : "Orta kayıt";
+     pages.line(series.nameOf(mark.code) + " · " + role, "Pay " + mm(mark.face) + " mm", true);
+    }
+    if (!plan.panes.isEmpty()) {
+     pages.next("Cam kesim ölçüleri");
+     pages.heading("Cam kesim listesi");
+     pages.glassHeader();
+     Map<String, List<TemaJoinery.Pane>> glassGroups = new LinkedHashMap<>();
+     for (TemaJoinery.Pane pane : plan.panes) {
+      String key = wholeMm(pane.width) + "×" + wholeMm(pane.height);
+      glassGroups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(pane);
+     }
+     for (List<TemaJoinery.Pane> group : glassGroups.values()) pages.glassRow(group, order.quantity);
+    }
    }
    pages.finish();
    pdf.writeTo(output);
@@ -112,7 +140,41 @@ final class TemaPdfExport {
   }
  }
 
- private static Bitmap profileImage(Resources resources, Map<Integer, Bitmap> sections, TemaCatalog.Profile profile) {
+  private static void writeRealAllowanceDetails(Pages pages, TemaJoinery.Plan plan,
+                                                 TemaJoinery.Order order, TemaCatalog.Series series) {
+   pages.next("Gerçek çizim · pay dökümü");
+   pages.heading("Dış ölçü ve profil payları");
+   pages.line("Turuncu: profil payı   ·   Mavi: net açıklık", "", false);
+   for (List<Integer> chain : plan.layout.widthChains) pages.allowance(plan.layout, chain, false);
+   for (List<Integer> chain : plan.layout.heightChains) pages.allowance(plan.layout, chain, true);
+   pages.heading("Bölme iç ölçüleri · En × Boy");
+   for (int i = 0; i < plan.layout.bays.size(); i++) {
+    int number = i + 1;
+    TemaLayout.Opening bay = plan.layout.bays.get(i);
+    String kind = TemaBayDimensions.kind(bay, order.openingSashes.contains(number), order.emptyCells.contains(number));
+    pages.line(TemaBayDimensions.caption(number, kind), size(bay.width(), bay.height()), true);
+   }
+   pages.heading("Çizimdeki profil payları");
+   Map<String, TemaJoinery.ProfileMark> marks = new LinkedHashMap<>();
+   for (TemaJoinery.ProfileMark mark : plan.profileMarks) {
+    if (mark.role == TemaJoinery.ProfileRole.SASH) continue;
+    marks.putIfAbsent(mark.code + ":" + mark.face + ":" + mark.role, mark);
+   }
+   for (TemaJoinery.ProfileMark mark : marks.values()) {
+    String role = mark.role == TemaJoinery.ProfileRole.FRAME ? "Kasa" : "Orta kayıt";
+    pages.line(series.nameOf(mark.code) + " · " + role,
+     "Pay " + mm(mark.face) + " mm · Kesim " + mm(mark.length) + " mm", true);
+   }
+   if (marks.isEmpty()) {
+    TemaLayout.Frame frame = plan.layout.frame;
+    pages.line(series.nameOf(frame.top.code) + " · Kasa üst/alt payları",
+     "Üst " + mm(frame.top.face) + " mm · Alt " + mm(plan.layout.bottomFace) + " mm", true);
+    pages.line(series.nameOf(frame.left.code) + " · Kasa sol/sağ payları",
+     "Sol " + mm(frame.left.face) + " mm · Sağ " + mm(frame.right.face) + " mm", true);
+   }
+  }
+
+  private static Bitmap profileImage(Resources resources, Map<Integer, Bitmap> sections, TemaCatalog.Profile profile) {
   if (profile == null || profile.image == 0) return null;
   if (!sections.containsKey(profile.image)) sections.put(profile.image, BitmapFactory.decodeResource(resources, profile.image));
   return sections.get(profile.image);
@@ -267,13 +329,13 @@ final class TemaPdfExport {
    text("Profil / Parça", infoColumn(), baseline, 10, INK, true, quantity - infoColumn() - 10);
    text("Adet", quantity, baseline, 10, INK, true, 41);
    text("Boy (mm)", quantity + 44, baseline, 10, INK, true, 67);
-   text("1. uç", quantity + 118, baseline, 10, INK, true, 46);
-   text("2. uç", quantity + 171, baseline, 10, INK, true, 47);
+   text("Sol/Üst", quantity + 118, baseline, 10, INK, true, 46);
+   text("Sağ/Alt", quantity + 171, baseline, 10, INK, true, 47);
    y += 27;
    alternate = false;
   }
 
-  void cutRow(String profile, TemaJoinery.Cut cut, Bitmap symbol, String heading) {
+  void cutRow(TemaJoinery.Cut cut, Bitmap symbol, String heading) {
    float rowHeight = 49;
    if (y + rowHeight > height - MARGIN) {
     next("Profil kesim listesi · Devam");
@@ -288,16 +350,120 @@ final class TemaPdfExport {
    alternate = !alternate;
    drawSection(symbol, rowHeight);
    float quantity = quantityColumn(), nameWidth = quantity - infoColumn() - 10;
-   text(profile, infoColumn(), y + 20, 11, INK, true, nameWidth);
-   text(cut.role, infoColumn(), y + 36, 9, MUTED, false, nameWidth);
+   text(cut.role, infoColumn(), y + 29, 10, INK, true, nameWidth);
    text(String.valueOf(cut.quantity), quantity, y + 29, 11, INK, false, 41);
-   text(mm(cut.length), quantity + 44, y + 29, 11, INK, false, 67);
-   text(cut.angle + "°", quantity + 118, y + 29, 11, INK, false, 46);
-   text(cut.endAngle + "°", quantity + 171, y + 29, 11, INK, false, 47);
+   text(cut.developed ? ShopDimensions.mm(cut.length) : mm(cut.length), quantity + 44, y + 29, 11, INK, false, 67);
+   text(TemaJoinery.degree(cut.firstDegrees), quantity + 118, y + 29, 11, INK, false, 46);
+   text(TemaJoinery.degree(cut.lastDegrees), quantity + 171, y + 29, 11, INK, false, 47);
    y += rowHeight;
    paint.setColor(RULE);
    paint.setStrokeWidth(.55f);
    canvas.drawLine(MARGIN, y, width - MARGIN, y, paint);
+   for (Map.Entry<String,Integer> part : cut.locations.entrySet()) {
+    if (y + 20 > height - MARGIN) {
+     next("Profil kesim listesi · Devam");
+     profileBox(heading);
+    }
+    line(cut.instructions(part.getKey()), part.getValue() + " adet", false);
+   }
+  }
+
+  void drawing(TemaDiagramRenderer renderer, TemaDiagramRenderer.View view) {
+   Canvas canvas = page.getCanvas();
+   int top = Math.round(y), drawingWidth = width - 2 * MARGIN, drawingHeight = height - top - MARGIN - 12;
+   canvas.save();
+   canvas.translate(MARGIN, top);
+   canvas.clipRect(0, 0, drawingWidth, drawingHeight);
+   renderer.draw(canvas, drawingWidth, drawingHeight, view);
+   canvas.restore();
+  }
+
+  void dimensioned(TemaAngledLayout.Quad quad, String caption) {
+   heading(caption);
+   line("A üst sol, B üst sağ, C alt sağ, D alt sol köşedir.", "", false);
+   line("Kenarları köşeden köşeye ölçün. İki köşegenle şekli kontrol edin.", "", false);
+   float diagramHeight = height - MARGIN - y - 180;
+   new TemaAngledDiagram().measured(page.getCanvas(), quad, MARGIN, y, width - 2 * MARGIN, diagramHeight);
+   y += diagramHeight + 10;
+   for (int i = 0; i < 4; i++) {
+    char from = (char) ('A' + i), to = (char) ('A' + (i + 1) % 4);
+    line(from + "–" + to + " · " + TemaAngledLayout.SIDE[i] + " kenar  "
+     + TemaAngledDiagram.millimetres(quad.edgeLength(i)), from + " iç açı  " + TemaJoinery.degree(quad.angle(i)), true);
+   }
+   line("A–C köşegen  " + TemaAngledDiagram.millimetres(quad.diagonal(0)),
+    "B–D köşegen  " + TemaAngledDiagram.millimetres(quad.diagonal(1)), true);
+   line("Yatay dış en  " + TemaAngledDiagram.millimetres(quad.width()),
+    "Düşey toplam boy  " + TemaAngledDiagram.millimetres(quad.height()), true);
+  }
+
+  void allowance(TemaLayout layout, List<Integer> chain, boolean vertical) {
+   if (y + 57 > height - MARGIN) next("Bölme ölçüleri ve profil payları · Devam");
+   TemaElevation.allowanceChain(page.getCanvas(), paint, chain, MARGIN + 3, y + 2, width - 2 * MARGIN - 6, 12);
+   y += 18;
+   for (String row : layout.allowanceBreakdown(chain, vertical).split("\n")) line(row, "", true);
+  }
+
+  void angleDetail(TemaJoinery.Cut cut) {
+   int rowHeight = 117;
+   if (y + rowHeight > height - MARGIN) next("Profil uç açıları · Devam");
+   Canvas canvas = page.getCanvas();
+   paint.setColor(0xfff1f7fa);
+   canvas.drawRoundRect(MARGIN, y, width - MARGIN, y + rowHeight - 5, 5, 5, paint);
+   float available = width - 2 * MARGIN;
+   String edges = cut.outerLength < 0 ? "" : " · Dış " + ShopDimensions.mm(cut.outerLength)
+    + " mm · İç " + ShopDimensions.mm(cut.innerLength) + " mm";
+   String part = cut.locations.size() == 1 ? cut.locations.keySet().iterator().next() : cut.role;
+   text(cut.code + " · " + part + " · " + cut.quantity + " adet" + edges,
+    MARGIN + 9, y + 16, 10, INK, true, available - 18);
+   boolean vertical = cut.vertical();
+   drawEnd(cut.firstDegrees, false, vertical ? "Üst uç" : "Sol uç", MARGIN + 9, y + 24, available / 2 - 14);
+   drawEnd(cut.lastDegrees, true, vertical ? "Alt uç" : "Sağ uç", MARGIN + available / 2 + 5, y + 24, available / 2 - 14);
+   y += rowHeight;
+  }
+
+  void drawEnd(double angle, boolean last, String label, float x, float top, float available) {
+   Canvas canvas = page.getCanvas();
+   float projection = (float) Math.abs(1 / Math.tan(Math.toRadians(angle)));
+   float band = Math.min(30, 47 / Math.max(1, projection));
+   float shift = angle == 90 ? 0 : band * projection;
+   float a = last ? x + 59 : x + 8, b = last ? x + 8 : x + 59;
+   float outer = a + (angle > 90 ? (last ? -shift : shift) : 0);
+   float inner = a + (angle < 90 ? (last ? -shift : shift) : 0);
+   float y1 = top + 25, y2 = y1 + band;
+   android.graphics.Path end = new android.graphics.Path();
+   end.moveTo(b, y1);
+   end.lineTo(outer, y1);
+   end.lineTo(inner, y2);
+   end.lineTo(b, y2);
+   end.close();
+   paint.setColor(0xffd5e7ef);
+   canvas.drawPath(end, paint);
+   paint.setStrokeWidth(1);
+   paint.setColor(INK);
+   canvas.drawLine(b, y1, outer, y1, paint);
+   canvas.drawLine(b, y2, inner, y2, paint);
+   paint.setColor(0xffb8621a);
+   paint.setStrokeWidth(2);
+   canvas.drawLine(outer, y1, inner, y2, paint);
+   drawAngleArc(canvas, outer, y1, angle, last, true, band);
+   drawAngleArc(canvas, inner, y2, (180 - angle), last, false, band);
+   text(label + " · " + TemaJoinery.degree(angle), x, top + 11, 10, INK, true, available);
+   text("Dış açı " + TemaJoinery.degree(angle), x + 70, top + 27, 9, INK, false, available - 70);
+   text("İç açı " + TemaJoinery.degree(180 - angle), x + 70, top + 43, 9, INK, false, available - 70);
+   text("Kesim sapması " + TemaJoinery.degree(Math.abs(90 - angle)), x + 70, top + 59, 9, INK, false, available - 70);
+   text("Dış kenar üstte · İç kenar altta", x, top + 78, 8, MUTED, false, available);
+  }
+
+  private void drawAngleArc(Canvas canvas, float x, float y, double angle, boolean last, boolean outer, float band) {
+   if (band < 6) return;
+   float radius = Math.min(12, band * .44f);
+   int direction = last == outer ? -1 : 1;
+   int start = last ? 180 : 0;
+   paint.setColor(outer ? 0xff235f83 : 0xff5d3887);
+   paint.setStrokeWidth(1);
+   paint.setStyle(Paint.Style.STROKE);
+   canvas.drawArc(x - radius, y - radius, x + radius, y + radius, start, (float) (direction * angle), false, paint);
+   paint.setStyle(Paint.Style.FILL);
   }
 
   void legend() {
@@ -364,7 +530,7 @@ final class TemaPdfExport {
    for (TemaCutBatch.Piece piece : bar.pieces) {
     String spec = piece.length + "/" + piece.ends;
     counts.put(spec, counts.getOrDefault(spec, 0) + 1);
-    labels.putIfAbsent(spec, mm(piece.length) + " mm (" + piece.ends + ")");
+    labels.putIfAbsent(spec, mm(piece.length) + " mm · " + piece.ends);
    }
    for (Map.Entry<String, Integer> group : counts.entrySet()) {
     String entry = group.getValue() + " × " + labels.get(group.getKey());

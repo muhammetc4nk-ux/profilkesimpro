@@ -25,8 +25,9 @@ final class TemaJoinery {
   Map<Integer,TemaLayout.Section> sashProfiles = Collections.emptyMap();
   Map<Integer,TemaLayout.Section> skirtProfiles = Collections.emptyMap();
   boolean removeDoorSills;
-  boolean aldoksDrawing, aldoksBeads;
+  boolean aldoksDrawing, aldoksBeads, beadsOnlyWithAngles;
   int width, height, quantity;
+  double topSlope, bottomSlope;
   String frameCode, mullionCode, sashCode;
   int frameFace, mullionFace, sashFace;
   int vertical, horizontal, joint;
@@ -56,17 +57,40 @@ final class TemaJoinery {
 
  static final class Cut {
   final String code, role;
-  final int length, angle, endAngle;
+  final int length, angle, endAngle, outerLength, innerLength;
   int quantity;
+  final double firstDegrees, lastDegrees;
+  final Map<String,Integer> locations = new LinkedHashMap<>();
+
+  boolean angledBead, developed;
+  boolean vertical() { return role.toLowerCase(java.util.Locale.ROOT).contains("dikey"); }
+  String instructions(String location) {
+   return location + " · " + (vertical() ? "Üst " : "Sol ") + degree(firstDegrees) + " · "
+    + (vertical() ? "Alt " : "Sağ ") + degree(lastDegrees);
+  }
+
+  String endAngles() { return degree(firstDegrees) + "/" + degree(lastDegrees); }
 
   Cut(String code, String role, int length, int angle, int endAngle, int quantity) {
+   this(code, role, length, angle, endAngle, quantity, -1, -1);
+  }
+
+  Cut(String code, String role, int length, double angle, double endAngle, int quantity, int outerLength, int innerLength) {
+   this.outerLength = outerLength;
+   this.innerLength = innerLength;
    this.code = code;
    this.role = role;
    this.length = length;
-   this.angle = angle;
-   this.endAngle = endAngle;
+   this.firstDegrees = angle;
+   this.lastDegrees = endAngle;
+   this.angle = (int) Math.round(angle);
+   this.endAngle = (int) Math.round(endAngle);
    this.quantity = quantity;
   }
+ }
+
+ static String degree(double angle) {
+  return BigDecimal.valueOf(Math.round(angle * 100), 2).stripTrailingZeros().toPlainString().replace('.', ',') + "°";
  }
 
  static final class Pane {
@@ -115,13 +139,24 @@ final class TemaJoinery {
   final List<ProfileMark> profileMarks = new ArrayList<>();
   final List<Integer> columns, rows;
   final TemaLayout layout;
+  TemaAngledLayout angled;
   BigDecimal glassArea = BigDecimal.ZERO;
   int mullionEnds, frameCorners;
+  final Map<String,Integer> sashAngles = new LinkedHashMap<>();
 
   Plan(List<Integer> columns, List<Integer> rows, TemaLayout layout) {
    this.columns = columns;
    this.rows = rows;
    this.layout = layout;
+  }
+
+  void addAngledCut(String code, String role, int length, double first, double last, int quantity,
+                     int outer, int inner, String location, boolean bead) {
+   Cut cut = new Cut(code, role, length, first, last, quantity, outer, inner);
+   cut.locations.put(location, quantity);
+   cut.angledBead = bead;
+   cut.developed = true;
+   cuts.add(cut);
   }
 
   Map<String, List<Cut>> cutsByProfile() {
@@ -142,14 +177,21 @@ final class TemaJoinery {
   }
 
   void addCut(String code, String role, int length, int angle, int endAngle, int quantity) {
+   addCut(code, role, length, angle, endAngle, quantity, -1, -1);
+  }
+
+  Cut addCut(String code, String role, int length, int angle, int endAngle, int quantity, int outerLength, int innerLength) {
    if (length <= 0) throw new IllegalArgumentException(role + " kesim boyu sıfırdan büyük olmalı.");
    for (Cut cut : cuts) {
-    if (cut.code.equals(code) && cut.role.equals(role) && cut.angle == angle && cut.endAngle == endAngle && cut.length == length) {
+    if (cut.code.equals(code) && cut.role.equals(role) && cut.angle == angle && cut.endAngle == endAngle && cut.length == length
+     && cut.outerLength == outerLength && cut.innerLength == innerLength) {
      cut.quantity += quantity;
-     return;
+     return cut;
     }
    }
-   cuts.add(new Cut(code, role, length, angle, endAngle, quantity));
+   Cut cut = new Cut(code, role, length, angle, endAngle, quantity, outerLength, innerLength);
+   cuts.add(cut);
+   return cut;
   }
  }
 
@@ -198,13 +240,24 @@ final class TemaJoinery {
     throw new IllegalArgumentException("Kanat hücresi 1–" + plan.layout.bays.size() + " aralığında olmalı.");
    }
   }
+  if (o.topSlope != 0 || o.bottomSlope != 0 || TemaMiterGeometry.active(o.recordAngles)) {
+   plan.angled = developedShape(plan.layout, o);
+   plan.angled.makeCuts(o, plan);
+   populateNominalDrawing(o, plan);
+   return plan;
+  }
+  plan.sashAngles.putAll(o.recordAngles);
   addFrame(o, plan);
   int frameJoint = o.frameJoint == null ? o.joint : o.frameJoint;
   int mullionJoint = o.mullionJoint == null ? o.joint : o.mullionJoint;
   for (TemaLayout.Member member : plan.layout.members(o.continuous, o.recordAngles)) {
-   int length = member.cutLength(frameJoint, mullionJoint);
+   int outer = member.edgeLength(true, frameJoint, mullionJoint);
+   int inner = member.edgeLength(false, frameJoint, mullionJoint);
+   if (outer <= 0 || inner <= 0) throw new IllegalArgumentException("Orta kayıt uç payları profil boyuna sığmıyor.");
+   int length = Math.max(outer, inner);
    plan.addCut(member.section.code, member.vertical ? "Dikey orta kayıt" : "Yatay orta kayıt",
-    length, member.startAngle, member.endAngle, o.quantity);
+    length, member.startAngle, member.endAngle, o.quantity,
+    outer, inner);
    plan.profileMarks.add(new ProfileMark(member.section, length, member.axis, member.start,
     member.end, member.vertical, ProfileRole.MULLION));
    plan.mullionEnds += (member.floorEnd ? 1 : 2) * o.quantity;
@@ -217,6 +270,45 @@ final class TemaJoinery {
   }
   if (o.aldoksBeads) plan.cuts.sort((a, b) -> Integer.compare(beadCutSequence(a), beadCutSequence(b)));
   return plan;
+ }
+
+ static void populateNominalDrawing(Order o, Plan plan) {
+  plan.sashAngles.putAll(o.recordAngles);
+  for (int index = 0; index < plan.layout.bays.size(); index++) {
+   int number = index + 1;
+   if (o.emptyCells.contains(number)) continue;
+   TemaLayout.Opening bay = plan.layout.bays.get(index);
+   boolean opening = o.openingSashes.contains(number);
+   TemaLayout.Section sash = null, skirt = null;
+   int width = bay.width(), height = bay.height();
+   if (opening) {
+    sash = o.sashProfiles.get(number);
+    if (sash == null) sash = new TemaLayout.Section(o.sashCode, o.sashFace);
+    skirt = o.skirtProfiles.get(number);
+    width -= 2 * SASH_GAP;
+    height -= 2 * SASH_GAP;
+    int bottomFace = skirt == null ? sash.face : skirt.face;
+    width -= 2 * sash.face;
+    height -= sash.face + bottomFace;
+   }
+   if (width <= 0 || height <= 0) continue;
+   int[] beadDimensions = o.aldoksBeads
+    ? aldoksBeadDimensions(bay.width(), bay.height(), sash, skirt, o.sashCorner, o.aldoksDrawing)
+    : null;
+   int paneWidth = beadDimensions == null ? width : beadDimensions[0];
+   int paneHeight = beadDimensions == null ? height : beadDimensions[1];
+   if (paneWidth <= 0 || paneHeight <= 0) continue;
+   plan.panes.add(new Pane(number, paneWidth, paneHeight, sash, skirt, opening ? o.adapterCode : null));
+  }
+ }
+
+ static TemaAngledLayout developedShape(TemaLayout layout, Order order) {
+  if (!TemaMiterGeometry.active(order.recordAngles)) {
+   return new TemaAngledLayout(layout, order.topSlope, order.bottomSlope, order.continuous);
+  }
+  TemaMiterGeometry.Result result = TemaMiterGeometry.solve(layout, order.recordAngles, order.continuous);
+  result.requireValid();
+  return result.shape;
  }
 
  static Plan gridPlan(Order o) {
@@ -324,38 +416,236 @@ final class TemaJoinery {
   return "T.3010".equals(section.code) || "T.3109".equals(section.code);
  }
 
- private static int angle(Corner corner) { return corner == Corner.MITER ? 45 : 90; }
+ static final class CornerFit {
+  final Corner joint;
+  final int railAngle, jambAngle, inside;
+  final boolean edited, fits;
 
- private static void addFrame(Order o, Plan plan) {
-  TemaLayout.Frame f = plan.layout.frame;
-  Corner topLeft = frameCorner(f, o.corner, true, true), topRight = frameCorner(f, o.corner, true, false);
-  Corner bottomLeft = frameCorner(f, o.corner, false, true), bottomRight = frameCorner(f, o.corner, false, false);
-  int width = o.width - (topLeft == Corner.VERTICAL_FULL ? f.left.face : 0)
-   - (topRight == Corner.VERTICAL_FULL ? f.right.face : 0);
-  plan.addCut(f.top.code, "Kasa yatay", width, angle(topLeft), angle(topRight), o.quantity);
-  plan.profileMarks.add(new ProfileMark(f.top, width, f.top.face / 2, 0, o.width, false, ProfileRole.FRAME));
+  CornerFit(Corner joint, int rail, int jamb, int railFace, int jambFace) {
+   edited = rail != 0 || jamb != 0;
+   int defaultAngle = joint == Corner.MITER ? 45 : 90;
+   if (rail == 0) rail = jamb == 0 ? defaultAngle : matchingMiter(jamb);
+   if (jamb == 0) jamb = rail == 0 ? defaultAngle : matchingMiter(rail);
+   railAngle = rail == 0 ? defaultAngle : rail;
+   jambAngle = jamb == 0 ? defaultAngle : jamb;
+   boolean square = railAngle == 90 && jambAngle == 90;
+   this.joint = !edited ? joint : square
+    ? (joint == Corner.MITER ? Corner.HORIZONTAL_FULL : joint) : Corner.MITER;
+   inside = square ? 90 : railAngle + jambAngle;
+   fits = !edited || square || (railAngle < 90 && jambAngle < 90 && inside == 90
+    && Math.abs(TemaLayout.cutProjection(railFace, railAngle) - jambFace) <= 1
+    && Math.abs(TemaLayout.cutProjection(jambFace, jambAngle) - railFace) <= 1);
+  }
+
+  private String heading(boolean top, boolean left) {
+   return (top ? "Üst " : "Alt ") + (left ? "sol" : "sağ");
+  }
+
+  String direction(boolean top, boolean left) {
+   if (railAngle == 90) return "Düz";
+   boolean slopesRight = (top == left) == (railAngle < 90);
+   return slopesRight ? "Sağa eğimli" : "Sola eğimli";
+  }
+
+  String message(boolean top, boolean left) {
+   return heading(top, left) + " · " + direction(top, left) + " · İç açı " + inside + "°"
+    + (fits ? "" : inside != 90 ? " · Kesimler 90° köşeye uymuyor"
+    : " · Kesim çizgisi profil yüzlerine uymuyor");
+  }
+ }
+
+ static boolean hasFrameCorner(TemaLayout layout, boolean top, boolean left) {
+  if (top) return true;
+  if (layout.rails.isEmpty()) return false;
+  return left ? layout.rails.get(0).start == 0 : layout.rails.get(layout.rails.size() - 1).end == layout.width;
+ }
+
+ static CornerFit frameFit(TemaLayout layout, Corner setting, boolean top, boolean left, int railAngle, int jambAngle) {
+  TemaLayout.Frame frame = layout.frame;
+  return new CornerFit(frameCorner(frame, setting, top, left), railAngle, jambAngle,
+   (top ? frame.top : frame.bottom).face, (left ? frame.left : frame.right).face);
+ }
+
+ static CornerFit frameFit(TemaLayout layout, Corner setting, boolean top, boolean left) {
+  return frameFit(layout, setting, top, left, layout.frame.explicitAngle(top ? 0 : 1, left ? 0 : 1),
+   layout.frame.explicitAngle(left ? 2 : 3, top ? 0 : 1));
+ }
+
+ static int defaultFrameAngle(TemaLayout layout, Corner setting, int side, int end) {
+  boolean across = side < 2, top = across ? side == 0 : end == 0, left = across ? end == 0 : side == 2;
+  if (!hasFrameCorner(layout, top, left)) return 90;
+  int mate = layout.frame.explicitAngle(across ? (left ? 2 : 3) : (top ? 0 : 1),
+   across ? (top ? 0 : 1) : (left ? 0 : 1));
+  CornerFit fit = frameFit(layout, setting, top, left, across ? 0 : mate, across ? mate : 0);
+  return across ? fit.railAngle : fit.jambAngle;
+ }
+
+ static final class FramePiece {
+  final TemaLayout.Section section;
+  final int side, outerStart, outerEnd, innerStart, innerEnd, startAngle, endAngle;
+
+  FramePiece(TemaLayout.Section section, int side, int start, int end, Corner first, Corner last,
+             int firstFace, int lastFace, int firstAngle, int lastAngle) {
+   this.section = section;
+   this.side = side;
+   boolean horizontal = side < 2;
+   Corner full = horizontal ? Corner.HORIZONTAL_FULL : Corner.VERTICAL_FULL;
+   int[] startOffsets = offsets(section.face, first, full, firstFace, firstAngle);
+   int[] endOffsets = offsets(section.face, last, full, lastFace, lastAngle);
+   outerStart = start + startOffsets[0];
+   outerEnd = end - endOffsets[0];
+   innerStart = start + startOffsets[1];
+   innerEnd = end - endOffsets[1];
+   startAngle = firstAngle != 0 ? firstAngle : first == Corner.MITER ? 45 : 90;
+   endAngle = lastAngle != 0 ? lastAngle : last == Corner.MITER ? 45 : 90;
+  }
+
+  private static int[] offsets(int face, Corner joint, Corner full, int adjacent, int angle) {
+   int shoulder = joint == full || joint == Corner.MITER ? 0 : adjacent;
+   if (angle == 0) return new int[]{shoulder, joint == Corner.MITER ? adjacent : shoulder};
+   if (angle == 90) return new int[]{shoulder, shoulder};
+   int shift = TemaLayout.cutProjection(face, angle);
+   return new int[]{angle > 90 ? shoulder + shift : shoulder, angle < 90 ? shoulder + shift : shoulder};
+  }
+
+  int length() { return Math.max(outerEnd - outerStart, innerEnd - innerStart); }
+  int axis(TemaLayout l) {
+   if (side == 0 || side == 2) return section.face / 2;
+   return (side == 1 ? l.height : l.width) - section.face / 2;
+  }
+ }
+
+ static List<FramePiece> framePieces(TemaLayout layout, Corner setting) {
+  TemaLayout.Frame f = layout.frame;
+  CornerFit tl = frameFit(layout, setting, true, true), tr = frameFit(layout, setting, true, false);
+  CornerFit bl = frameFit(layout, setting, false, true), br = frameFit(layout, setting, false, false);
+  List<FramePiece> pieces = new ArrayList<>();
+  pieces.add(new FramePiece(f.top, 0, 0, layout.width, tl.joint, tr.joint, f.left.face, f.right.face,
+   tl.edited ? tl.railAngle : 0, tr.edited ? tr.railAngle : 0));
   boolean leftSill = false, rightSill = false;
-  for (TemaLayout.Span span : plan.layout.rails) {
-   boolean left = span.start == 0, right = span.end == o.width;
+  for (int rail = 0; rail < layout.rails.size(); rail++) {
+   TemaLayout.Span span = layout.rails.get(rail);
+   boolean left = span.start == 0, right = span.end == layout.width;
    leftSill |= left;
    rightSill |= right;
-   int length = span.end - span.start - (left && bottomLeft == Corner.VERTICAL_FULL ? f.left.face : 0)
-    - (right && bottomRight == Corner.VERTICAL_FULL ? f.right.face : 0);
-   plan.addCut(f.bottom.code, left && right ? "Kasa yatay" : "Kasa alt yatay", length,
-    left ? angle(bottomLeft) : 90, right ? angle(bottomRight) : 90, o.quantity);
-   plan.profileMarks.add(new ProfileMark(f.bottom, length, o.height - f.bottom.face / 2,
-    span.start, span.end, false, ProfileRole.FRAME));
+   pieces.add(new FramePiece(f.bottom, 1, span.start, span.end,
+    left ? bl.joint : Corner.HORIZONTAL_FULL, right ? br.joint : Corner.HORIZONTAL_FULL,
+    left ? f.left.face : 0, right ? f.right.face : 0,
+    left ? (bl.edited ? bl.railAngle : 0) : f.railAngle(rail, 0),
+    right ? (br.edited ? br.railAngle : 0) : f.railAngle(rail, 1)));
   }
+  pieces.add(new FramePiece(f.left, 2, 0, layout.height, tl.joint, leftSill ? bl.joint : Corner.VERTICAL_FULL,
+   f.top.face, leftSill ? f.bottom.face : 0, tl.edited ? tl.jambAngle : 0,
+   leftSill && bl.edited ? bl.jambAngle : f.explicitAngle(2, 1)));
+  pieces.add(new FramePiece(f.right, 3, 0, layout.height, tr.joint, rightSill ? br.joint : Corner.VERTICAL_FULL,
+   f.top.face, rightSill ? f.bottom.face : 0, tr.edited ? tr.jambAngle : 0,
+   rightSill && br.edited ? br.jambAngle : f.explicitAngle(3, 1)));
+  return pieces;
+ }
+
+ private static void addFrame(Order o, Plan plan) {
+  TemaLayout layout = plan.layout;
+  boolean leftSill = !layout.rails.isEmpty() && layout.rails.get(0).start == 0;
+  boolean rightSill = !layout.rails.isEmpty() && layout.rails.get(layout.rails.size() - 1).end == layout.width;
   plan.frameCorners = (2 + (leftSill ? 1 : 0) + (rightSill ? 1 : 0)) * o.quantity;
-  int leftLength = o.height - (topLeft == Corner.HORIZONTAL_FULL ? f.top.face : 0)
-   - (leftSill && bottomLeft == Corner.HORIZONTAL_FULL ? f.bottom.face : 0);
-  int rightLength = o.height - (topRight == Corner.HORIZONTAL_FULL ? f.top.face : 0)
-   - (rightSill && bottomRight == Corner.HORIZONTAL_FULL ? f.bottom.face : 0);
-  plan.addCut(f.left.code, "Kasa dikey", leftLength, angle(topLeft), leftSill ? angle(bottomLeft) : 90, o.quantity);
-  plan.addCut(f.right.code, "Kasa dikey", rightLength, angle(topRight), rightSill ? angle(bottomRight) : 90, o.quantity);
-  plan.profileMarks.add(new ProfileMark(f.left, leftLength, f.left.face / 2, 0, o.height, true, ProfileRole.FRAME));
-  plan.profileMarks.add(new ProfileMark(f.right, rightLength, o.width - f.right.face / 2, 0, o.height,
-   true, ProfileRole.FRAME));
+  int rail = 0;
+  for (FramePiece piece : framePieces(layout, o.corner)) {
+   boolean vertical = piece.side >= 2;
+   String role = vertical ? "Kasa dikey" : piece.side == 1 && !(layout.rails.size() == 1 && leftSill && rightSill)
+    ? "Kasa alt yatay" : "Kasa yatay";
+   String location = piece.side == 1 && layout.rails.size() > 1 ? "Alt kasa " + (++rail)
+    : sideLocation("kasa", piece.side);
+   addFrameCut(plan, piece, role, o.quantity, location);
+   plan.profileMarks.add(new ProfileMark(piece.section, piece.length(), piece.axis(layout),
+    Math.min(piece.outerStart, piece.innerStart), Math.max(piece.outerEnd, piece.innerEnd), vertical, ProfileRole.FRAME));
+  }
+ }
+
+ static String sashAngleKey(int number, int side, int end) {
+  return "a:sash:" + number + ":" + side + ":" + end;
+ }
+
+ private static String sideLocation(String name, int side) {
+  return new String[]{"Üst ", "Alt ", "Sol ", "Sağ "}[side] + name;
+ }
+
+ private static Cut addFrameCut(Plan plan, FramePiece piece, String role, int quantity, String location) {
+  if (piece.outerEnd <= piece.outerStart || piece.innerEnd <= piece.innerStart) {
+   throw new IllegalArgumentException(role + " uç açıları profil boyuna sığmıyor.");
+  }
+  Cut cut = plan.addCut(piece.section.code, role, piece.length(), piece.startAngle, piece.endAngle, quantity,
+   piece.outerEnd - piece.outerStart, piece.innerEnd - piece.innerStart);
+  cut.locations.merge(location, quantity, Integer::sum);
+  return cut;
+ }
+
+ static List<FramePiece> sashPieces(int number, TemaLayout.Section sash, TemaLayout.Section skirt,
+                                    Corner setting, int width, int height, Map<String,Integer> angles) {
+  Corner upper = skirt == null ? setting : Corner.MITER;
+  Corner lower = skirt == null ? setting : Corner.VERTICAL_FULL;
+  TemaLayout.Section bottom = skirt == null ? sash : skirt;
+  List<FramePiece> pieces = new ArrayList<>(4);
+  for (int side = 0; side < 4; side++) {
+   boolean horizontal = side < 2;
+   Corner first = side == 1 ? lower : upper;
+   Corner last = side == 0 ? upper : lower;
+   pieces.add(new FramePiece(side == 1 ? bottom : sash, side, 0, horizontal ? width : height,
+    first, last, sash.face, horizontal ? sash.face : bottom.face,
+    angles.getOrDefault(sashAngleKey(number, side, 0), 0),
+    angles.getOrDefault(sashAngleKey(number, side, 1), 0)));
+  }
+  return pieces;
+ }
+
+ static int[][] openingFrameAngles(TemaLayout layout, TemaLayout.Opening bay) {
+  TemaLayout.Frame f = layout.frame;
+  int[][] angles = new int[4][2];
+  for (int row = 0; row < 2; row++) {
+   boolean onRail = row == 0 ? bay.top == f.top.face
+    : !bay.door && bay.bottom == layout.height - layout.bottomFace;
+   if (!onRail) continue;
+   for (int column = 0; column < 2; column++) {
+    boolean onJamb = column == 0 ? bay.left == f.left.face : bay.right == layout.width - f.right.face;
+    int across = onJamb ? f.explicitAngle(row, column) : 0;
+    int down = onJamb ? f.explicitAngle(column + 2, row) : 0;
+    if (row == 1 && !onJamb) {
+     for (int rail = 0; rail < layout.rails.size(); rail++) {
+      TemaLayout.Span span = layout.rails.get(rail);
+      if (column == 0 ? span.start == bay.left : span.end == bay.right) {
+       across = f.railAngle(rail, column);
+       break;
+      }
+     }
+    }
+    angles[row][column] = across != 0 ? across : matchingMiter(down);
+    angles[column + 2][row] = down != 0 ? down : matchingMiter(across);
+   }
+  }
+  return angles;
+ }
+
+ private static int matchingMiter(int angle) {
+  return angle > 0 && angle < 90 ? 90 - angle : angle == 90 ? 90 : 0;
+ }
+
+ private static boolean hasAngles(int[][] angles) {
+  for (int[] side : angles) if (side[0] != 0 || side[1] != 0) return true;
+  return false;
+ }
+
+ private static void addLocatedBead(Plan plan, Bead bead, String role, int number, int width, int height,
+                                       int quantity, boolean aldoks) {
+  if (bead == null) return;
+  TemaLayout.Section section = new TemaLayout.Section(bead.code, bead.face);
+  for (int side = 0; side < 4; side++) {
+   boolean horizontal = side < 2;
+   int length = (horizontal ? width : height) + 2 * bead.edgeAdjustment;
+   Corner base = aldoks ? (horizontal ? Corner.HORIZONTAL_FULL : Corner.VERTICAL_FULL) : straightBeadJoint(bead);
+   FramePiece piece = new FramePiece(section, side, 0, length, base, base, bead.face, bead.face,
+    0, 0);
+   addFrameCut(plan, piece, role + (horizontal ? " yatay" : " dikey"), quantity,
+    number + ". bölme · " + sideLocation("çıta", side)).angledBead = true;
+  }
  }
 
  static int[] glassDeductions(TemaLayout.Section sash, TemaLayout.Section skirt, Corner corner,
@@ -368,7 +658,7 @@ final class TemaJoinery {
   return new int[]{GLASS_DEDUCTION - beads[0], GLASS_DEDUCTION - beads[1]};
  }
 
- private static int[] aldoksBeadDimensions(int width, int height, TemaLayout.Section sash, TemaLayout.Section skirt,
+ static int[] aldoksBeadDimensions(int width, int height, TemaLayout.Section sash, TemaLayout.Section skirt,
                                            Corner corner, boolean drawing) {
   if (sash == null) return new int[]{width - ShopDimensions.PER_MM, height - 2 * ALDOKS_BEAD_END};
   int bottomFace = skirt == null ? sash.face : skirt.face;
@@ -393,6 +683,8 @@ final class TemaJoinery {
   TemaLayout.Section skirt = opening ? o.skirtProfiles.get(number) : null;
   Bead bead = opening ? o.sashBead : o.fixedBead;
   int skirtCut = 0;
+  int[][] frameAngles = openingFrameAngles(plan.layout, bay);
+  int[][] beadAngles = frameAngles;
   if (opening) {
    if (o.adapterCode != null) {
     if (bay.door) {
@@ -410,7 +702,27 @@ final class TemaJoinery {
    if (width <= 2 * sash.face || height <= sash.face + bottomFace) {
     throw new IllegalArgumentException(number + ". hücrede kanat profili cam açıklığına sığmıyor.");
    }
-   if (skirt == null) {
+   int[][] sashAngles = new int[4][2];
+   for (int side = 0; side < 4; side++) {
+    for (int end = 0; end < 2; end++) {
+     String key = sashAngleKey(number, side, end);
+     int angle = o.recordAngles.getOrDefault(key, frameAngles[side][end]);
+     sashAngles[side][end] = angle;
+     if (angle != 0) plan.sashAngles.put(key, angle);
+    }
+   }
+   beadAngles = sashAngles;
+   if (hasAngles(sashAngles)) {
+    for (FramePiece piece : sashPieces(number, sash, skirt, o.sashCorner, cutWidth, cutHeight, plan.sashAngles)) {
+     if (piece.side == 1 && skirt != null && o.aldoksDrawing) {
+      piece = sashPieces(number, sash, skirt, o.sashCorner, width, height, plan.sashAngles).get(1);
+     }
+     String role = piece.side == 1 && skirt != null ? "Kanat alt etek profili"
+      : piece.side < 2 ? "Kanat yatay" : "Kanat dikey";
+     addFrameCut(plan, piece, role, o.quantity, number + ". bölme · " + sideLocation("kanat", piece.side));
+    }
+    if (skirt != null) skirtCut = sashInsideWidth(bay.width(), sash);
+   } else if (skirt == null) {
     addRectangle(plan, sash.code, "Kanat", cutWidth, cutHeight, sash.face, o.sashCorner, o.quantity);
    } else {
     skirtCut = sashInsideWidth(bay.width(), sash);
@@ -441,8 +753,11 @@ final class TemaJoinery {
    throw new IllegalArgumentException(number + ". bölmede cam için iç en ve boydan 10 mm düşülemiyor.");
   }
   String beadRole = opening ? "Kanat cam çıtası" : "Sabit cam çıtası";
-  if (beads != null) addAldoksBead(plan, bead, beadRole, beads[0], beads[1], o.quantity);
-  else addBead(plan, bead, beadRole, width, height, o.quantity);
+  if (hasAngles(beadAngles)) {
+   addLocatedBead(plan, bead, beadRole, number, beads == null ? width : beads[0],
+    beads == null ? height : beads[1], o.quantity, o.aldoksBeads);
+  } else if (beads != null) addAldoksBead(plan, bead, beadRole, beads[0], beads[1], o.quantity);
+  else if (!o.beadsOnlyWithAngles) addBead(plan, bead, beadRole, width, height, o.quantity);
   plan.panes.add(pane);
   plan.glassArea = plan.glassArea.add(ShopDimensions.area(pane.width, pane.height, o.quantity));
  }
@@ -471,6 +786,10 @@ final class TemaJoinery {
   plan.addCut(bead.code, role + " dikey", height, 90, 2 * quantity);
  }
 
+ private static Corner straightBeadJoint(Bead bead) {
+  return bead.corner == Corner.VERTICAL_FULL ? Corner.VERTICAL_FULL : Corner.HORIZONTAL_FULL;
+ }
+
  private static void addBead(Plan plan, Bead bead, String role, int width, int height, int quantity) {
   if (bead == null) return;
   // Long points are measured on the bead seating line.
@@ -479,6 +798,19 @@ final class TemaJoinery {
   if (width <= 2 * bead.face || height <= 2 * bead.face) {
    throw new IllegalArgumentException(role + " seçilen açıklığa sığmıyor. Çıta oturma ölçüsünü kontrol edin.");
   }
-  addRectangle(plan, bead.code, role, width, height, bead.face, bead.corner, quantity);
+  addStraightBead(plan, bead, role, width, height, quantity);
+ }
+
+ /**
+  * A normal glass bead is butt-jointed: both ends are straight 90° cuts.
+  * Angled beads are added separately from the developed geometry above.
+  */
+ private static void addStraightBead(Plan plan, Bead bead, String role,
+                                     int width, int height, int quantity) {
+  Corner joint = straightBeadJoint(bead);
+  plan.addCut(bead.code, role + " yatay",
+   horizontalLength(width, bead.face, joint), 90, 2 * quantity);
+  plan.addCut(bead.code, role + " dikey",
+   verticalLength(height, bead.face, joint), 90, 2 * quantity);
  }
 }

@@ -64,10 +64,18 @@ final class TemaCutBatch {
  static Result packPlan(String name, TemaJoinery.Plan plan, int stock, int kerf) {
   List<Line> lines = new ArrayList<>();
   for (TemaJoinery.Cut cut : plan.cuts) {
-   String ends = cut.angle + "°" + (cut.angle == cut.endAngle ? "" : "/" + cut.endAngle + "°");
-   lines.add(new Line(cut.code, cut.code, cut.length, cut.quantity, ends));
+   appendCut(lines, cut, cut.code);
   }
   return pack(Collections.singletonMap(name, lines), stock, kerf);
+ }
+
+ static void appendCut(List<Line> lines, TemaJoinery.Cut cut, String label) {
+  int unnamed = cut.quantity;
+  for (Map.Entry<String,Integer> location : cut.locations.entrySet()) {
+   lines.add(new Line(cut.code, label, cut.length, location.getValue(), cut.instructions(location.getKey())));
+   unnamed -= location.getValue();
+  }
+  if (unnamed > 0) lines.add(new Line(cut.code, label, cut.length, unnamed, cut.endAngles()));
  }
 
  static Result pack(Map<String, List<Line>> positions, int stock, int kerf) {

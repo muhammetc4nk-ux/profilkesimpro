@@ -1630,7 +1630,7 @@ public class MainActivity extends Activity {
   card.addView(bar, params);
   StringBuilder sizes = new StringBuilder();
   for (int i = 0; i < cuts.size(); i++) {
-   if (i > 0) sizes.append("  ·  ");
+   if (i > 0) sizes.append(positions == null ? "  ·  " : "\n");
    sizes.append(formatMm(cuts.get(i), unitsPerMm));
    if (positions != null) {
     TemaCutBatch.Piece piece = positions.get(i);

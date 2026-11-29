@@ -27,42 +27,47 @@ final class TemaElevation {
 
  void structure(Canvas canvas, TemaLayout layout, List<TemaLayout.Member> members, TemaJoinery.Corner corner,
                 float x, float y, float sx, float sy) {
-  float right = x + layout.width * sx, bottom = y + layout.height * sy;
-  float leftFace = layout.frame.left.face * sx, topFace = layout.frame.top.face * sy;
-  float rightFace = layout.frame.right.face * sx, bottomFace = layout.bottomFace * sy;
-  boolean leftSill = !layout.rails.isEmpty() && layout.rails.get(0).start == 0;
-  boolean rightSill = !layout.rails.isEmpty() && layout.rails.get(layout.rails.size() - 1).end == layout.width;
-  TemaJoinery.Corner tl = TemaJoinery.frameCorner(layout.frame, corner, true, true);
-  TemaJoinery.Corner tr = TemaJoinery.frameCorner(layout.frame, corner, true, false);
-  TemaJoinery.Corner bl = TemaJoinery.frameCorner(layout.frame, corner, false, true);
-  TemaJoinery.Corner br = TemaJoinery.frameCorner(layout.frame, corner, false, false);
-  jamb(canvas, x, y, bottom, leftFace, topFace, leftSill ? bottomFace : 0, false, tl, bl, false);
-  jamb(canvas, right - rightFace, y, bottom, rightFace, topFace, rightSill ? bottomFace : 0, true, tr, br, false);
-  rail(canvas, x, right, y, topFace, leftFace, rightFace, false, tl, tr, false);
-  for (TemaLayout.Span span : layout.rails) {
-   rail(canvas, x + span.start * sx, x + span.end * sx, bottom - bottomFace, bottomFace,
-    span.start == 0 ? leftFace : 0, span.end == layout.width ? rightFace : 0, true, bl, br, false);
+  for (TemaJoinery.FramePiece piece : TemaJoinery.framePieces(layout, corner)) {
+   drawPiece(canvas, piece, layout.width, layout.height, x, y, sx, sy, false);
   }
   for (TemaLayout.Member member : members) {
    int low = member.axis - member.section.face / 2;
+   int first = member.start, last = member.end, innerFirst = first, innerLast = last;
+   int startProjection = TemaLayout.cutProjection(member.section.face, member.startAngle);
+   int endProjection = TemaLayout.cutProjection(member.section.face, member.endAngle);
+   if (member.startAngle < 90) first -= startProjection;
+   else innerFirst -= startProjection;
+   if (member.endAngle < 90) last += endProjection;
+   else innerLast += endProjection;
    if (member.vertical) {
     float edge = x + low * sx;
-    band(canvas, true, y + member.start * sy, y + member.end * sy,
-     y + (member.end + (member.endAngle == 45 ? member.section.face : 0)) * sy,
-     y + (member.start - (member.startAngle == 45 ? member.section.face : 0)) * sy,
+    band(canvas, true, y + first * sy, y + last * sy, y + innerLast * sy, y + innerFirst * sy,
      edge, edge + member.section.face * sx, false);
    } else {
     float edge = y + low * sy;
-    band(canvas, false, x + member.start * sx, x + member.end * sx,
-     x + (member.end + (member.endAngle == 45 ? member.section.face : 0)) * sx,
-     x + (member.start - (member.startAngle == 45 ? member.section.face : 0)) * sx,
+    band(canvas, false, x + first * sx, x + last * sx, x + innerLast * sx, x + innerFirst * sx,
      edge, edge + member.section.face * sy, false);
    }
   }
  }
 
+ private void drawPiece(Canvas canvas, TemaJoinery.FramePiece piece, int width, int height,
+                        float x, float y, float sx, float sy, boolean leaf) {
+  boolean vertical = piece.side >= 2;
+  boolean reverse = piece.side == 1 || piece.side == 3;
+  float along = vertical ? sy : sx, across = vertical ? sx : sy;
+  float origin = vertical ? y : x;
+  float low = (vertical ? x : y) + (reverse
+   ? (vertical ? width : height) - piece.section.face : 0) * across;
+  band(canvas, vertical, origin + (reverse ? piece.innerStart : piece.outerStart) * along,
+   origin + (reverse ? piece.innerEnd : piece.outerEnd) * along,
+   origin + (reverse ? piece.outerEnd : piece.innerEnd) * along,
+   origin + (reverse ? piece.outerStart : piece.innerStart) * along,
+   low, low + piece.section.face * across, leaf);
+ }
+
  void opening(Canvas canvas, TemaLayout.Opening bay, TemaLayout.Section sash, TemaLayout.Section skirt, boolean leftHinge,
-               TemaJoinery.Corner sashCorner, float x, float y, float sx, float sy) {
+               TemaJoinery.Corner sashCorner, int number, java.util.Map<String,Integer> angles, float x, float y, float sx, float sy) {
   float left = x + bay.left * sx, top = y + bay.top * sy;
   float right = x + bay.right * sx, bottom = y + bay.bottom * sy;
   paint.setColor(0xff14212b);
@@ -81,12 +86,10 @@ final class TemaElevation {
    canvas.drawRect(left, top, right, bottom, paint);
    return;
   }
-  TemaJoinery.Corner topJoint = skirt == null ? sashCorner : TemaJoinery.Corner.MITER;
-  TemaJoinery.Corner bottomJoint = skirt == null ? sashCorner : TemaJoinery.Corner.VERTICAL_FULL;
-  jamb(canvas, lx, ty, by, fx, fy, bottomFace, false, topJoint, bottomJoint, true);
-  jamb(canvas, rx - fx, ty, by, fx, fy, bottomFace, true, topJoint, bottomJoint, true);
-  rail(canvas, lx, rx, ty, fy, fx, fx, false, topJoint, true);
-  rail(canvas, lx, rx, by - bottomFace, bottomFace, fx, fx, true, bottomJoint, true);
+  int width = bay.width() - 2 * TemaJoinery.SASH_GAP, height = bay.height() - 2 * TemaJoinery.SASH_GAP;
+  for (TemaJoinery.FramePiece piece : TemaJoinery.sashPieces(number, sash, skirt, sashCorner, width, height, angles)) {
+   drawPiece(canvas, piece, width, height, lx, ty, sx, sy, true);
+  }
   if (skirt != null) {
    float center = (lx + rx) / 2;
    String pay = "Pay " + ShopDimensions.roundedMm(skirt.face) + " mm";
@@ -101,22 +104,51 @@ final class TemaElevation {
 
  void structureAngles(Canvas canvas, TemaLayout layout, List<TemaLayout.Member> members,
                       TemaJoinery.Corner setting, float x, float y, float sx, float sy) {
-  float right = x + layout.width * sx, bottom = y + layout.height * sy;
-  int tl = cutAngle(TemaJoinery.frameCorner(layout.frame, setting, true, true));
-  int tr = cutAngle(TemaJoinery.frameCorner(layout.frame, setting, true, false));
-  int bl = cutAngle(TemaJoinery.frameCorner(layout.frame, setting, false, true));
-  int br = cutAngle(TemaJoinery.frameCorner(layout.frame, setting, false, false));
-  boolean leftSill = false, rightSill = false;
-  ends(canvas, false, x, right, y + layout.frame.top.face * sy / 2, tl, tr);
-  for (TemaLayout.Span span : layout.rails) {
-   boolean left = span.start == 0, rightEdge = span.end == layout.width;
-   leftSill |= left;
-   rightSill |= rightEdge;
-   ends(canvas, false, x + span.start * sx, x + span.end * sx, bottom - layout.bottomFace * sy / 2,
-    left ? bl : 90, rightEdge ? br : 90);
+  structureAngles(canvas, layout, members, setting, x, y, sx, sy, false);
+ }
+
+ void structureAngles(Canvas canvas, TemaLayout layout, List<TemaLayout.Member> members,
+                      TemaJoinery.Corner setting, float x, float y, float sx, float sy, boolean showAllCorners) {
+  List<TemaJoinery.FramePiece> pieces = TemaJoinery.framePieces(layout, setting);
+  int railIndex = 0;
+  for (TemaJoinery.FramePiece piece : pieces) {
+   boolean vertical = piece.side >= 2;
+   float along = vertical ? sy : sx;
+   float origin = vertical ? y : x;
+   ends(canvas, vertical, origin + (piece.outerStart + piece.innerStart) * along / 2,
+    origin + (piece.outerEnd + piece.innerEnd) * along / 2,
+    vertical ? x + piece.axis(layout) * sx : y + piece.axis(layout) * sy,
+    piece.startAngle, piece.endAngle);
+   for (int end = 0; end < 2; end++) {
+    boolean top = vertical ? end == 0 : piece.side == 0;
+    boolean left = vertical ? piece.side == 2 : end == 0;
+    boolean insideRail = piece.side == 1 && (left ? layout.rails.get(railIndex).start != 0
+     : layout.rails.get(railIndex).end != layout.width);
+    if (!insideRail && TemaJoinery.hasFrameCorner(layout, top, left)) {
+     TemaJoinery.CornerFit fit = TemaJoinery.frameFit(layout, setting, top, left);
+     if (fit.edited) colorCutEnd(canvas, layout, piece, end, x, y, sx, sy, fit.fits ? VALID_CUT : INVALID_CUT);
+    } else {
+     int angle = end == 0 ? piece.startAngle : piece.endAngle;
+     if (angle != 90) colorCutEnd(canvas, layout, piece, end, x, y, sx, sy, INVALID_CUT);
+    }
+   }
+   if (piece.side == 1) railIndex++;
   }
-  ends(canvas, true, y, bottom, x + layout.frame.left.face * sx / 2, tl, leftSill ? bl : 90);
-  ends(canvas, true, y, bottom, right - layout.frame.right.face * sx / 2, tr, rightSill ? br : 90);
+  for (int row = 0; row < 2; row++) {
+   for (int col = 0; col < 2; col++) {
+    boolean top = row == 0, left = col == 0;
+    if (!TemaJoinery.hasFrameCorner(layout, top, left)) continue;
+    TemaJoinery.CornerFit fit = TemaJoinery.frameFit(layout, setting, top, left);
+    if (!fit.edited && !showAllCorners) continue;
+    float inset = 17 * annotationDensity;
+    float px = x + (left ? layout.frame.left.face * sx + inset
+     : (layout.width - layout.frame.right.face) * sx - inset);
+    float py = y + (top ? layout.frame.top.face * sy + inset
+     : (layout.height - layout.bottomFace) * sy - inset);
+    String arrow = fit.railAngle == 90 ? "" : fit.direction(top, left).startsWith("Sağa") ? "↘ " : "↙ ";
+    cornerBadge(canvas, px, py, arrow + "İç " + fit.inside + "°", fit.fits);
+   }
+  }
   for (TemaLayout.Member member : members) {
    ends(canvas, member.vertical,
     member.vertical ? y + member.start * sy : x + member.start * sx,
@@ -126,23 +158,53 @@ final class TemaElevation {
  }
 
  void openingAngles(Canvas canvas, TemaLayout.Opening bay, TemaLayout.Section sash, TemaLayout.Section skirt,
-                    TemaJoinery.Corner setting, float x, float y, float sx, float sy) {
+                    TemaJoinery.Corner setting, int number, java.util.Map<String,Integer> angles,
+                    float x, float y, float sx, float sy) {
   if (sash == null) return;
   float left = x + (bay.left + TemaJoinery.SASH_GAP) * sx, right = x + (bay.right - TemaJoinery.SASH_GAP) * sx;
   float top = y + (bay.top + TemaJoinery.SASH_GAP) * sy, bottom = y + (bay.bottom - TemaJoinery.SASH_GAP) * sy;
   float fx = sash.face * sx, fy = sash.face * sy, foot = skirt == null ? fy : skirt.face * sy;
   if (right - left <= 2 * fx || bottom - top <= fy + foot) return;
-  int upper = skirt == null ? cutAngle(setting) : 45;
-  int lower = skirt == null ? upper : 90;
-  ends(canvas, false, left, right, top + fy / 2, upper, upper);
-  ends(canvas, false, left, right, bottom - foot / 2, lower, lower);
-  ends(canvas, true, top, bottom, left + fx / 2, upper, lower);
-  ends(canvas, true, top, bottom, right - fx / 2, upper, lower);
+  int width = bay.width() - 2 * TemaJoinery.SASH_GAP, height = bay.height() - 2 * TemaJoinery.SASH_GAP;
+  for (TemaJoinery.FramePiece piece : TemaJoinery.sashPieces(number, sash, skirt, setting, width, height, angles)) {
+   boolean vertical = piece.side >= 2;
+   float along = vertical ? sy : sx;
+   float origin = vertical ? top : left;
+   float axis = vertical
+    ? (piece.side == 2 ? left + fx / 2 : right - fx / 2)
+    : (piece.side == 0 ? top + fy / 2 : bottom - foot / 2);
+   ends(canvas, vertical, origin + (piece.outerStart + piece.innerStart) * along / 2,
+    origin + (piece.outerEnd + piece.innerEnd) * along / 2, axis, piece.startAngle, piece.endAngle);
+  }
  }
 
- private static int cutAngle(TemaJoinery.Corner setting) {
-  return setting == TemaJoinery.Corner.MITER ? 45 : 90;
+ private void colorCutEnd(Canvas canvas, TemaLayout layout, TemaJoinery.FramePiece piece,
+                           int end, float x, float y, float sx, float sy, int color) {
+  boolean vertical = piece.side >= 2, reverse = piece.side == 1 || piece.side == 3;
+  int outer = end == 0 ? piece.outerStart : piece.outerEnd;
+  int inner = end == 0 ? piece.innerStart : piece.innerEnd;
+  paint.setColor(color);
+  paint.setStrokeWidth(2.5f * annotationDensity);
+  if (vertical) {
+   float ax = reverse ? x + layout.width * sx : x;
+   canvas.drawLine(ax, y + outer * sy, ax + (reverse ? -1 : 1) * piece.section.face * sx, y + inner * sy, paint);
+  } else {
+   float ay = reverse ? y + layout.height * sy : y;
+   canvas.drawLine(x + outer * sx, ay, x + inner * sx, ay + (reverse ? -1 : 1) * piece.section.face * sy, paint);
+  }
  }
+
+ private void cornerBadge(Canvas canvas, float x, float y, String text, boolean fits) {
+  float size = 9 * annotationDensity;
+  paint.setTextSize(size);
+  float half = paint.measureText(text) / 2;
+  paint.setColor(0xff142b37);
+  canvas.drawRoundRect(x - half - 4, y - size, x + half + 4, y + size / 2, 3, 3, paint);
+  paint.setColor(fits ? 0xff80ef9a : 0xffff9696);
+  canvas.drawText(text, x - half, y, paint);
+ }
+
+ static final int VALID_CUT = 0xff187c41, INVALID_CUT = 0xffd63434;
 
  private void ends(Canvas canvas, boolean vertical, float start, float end, float axis, int first, int last) {
   float inset = Math.min((end - start) / 4, 25 * annotationDensity);
@@ -167,36 +229,6 @@ final class TemaElevation {
   paint.setColor(0xffffe39b);
   canvas.drawText(label, -paint.measureText(label) / 2, size * .34f, paint);
   canvas.restore();
- }
-
- private void rail(Canvas c, float left, float right, float y, float face, float leftFace, float rightFace,
-                   boolean bottom, TemaJoinery.Corner corner, boolean leaf) {
-  rail(c, left, right, y, face, leftFace, rightFace, bottom, corner, corner, leaf);
- }
-
- private void rail(Canvas c, float left, float right, float y, float face, float leftFace, float rightFace,
-                   boolean bottom, TemaJoinery.Corner leftJoint, TemaJoinery.Corner rightJoint, boolean leaf) {
-  float outsideLeft = left + (leftJoint == TemaJoinery.Corner.VERTICAL_FULL ? leftFace : 0);
-  float outsideRight = right - (rightJoint == TemaJoinery.Corner.VERTICAL_FULL ? rightFace : 0);
-  float insideLeft = left + (leftJoint == TemaJoinery.Corner.HORIZONTAL_FULL ? 0 : leftFace);
-  float insideRight = right - (rightJoint == TemaJoinery.Corner.HORIZONTAL_FULL ? 0 : rightFace);
-  if (bottom) band(c, false, insideLeft, insideRight, outsideRight, outsideLeft, y, y + face, leaf);
-  else band(c, false, outsideLeft, outsideRight, insideRight, insideLeft, y, y + face, leaf);
- }
-
- private void jamb(Canvas c, float x, float top, float bottom, float face, float topFace, float bottomFace,
-                   boolean right, TemaJoinery.Corner corner, boolean leaf) {
-  jamb(c, x, top, bottom, face, topFace, bottomFace, right, corner, corner, leaf);
- }
-
- private void jamb(Canvas c, float x, float top, float bottom, float face, float topFace, float bottomFace,
-                   boolean right, TemaJoinery.Corner topJoint, TemaJoinery.Corner bottomJoint, boolean leaf) {
-  float outsideTop = top + (topJoint == TemaJoinery.Corner.HORIZONTAL_FULL ? topFace : 0);
-  float outsideBottom = bottom - (bottomJoint == TemaJoinery.Corner.HORIZONTAL_FULL ? bottomFace : 0);
-  float insideTop = top + (topJoint == TemaJoinery.Corner.VERTICAL_FULL ? 0 : topFace);
-  float insideBottom = bottom - (bottomJoint == TemaJoinery.Corner.VERTICAL_FULL ? 0 : bottomFace);
-  if (right) band(c, true, insideTop, insideBottom, outsideBottom, outsideTop, x, x + face, leaf);
-  else band(c, true, outsideTop, outsideBottom, insideBottom, insideTop, x, x + face, leaf);
  }
 
  private void band(Canvas c, boolean vertical, float first, float last, float innerLast, float innerFirst,
@@ -323,6 +355,69 @@ final class TemaElevation {
    drawProfileText(c, combined, combined, "", "", vertical, x, y, span, background);
   } else {
    drawProfileText(c, name, name, width, width, vertical, x, y, span, background);
+  }
+ }
+
+ static void cutPreview(Canvas canvas, Paint paint, float width, float height, float inset, int first, int last, int firstColor, int lastColor) {
+  float left = inset, right = width - inset;
+  if (right <= left) return;
+  float firstSlope = (float) Math.abs(1 / Math.tan(Math.toRadians(first)));
+  float lastSlope = (float) Math.abs(1 / Math.tan(Math.toRadians(last)));
+  float face = Math.min(height * .58f, (right - left) / (3 * Math.max(1, Math.max(firstSlope, lastSlope))));
+  float firstShift = first == 90 ? 0 : face * firstSlope;
+  float lastShift = last == 90 ? 0 : face * lastSlope;
+  float outerStart = left + (first > 90 ? firstShift : 0);
+  float innerStart = left + (first < 90 ? firstShift : 0);
+  float outerEnd = right - (last > 90 ? lastShift : 0);
+  float innerEnd = right - (last < 90 ? lastShift : 0);
+  float top = (height - face) / 2, bottom = top + face;
+
+  Path profile = new Path();
+  profile.moveTo(outerStart, top);
+  profile.lineTo(outerEnd, top);
+  profile.lineTo(innerEnd, bottom);
+  profile.lineTo(innerStart, bottom);
+  profile.close();
+  paint.setColor(0xff9ab7c6);
+  canvas.drawPath(profile, paint);
+  paint.setStyle(Paint.Style.STROKE);
+  paint.setStrokeWidth(inset / 8);
+  paint.setColor(0xff36576a);
+  canvas.drawPath(profile, paint);
+  paint.setStrokeWidth(inset / 4);
+  paint.setColor(firstColor);
+  canvas.drawLine(outerStart, top, innerStart, bottom, paint);
+  paint.setColor(lastColor);
+  canvas.drawLine(outerEnd, top, innerEnd, bottom, paint);
+  if (face >= inset) {
+   float radius = Math.min(face * .7f, inset * 1.8f);
+   paint.setStrokeWidth(inset / 6);
+   paint.setColor(0xff1c4965);
+   canvas.drawArc(innerStart - radius, bottom - radius, innerStart + radius, bottom + radius,
+    0, -TemaLayout.insideCutAngle(first), false, paint);
+   canvas.drawArc(innerEnd - radius, bottom - radius, innerEnd + radius, bottom + radius,
+    180, TemaLayout.insideCutAngle(last), false, paint);
+  }
+  paint.setStyle(Paint.Style.FILL);
+ }
+
+ static void allowanceChain(Canvas canvas, Paint paint, List<Integer> chain,
+                            float x, float y, float width, float height) {
+  int total = 0;
+  for (int value : chain) total += Math.max(0, value);
+  if (total == 0 || width <= 0) return;
+  int distance = 0;
+  for (int i = 0; i < chain.size(); i++) {
+   int value = Math.max(0, chain.get(i));
+   float start = x + width * distance / total;
+   distance += value;
+   float end = x + width * distance / total;
+   paint.setColor(i % 2 == 0 ? 0xffb8621a : 0xff1d687f);
+   canvas.drawRect(start, y, end, y + height, paint);
+   if (value > 0) {
+    paint.setColor(0xfff0f7f9);
+    canvas.drawLine(start, y, start, y + height, paint);
+   }
   }
  }
 
