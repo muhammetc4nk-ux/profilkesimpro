@@ -61,7 +61,13 @@ final class TemaPdfExport {
    if (series.insulated) {
     pages.next("Doğrama çizimi");
     pages.line("Dış kasa · " + size(order.width, order.height), "", false);
-    pages.line("Yerleşim çizimi · İmalat kesim listesi içermez.", "", false);
+    List<PvcCutPlan.Row> pvcCuts = java.util.Collections.emptyList();
+    String cutProblem = "";
+    if (series.pvc != null) {
+     try { pvcCuts = PvcCutPlan.calculate(series.pvc, order); }
+     catch (IllegalArgumentException error) { cutProblem = error.getMessage(); }
+    }
+    if (pvcCuts.isEmpty()) pages.line("Yerleşim çizimi · İmalat kesim listesi içermez.", "", false);
     pages.insulatedDrawing(order, series, leftHinges);
     pages.next("Profil ve bölme ölçüleri");
     pages.line("Kasa · " + order.frameCode, ShopDimensions.mm(order.frameFace) + " mm", false);
@@ -81,6 +87,12 @@ final class TemaPdfExport {
        : TemaBayDimensions.kind(bay, sash, order.emptyCells.contains(number));
       pages.line(TemaBayDimensions.caption(number, kind), size(bay.width(), bay.height()), true);
      }
+    }
+    if (!pvcCuts.isEmpty() || !cutProblem.isEmpty()) {
+     pages.next("PVC katalog kesim ölçüleri");
+     pages.line("Referans: dış kasa kenarı ve orta kayıt ekseni.", "", false);
+     if (!cutProblem.isEmpty()) pages.line(cutProblem, "", false);
+     for (PvcCutPlan.Row cut : pvcCuts) pages.line(cut.part, cut.measure, true);
     }
     pages.finish();
     pdf.writeTo(output);

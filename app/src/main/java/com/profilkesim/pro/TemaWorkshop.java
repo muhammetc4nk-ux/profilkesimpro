@@ -163,7 +163,8 @@ final class TemaWorkshop {
 
  void open() {
   app.page(series.displayTitle() + " · İmalat");
-  if (series.insulated) app.pageBack = app::openInsulatedSystems;
+  if (series.pvc != null) app.pageBack = app::openPvcSystems;
+  else if (series.insulated) app.pageBack = app::openInsulatedSystems;
   if (series.balcony != null) app.pageBack = app::openBalconySystems;
   form = app.body;
   LinearLayout material = section("Stok ve testere");
@@ -190,7 +191,11 @@ final class TemaWorkshop {
     : "Düz, tek cephe ve eşit kanatlı sistem için katalog hesabı.";
    app.planLabel(jobs, description, 14, 0xffc9dbe3);
   }
-  if (series.insulated) {
+  if (series.pvc != null) {
+   chooseButton(jobs, "Fotoğraftan Çizim Oku", this::pickDrawingPhoto);
+   chooseButton(jobs, "Üretici teknik dokümanı", () -> openUrl(series.url));
+  }
+  if (series.insulated && series.pvc == null) {
    app.planLabel(jobs, "Çizim PDF’i alınabilir. İmalat listesi için mevcut kesim föyünü tarayın.", 14, 0xffc9dbe3);
    if (!series.url.isEmpty()) chooseButton(jobs, "Teknik katalog PDF’i", () -> openUrl(series.url));
   }
@@ -213,7 +218,8 @@ final class TemaWorkshop {
   if (!readyCuts().isEmpty()) app.button("Birleşik stok planını aç", () -> openOptimization(null));
   photoCard = section("Çizim dosyasından ölçü al");
   showPhotoCard();
-  if (series.insulated) app.button("Isı yalıtım sistemleri", app::openInsulatedSystems);
+  if (series.pvc != null) app.button("PVC markaları", app::openPvcSystems);
+  else if (series.insulated) app.button("Isı yalıtım sistemleri", app::openInsulatedSystems);
   if (series.balcony != null) app.button("Cam balkon markaları", app::openBalconySystems);
   app.button("Ana menü", app::home);
  }
@@ -505,10 +511,10 @@ final class TemaWorkshop {
   java.util.function.Supplier<TemaLayout.Frame> editorFrame = () -> frame(section(groups[0][picks[0]]), lineProfiles);
   java.util.function.Supplier<TemaLayout> geometry = () -> new TemaLayout(
    ShopDimensions.tenths(sizes[0].getText().toString(),"En"), ShopDimensions.tenths(sizes[1].getText().toString(),"Boy"),
-   editorFrame.get(), DRAWING_SCALE, bays.get(), layoutRecords(records.get()), openings);
+   editorFrame.get(), DRAWING_SCALE, bays.get(), layoutRecords(records.get()), floorOpenings(openings));
   TemaOpeningResize.Resolver resizeLayout = drawing -> new TemaLayout(drawing.width, drawing.height,
    frame(section(groups[0][picks[0]]), drawing.profiles), DRAWING_SCALE,
-   drawing.cells(), layoutRecords(drawing.records(picks[1])), openings);
+   drawing.cells(), layoutRecords(drawing.records(picks[1])), floorOpenings(openings));
   java.util.function.Supplier<TemaOpeningResize.Drawing> resizeDrawing = () -> new TemaOpeningResize.Drawing(
    ShopDimensions.tenths(sizes[0].getText().toString(), "Dış en"),
    ShopDimensions.tenths(sizes[1].getText().toString(), "Dış boy"), DRAWING_SCALE, xs, ys, localLines, lineProfiles);
@@ -597,7 +603,7 @@ final class TemaWorkshop {
     } catch (IllegalArgumentException error) {
      measured = false;
      if (sizes[0].length() > 0 && sizes[1].length() > 0) return;
-     try { layout = new TemaLayout(20000, 20000, editorFrame.get(), DRAWING_SCALE, bays.get(), layoutRecords(records.get()), openings); }
+     try { layout = new TemaLayout(20000, 20000, editorFrame.get(), DRAWING_SCALE, bays.get(), layoutRecords(records.get()), floorOpenings(openings)); }
      catch (IllegalArgumentException ignored) { return; }
     }
     float sx = (right-left)/layout.width, sy = (bottom-top)/layout.height;
@@ -1300,7 +1306,7 @@ final class TemaWorkshop {
     try {
      int[] outside = TemaOpeningResize.outside(editorFrame.get(), bays.get(), openings, DRAWING_SCALE,
       ShopDimensions.tenths(width.getText().toString(), "İç en"), ShopDimensions.tenths(height.getText().toString(), "İç boy"));
-     new TemaLayout(outside[0], outside[1], editorFrame.get(), DRAWING_SCALE, bays.get(), layoutRecords(records.get()), openings);
+     new TemaLayout(outside[0], outside[1], editorFrame.get(), DRAWING_SCALE, bays.get(), layoutRecords(records.get()), floorOpenings(openings));
      checkpoint.run();
      sizes[0].setText(mm(outside[0]));
      sizes[1].setText(mm(outside[1]));
@@ -1482,7 +1488,9 @@ final class TemaWorkshop {
    workspace.addView(notes, new LinearLayout.LayoutParams(-1, app.dp(42)));
   }
   TextView brandHeading = new TextView(app);
-  brandHeading.setText(series.displayTitle() + (series.insulated ? " · Şematik çizim" : ""));
+  brandHeading.setText(series.displayTitle() + (series.pvc != null
+   ? (series.pvc == PvcCutPlan.Rules.OUTLINE ? " · Şematik çizim" : " · PVC pencere")
+   : series.insulated ? " · Şematik çizim" : ""));
   brandHeading.setTextColor(0xffe2f6ff);
   brandHeading.setTextSize(16);
   brandHeading.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -1561,6 +1569,29 @@ final class TemaWorkshop {
     toast(error.getMessage());
    }
   });
+  if (series.pvc != null && series.pvc != PvcCutPlan.Rules.OUTLINE) {
+   Button pvcCuts = new Button(app);
+   pvcCuts.setText("PVC kesim ölçüleri");
+   styleTool(pvcCuts, false);
+   ribbon.addView(pvcCuts, 1, new LinearLayout.LayoutParams(-2, app.dp(42)));
+   pvcCuts.setOnClickListener(v -> {
+    try {
+     if (!frameAdded[0]) throw new IllegalArgumentException("Önce kasa ekleyin.");
+     capture.run();
+     List<PvcCutPlan.Row> cuts = PvcCutPlan.calculate(series.pvc, createOrder());
+     ScrollView list = new ScrollView(app);
+     LinearLayout lines = new LinearLayout(app);
+     lines.setOrientation(LinearLayout.VERTICAL);
+     lines.setPadding(app.dp(12), app.dp(8), app.dp(12), app.dp(8));
+     list.addView(lines);
+     for (PvcCutPlan.Row cut : cuts) app.planLabel(lines, cut.part + "\n" + cut.measure, 14, 0xff173b59);
+     new AlertDialog.Builder(app).setTitle("PVC katalog kesim ölçüleri").setView(list)
+      .setPositiveButton("Kapat", null).show();
+    } catch (IllegalArgumentException error) {
+     toast(error.getMessage());
+    }
+   });
+  }
   boolean[] handled = {false};
   AlertDialog dialog = new AlertDialog.Builder(app).setTitle(editingPosition.name + " · " + series.displayTitle())
    .setView(workspace).setNegativeButton("Taslağı kaydet", null)
@@ -1835,6 +1866,11 @@ final class TemaWorkshop {
 
  private void newPosition(DrawingDimensions imported) {
   if (series.balcony != null) {
+   if (imported == null) chooseBalconyTemplate();
+   else createPosition(imported, null, null);
+   return;
+  }
+  if (imported != null && series.pvc != null) {
    createPosition(imported, null, null);
    return;
   }
@@ -1843,6 +1879,53 @@ final class TemaWorkshop {
    return;
   }
   chooseDrawingTemplate();
+ }
+
+ private void chooseBalconyTemplate() {
+  List<BalconyPlan> models = new ArrayList<>(100);
+  for (int i = 0; i < 100; i++) {
+   int panels = series.balcony == BalconyPlan.Rules.RFG46_PLUS ? 3 : 2 + i % 5;
+   int width = panels * (430 + (i / 5 % 5) * 45 + (i % 5) * 5);
+   int height = 1600 + (i / 25) * 150;
+   models.add(new BalconyPlan(BalconyPlan.Rules.OUTLINE, width * 10, height * 10, panels, i % 2 == 0));
+  }
+  android.widget.ListView choices = new android.widget.ListView(app);
+  choices.setAdapter(new android.widget.BaseAdapter() {
+   @Override public int getCount() { return models.size(); }
+   @Override public BalconyPlan getItem(int index) { return models.get(index); }
+   @Override public long getItemId(int index) { return index; }
+   @Override public View getView(int index, View previous, android.view.ViewGroup parent) {
+    BalconyPlan model = getItem(index);
+    LinearLayout row = new LinearLayout(app);
+    row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+    row.setPadding(app.dp(10), app.dp(4), app.dp(10), app.dp(4));
+    row.setBackground(app.gradient(0xff122841, 0xff193651, 0xff396575));
+    View preview = new View(app) {
+     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+     @Override protected void onDraw(Canvas canvas) {
+      canvas.save();
+      canvas.scale(getWidth() / 320f, getHeight() / 200f);
+      BalconyElevation.draw(canvas, paint, model, 0, 0, 320, 200);
+      canvas.restore();
+     }
+    };
+    preview.setBackgroundColor(0xffeff8fd);
+    preview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    row.addView(preview, new LinearLayout.LayoutParams(app.dp(112), app.dp(70)));
+    LinearLayout details = column(row);
+    app.planLabel(details, "Model " + (index + 1) + " · " + model.panels + " kanat", 15, 0xffa5f9ed);
+    app.planLabel(details, mm(model.width) + " × " + mm(model.height) + " mm · " + (model.opensLeft ? "Sol" : "Sağ"), 13, 0xffd8e8ff);
+    return row;
+   }
+  });
+  AlertDialog dialog = new AlertDialog.Builder(app).setTitle("100 cam balkon modeli").setView(choices)
+   .setPositiveButton("Hiçbiri · Kendin çiz", (ignored, which) -> createPosition(null, null, null))
+   .setNegativeButton("Geri", null).create();
+  choices.setOnItemClickListener((parent, row, index, id) -> {
+   dialog.dismiss();
+   createPosition(null, null, null, models.get(index));
+  });
+  dialog.show();
  }
 
  private void chooseDrawingTemplate() {
@@ -1915,6 +1998,10 @@ final class TemaWorkshop {
  }
 
  private void createPosition(DrawingDimensions imported, int[] selectedProfiles, TemaDrawingTemplate template) {
+  createPosition(imported, selectedProfiles, template, null);
+ }
+
+ private void createPosition(DrawingDimensions imported, int[] selectedProfiles, TemaDrawingTemplate template, BalconyPlan balcony) {
   positionName("Yeni doğrama pozu", nextPositionName(java.util.Collections.emptyList()), null, name -> {
    TemaPosition position = new TemaPosition(name);
    if (template != null) {
@@ -1925,6 +2012,14 @@ final class TemaWorkshop {
      toast("Doğrama şablonu açılamadı.");
      return;
     }
+    position.drawing = snapshotDraft();
+   }
+   if (balcony != null) {
+    loadDraft(null);
+    draft.put("width", mm(balcony.width));
+    draft.put("height", mm(balcony.height));
+    draft.put("balconyPanels", String.valueOf(balcony.panels));
+    draft.put("balconyLeft", balcony.opensLeft ? "1" : "0");
     position.drawing = snapshotDraft();
    }
    positions.add(position);
@@ -2168,6 +2263,10 @@ final class TemaWorkshop {
   return order;
  }
 
+ private Set<Integer> floorOpenings(Set<Integer> openings) {
+  return series.pvc == null ? openings : java.util.Collections.emptySet();
+ }
+
  private void applyRegionalLayout(TemaJoinery.Order order) {
   List<int[]> cells = readDrawingCoordinates(value("regionalBays"), 4);
   List<int[]> placed = readDrawingCoordinates(value("regionalRecords"), 5);
@@ -2202,7 +2301,7 @@ final class TemaWorkshop {
   order.bottomSlope = selections.getOrDefault(TemaAngledLayout.BOTTOM, 0);
   order.layout = new TemaLayout(order.width, order.height,
    frame(new TemaLayout.Section(order.frameCode, order.frameFace), selections),
-   "1000000".equals(value("regionalScale")) ? DRAWING_SCALE : 1000, cells, records, order.openingSashes);
+   "1000000".equals(value("regionalScale")) ? DRAWING_SCALE : 1000, cells, records, floorOpenings(order.openingSashes));
   Map<Integer,TemaLayout.Section> sashes = new LinkedHashMap<>(), skirts = new LinkedHashMap<>();
   for (int bay : order.openingSashes) {
    Integer index = selections.get("s" + bay);
@@ -2387,8 +2486,15 @@ final class TemaWorkshop {
  }
 
  private void exportDrawing(TemaPosition position, TemaJoinery.Order order, TemaJoinery.Plan plan) {
-  int stock = ShopDimensions.tenths(stockText, "Stok boyu");
-  int kerf = ShopDimensions.tenths(kerfText, "Testere payı");
+  if (series.pvc != null && series.pvc != PvcCutPlan.Rules.OUTLINE) {
+   try {
+    PvcCutPlan.calculate(series.pvc, order);
+   } catch (IllegalArgumentException error) {
+    toast(error.getMessage() + " PDF yerleşim çizimi olarak hazırlanacak.");
+   }
+  }
+  int stock = series.pvc != null ? 0 : ShopDimensions.tenths(stockText, "Stok boyu");
+  int kerf = series.pvc != null ? 0 : ShopDimensions.tenths(kerfText, "Testere payı");
   app.previewTemaPdf(position.name, series, order, plan, leftHinges(), stock, kerf);
  }
 

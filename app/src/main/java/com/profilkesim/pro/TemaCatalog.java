@@ -99,10 +99,19 @@ final class TemaCatalog {
   SARAY_BALCONY("Saray · Katlanır Cam Balkon",
    "https://saray.com/drive/ALU%20%7C%20CATALOG%20-%20ALU%20%7C%20KATALOG/7.%20Other%20Systems%20%7C%20Dig%CC%86er%20Sistemler/Folding%20Glass%20Balcony%20Systems%20%7C%20Cam%20Balkon%20Sistemleri.pdf", BalconyPlan.Rules.OUTLINE),
   TEMA_BALCONY("Tema · Katlanır Cam Balkon",
-   "https://temaaluminyum.com.tr/wp-content/uploads/2022/03/Tema-Web.pdf", BalconyPlan.Rules.OUTLINE);
+   "https://temaaluminyum.com.tr/wp-content/uploads/2022/03/Tema-Web.pdf", BalconyPlan.Rules.OUTLINE),
+  GARNET70("Fıratpen · Garnet 70 Selective", "https://www.firatpen.com.tr/cmsfiles/tr-tr/products/garnet-70-selective.pdf?v=5",
+   PvcCutPlan.Rules.GARNET70, 700),
+  ELEGANCE80("Fıratpen · Elegance 80 (3 contalı sabit cam)", "https://www.firatpen.com.tr/cmsfiles/tr-tr/products/elegance-80.pdf?v=4",
+   PvcCutPlan.Rules.ELEGANCE80, 800),
+  ZENDOW70("Egepen · Zendow 70", "https://www.egepen.com.tr/zendow-sistemi-115", PvcCutPlan.Rules.OUTLINE, 700),
+  ELEGANS70("ASAŞPEN · Elegans 70", "https://www.asaspen.com.tr/sites/1/upload/files/Uygulama_Secenekleri_elegans_70-42.pdf",
+   PvcCutPlan.Rules.OUTLINE, 700),
+  DORADO76("Winsa · Dorado 76", "https://www.winsa.com.tr/files/dorado-76-teknik-sartnamepdf_05-06-2023_14-57-57.pdf",
+   PvcCutPlan.Rules.OUTLINE, 760);
 
   String displayTitle() {
-   if (balcony != null) return label;
+   if (balcony != null || pvc != null) return label;
    switch (this) {
     case RST116: case RWT55: case RWT65: case RWT64:
     case ASAS_RST116: case ASAS_RWT55: case ASAS_RWT64: return label;
@@ -121,11 +130,26 @@ final class TemaCatalog {
   private final Profile skirt;
   final boolean insulated;
   final BalconyPlan.Rules balcony;
+  final PvcCutPlan.Rules pvc;
 
   boolean sliding() { return this == RST116 || this == ASAS_RST116; }
 
   Series(String label, String url) {
    this(label, url, new Profile[]{SKETCH_FRAME}, new Profile[]{SKETCH_RECORD}, new Profile[]{SKETCH_SASH});
+  }
+
+  Series(String label, String url, PvcCutPlan.Rules pvc, int depth) {
+   this.label = label;
+   this.url = url;
+   this.pvc = pvc;
+   balcony = null;
+   insulated = true;
+   accent = 0xff70e7e0;
+   skirt = SKETCH_SKIRT;
+   frames = new Profile[]{new Profile("PVC Kasa", "Standart kasa", 430, depth, 0, 0, 0), skirt};
+   mullions = new Profile[]{new Profile("PVC Kayıt", "Standart orta kayıt", 800, depth, 0, 0, 0)};
+   sashes = new Profile[]{new Profile("PVC Kanat", "Standart pencere kanadı", 660, depth, 0, 0, 0)};
+   beads = new Profile[0];
   }
 
   Series(String label, String url, BalconyPlan.Rules balcony) {
@@ -142,6 +166,7 @@ final class TemaCatalog {
    accent = 0xff70e7e0;
    insulated = balcony == null;
    this.balcony = balcony;
+   pvc = null;
    skirt = SKETCH_SKIRT;
    this.frames = withSkirt(frames, skirt);
    this.mullions = mullions;
@@ -155,6 +180,7 @@ final class TemaCatalog {
    this.accent = accent;
    insulated = false;
    balcony = null;
+   pvc = null;
    url = label.startsWith("ASAŞ") ? "https://www.rescara.com.tr/media/information-center/catalogues/" : label.startsWith("Saray") ? "https://saray.com/" : label.startsWith("Asistal") ? "https://asistal.com/tr/tum-kataloglar" : "https://temaaluminyum.com.tr/wp-content/uploads/2022/03/"
     + file + "-SI%CC%87STEM-PROFI%CC%87LLERI%CC%87.pdf";
    this.skirt = skirt;

@@ -476,6 +476,8 @@ public class MainActivity extends Activity {
   temaMenu(TemaCatalog.Series.C60);
   homeButton("Isı Yalıtım Sistemleri İmalat", android.R.drawable.ic_menu_agenda,
    WorkshopActions.Tone.DOCUMENT, 0xff70e7e0, this::openInsulatedSystems);
+  homeButton("PVC Doğrama İmalat", android.R.drawable.ic_menu_crop,
+   WorkshopActions.Tone.DOCUMENT, 0xff74d7ff, this::openPvcSystems);
   homeButton("Cam Balkon İmalatları", android.R.drawable.ic_menu_crop,
    WorkshopActions.Tone.DOCUMENT, 0xff70e7e0, this::openBalconySystems);
   homeButton("Fotoğraftan kesim listesi oku", android.R.drawable.ic_menu_camera, WorkshopActions.Tone.IMPORT, 0xff96c0ff,
@@ -669,6 +671,34 @@ public class MainActivity extends Activity {
     temaWorkshop = temaWorkshops.get(index == 0 && manufacturer != null ? manufacturer : series);
     temaWorkshop.open();
    }).setNegativeButton("Geri", null).show();
+ }
+
+ void openPvcSystems() {
+  page("PVC Doğrama İmalat");
+  pageBack = this::home;
+  homeButton("Kendin Çiz", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.PRIMARY,
+   0xff70e7e0, () -> choosePvcSeries(false));
+  homeButton("Fotoğraftan Çizim Oku", android.R.drawable.ic_menu_camera, WorkshopActions.Tone.IMPORT,
+   0xff96c0ff, () -> choosePvcSeries(true));
+  button("Ana menü", this::home);
+ }
+
+ private void choosePvcSeries(boolean scan) {
+  TemaCatalog.Series[] choices = {TemaCatalog.Series.GARNET70, TemaCatalog.Series.ELEGANCE80,
+   TemaCatalog.Series.ZENDOW70, TemaCatalog.Series.ELEGANS70, TemaCatalog.Series.DORADO76};
+  String[] titles = new String[choices.length];
+  for (int i = 0; i < choices.length; i++) titles[i] = choices[i].displayTitle();
+  new android.app.AlertDialog.Builder(this).setTitle("PVC markası ve serisini seç")
+   .setItems(titles, (dialog, i) -> {
+    temaWorkshop = temaWorkshops.get(choices[i]);
+    if (scan) temaWorkshop.openDrawingScan();
+    else temaWorkshop.openNewDrawing();
+   }).setNeutralButton("Kayıtlı çizimler", (dialog, which) ->
+    new android.app.AlertDialog.Builder(this).setTitle("Kayıtlı çizimler · Marka ve seri")
+     .setItems(titles, (picker, i) -> {
+      temaWorkshop = temaWorkshops.get(choices[i]);
+      temaWorkshop.open();
+     }).show()).setNegativeButton("Geri", null).show();
  }
 
  void openBalconySystems() {
