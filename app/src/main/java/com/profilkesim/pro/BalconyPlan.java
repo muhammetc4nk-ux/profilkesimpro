@@ -22,6 +22,7 @@ final class BalconyPlan {
  final boolean opensLeft;
  final double glassWidth, glassHeight, sashHeight, railFace;
  final List<Cut> cuts = new ArrayList<>();
+ final List<String> allowances;
 
  BalconyPlan(Rules rules, int width, int height, int panels, boolean opensLeft) {
   if (width <= 0 || height <= 0 || panels < 2 || panels > 24) {
@@ -35,6 +36,10 @@ final class BalconyPlan {
   switch (rules) {
    case AB40:
     railFace = 62.3;
+    allowances = java.util.Arrays.asList("Yan kasa: dış boy − 124,6 mm · Kanat: dış boy − 135 mm",
+     "Cam boyu: kanat boyu − 50 mm",
+     "Cam eni: [dış en − (28 mm + 5,5 mm × (kanat adedi − 1))] / kanat adedi",
+     "Uç kanat yatayı: cam eni − 29 mm · Ara kanat yatayı: cam eni − 14 mm");
     glassWidth = (fw - 28 - (panels - 1) * 5.5) / panels;
     sashHeight = fh - 135;
     glassHeight = sashHeight - 50;
@@ -50,6 +55,9 @@ final class BalconyPlan {
     break;
    case AB40T:
     railFace = 59.3;
+    allowances = java.util.Arrays.asList("Yan kasa: dış boy − 118,6 mm · Kanat: dış boy − 129,6 mm",
+     "Kanat yatayı: [dış en − (125,2 mm + 23,8 mm × (kanat adedi − 2))] / kanat adedi",
+     "Cam eni: kanat yatayı − 3 mm · Cam boyu: kanat boyu − 70 mm");
     double sashWidth = (fw - 125.2 - (panels - 2) * 23.8) / panels;
     glassWidth = sashWidth - 3;
     sashHeight = fh - 129.6;
@@ -63,6 +71,7 @@ final class BalconyPlan {
     add("AB40-EP1", "Yan kanat fitili", (panels + 1) * 2, sashHeight);
     break;
    default:
+    allowances = java.util.Collections.emptyList();
     glassWidth = glassHeight = sashHeight = railFace = 0;
   }
   if (rules != Rules.OUTLINE && (glassWidth <= 0 || glassHeight <= 0)) {
