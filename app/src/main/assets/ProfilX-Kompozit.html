@@ -122,7 +122,7 @@ td button{padding:4px 8px}
    </div>
    <div class="actions"><button id="joinTemplates">100 model</button><button id="joinCatalog">Teknik katalog</button><button id="joinPdf" class="primary">Çizimi PDF al</button></div>
    <label>Referans fotoğrafı<input id="joinPhoto" type="file" accept="image/*"></label>
-   <small id="joinPhotoNote">Ölçüleri otomatik okumak için ilk yüklemede internet gerekir. Okunan değerleri çizimde kontrol edin.</small>
+   <small id="joinPhotoNote">Okunan dış ölçüleri çizimde kontrol edin.</small>
    <img id="joinImage" hidden alt="Yüklenen çizim fotoğrafı" style="display:block;max-width:100%;max-height:240px;margin:8px 0">
    <div id="joinCells" class="actions" aria-label="Pencere kanatları"></div>
   </section>
@@ -699,9 +699,7 @@ function loadOcr(){
  if(!ocrEngine){
   ocrEngine=new Promise((resolve,reject)=>{
    const script=document.createElement('script');
-   script.src='https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';
-   script.integrity='sha384-r1ru3tcf6FhnCFR4B7pIFG+BhFF9LlFtz/P1y4pblWn3AGs9y3lBx5SKLNf4+rED';
-   script.crossOrigin='anonymous';
+   script.src='ProfilX-OCR.js';
    script.onload=()=>resolve(window.Tesseract);
    script.onerror=()=>{ocrEngine=null;script.remove();reject(Error('OCR yüklenemedi.'));};
    document.head.append(script);
@@ -727,13 +725,13 @@ $('joinPhoto').onchange=async ()=>{
  const active=photoUrl=URL.createObjectURL(file), target=joinType;
  $('joinImage').src=active;$('joinImage').hidden=false;
  $('joinPhotoNote').textContent='Fotoğraftaki ölçüler okunuyor…';
- let worker;
+ let worker,workerUrl;
  try{
   const engine=await loadOcr();
+  workerUrl=URL.createObjectURL(new Blob([window.ProfilXOcrWorker],{type:'text/javascript'}));
   worker=await engine.createWorker('eng',1,{
-   workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js',
-   corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0',
-   langPath:'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int'
+   workerPath:workerUrl,workerBlobURL:false,langPath:'https://profilx.invalid/model',
+   cacheMethod:'none'
   });
   const result=await worker.recognize(file);
   if(active!==photoUrl||target!==joinType)return;
@@ -744,8 +742,11 @@ $('joinPhoto').onchange=async ()=>{
    renderJoinery();
   }else $('joinPhotoNote').textContent='Tek bir en × boy çifti bulunamadı. Ölçüleri fotoğraftan kontrol edip girin.';
  }catch(error){
-  if(active===photoUrl&&target===joinType)$('joinPhotoNote').textContent='Otomatik okuma kullanılamadı. Fotoğraftan ölçüleri elle girin.';
- }finally{if(worker)await worker.terminate();}
+  if(active===photoUrl&&target===joinType)$('joinPhotoNote').textContent='Otomatik okuma kullanılamadı. PC paketindeki OCR dosyasını HTML ile aynı klasörde tutun veya ölçüleri elle girin.';
+ }finally{
+  if(worker)await worker.terminate();
+  if(workerUrl)URL.revokeObjectURL(workerUrl);
+ }
 };
 $('pvcTab').onclick=()=>openJoinery('pvc');
 $('balconyTab').onclick=()=>openJoinery('balcony');

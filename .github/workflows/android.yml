@@ -50,8 +50,14 @@ jobs:
           name: ProfilX
           path: dist/ProfilX.apk
 
+      - name: Prepare desktop drawing workspace and offline OCR
+        run: |
+          mkdir -p dist/ProfilX-PC
+          cp app/src/main/assets/ProfilX-Kompozit.html dist/ProfilX-PC/ProfilX-PC.html
+          python3 scripts/package-desktop-ocr.py dist/ProfilX-PC
+
       - name: Upload desktop drawing workspace
         uses: actions/upload-artifact@v4
         with:
           name: ProfilX-PC
-          path: app/src/main/assets/ProfilX-Kompozit.html
+          path: dist/ProfilX-PC
