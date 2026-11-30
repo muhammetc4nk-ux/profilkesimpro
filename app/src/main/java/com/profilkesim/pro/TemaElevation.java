@@ -66,9 +66,18 @@ final class TemaElevation {
    low, low + piece.section.face * across, leaf);
  }
 
- void sliding(Canvas canvas, TemaLayout.Opening bay, boolean towardLeft, float x, float y, float sx, float sy) {
+ void sliding(Canvas canvas, TemaLayout.Opening bay, TemaLayout.Section sash, boolean towardLeft, float x, float y, float sx, float sy) {
   float left = x + bay.left * sx, right = x + bay.right * sx;
   float top = y + bay.top * sy, bottom = y + bay.bottom * sy;
+  paint.setColor(0xff314e60);
+  canvas.drawRect(left, top, right, bottom, paint);
+  if (sash != null) {
+   left += sash.face * sx;
+   right -= sash.face * sx;
+   top += sash.face * sy;
+   bottom -= sash.face * sy;
+  }
+  if (right <= left || bottom <= top) return;
   glass(canvas, left, top, right, bottom, sx, sy);
   float width = right - left;
   float center = (top + bottom) / 2;

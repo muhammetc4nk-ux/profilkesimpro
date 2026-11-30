@@ -182,7 +182,8 @@ final class TemaWorkshop {
   LinearLayout jobs = section("Doğrama pozları");
   chooseButton(jobs, series.insulated ? "Kendin Çiz" : "+ Yeni poz çiz", () -> newPosition(null));
   if (series.insulated) {
-   app.planLabel(jobs, "Çizim şematiktir. İmalat listesi için mevcut kesim föyünü tarayın.", 14, 0xffc9dbe3);
+   app.planLabel(jobs, "Çizim PDF’i alınabilir. İmalat listesi için mevcut kesim föyünü tarayın.", 14, 0xffc9dbe3);
+   if (!series.url.isEmpty()) chooseButton(jobs, "Teknik katalog PDF’i", () -> openUrl(series.url));
   }
   chooseButton(jobs, series.insulated ? "Fotoğraftan liste oku" : "Kesim listesi tara", () -> app.openTemaCutReview(series, this::acceptScannedCuts, this::open));
   if (positions.isEmpty()) app.planLabel(jobs, "Poz ekleyerek çizime başlayın veya bir kesim föyü tarayın.", 14, 0xffc9dbe3);
@@ -198,7 +199,7 @@ final class TemaWorkshop {
    }
    if (!position.cuts.isEmpty()) chooseButton(column(actions), "Föyü aç", () -> openPositionSheet(position));
    chooseButton(column(actions), "Poz ayarları", () -> positionOptions(position));
-   if (!series.insulated && position.drawing != null) chooseButton(card, "Çizimi PDF al", () -> exportSavedDrawing(position));
+   if (position.drawing != null) chooseButton(card, "Çizimi PDF al", () -> exportSavedDrawing(position));
   }
   if (!readyCuts().isEmpty()) app.button("Birleşik stok planını aç", () -> openOptimization(null));
   photoCard = section("Çizim dosyasından ölçü al");
@@ -532,8 +533,8 @@ final class TemaWorkshop {
        }
       }
      }
-     if (!empty && opening && series == TemaCatalog.Series.RST116) {
-      elevation.sliding(c, bay, leftCells.contains(number), left, top, sx, sy);
+     if (!empty && opening && series.sliding()) {
+      elevation.sliding(c, bay, sash, leftCells.contains(number), left, top, sx, sy);
      } else if (!empty) {
       elevation.opening(c, bay, sash, skirt, leftCells.contains(number),
        TemaJoinery.Corner.values()[sashCorner], number, visibleAngles, left, top, sx, sy);
@@ -542,7 +543,7 @@ final class TemaWorkshop {
       left + bay.right * sx, top + bay.bottom * sy);
      String glass = measured && !empty && !series.insulated ? glassSize(bay, sash, skirt) : null;
      bayDimensions.draw(c, bounds, bay, number, TemaBayDimensions.kind(bay, opening, empty), measured, annotation, glass);
-     if (!empty && series != TemaCatalog.Series.RST116) elevation.openingAngles(c, bay, sash, skirt, TemaJoinery.Corner.values()[sashCorner], number, visibleAngles, left, top, sx, sy);
+     if (!empty && !series.sliding()) elevation.openingAngles(c, bay, sash, skirt, TemaJoinery.Corner.values()[sashCorner], number, visibleAngles, left, top, sx, sy);
     }
     elevation.structureAngles(c, layout, members, TemaJoinery.Corner.values()[corner], left, top, sx, sy);
     labelStructure(c, layout, members, sx, sy);
@@ -1433,14 +1434,14 @@ final class TemaWorkshop {
   styleTool(pdf, false);
   LinearLayout.LayoutParams pdfSize = new LinearLayout.LayoutParams(-2, app.dp(42));
   pdfSize.setMargins(app.dp(2), app.dp(2), app.dp(2), app.dp(2));
-  if (!series.insulated) ribbon.addView(pdf, 0, pdfSize);
+  ribbon.addView(pdf, 0, pdfSize);
   pdf.setOnClickListener(v -> {
    try {
     if (!frameAdded[0]) throw new IllegalArgumentException("Önce kasa ekleyin.");
     if (pendingRecord[0] != null) throw new IllegalArgumentException("PDF için kaydın ikinci ucunu seçin.");
     saveDraft.run();
     TemaJoinery.Order order = createOrder();
-    exportDrawing(editingPosition, order, buildPlan(order));
+    exportDrawing(editingPosition, order, series.insulated ? null : buildPlan(order));
    } catch (IllegalArgumentException error) {
     toast(error.getMessage());
    }
@@ -1761,7 +1762,7 @@ final class TemaWorkshop {
         canvas.drawRect(x0, y0, x1, y1, paint);
         if (sash) {
          paint.setColor(0xff89ffbd);
-         if (series == TemaCatalog.Series.RST116) {
+         if (series.sliding()) {
           float start = x0 + cellWidth * .25f, end = x1 - cellWidth * .25f;
           float mid = (y0 + y1) / 2, head = cellWidth * .12f;
           canvas.drawLine(start, mid, end, mid, paint);
@@ -2255,7 +2256,7 @@ final class TemaWorkshop {
     throw new IllegalArgumentException("PDF için önce kasa çizimini tamamlayın.");
    }
    TemaJoinery.Order order = createOrder();
-   exportDrawing(position, order, buildPlan(order));
+   exportDrawing(position, order, series.insulated ? null : buildPlan(order));
   } catch (org.json.JSONException | IllegalArgumentException error) {
    toast(error.getMessage());
   }

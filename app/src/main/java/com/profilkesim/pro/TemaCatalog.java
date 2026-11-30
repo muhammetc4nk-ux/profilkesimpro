@@ -68,11 +68,31 @@ final class TemaCatalog {
     profile(3021, "Cam çıtası · dar", 170, 140, 0, 74, R.drawable.tema_3021)}),
   RST116("RST 116", "https://www.rescara.com.tr/aluminyum-mimari-sistemler/surme-sistemleri/rst116/"),
   RWT55("RWT 55", "https://www.asasarchitecture.com.tr/Sites/1/upload/files/06_RWT55_KATALOG-418.pdf"),
-  RWT65("RWT 65", "");
+  RWT65("RWT 65", ""),
+  ASAS_RST116("ASAŞ / Rescara · RST 116",
+   "https://drive.temaaluminyum.com.tr/06%20-%20ASA%C5%9E%20CEPHE%20S%C4%B0STEMLER%C4%B0%20%28ASA%C5%9E%20FACEDE%20SYSTEMS%29/05%20-%20RST116%20S%C3%9CRME%20S%C4%B0STEM%C4%B0.pdf",
+   new Profile[]{new Profile("AT116F16", "Tek raylı kasa", 533, 1164, 0, 265, 0)},
+   new Profile[]{new Profile("AT116M03", "Orta kayıt", 733, 1085, 0, 271, 0)},
+   new Profile[]{new Profile("AT116V01", "Sürme kanadı", 1000, 521, 20, 268, 0),
+    new Profile("AT116V02", "Sürme kanadı", 992, 521, 18, 268, 0)}),
+  ASAS_RWT55("ASAŞ / Rescara · RWT 55",
+   "https://alsanaluminyum.com/wp-content/uploads/2024/05/06_RWT55_KATALOG-1.pdf",
+   new Profile[]{new Profile("AT55F01", "Kasa", 450, 550, 20, 257, 0),
+    new Profile("AT55F02", "Geniş kasa", 600, 550, 20, 257, 0)},
+   new Profile[]{new Profile("AT55M01", "Orta kayıt", 650, 550, 20, 264, 0)},
+   new Profile[]{new Profile("AT55V04", "Kanat", 1100, 650, 20, 261, 0)}),
+  ASAS_RWT64("ASAŞ / Rescara · RWT 64",
+   "https://www.rescara.com.tr/sites/1/upload/files/ASAS_Mimari_Sistemler_RWT64-317.pdf",
+   new Profile[]{new Profile("AT64F01", "Kasa", 450, 642, 20, 0, 0),
+    new Profile("AT64F02", "Geniş kasa", 600, 642, 20, 0, 0)},
+   new Profile[]{new Profile("AT64M01", "Orta kayıt", 650, 642, 19, 0, 0)},
+   new Profile[]{new Profile("AT64V04", "Kanat", 1100, 742, 20, 0, 0)}),
+  RWT64("RWT 64", "");
 
   String displayTitle() {
    switch (this) {
-    case RST116: case RWT55: case RWT65: return label;
+    case RST116: case RWT55: case RWT65: case RWT64:
+    case ASAS_RST116: case ASAS_RWT55: case ASAS_RWT64: return label;
     case C60: return "Tema · C60";
     case ALDOKS: return "Tema · ALDOX";
     case ASISTAL_AL45: return "Asistal · AL45 (ALDOX)";
@@ -88,15 +108,21 @@ final class TemaCatalog {
   private final Profile skirt;
   final boolean insulated;
 
+  boolean sliding() { return this == RST116 || this == ASAS_RST116; }
+
   Series(String label, String url) {
+   this(label, url, new Profile[]{SKETCH_FRAME}, new Profile[]{SKETCH_RECORD}, new Profile[]{SKETCH_SASH});
+  }
+
+  Series(String label, String url, Profile[] frames, Profile[] mullions, Profile[] sashes) {
    this.label = label;
    this.url = url;
    accent = 0xff70e7e0;
    insulated = true;
    skirt = SKETCH_SKIRT;
-   frames = new Profile[]{SKETCH_FRAME, SKETCH_SKIRT};
-   mullions = new Profile[]{SKETCH_RECORD};
-   sashes = new Profile[]{SKETCH_SASH};
+   this.frames = withSkirt(frames, skirt);
+   this.mullions = mullions;
+   this.sashes = sashes;
    beads = new Profile[0];
   }
   final Profile[] frames, mullions, sashes, beads;
@@ -163,7 +189,7 @@ final class TemaCatalog {
   String label() { return name + " · " + ShopDimensions.mm(face) + " mm"; }
 
   String dimensions() {
-   if (page == 0) return "Şematik kesit";
+   if (name.startsWith("Şematik")) return "Şematik kesit";
    String section = ShopDimensions.mm(face) + " × " + ShopDimensions.mm(depth) + " mm";
    return wall == 0 ? section + " katalog ölçüsü" : section + " · et " + ShopDimensions.mm(wall) + " mm";
   }

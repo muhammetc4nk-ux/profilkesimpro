@@ -619,14 +619,28 @@ public class MainActivity extends Activity {
   page("Isı Yalıtım Sistemleri İmalat");
   pageBack = this::home;
   for (TemaCatalog.Series series : new TemaCatalog.Series[]{
-   TemaCatalog.Series.RST116, TemaCatalog.Series.RWT55, TemaCatalog.Series.RWT65}) {
+   TemaCatalog.Series.RST116, TemaCatalog.Series.RWT55, TemaCatalog.Series.RWT64, TemaCatalog.Series.RWT65}) {
    homeButton(series.label, android.R.drawable.ic_menu_manage, WorkshopActions.Tone.DOCUMENT,
-    series.accent, () -> {
-     temaWorkshop = temaWorkshops.get(series);
-     temaWorkshop.open();
-    });
+    series.accent, () -> chooseInsulatedBrand(series));
   }
   button("Ana menü", this::home);
+ }
+
+ private void chooseInsulatedBrand(TemaCatalog.Series series) {
+  TemaCatalog.Series manufacturer;
+  switch (series) {
+   case RST116: manufacturer = TemaCatalog.Series.ASAS_RST116; break;
+   case RWT55: manufacturer = TemaCatalog.Series.ASAS_RWT55; break;
+   case RWT64: manufacturer = TemaCatalog.Series.ASAS_RWT64; break;
+   default: manufacturer = null;
+  }
+  String[] labels = manufacturer == null ? new String[]{"Markasız · Şematik çizim"}
+   : new String[]{"ASAŞ / Rescara", "Markasız · Şematik çizim"};
+  new android.app.AlertDialog.Builder(this).setTitle(series.label + " · Marka seç")
+   .setItems(labels, (dialog, index) -> {
+    temaWorkshop = temaWorkshops.get(index == 0 && manufacturer != null ? manufacturer : series);
+    temaWorkshop.open();
+   }).setNegativeButton("Geri", null).show();
  }
 
  private void temaMenu(TemaCatalog.Series series) {
@@ -839,7 +853,7 @@ public class MainActivity extends Activity {
   }
   preparingTemaPdf = true;
   String safeName = name.replaceAll("[^\\p{L}\\p{N} ._()-]", "_").trim();
-  String fileName = series.displayTitle().replace(" · ", "-") + "-" + (safeName.isEmpty() ? "Poz" : safeName) + ".pdf";
+  String fileName = series.displayTitle().replace(" · ", "-").replace(" / ", "-") + "-" + (safeName.isEmpty() ? "Poz" : safeName) + ".pdf";
   pdfMessage("PDF hazırlanıyor…");
   pdfNotification("PDF indiriliyor…", fileName, true, null);
   new Thread(() -> {

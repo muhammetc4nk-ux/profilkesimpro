@@ -39,6 +39,34 @@ final class TemaPdfExport {
    WorkshopClock.format(timestamp, "dd.MM.yyyy  HH:mm:ss"), balcony);
   Map<Integer, Bitmap> sections = new LinkedHashMap<>();
   try {
+   if (series.insulated) {
+    pages.next("Doğrama çizimi");
+    pages.line("Dış kasa · " + size(order.width, order.height), "", false);
+    pages.line("Yerleşim çizimi · İmalat kesim listesi içermez.", "", false);
+    pages.insulatedDrawing(order, series, leftHinges);
+    pages.next("Profil ve bölme ölçüleri");
+    pages.line("Kasa · " + order.frameCode, ShopDimensions.mm(order.frameFace) + " mm", false);
+    if (order.mullionFace > 0) pages.line("Orta kayıt · " + order.mullionCode, ShopDimensions.mm(order.mullionFace) + " mm", false);
+    if (order.sashFace > 0 && !order.openingSashes.isEmpty()) {
+     pages.line("Kanat · " + order.sashCode, ShopDimensions.mm(order.sashFace) + " mm", false);
+    }
+    if (order.topSlope != 0 || order.bottomSlope != 0 || TemaMiterGeometry.active(order.recordAngles)) {
+     TemaAngledLayout angled = TemaJoinery.developedShape(order.layout, order);
+     pages.dimensioned(angled.outside, "Kasa dış hattı");
+    } else {
+     for (int i = 0; i < order.layout.bays.size(); i++) {
+      int number = i + 1;
+      TemaLayout.Opening bay = order.layout.bays.get(i);
+      boolean sash = order.openingSashes.contains(number);
+      String kind = series.sliding() && sash ? "Sürme kanadı"
+       : TemaBayDimensions.kind(bay, sash, order.emptyCells.contains(number));
+      pages.line(TemaBayDimensions.caption(number, kind), size(bay.width(), bay.height()), true);
+     }
+    }
+    pages.finish();
+    pdf.writeTo(output);
+    return;
+   }
    TemaDiagramRenderer renderer = new TemaDiagramRenderer(order, plan, series, leftHinges, .86f, true);
    pages.next("Gerçek imalat çizimi");
    pages.line("Dış kasa  " + size(order.width, order.height) + "   ·   " + order.quantity + " doğrama", "", false);
@@ -365,6 +393,37 @@ final class TemaPdfExport {
      profileBox(heading);
     }
     line(cut.instructions(part.getKey()), part.getValue() + " adet", false);
+   }
+  }
+
+  void insulatedDrawing(TemaJoinery.Order order, TemaCatalog.Series series, Set<Integer> left) {
+   Canvas canvas = page.getCanvas();
+   TemaLayout layout = order.layout;
+   float availableWidth = width - 2 * MARGIN, availableHeight = height - MARGIN - y - 12;
+   if (order.topSlope != 0 || order.bottomSlope != 0 || TemaMiterGeometry.active(order.recordAngles)) {
+    TemaAngledLayout angled = TemaJoinery.developedShape(layout, order);
+    new TemaAngledDiagram().structure(canvas, angled, MARGIN, y, availableWidth, availableHeight, true);
+    return;
+   }
+
+   float scale = Math.min((availableWidth - 28) / layout.width, (availableHeight - 28) / layout.height);
+   float x = (width - layout.width * scale) / 2;
+   float top = y + (availableHeight - layout.height * scale) / 2;
+   TemaElevation elevation = new TemaElevation(series, 1f);
+   List<TemaLayout.Member> members = layout.members(order.continuous, order.recordAngles);
+   elevation.structure(canvas, layout, members, order.corner, x, top, scale, scale);
+   for (int i = 0; i < layout.bays.size(); i++) {
+    int number = i + 1;
+    if (order.emptyCells.contains(number)) continue;
+    TemaLayout.Opening bay = layout.bays.get(i);
+    TemaLayout.Section sash = order.sashProfiles.get(number);
+    if (sash == null && order.openingSashes.contains(number)) sash = new TemaLayout.Section(order.sashCode, order.sashFace);
+    if (series.sliding() && sash != null) {
+     elevation.sliding(canvas, bay, sash, left.contains(number), x, top, scale, scale);
+    } else {
+     elevation.opening(canvas, bay, sash, order.skirtProfiles.get(number), left.contains(number),
+      order.sashCorner, number, order.recordAngles, x, top, scale, scale);
+    }
    }
   }
 
