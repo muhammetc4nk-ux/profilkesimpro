@@ -11,6 +11,7 @@ final class TemaCatalog {
  private static final Profile C60_WIDE = profile(3102, "Geniş kutu", 900, 600, 14, 79, R.drawable.tema_3102);
  private static final Profile C60_SLIM = profile(3103, "İnce çift kanallı", 207, 600, 14, 79, R.drawable.tema_3103);
  private static final Profile C60_ONE_SIDE = profile(3104, "Geniş tek kanallı", 1100, 600, 16, 79, R.drawable.tema_3104);
+ private static final Profile C60_CURVED = profile(3106, "Açılı / kavisli köşe profili", 650, 650, 15, 80, 0);
  private static final Profile C60_SASH = profile(3105, "Standart kanat", 660, 600, 14, 80, R.drawable.tema_3105);
  static final Profile C60_ADAPTER = profile(3107, "Kanat adaptörü", 220, 559, 0, 80, R.drawable.tema_3107);
 
@@ -20,7 +21,7 @@ final class TemaCatalog {
 
  enum Series {
   C60("C60", "C60", 0xff4ff3d2,
-   new Profile[]{C60_STANDARD, C60_WIDE, C60_ONE_SIDE, C60_SKIRT},
+   new Profile[]{C60_STANDARD, C60_WIDE, C60_ONE_SIDE, C60_SKIRT, C60_CURVED},
    new Profile[]{C60_STANDARD, C60_WIDE, C60_SLIM},
    new Profile[]{C60_SASH},
    new Profile[]{profile(3112, "Cam çıtası · eğimli", 220, 165, 0, 82, R.drawable.tema_3112),
