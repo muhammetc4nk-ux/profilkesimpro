@@ -51,11 +51,11 @@ final class InterfaceMotion {
    float middle = getHeight() / 2f;
    for (int i = 0; i < 36; i++) {
     float wave = (float) (.5 + .5 * Math.sin(i * .44 - phase * Math.PI / 90));
-    float height = density * (2 + 3 * wave + beat * (3 + 7 * wave));
+    float height = density * (4 + 5 * wave + beat * (2 + 5 * wave));
     float x = step * (i + .5f);
     hsv[0] = (phase + i * 10f) % 360;
     paint.setColor(android.graphics.Color.HSVToColor(hsv));
-    paint.setAlpha((int) (110 + 145 * beat));
+    paint.setAlpha((int) (205 + 50 * beat));
     canvas.drawRoundRect(x - step * .31f, middle - height / 2, x + step * .31f,
      middle + height / 2, density * 2, density * 2, paint);
    }
@@ -135,8 +135,8 @@ final class InterfaceMotion {
    boolean running = motion.isRunning();
    float phase = running ? (time % 3600L) / 3600f : .26f;
    float pulse = running ? WorkshopMusic.pulse() : 0;
-   rail(canvas, top, left, right, bounds.top + 5.2f * density, phase, .68f + .23f * pulse, .82f + .18f * pulse);
-   rail(canvas, bottom, left, right, bounds.bottom - 5.2f * density, 1 - phase, .34f + .50f * pulse, .62f + .38f * pulse);
+   rail(canvas, top, left, right, bounds.top + 5.2f * density, phase, .86f + .14f * pulse, .93f + .07f * pulse);
+   rail(canvas, bottom, left, right, bounds.bottom - 5.2f * density, 1 - phase, .77f + .23f * pulse, .88f + .12f * pulse);
    if (pulse > .04f && bounds.height() >= 42 * density) {
     rail(canvas, bottom, left, right, bounds.top + 10 * density, 1 - phase, .34f + .48f * pulse, .77f * pulse);
     rail(canvas, top, left, right, bounds.bottom - 10 * density, phase, .34f + .48f * pulse, .77f * pulse);
@@ -153,15 +153,15 @@ final class InterfaceMotion {
    color.setLocalMatrix(shift);
    paint.setShader(color);
    paint.setStrokeCap(Paint.Cap.ROUND);
-   paint.setAlpha((int) (65 * opacity));
-   paint.setStrokeWidth(4.4f * density);
+   paint.setAlpha((int) (96 * opacity));
+   paint.setStrokeWidth(6.4f * density);
    canvas.drawLine(left, y, right, y, paint);
-   paint.setAlpha((int) (120 * opacity));
-   paint.setStrokeWidth(.8f * density);
+   paint.setAlpha((int) (175 * opacity));
+   paint.setStrokeWidth(1.2f * density);
    canvas.drawLine(left, y, right, y, paint);
    float anchor = left + (right - left) * phase * (1 - reach);
    paint.setAlpha((int) (255 * opacity));
-   paint.setStrokeWidth(1.8f * density);
+   paint.setStrokeWidth(2.5f * density);
    canvas.drawLine(anchor, y, anchor + (right - left) * reach, y, paint);
   }
 

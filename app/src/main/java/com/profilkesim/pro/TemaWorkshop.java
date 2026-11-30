@@ -6,6 +6,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Color;
 import android.graphics.ImageDecoder;
 import android.net.Uri;
@@ -37,7 +39,7 @@ import java.util.Set;
 
 final class TemaWorkshop {
  private static final int DRAWING_FILE = 46, DRAWING_CAMERA = 47;
- private static final int DRAWING_SCALE = 1_000_000;
+ private static final int DRAWING_SCALE = TemaDrawingTemplate.SCALE;
  private static final String[] FRAME_EDGES = {"frameLeft", "frameTop", "frameRight", "frameBottom"};
  private static final int DECIMAL = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL;
  private static final int SIGNED = DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED;
@@ -1362,6 +1364,7 @@ final class TemaWorkshop {
   brandHeading.setTypeface(null, android.graphics.Typeface.BOLD);
   brandHeading.setPadding(app.dp(10), app.dp(6), app.dp(10), app.dp(6));
   workspace.addView(brandHeading, 0, new LinearLayout.LayoutParams(-1, -2));
+  workspace.addView(new InterfaceMotion.BeatStrip(app), 1, new LinearLayout.LayoutParams(-1, app.dp(16)));
   workspace.addView(board, new LinearLayout.LayoutParams(-1, 0, 1));
   if (imported != null) {
    persistDrawing.run();
@@ -1399,8 +1402,12 @@ final class TemaWorkshop {
    chosenSashes.clear();
    chosenSashes.addAll(new java.util.TreeSet<>(openings));
   };
+  boolean initializeSavedDrawing = editingPosition.drawing != null && value("regionalBays").isEmpty();
   capture.run();
-  if (imported != null) { editingPosition.drawing = snapshotDraft(); savePositions(); }
+  if (imported != null || initializeSavedDrawing) {
+   editingPosition.drawing = snapshotDraft();
+   savePositions();
+  }
   Map<String, String> initial = new LinkedHashMap<>(draft);
   int initialCorner = corner, initialSashCorner = sashCorner, initialContinuous = continuous;
   int[] initialProfiles = profileIndices.clone();
@@ -1605,24 +1612,27 @@ final class TemaWorkshop {
     LinearLayout row = new LinearLayout(app);
     row.setGravity(android.view.Gravity.CENTER_VERTICAL);
     row.setPadding(app.dp(14), app.dp(7), app.dp(14), app.dp(7));
+    row.setBackground(app.gradient(0xff142841, 0xff1e3853,
+     index == selected ? 0xff68ffe0 : 0xff466884));
     if (item.image != 0) {
      ImageView section = new ImageView(app);
      section.setImageResource(item.image);
+     section.setBackgroundColor(0xfff2f7fb);
      section.setScaleType(ImageView.ScaleType.FIT_CENTER);
      row.addView(section, new LinearLayout.LayoutParams(app.dp(97), app.dp(72)));
     }
     LinearLayout identity = column(row);
-    app.planLabel(identity, item.code + " · " + item.label() + (index == selected ? " ✓" : ""), 16, Color.BLACK)
+    app.planLabel(identity, item.code + " · " + item.label() + (index == selected ? " ✓" : ""), 16, index == selected ? 0xff79ffe0 : 0xffbfe4ff)
      .setTypeface(null, android.graphics.Typeface.BOLD);
-    app.planLabel(identity, item.dimensions() + " · s. " + item.page, 13, Color.DKGRAY);
+    app.planLabel(identity, item.dimensions() + " · s. " + item.page, 13, 0xffffd794);
     return row;
    }
   });
   AlertDialog dialog = new AlertDialog.Builder(app).setTitle(label + " kesitini seç").setView(choices)
    .setNegativeButton("Geri", null).create();
   choices.setOnItemClickListener((parent, row, index, id) -> {
-   callback.selected(index);
    dialog.dismiss();
+   callback.selected(index);
   });
   dialog.show();
  }
@@ -1697,15 +1707,86 @@ final class TemaWorkshop {
 
  private void newPosition(DrawingDimensions imported) {
   if (imported != null) {
-   chooseProfile("Kasa", series.frames, 0, frame -> chooseProfile("Orta kayıt", series.mullions, 0, record -> chooseProfile("Kanat", series.sashes, 0, sash -> createPosition(imported, new int[]{frame, record, sash}))));
+   chooseProfile("Kasa", series.frames, 0, frame -> chooseProfile("Orta kayıt", series.mullions, 0, record -> chooseProfile("Kanat", series.sashes, 0, sash -> createPosition(imported, new int[]{frame, record, sash}, null))));
    return;
   }
-  createPosition(null, null);
+  chooseDrawingTemplate();
  }
 
- private void createPosition(DrawingDimensions imported, int[] selectedProfiles) {
+ private void chooseDrawingTemplate() {
+  List<TemaDrawingTemplate> templates = TemaDrawingTemplate.suggestions();
+  android.widget.ListView choices = new android.widget.ListView(app);
+  choices.setDividerHeight(app.dp(5));
+  choices.setAdapter(new android.widget.BaseAdapter() {
+   @Override public int getCount() { return templates.size(); }
+   @Override public TemaDrawingTemplate getItem(int index) { return templates.get(index); }
+   @Override public long getItemId(int index) { return index; }
+   @Override public View getView(int index, View previous, android.view.ViewGroup parent) {
+    TemaDrawingTemplate template = getItem(index);
+    LinearLayout row = new LinearLayout(app);
+    row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+    row.setPadding(app.dp(12), app.dp(6), app.dp(12), app.dp(6));
+    row.setBackground(app.gradient(0xff122841, 0xff193651, 0xff396575));
+    View preview = new View(app) {
+     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+     @Override protected void onDraw(Canvas canvas) {
+      float scale = Math.min((getWidth() - app.dp(8)) / (float) template.width,
+       (getHeight() - app.dp(8)) / (float) template.height);
+      float width = template.width * scale, height = template.height * scale;
+      float cellWidth = width / template.columns, cellHeight = height / template.rows;
+      float left = (getWidth() - width) / 2, top = (getHeight() - height) / 2;
+      paint.setStrokeWidth(app.dp(1));
+      for (int y = 0; y < template.rows; y++) {
+       for (int x = 0; x < template.columns; x++) {
+        float x0 = left + x * cellWidth, y0 = top + y * cellHeight;
+        float x1 = x0 + cellWidth, y1 = y0 + cellHeight;
+        boolean sash = template.hasSash(y * template.columns + x);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(sash ? 0xff275850 : 0xff1e405c);
+        canvas.drawRect(x0, y0, x1, y1, paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setColor(0xffb4eaff);
+        canvas.drawRect(x0, y0, x1, y1, paint);
+        if (sash) {
+         paint.setColor(0xff89ffbd);
+         canvas.drawLine(x0, y0, x1, (y0 + y1) / 2, paint);
+         canvas.drawLine(x0, y1, x1, (y0 + y1) / 2, paint);
+        }
+       }
+      }
+     }
+    };
+    preview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    row.addView(preview, new LinearLayout.LayoutParams(app.dp(106), app.dp(72)));
+    LinearLayout details = column(row);
+    app.planLabel(details, "Model " + (index + 1) + " · " + template.label(), 14, 0xffa5f9ed);
+    app.planLabel(details, template.width + " × " + template.height + " mm", 13, 0xffd8e8ff);
+    return row;
+   }
+  });
+  AlertDialog dialog = new AlertDialog.Builder(app).setTitle("100 doğrama önerisi").setView(choices)
+   .setPositiveButton("Hiçbiri · Kendin çiz", (ignored, which) -> createPosition(null, null, null))
+   .setNegativeButton("Geri", null).create();
+  choices.setOnItemClickListener((parent, row, index, id) -> {
+   dialog.dismiss();
+   createPosition(null, null, templates.get(index));
+  });
+  dialog.show();
+ }
+
+ private void createPosition(DrawingDimensions imported, int[] selectedProfiles, TemaDrawingTemplate template) {
   positionName("Yeni doğrama pozu", nextPositionName(java.util.Collections.emptyList()), null, name -> {
    TemaPosition position = new TemaPosition(name);
+   if (template != null) {
+    loadDraft(null);
+    try {
+     draft.put("editorDrawing", template.editorDrawing(profileIndices).toString());
+    } catch (org.json.JSONException error) {
+     toast("Doğrama şablonu açılamadı.");
+     return;
+    }
+    position.drawing = snapshotDraft();
+   }
    positions.add(position);
    savePositions();
    open();
