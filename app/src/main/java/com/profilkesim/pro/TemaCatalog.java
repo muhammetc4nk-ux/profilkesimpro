@@ -21,6 +21,7 @@ final class TemaCatalog {
 
  private static final Profile ASISTAL_SKIRT = new Profile("C60 141-15", "Etek profili", 1328, 600, 18, 13, 0);
  static final Profile ASISTAL_ADAPTER = new Profile("C60 171-15", "Kanat adaptörü", 237, 570, 15, 14, 0);
+ private static final Profile ASISTAL_AL45_SKIRT = new Profile("AL45-041-14", "Etek profili", 1010, 455, 14, 16, 0);
  enum Series {
   ASISTAL_C60("Asistal C60", "C60", 0xfff87171,
    new Profile[]{new Profile("C60 112-15", "Standart kasa", 490, 600, 15, 8, 0),new Profile("C60 113-15", "Geniş kasa", 980, 600, 15, 9, 0),new Profile("C60 111-15", "İnce kasa", 190, 600, 20, 8, 0),new Profile("C60 011-15", "Bini kasa", 660, 600, 15, 11, 0),new Profile("C60 012-15", "Geniş bini kasa", 1038, 600, 15, 12, 0)},
@@ -33,6 +34,11 @@ final class TemaCatalog {
    new Profile[]{C60_SASH},
    new Profile[]{profile(3112, "Cam çıtası · eğimli", 220, 165, 0, 82, R.drawable.tema_3112),
     profile(3111, "Cam çıtası · düz", 170, 235, 0, 82, R.drawable.tema_3111)}),
+  ASISTAL_AL45("Asistal AL45", "ALDOKS", 0xfff87171,
+   new Profile[]{new Profile("AL45-011-10", "Dar kasa", 250, 455, 10, 9, 0),new Profile("AL45-011A", "Dar kasa", 250, 455, 12, 9, 0),new Profile("AL45-012A", "Geniş kasa", 426, 455, 12, 9, 0),new Profile("AL45-012-15", "Geniş kasa", 426, 455, 15, 10, 0),new Profile("AL45-012-20", "Geniş kasa", 444, 473, 20, 10, 0),new Profile("AL45-061-12", "90° köşe", 655, 655, 12, 18, 0)},
+   new Profile[]{new Profile("AL45-031-10", "Dar kayıt", 250, 455, 10, 11, 0),new Profile("AL45-031A", "Dar kayıt", 250, 455, 12, 11, 0),new Profile("AL45-032-11", "Geniş kayıt", 426, 455, 11, 12, 0),new Profile("AL45-032A", "Geniş kayıt", 428, 455, 12, 12, 0),new Profile("AL45-032-15", "Geniş kayıt", 426, 440, 15, 12, 0),new Profile("AL45-033-14", "Baza kayıt", 760, 455, 14, 13, 0),new Profile("AL45-034-14", "Baza kayıt", 910, 455, 14, 13, 0),new Profile("AL45-035-15", "Takviyeli kayıt", 428, 850, 15, 13, 0)},
+   new Profile[]{new Profile("AL45-021-10", "Dar kanat", 420, 455, 10, 14, 0),new Profile("AL45-021A", "Dar kanat", 420, 455, 12, 14, 0),new Profile("AL45-022-11", "Geniş kanat", 596, 455, 11, 14, 0),new Profile("AL45-022A", "Geniş kanat", 596, 455, 12, 15, 0),new Profile("AL45-022-15", "Geniş kanat", 596, 455, 15, 15, 0),new Profile("AL45-023-14", "Kapı kanadı", 930, 455, 14, 15, 0),new Profile("AL45-024-14", "Kapı kanadı", 1080, 455, 14, 16, 0)},
+   new Profile[]{new Profile("AL11-300-10", "Tek cam çıtası", 300, 168, 10, 20, 0),new Profile("AL11-300-12", "Tek cam çıtası", 300, 168, 12, 20, 0),new Profile("AL11-300-16", "Tek cam çıtası", 307, 168, 16, 20, 0),new Profile("AL11-357-11", "Tek cam çıtası", 357, 168, 11, 20, 0),new Profile("AL11-166-10", "Çift cam çıtası", 166, 170, 10, 20, 0)}),
   ALDOKS("Aldoks", "ALDOKS", 0xffffb86d,
    new Profile[]{profile(3001, "Dar kasa", 250, 455, 11, 71, R.drawable.tema_3001),
     profile(3004, "Geniş kasa", 420, 454, 11, 71, R.drawable.tema_3004),
@@ -80,7 +86,7 @@ final class TemaCatalog {
    return isBead(code) || (" " + CutSheet.identity(name) + " ").matches(".* (CITA|CITASI|CITALAR|CITALARI) .*");
   }
 
-  Profile skirt() { return this == ALDOKS ? ALDOKS_SKIRT : this == ASISTAL_C60 ? ASISTAL_SKIRT : C60_SKIRT; }
+  Profile skirt() { return this == ASISTAL_AL45 ? ASISTAL_AL45_SKIRT : this == ALDOKS ? ALDOKS_SKIRT : this == ASISTAL_C60 ? ASISTAL_SKIRT : C60_SKIRT; }
 
   Profile find(String code) {
    if (skirt().code.equals(code)) return skirt();
