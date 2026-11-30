@@ -1,5 +1,6 @@
 package com.profilkesim.pro;
 
+import java.util.Arrays;
 import java.util.Locale;
 
 final class TemaCatalog {
@@ -25,29 +26,29 @@ final class TemaCatalog {
  private static final Profile SARAY_C60_SKIRT = new Profile("4189", "Etek profili", 1330, 600, 17, 16, 0);
  private static final Profile SARAY_ALDOKS_SKIRT = new Profile("1610", "Etek profili", 1200, 455, 14, 7, 0);
  private static final Profile ASAS_RW60_SKIRT = new Profile("RW60 K 01", "Etek profili", 1200, 600, 16, 7, 0);
- private static final Profile ASAS_ALDOKS_SKIRT = new Profile("A003292", "Etek kesiti", 1030, 455, 14, 573, 0);
+ private static final Profile ASAS_ALDOKS_SKIRT = new Profile("A003292", "Etek profili", 1030, 455, 14, 573, 0);
  enum Series {
-  ASAS_RW60("ASAŞ RW60","C60",0xff38bdf8,new Profile[]{new Profile("RW60 F 02", "Kasa", 500, 600, 16, 4, 0),new Profile("RW60 F 06", "Kasa", 496, 600, 14, 4, 0),new Profile("RW60 F 03", "Geniş kasa", 950, 600, 16, 5, 0),new Profile("RW60 F 04", "İnce kasa", 197, 600, 16, 5, 0),new Profile("RW60 F 05", "Takviyeli kasa", 500, 1300, 16, 5, 0)},new Profile[]{new Profile("RW60 F 02", "Kasa", 500, 600, 16, 4, 0),new Profile("RW60 F 06", "Kasa", 496, 600, 14, 4, 0),new Profile("RW60 F 03", "Geniş kasa", 950, 600, 16, 5, 0),new Profile("RW60 F 04", "İnce kasa", 197, 600, 16, 5, 0),new Profile("RW60 F 05", "Takviyeli kasa", 500, 1300, 16, 5, 0)},new Profile[]{new Profile("RW60 V 01", "Kanat", 670, 600, 16, 6, 0),new Profile("RW60 V 03", "Kanat", 666, 600, 14, 6, 0),new Profile("RW60 V 04", "Geniş kanat", 960, 600, 16, 6, 0)},new Profile[]{new Profile("25 G 30", "Cam çıtası", 170, 235, 0, 10, 0),new Profile("25 G 31", "Cam çıtası", 170, 170, 0, 10, 0),new Profile("25 G 21", "Cam çıtası", 198, 70, 0, 9, 0),new Profile("25 G 11", "Cam çıtası", 198, 120, 0, 9, 0),new Profile("25 G 10", "Cam çıtası", 198, 140, 0, 9, 0),new Profile("25 G 09", "Cam çıtası", 198, 160, 0, 9, 0),new Profile("25 G 12", "Cam çıtası", 198, 180, 0, 9, 0),new Profile("25 G 13", "Cam çıtası", 198, 200, 0, 9, 0),new Profile("25 G 14", "Cam çıtası", 198, 220, 0, 9, 0),new Profile("25 G 15", "Cam çıtası", 198, 240, 0, 9, 0),new Profile("25 G 16", "Cam çıtası", 198, 260, 0, 9, 0),new Profile("25 G 17", "Cam çıtası", 198, 280, 0, 9, 0)}),
-  ASAS_ALDOKS("ASAŞ Düz Aldoks","ALDOKS",0xff38bdf8,new Profile[]{new Profile("A000538", "Dar kasa", 246, 455, 11, 572, 0),new Profile("A000536", "Geniş kasa", 416, 455, 11, 572, 0),new Profile("A000181", "Ekstra geniş kasa", 595, 455, 11, 572, 0),new Profile("A003292", "Geniş kasa", 1030, 455, 14, 573, 0),new Profile("A000184", "Takviyeli kasa", 1030, 455, 20, 574, 0)},new Profile[]{new Profile("A000537", "Dar kayıt", 246, 455, 11, 572, 0),new Profile("A000182", "Geniş kayıt", 425, 455, 11, 572, 0),new Profile("A003294", "Geniş kayıt", 760, 407, 14, 573, 0),new Profile("A000185", "Takviyeli kayıt", 1040, 455, 20, 574, 0),new Profile("A000110", "Takviyeli kayıt", 425, 1000, 20, 575, 0)},new Profile[]{new Profile("A000536", "Kanat kesiti", 416, 455, 11, 572, 0),new Profile("A000181", "Geniş kanat kesiti", 595, 455, 11, 572, 0),new Profile("A003293", "Geniş kanat kesiti", 930, 455, 14, 573, 0)},new Profile[]{new Profile("A000104", "Cam çıtası", 170, 290, 11, 577, 0),new Profile("A000105", "Cam çıtası", 170, 140, 11, 577, 0)}),
-  SARAY_C60("Saray C60","C60",0xffef4444,new Profile[]{new Profile("4184", "Standart kasa / kayıt", 492, 600, 16, 14, 0),new Profile("19128", "Standart kasa / kayıt", 492, 600, 13, 14, 0),new Profile("4182", "Geniş kasa / kayıt", 902, 600, 16, 14, 0),new Profile("4197", "İnce kasa / kayıt", 190, 600, 15, 14, 0),new Profile("4149", "Takviyeli kasa / kayıt", 1300, 500, 19, 15, 0),new Profile("20165", "Takviyeli kasa / kayıt", 950, 400, 20, 16, 0)},new Profile[]{new Profile("4184", "Standart kasa / kayıt", 492, 600, 16, 14, 0),new Profile("19128", "Standart kasa / kayıt", 492, 600, 13, 14, 0),new Profile("4182", "Geniş kasa / kayıt", 902, 600, 16, 14, 0),new Profile("4197", "İnce kasa / kayıt", 190, 600, 15, 14, 0),new Profile("4149", "Takviyeli kasa / kayıt", 1300, 500, 19, 15, 0),new Profile("20165", "Takviyeli kasa / kayıt", 950, 400, 20, 16, 0)},new Profile[]{new Profile("4185", "Kanat", 662, 600, 16, 15, 0),new Profile("19129", "Kanat", 662, 600, 13, 15, 0),new Profile("4178", "Geniş kanat", 1045, 600, 16, 16, 0)},new Profile[]{new Profile("4188", "Cam çıtası", 170, 170, 0, 18, 0),new Profile("4181", "Cam çıtası", 235, 168, 0, 18, 0),new Profile("4179", "Cam çıtası", 45, 218, 0, 18, 0)}),
-  SARAY_ALDOKS("Saray Aldoks","ALDOKS",0xffef4444,new Profile[]{new Profile("1603", "Dar kasa", 250, 455, 12, 3, 0),new Profile("1607", "Geniş kasa", 413, 455, 12, 3, 0),new Profile("1503", "Fugalı dar kasa", 250, 455, 12, 1, 0),new Profile("1553", "Fugalı geniş kasa", 410, 455, 12, 1, 0),new Profile("1603-A", "Dar kasa", 250, 455, 15, 4, 0),new Profile("1607-A", "Geniş kasa", 413, 455, 15, 4, 0),new Profile("1613", "Dar kasa", 250, 455, 20, 5, 0),new Profile("1616", "Geniş kasa", 413, 455, 20, 5, 0),new Profile("1622", "Ekstra geniş kasa", 737, 455, 15, 6, 0)},new Profile[]{new Profile("1601", "Dar kayıt", 250, 455, 12, 3, 0),new Profile("1604", "Geniş kayıt", 428, 455, 12, 3, 0),new Profile("1501", "Fugalı dar kayıt", 250, 455, 12, 1, 0),new Profile("1551", "Fugalı geniş kayıt", 428, 455, 12, 1, 0),new Profile("1601-A", "Dar kayıt", 250, 455, 15, 4, 0),new Profile("1604-A", "Geniş kayıt", 428, 455, 15, 4, 0),new Profile("1611", "Dar kayıt", 250, 455, 20, 5, 0),new Profile("1614", "Geniş kayıt", 428, 455, 20, 5, 0),new Profile("1621", "Ekstra geniş kayıt", 752, 455, 15, 6, 0),new Profile("1617", "Baza", 1040, 455, 14, 7, 0)},new Profile[]{new Profile("1602", "Dar kanat", 420, 455, 12, 3, 0),new Profile("1605", "Geniş kanat", 598, 455, 12, 3, 0),new Profile("1502", "Fugalı dar kanat", 420, 455, 12, 1, 0),new Profile("1552", "Fugalı geniş kanat", 600, 455, 12, 1, 0),new Profile("1579", "Kapı kanadı", 930, 455, 14, 7, 0)},new Profile[]{new Profile("1507", "Tek cam çıtası", 287, 171, 0, 10, 0),new Profile("1508", "Isı cam çıtası", 165, 172, 0, 10, 0),new Profile("1510", "Jaluzi cam çıtası", 45, 172, 12, 10, 0),new Profile("1678", "Tek cam çıtası", 287, 171, 18, 10, 0),new Profile("1679", "Isı cam çıtası", 165, 172, 18, 10, 0)}),
-  ASISTAL_C60("Asistal C60", "C60", 0xfff87171,
+  ASAS_RW60("ASAŞ RW60","C60",0xff38bdf8, ASAS_RW60_SKIRT,new Profile[]{new Profile("RW60 F 02", "Kasa", 500, 600, 16, 4, 0),new Profile("RW60 F 06", "Kasa", 496, 600, 14, 4, 0),new Profile("RW60 F 03", "Geniş kasa", 950, 600, 16, 5, 0),new Profile("RW60 F 04", "İnce kasa", 197, 600, 16, 5, 0),new Profile("RW60 F 05", "Takviyeli kasa", 500, 1300, 16, 5, 0)},new Profile[]{new Profile("RW60 F 02", "Kasa", 500, 600, 16, 4, 0),new Profile("RW60 F 06", "Kasa", 496, 600, 14, 4, 0),new Profile("RW60 F 03", "Geniş kasa", 950, 600, 16, 5, 0),new Profile("RW60 F 04", "İnce kasa", 197, 600, 16, 5, 0),new Profile("RW60 F 05", "Takviyeli kasa", 500, 1300, 16, 5, 0)},new Profile[]{new Profile("RW60 V 01", "Kanat", 670, 600, 16, 6, 0),new Profile("RW60 V 03", "Kanat", 666, 600, 14, 6, 0),new Profile("RW60 V 04", "Geniş kanat", 960, 600, 16, 6, 0)},new Profile[]{new Profile("25 G 30", "Cam çıtası", 170, 235, 0, 10, 0),new Profile("25 G 31", "Cam çıtası", 170, 170, 0, 10, 0),new Profile("25 G 21", "Cam çıtası", 198, 70, 0, 9, 0),new Profile("25 G 11", "Cam çıtası", 198, 120, 0, 9, 0),new Profile("25 G 10", "Cam çıtası", 198, 140, 0, 9, 0),new Profile("25 G 09", "Cam çıtası", 198, 160, 0, 9, 0),new Profile("25 G 12", "Cam çıtası", 198, 180, 0, 9, 0),new Profile("25 G 13", "Cam çıtası", 198, 200, 0, 9, 0),new Profile("25 G 14", "Cam çıtası", 198, 220, 0, 9, 0),new Profile("25 G 15", "Cam çıtası", 198, 240, 0, 9, 0),new Profile("25 G 16", "Cam çıtası", 198, 260, 0, 9, 0),new Profile("25 G 17", "Cam çıtası", 198, 280, 0, 9, 0)}),
+  ASAS_ALDOKS("ASAŞ Düz Aldoks","ALDOKS",0xff38bdf8, ASAS_ALDOKS_SKIRT,new Profile[]{new Profile("A000538", "Dar kasa", 246, 455, 11, 572, 0),new Profile("A000536", "Geniş kasa", 416, 455, 11, 572, 0),new Profile("A000181", "Ekstra geniş kasa", 595, 455, 11, 572, 0),ASAS_ALDOKS_SKIRT,new Profile("A000184", "Takviyeli kasa", 1030, 455, 20, 574, 0)},new Profile[]{new Profile("A000537", "Dar kayıt", 246, 455, 11, 572, 0),new Profile("A000182", "Geniş kayıt", 425, 455, 11, 572, 0),new Profile("A003294", "Geniş kayıt", 760, 407, 14, 573, 0),new Profile("A000185", "Takviyeli kayıt", 1040, 455, 20, 574, 0),new Profile("A000110", "Takviyeli kayıt", 425, 1000, 20, 575, 0)},new Profile[]{new Profile("A000536", "Kanat kesiti", 416, 455, 11, 572, 0),new Profile("A000181", "Geniş kanat kesiti", 595, 455, 11, 572, 0),new Profile("A003293", "Geniş kanat kesiti", 930, 455, 14, 573, 0)},new Profile[]{new Profile("A000104", "Cam çıtası", 170, 290, 11, 577, 0),new Profile("A000105", "Cam çıtası", 170, 140, 11, 577, 0)}),
+  SARAY_C60("Saray C60","C60",0xffef4444, SARAY_C60_SKIRT,new Profile[]{new Profile("4184", "Standart kasa / kayıt", 492, 600, 16, 14, 0),new Profile("19128", "Standart kasa / kayıt", 492, 600, 13, 14, 0),new Profile("4182", "Geniş kasa / kayıt", 902, 600, 16, 14, 0),new Profile("4197", "İnce kasa / kayıt", 190, 600, 15, 14, 0),new Profile("4149", "Takviyeli kasa / kayıt", 1300, 500, 19, 15, 0),new Profile("20165", "Takviyeli kasa / kayıt", 950, 400, 20, 16, 0)},new Profile[]{new Profile("4184", "Standart kasa / kayıt", 492, 600, 16, 14, 0),new Profile("19128", "Standart kasa / kayıt", 492, 600, 13, 14, 0),new Profile("4182", "Geniş kasa / kayıt", 902, 600, 16, 14, 0),new Profile("4197", "İnce kasa / kayıt", 190, 600, 15, 14, 0),new Profile("4149", "Takviyeli kasa / kayıt", 1300, 500, 19, 15, 0),new Profile("20165", "Takviyeli kasa / kayıt", 950, 400, 20, 16, 0)},new Profile[]{new Profile("4185", "Kanat", 662, 600, 16, 15, 0),new Profile("19129", "Kanat", 662, 600, 13, 15, 0),new Profile("4178", "Geniş kanat", 1045, 600, 16, 16, 0)},new Profile[]{new Profile("4188", "Cam çıtası", 170, 170, 0, 18, 0),new Profile("4181", "Cam çıtası", 235, 168, 0, 18, 0),new Profile("4179", "Cam çıtası", 45, 218, 0, 18, 0)}),
+  SARAY_ALDOKS("Saray Aldoks","ALDOKS",0xffef4444, SARAY_ALDOKS_SKIRT,new Profile[]{new Profile("1603", "Dar kasa", 250, 455, 12, 3, 0),new Profile("1607", "Geniş kasa", 413, 455, 12, 3, 0),new Profile("1503", "Fugalı dar kasa", 250, 455, 12, 1, 0),new Profile("1553", "Fugalı geniş kasa", 410, 455, 12, 1, 0),new Profile("1603-A", "Dar kasa", 250, 455, 15, 4, 0),new Profile("1607-A", "Geniş kasa", 413, 455, 15, 4, 0),new Profile("1613", "Dar kasa", 250, 455, 20, 5, 0),new Profile("1616", "Geniş kasa", 413, 455, 20, 5, 0),new Profile("1622", "Ekstra geniş kasa", 737, 455, 15, 6, 0)},new Profile[]{new Profile("1601", "Dar kayıt", 250, 455, 12, 3, 0),new Profile("1604", "Geniş kayıt", 428, 455, 12, 3, 0),new Profile("1501", "Fugalı dar kayıt", 250, 455, 12, 1, 0),new Profile("1551", "Fugalı geniş kayıt", 428, 455, 12, 1, 0),new Profile("1601-A", "Dar kayıt", 250, 455, 15, 4, 0),new Profile("1604-A", "Geniş kayıt", 428, 455, 15, 4, 0),new Profile("1611", "Dar kayıt", 250, 455, 20, 5, 0),new Profile("1614", "Geniş kayıt", 428, 455, 20, 5, 0),new Profile("1621", "Ekstra geniş kayıt", 752, 455, 15, 6, 0),new Profile("1617", "Baza", 1040, 455, 14, 7, 0)},new Profile[]{new Profile("1602", "Dar kanat", 420, 455, 12, 3, 0),new Profile("1605", "Geniş kanat", 598, 455, 12, 3, 0),new Profile("1502", "Fugalı dar kanat", 420, 455, 12, 1, 0),new Profile("1552", "Fugalı geniş kanat", 600, 455, 12, 1, 0),new Profile("1579", "Kapı kanadı", 930, 455, 14, 7, 0)},new Profile[]{new Profile("1507", "Tek cam çıtası", 287, 171, 0, 10, 0),new Profile("1508", "Isı cam çıtası", 165, 172, 0, 10, 0),new Profile("1510", "Jaluzi cam çıtası", 45, 172, 12, 10, 0),new Profile("1678", "Tek cam çıtası", 287, 171, 18, 10, 0),new Profile("1679", "Isı cam çıtası", 165, 172, 18, 10, 0)}),
+  ASISTAL_C60("Asistal C60", "C60", 0xfff87171, ASISTAL_SKIRT,
    new Profile[]{new Profile("C60 112-15", "Standart kasa", 490, 600, 15, 8, 0),new Profile("C60 113-15", "Geniş kasa", 980, 600, 15, 9, 0),new Profile("C60 111-15", "İnce kasa", 190, 600, 20, 8, 0),new Profile("C60 011-15", "Bini kasa", 660, 600, 15, 11, 0),new Profile("C60 012-15", "Geniş bini kasa", 1038, 600, 15, 12, 0)},
    new Profile[]{new Profile("C60 112-15", "Standart kasa", 490, 600, 15, 8, 0),new Profile("C60 113-15", "Geniş kasa", 980, 600, 15, 9, 0),new Profile("C60 111-15", "İnce kasa", 190, 600, 20, 8, 0),new Profile("C60 131-15", "Takviyeli kayıt", 620, 1200, 15, 10, 0),new Profile("C60 132-19", "Takviyeli kayıt", 490, 1300, 19, 10, 0)},
    new Profile[]{new Profile("C60 011-15", "Bini kasa", 660, 600, 15, 11, 0),new Profile("C60 012-15", "Geniş bini kasa", 1038, 600, 15, 12, 0)},
    new Profile[]{new Profile("C11 190-13", "Cam çıtası", 190, 218, 13, 17, 0),new Profile("C11 236-13", "Cam çıtası", 236, 172, 13, 17, 0),new Profile("C11 170", "Cam çıtası", 170, 170, 0, 17, 0)}),
-  C60("C60", "C60", 0xff4ff3d2,
+  C60("C60", "C60", 0xff4ff3d2, C60_SKIRT,
    new Profile[]{C60_STANDARD, C60_WIDE, C60_ONE_SIDE, C60_SKIRT, C60_CURVED},
    new Profile[]{C60_STANDARD, C60_WIDE, C60_SLIM},
    new Profile[]{C60_SASH},
    new Profile[]{profile(3112, "Cam çıtası · eğimli", 220, 165, 0, 82, R.drawable.tema_3112),
     profile(3111, "Cam çıtası · düz", 170, 235, 0, 82, R.drawable.tema_3111)}),
-  ASISTAL_AL45("Asistal AL45", "ALDOKS", 0xfff87171,
+  ASISTAL_AL45("Asistal AL45", "ALDOKS", 0xfff87171, ASISTAL_AL45_SKIRT,
    new Profile[]{new Profile("AL45-011-10", "Dar kasa", 250, 455, 10, 9, 0),new Profile("AL45-011A", "Dar kasa", 250, 455, 12, 9, 0),new Profile("AL45-012A", "Geniş kasa", 426, 455, 12, 9, 0),new Profile("AL45-012-15", "Geniş kasa", 426, 455, 15, 10, 0),new Profile("AL45-012-20", "Geniş kasa", 444, 473, 20, 10, 0),new Profile("AL45-061-12", "90° köşe", 655, 655, 12, 18, 0)},
    new Profile[]{new Profile("AL45-031-10", "Dar kayıt", 250, 455, 10, 11, 0),new Profile("AL45-031A", "Dar kayıt", 250, 455, 12, 11, 0),new Profile("AL45-032-11", "Geniş kayıt", 426, 455, 11, 12, 0),new Profile("AL45-032A", "Geniş kayıt", 428, 455, 12, 12, 0),new Profile("AL45-032-15", "Geniş kayıt", 426, 440, 15, 12, 0),new Profile("AL45-033-14", "Baza kayıt", 760, 455, 14, 13, 0),new Profile("AL45-034-14", "Baza kayıt", 910, 455, 14, 13, 0),new Profile("AL45-035-15", "Takviyeli kayıt", 428, 850, 15, 13, 0)},
    new Profile[]{new Profile("AL45-021-10", "Dar kanat", 420, 455, 10, 14, 0),new Profile("AL45-021A", "Dar kanat", 420, 455, 12, 14, 0),new Profile("AL45-022-11", "Geniş kanat", 596, 455, 11, 14, 0),new Profile("AL45-022A", "Geniş kanat", 596, 455, 12, 15, 0),new Profile("AL45-022-15", "Geniş kanat", 596, 455, 15, 15, 0),new Profile("AL45-023-14", "Kapı kanadı", 930, 455, 14, 15, 0),new Profile("AL45-024-14", "Kapı kanadı", 1080, 455, 14, 16, 0)},
    new Profile[]{new Profile("AL11-300-10", "Tek cam çıtası", 300, 168, 10, 20, 0),new Profile("AL11-300-12", "Tek cam çıtası", 300, 168, 12, 20, 0),new Profile("AL11-300-16", "Tek cam çıtası", 307, 168, 16, 20, 0),new Profile("AL11-357-11", "Tek cam çıtası", 357, 168, 11, 20, 0),new Profile("AL11-166-10", "Çift cam çıtası", 166, 170, 10, 20, 0)}),
-  ALDOKS("Aldoks", "ALDOKS", 0xffffb86d,
+  ALDOKS("Aldoks", "ALDOKS", 0xffffb86d, ALDOKS_SKIRT,
    new Profile[]{profile(3001, "Dar kasa", 250, 455, 11, 71, R.drawable.tema_3001),
     profile(3004, "Geniş kasa", 420, 454, 11, 71, R.drawable.tema_3004),
     profile(3007, "Ekstra geniş kasa", 740, 455, 15, 71, R.drawable.tema_3007), ALDOKS_SKIRT, ALDOKS_ANGLE},
@@ -74,14 +75,16 @@ final class TemaCatalog {
   }
   final String label, url;
   final int accent;
+  private final Profile skirt;
   final Profile[] frames, mullions, sashes, beads;
 
-  Series(String label, String file, int accent, Profile[] frames, Profile[] mullions, Profile[] sashes, Profile[] beads) {
+  Series(String label, String file, int accent, Profile skirt, Profile[] frames, Profile[] mullions, Profile[] sashes, Profile[] beads) {
    this.label = label;
    this.accent = accent;
    url = label.startsWith("ASAŞ") ? "https://www.rescara.com.tr/media/information-center/catalogues/" : label.startsWith("Saray") ? "https://saray.com/" : label.startsWith("Asistal") ? "https://asistal.com/tr/tum-kataloglar" : "https://temaaluminyum.com.tr/wp-content/uploads/2022/03/"
     + file + "-SI%CC%87STEM-PROFI%CC%87LLERI%CC%87.pdf";
-   this.frames = frames;
+   this.skirt = skirt;
+   this.frames = withSkirt(frames, skirt);
    this.mullions = mullions;
    this.sashes = sashes;
    this.beads = beads;
@@ -106,7 +109,7 @@ final class TemaCatalog {
    return isBead(code) || (" " + CutSheet.identity(name) + " ").matches(".* (CITA|CITASI|CITALAR|CITALARI) .*");
   }
 
-  Profile skirt() { return this == ASAS_RW60 ? ASAS_RW60_SKIRT : this == ASAS_ALDOKS ? ASAS_ALDOKS_SKIRT : this == SARAY_C60 ? SARAY_C60_SKIRT : this == SARAY_ALDOKS ? SARAY_ALDOKS_SKIRT : this == ASISTAL_AL45 ? ASISTAL_AL45_SKIRT : this == ALDOKS ? ALDOKS_SKIRT : this == ASISTAL_C60 ? ASISTAL_SKIRT : C60_SKIRT; }
+  Profile skirt() { return skirt; }
 
   Profile find(String code) {
    if (skirt().code.equals(code)) return skirt();
@@ -142,6 +145,16 @@ final class TemaCatalog {
  }
 
  private TemaCatalog() {}
+
+ private static Profile[] withSkirt(Profile[] frames, Profile skirt) {
+  for (Profile frame : frames) {
+   if (frame.code.equals(skirt.code)) return frames;
+  }
+  // Drawing drafts store frame selections by index.
+  Profile[] choices = Arrays.copyOf(frames, frames.length + 1);
+  choices[frames.length] = skirt;
+  return choices;
+ }
 
  private static Profile profile(int code, String name, int face, int depth, int wall, int page, int image) {
   return new Profile("T." + code, name, face, depth, wall, page, image);

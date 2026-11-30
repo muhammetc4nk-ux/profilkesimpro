@@ -483,8 +483,10 @@ public class MainActivity extends Activity {
   String[] labels = {"ALDOX · Kendin çiz", "C60 · Kendin çiz", "ALDOX · Çizim fotoğrafı tara",
    "C60 · Çizim fotoğrafı tara", "Fotoğraftan kesim listesi oku", "Profil kesim optimizasyonu",
    "Cam m² hesaplama", "İşlem geçmişi", "Motor kumanda tanıtımları", "Albert Genau imalat"};
-  String[] keywords = {"kasa kanat profil açı derece 45 90 imalat pdf çizim", "kasa kanat profil açı derece 45 90 imalat pdf çizim",
-   "fotoğrafla kağıt resim el yazısı eskiz ölçü al kamera", "fotoğrafla kağıt resim el yazısı eskiz ölçü al kamera",
+  String drawingKeywords = "kasa kanat profil açı derece 45 90 imalat pdf çizim tema asistal saray asaş etek";
+  String scanKeywords = "fotoğrafla kağıt resim el yazısı eskiz ölçü al kamera tema asistal saray asaş";
+  String[] keywords = {drawingKeywords + " aldoks al45", drawingKeywords + " rw60",
+   scanKeywords + " aldoks al45", scanKeywords + " rw60",
    "liste tarama kamera ocr", "fire stok testere hesap", "cam metrekare alan", "kayıt geçmiş",
    "motor kumanda şifre", "albert bayi kesim listesi"};
   Runnable[] routes = {() -> openSearchTema(TemaCatalog.Series.ALDOKS, false),
@@ -596,7 +598,19 @@ public class MainActivity extends Activity {
  }
 
  private void chooseBrand(TemaCatalog.Series series, java.util.function.Consumer<TemaCatalog.Series> action) {
-  new android.app.AlertDialog.Builder(this).setTitle("Hangi marka " + series.label + " sistemi yapacaksınız?").setItems(new String[]{"Tema", "Asistal", "Saray Alüminyum", "ASAŞ"}, (dialog, index) -> action.accept(index == 0 ? series : index == 1 ? (series == TemaCatalog.Series.C60 ? TemaCatalog.Series.ASISTAL_C60 : TemaCatalog.Series.ASISTAL_AL45) : index == 2 ? (series == TemaCatalog.Series.C60 ? TemaCatalog.Series.SARAY_C60 : TemaCatalog.Series.SARAY_ALDOKS) : (series == TemaCatalog.Series.C60 ? TemaCatalog.Series.ASAS_RW60 : TemaCatalog.Series.ASAS_ALDOKS))).show();
+  boolean c60 = series == TemaCatalog.Series.C60;
+  TemaCatalog.Series[] choices = {
+   series,
+   c60 ? TemaCatalog.Series.ASISTAL_C60 : TemaCatalog.Series.ASISTAL_AL45,
+   c60 ? TemaCatalog.Series.SARAY_C60 : TemaCatalog.Series.SARAY_ALDOKS,
+   c60 ? TemaCatalog.Series.ASAS_RW60 : TemaCatalog.Series.ASAS_ALDOKS
+  };
+  String[] labels = new String[choices.length];
+  for (int i = 0; i < choices.length; i++) labels[i] = choices[i].displayTitle();
+  new android.app.AlertDialog.Builder(this)
+   .setTitle(c60 ? "C60 · Marka seçin" : "ALDOX · Marka seçin")
+   .setItems(labels, (dialog, index) -> action.accept(choices[index]))
+   .show();
  }
 
  private void temaMenu(TemaCatalog.Series series) {
