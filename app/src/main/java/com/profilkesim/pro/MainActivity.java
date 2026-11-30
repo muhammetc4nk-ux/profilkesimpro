@@ -557,7 +557,37 @@ public class MainActivity extends Activity {
     return;
    }
    page("Motor kumanda tanıtımları");
-   note("Henüz motor veya kumanda tanıtım belgesi eklenmedi.");
+   note("Saha notlarıdır. Motor modelini ve resmi üretici kılavuzunu doğrulayın. Hareket alanını boş tutun.");
+   button("Albert Genau – Eski Sistem", () -> {
+    page("Albert Genau – Eski Sistem");
+    note("Yalnız uyumlu motor modellerinde uygulayın; hareket alanını boş tutun.");
+    button("Kumanda sıfırlama", () -> new android.app.AlertDialog.Builder(this).setTitle("Kumanda sıfırlama").setMessage("1. Elektriği kes.\n\n2. 10 saniye bekle.\n\n3. Elektriği tekrar ver.\n\n4. Üç tuşa aynı anda 5 saniye bas.\n\n5. Motor kısa hareket yapınca arka tuşa basılı tut.\n\n6. Motor tekrar hareket edince fişi çek.\n\n7. Tanıtma aşamasına geç.").setPositiveButton("Kapat", null).show());
+    button("Kumanda tanıtma", () -> new android.app.AlertDialog.Builder(this).setTitle("Kumanda tanıtma").setMessage("1. Albert tanıtma kumandasını kullan.\n\n2. Aşağı ve Alt-Üst tuşlarına bas.\n\n3. Alt-Üst seç.\n\n4. Tanıtmayı tamamla.").setPositiveButton("Kapat", null).show());
+    button("Alt limit", () -> new android.app.AlertDialog.Builder(this).setTitle("Alt limit").setMessage("1. Sistemi alt noktaya indir.\n\n2. Üst ve alt tuşa bas, onay sesini bekle.\n\n3. Orta tuşa basılı tut, onay sesini bekle.").setPositiveButton("Kapat", null).show());
+    button("Üst limit", () -> new android.app.AlertDialog.Builder(this).setTitle("Üst limit").setMessage("1. Sistemi üst noktaya çıkar.\n\n2. Orta tuşa bas, onay sesini bekle.").setPositiveButton("Kapat", null).show());
+    button("Son kontrol", () -> new android.app.AlertDialog.Builder(this).setTitle("Son kontrol").setMessage("1. Yukarı ve aşağı hareketleri ve durma noktalarını kontrol et.").setPositiveButton("Kapat", null).show());
+   });
+   button("Albert Genau – Güncel Sistem", () -> {
+    page("Albert Genau – Güncel Sistem");
+    note("Yalnız uyumlu motor modellerinde uygulayın; hareket alanını boş tutun.");
+    button("Kumanda tanıtma", () -> new android.app.AlertDialog.Builder(this).setTitle("Kumanda tanıtma").setMessage("1. Elektrik ver.\n\n2. Alt ve üst tuşlara aynı anda bas.\n\n3. Onay sesini bekle.").setPositiveButton("Kapat", null).show());
+    button("Motor yönü", () -> new android.app.AlertDialog.Builder(this).setTitle("Motor yönü").setMessage("1. Yönü kontrol et.\n\n2. Yanlışsa orta tuşa onay sesi gelene kadar bas.\n\n3. Yönü tekrar kontrol et.").setPositiveButton("Kapat", null).show());
+    button("Üst limit", () -> new android.app.AlertDialog.Builder(this).setTitle("Üst limit").setMessage("1. Camı üst noktaya getir.\n\n2. Orta tuşa onay sesi gelene kadar bas.\n\n3. Ses gelmezse P2 tuşuna onay sesi gelene kadar bas.").setPositiveButton("Kapat", null).show());
+    button("Alt limit", () -> new android.app.AlertDialog.Builder(this).setTitle("Alt limit").setMessage("1. Camı alt noktaya getir.\n\n2. Orta tuşa onay sesi gelene kadar bas.\n\n3. Ses gelmezse P2 tuşuna onay sesi gelene kadar bas.").setPositiveButton("Kapat", null).show());
+    button("Sistem kontrolü", () -> new android.app.AlertDialog.Builder(this).setTitle("Sistem kontrolü").setMessage("1. Yönü ve iki limiti kontrol et.").setPositiveButton("Kapat", null).show());
+    button("Üst limit sıfırlama", () -> new android.app.AlertDialog.Builder(this).setTitle("Üst limit sıfırlama").setMessage("1. Üst ve orta tuşa 7 saniye bas.\n\n2. Üst ve alt tuşa 7 saniye bas, onay sesini bekle.\n\n3. Üst noktaya getir.\n\n4. Orta tuşa, ses gelmezse P2 tuşuna onay sesi gelene kadar bas.\n\n5. Üst limiti kontrol et.").setPositiveButton("Kapat", null).show());
+   });
+   button("Somfy RTS", () -> {
+    page("Somfy RTS");
+    note("Yalnız uyumlu motor modellerinde uygulayın; hareket alanını boş tutun.");
+    button("İlk kurulumda ters yön", () -> new android.app.AlertDialog.Builder(this).setTitle("İlk kurulumda ters yön").setMessage("1. Programlama modunda yukarı tuşuyla yönü kontrol et.\n\n2. Tersse MY tuşuna yaklaşık 2 saniye bas.\n\n3. Kısa hareketten sonra bırak.\n\n4. Yönü kontrol et.").setPositiveButton("Kapat", null).show());
+    button("Sonradan yön değiştirme", () -> new android.app.AlertDialog.Builder(this).setTitle("Sonradan yön değiştirme").setMessage("1. Motoru iki limit arasına getir.\n\n2. Yukarı ve aşağı tuşlarına kısa hareket olana kadar bas.\n\n3. MY tuşuna kısa hareket olana kadar bas.\n\n4. Yönü kontrol et.").setPositiveButton("Kapat", null).show());
+    button("Komple sıfırlama", () -> new android.app.AlertDialog.Builder(this).setTitle("Komple sıfırlama").setMessage("1. Sadece ilgili motorun elektriğini 2 saniye kes.\n\n2. Elektriği ver, 8 saniye bekle.\n\n3. 2 saniye tekrar kes.\n\n4. Elektriği ver.\n\n5. PROG tuşuna yaklaşık 7 saniye bas.\n\n6. İkinci kısa hareketten sonra bırak.").setPositiveButton("Kapat", null).show());
+    button("Limit tanıtma", () -> new android.app.AlertDialog.Builder(this).setTitle("Limit tanıtma").setMessage("1. Yukarı ve aşağı tuşlarına birlikte bas.\n\n2. Yönü kontrol et.\n\n3. Üst noktaya getir.\n\n4. MY ve aşağı tuşlarına birlikte bas.\n\n5. Alt noktada MY ile durdur.\n\n6. MY ve yukarı tuşlarına birlikte bas.\n\n7. Üst noktada MY tuşuna kısa hareket olana kadar bas.\n\n8. PROG tuşuna kısa bas.").setPositiveButton("Kapat", null).show());
+    button("Üst limit değiştirme", () -> new android.app.AlertDialog.Builder(this).setTitle("Üst limit değiştirme").setMessage("1. Mevcut üst limite getir.\n\n2. Yukarı ve aşağı tuşlarına kısa hareket olana kadar bas.\n\n3. Yeni konumu ayarla.\n\n4. MY tuşuna kısa hareket olana kadar bas.").setPositiveButton("Kapat", null).show());
+    button("Alt limit değiştirme", () -> new android.app.AlertDialog.Builder(this).setTitle("Alt limit değiştirme").setMessage("1. Mevcut alt limite getir.\n\n2. Yukarı ve aşağı tuşlarına kısa hareket olana kadar bas.\n\n3. Yeni konumu ayarla.\n\n4. MY tuşuna kısa hareket olana kadar bas.").setPositiveButton("Kapat", null).show());
+   });
+
   });
  }
 
