@@ -26,6 +26,19 @@ public class BalconyPlanTest {
   new BalconyPlan(BalconyPlan.Rules.AB40, 30000, 22000, 4, false);
  }
 
+ @Test public void rfg46PlusUsesTheThreeSashCatalogueTable() {
+  BalconyPlan plan = new BalconyPlan(BalconyPlan.Rules.RFG46_PLUS, 21000, 22000, 3, true);
+  assertEquals(679, plan.glassWidth, 0.00001);
+  assertEquals(2032.2, plan.glassHeight, 0.00001);
+  assertEquals(658.8, plan.cuts.get(2).length, 0.00001);
+  assertEquals(1994, plan.cuts.get(4).length, 0.00001);
+ }
+
+ @Test(expected = IllegalArgumentException.class)
+ public void rfg46PlusRejectsUnverifiedPanelCounts() {
+  new BalconyPlan(BalconyPlan.Rules.RFG46_PLUS, 21000, 22000, 4, true);
+ }
+
  @Test public void outlineProducesNoManufacturingDimensions() {
   BalconyPlan plan = new BalconyPlan(BalconyPlan.Rules.OUTLINE, 24000, 22000, 4, false);
   assertEquals(0, plan.cuts.size());

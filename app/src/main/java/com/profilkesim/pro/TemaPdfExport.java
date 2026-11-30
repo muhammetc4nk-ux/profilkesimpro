@@ -48,7 +48,7 @@ final class TemaPdfExport {
     if (!balcony.cuts.isEmpty()) {
      pages.next("Düz cephe · Katalog kesim ölçüleri");
      pages.line("Cam · " + balcony.glassSize(), balcony.panels + " adet", true);
-     pages.line("Kanat yüksekliği", BalconyPlan.mm(balcony.sashHeight), true);
+     if (balcony.sashHeight > 0) pages.line("Kanat yüksekliği", BalconyPlan.mm(balcony.sashHeight), true);
      for (String allowance : balcony.allowances) pages.line(allowance, "", false);
      for (BalconyPlan.Cut cut : balcony.cuts) {
       pages.line(cut.code + " · " + cut.part, BalconyPlan.mm(cut.length) + " × " + cut.quantity, true);

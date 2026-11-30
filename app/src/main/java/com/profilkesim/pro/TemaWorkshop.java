@@ -333,7 +333,7 @@ final class TemaWorkshop {
     outline[0] = plan;
     if (!plan.cuts.isEmpty()) {
      app.planLabel(results, "Cam · " + plan.glassSize() + " · " + plan.panels + " adet", 16, 0xff80f6dc);
-     app.planLabel(results, "Kanat yüksekliği · " + BalconyPlan.mm(plan.sashHeight), 14, 0xffdff6ff);
+     if (plan.sashHeight > 0) app.planLabel(results, "Kanat yüksekliği · " + BalconyPlan.mm(plan.sashHeight), 14, 0xffdff6ff);
      for (String allowance : plan.allowances) app.planLabel(results, allowance, 13, 0xffc6ddeb);
      for (BalconyPlan.Cut cut : plan.cuts) {
       app.planLabel(results, cut.code + " · " + cut.part + " · " + BalconyPlan.mm(cut.length)

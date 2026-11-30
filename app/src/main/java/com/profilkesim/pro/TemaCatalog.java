@@ -94,6 +94,8 @@ final class TemaCatalog {
    "https://www.albertgenau.com/upload/Node/28583/files/Dimension_Chart_23_AG%2B1.pdf", BalconyPlan.Rules.OUTLINE),
   OPTIMA08("Albert Genau · Optima 08",
    "https://www.albertgenau.com/tr/ekonomik-cam-balkon-optima", BalconyPlan.Rules.OUTLINE),
+  RFG46_PLUS("ASAŞ / Rescara · RFG46+",
+   "https://www.yavuzaluminyum.com/docs/rescara/rfg-46%2B-yavuz-metal.pdf", BalconyPlan.Rules.RFG46_PLUS),
   SARAY_BALCONY("Saray · Katlanır Cam Balkon",
    "https://saray.com/drive/ALU%20%7C%20CATALOG%20-%20ALU%20%7C%20KATALOG/7.%20Other%20Systems%20%7C%20Dig%CC%86er%20Sistemler/Folding%20Glass%20Balcony%20Systems%20%7C%20Cam%20Balkon%20Sistemleri.pdf", BalconyPlan.Rules.OUTLINE),
   TEMA_BALCONY("Tema · Katlanır Cam Balkon",

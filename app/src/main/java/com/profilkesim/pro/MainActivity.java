@@ -648,11 +648,11 @@ public class MainActivity extends Activity {
  void openBalconySystems() {
   page("Cam Balkon İmalatları");
   pageBack = this::home;
-  String[] brands = {"Albert Genau", "Asistal", "Saray", "Tema"};
+  String[] brands = {"Albert Genau", "Asistal", "ASAŞ / Rescara", "Saray", "Tema"};
   TemaCatalog.Series[][] choices = {
    {TemaCatalog.Series.TIARA_TWIN, TemaCatalog.Series.OPTIMA08},
    {TemaCatalog.Series.AB40, TemaCatalog.Series.AB40T},
-   {TemaCatalog.Series.SARAY_BALCONY}, {TemaCatalog.Series.TEMA_BALCONY}
+   {TemaCatalog.Series.RFG46_PLUS}, {TemaCatalog.Series.SARAY_BALCONY}, {TemaCatalog.Series.TEMA_BALCONY}
   };
   for (int i = 0; i < brands.length; i++) {
    TemaCatalog.Series[] systems = choices[i];

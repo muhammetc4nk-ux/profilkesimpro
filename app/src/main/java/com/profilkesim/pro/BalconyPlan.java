@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 final class BalconyPlan {
- enum Rules { OUTLINE, AB40, AB40T }
+ enum Rules { OUTLINE, AB40, AB40T, RFG46_PLUS }
 
  static final class Cut {
   final String code, part;
@@ -69,6 +69,23 @@ final class BalconyPlan {
     add("AB40T-11", "Yatay kanat profili", panels * 2, sashWidth);
     add("AB40-EP2", "Yatay kanat fitili", panels * 4, sashWidth + 19);
     add("AB40-EP1", "Yan kanat fitili", (panels + 1) * 2, sashHeight);
+    break;
+   case RFG46_PLUS:
+    if (panels != 3) throw new IllegalArgumentException("Bu RFG46+ imalat tablosu üç kanatlı düz cephe içindir.");
+    railFace = 58.62;
+    glassWidth = (fw - 54.4 - (panels - 1) * 4.3) / panels;
+    glassHeight = fh - 167.8;
+    sashHeight = 0;
+    allowances = java.util.Arrays.asList("Yan kasa: dış boy − 27,2 mm · Cam boyu: dış boy − 167,8 mm",
+     "Cam eni: [dış en − (54,4 mm + 4,3 mm × (kanat adedi − 1))] / kanat adedi",
+     "Kanat yatayları: cam eni − 20,2 mm veya − 8,6 mm · Dikey profiller: dış boy − 206 mm");
+    add("RFG46 F 01", "Yatay kasa", 2, fw);
+    add("RFG46 F 05", "Yan kasa", 2, fh - 27.2);
+    add("RFG46 V 06", "Kanat yatayı · 20,2 mm pay", 4, glassWidth - 20.2);
+    add("RFG46 V 06", "Kanat yatayı · 8,6 mm pay", 2, glassWidth - 8.6);
+    add("RFG46 A 09", "Dikey profil", 4, fh - 206);
+    add("RFG46 A 11", "Dikey profil", 1, fh - 206);
+    add("RFG46 A 10", "Dikey profil", 1, fh - 206);
     break;
    default:
     allowances = java.util.Collections.emptyList();
