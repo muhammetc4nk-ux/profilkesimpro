@@ -40,17 +40,17 @@ final class TemaPdfExport {
   Map<Integer, Bitmap> sections = new LinkedHashMap<>();
   try {
    if (order.balcony != null) {
-    BalconyPlan balcony = order.balcony;
+    BalconyPlan balconyPlan = order.balcony;
     pages.next("Cam balkon çizimi");
-    pages.line("Dış kasa · " + size(balcony.width, balcony.height), balcony.panels + " kanat", false);
-    pages.line("Kanat toplama yönü", balcony.opensLeft ? "Sol" : "Sağ", false);
-    pages.balconyDrawing(balcony);
-    if (!balcony.cuts.isEmpty()) {
+    pages.line("Dış kasa · " + size(balconyPlan.width, balconyPlan.height), balconyPlan.panels + " kanat", false);
+    pages.line("Kanat toplama yönü", balconyPlan.opensLeft ? "Sol" : "Sağ", false);
+    pages.balconyDrawing(balconyPlan);
+    if (!balconyPlan.cuts.isEmpty()) {
      pages.next("Düz cephe · Katalog kesim ölçüleri");
-     pages.line("Cam · " + balcony.glassSize(), balcony.panels + " adet", true);
-     if (balcony.sashHeight > 0) pages.line("Kanat yüksekliği", BalconyPlan.mm(balcony.sashHeight), true);
-     for (String allowance : balcony.allowances) pages.line(allowance, "", false);
-     for (BalconyPlan.Cut cut : balcony.cuts) {
+     pages.line("Cam · " + balconyPlan.glassSize(), balconyPlan.panels + " adet", true);
+     if (balconyPlan.sashHeight > 0) pages.line("Kanat yüksekliği", BalconyPlan.mm(balconyPlan.sashHeight), true);
+     for (String allowance : balconyPlan.allowances) pages.line(allowance, "", false);
+     for (BalconyPlan.Cut cut : balconyPlan.cuts) {
       pages.line(cut.code + " · " + cut.part, BalconyPlan.mm(cut.length) + " × " + cut.quantity, true);
      }
     }
