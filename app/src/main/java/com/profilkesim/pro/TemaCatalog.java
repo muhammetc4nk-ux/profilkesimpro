@@ -27,6 +27,12 @@ final class TemaCatalog {
  private static final Profile SARAY_ALDOKS_SKIRT = new Profile("1610", "Etek profili", 1200, 455, 14, 7, 0);
  private static final Profile ASAS_RW60_SKIRT = new Profile("RW60 K 01", "Etek profili", 1200, 600, 16, 7, 0);
  private static final Profile ASAS_ALDOKS_SKIRT = new Profile("A003292", "Etek profili", 1030, 455, 14, 573, 0);
+ // Schematic faces are used only for drawing, never for manufacturing cut calculations.
+ private static final Profile SKETCH_FRAME = new Profile("Kasa", "Şematik kasa", 400, 400, 0, 0, 0);
+ private static final Profile SKETCH_RECORD = new Profile("Kayıt", "Şematik kayıt", 400, 400, 0, 0, 0);
+ private static final Profile SKETCH_SASH = new Profile("Kanat", "Şematik kanat", 500, 500, 0, 0, 0);
+ private static final Profile SKETCH_SKIRT = new Profile("Alt profil", "Şematik alt profil", 700, 500, 0, 0, 0);
+
  enum Series {
   ASAS_RW60("ASAŞ RW60","C60",0xff38bdf8, ASAS_RW60_SKIRT,new Profile[]{new Profile("RW60 F 02", "Kasa", 500, 600, 16, 4, 0),new Profile("RW60 F 06", "Kasa", 496, 600, 14, 4, 0),new Profile("RW60 F 03", "Geniş kasa", 950, 600, 16, 5, 0),new Profile("RW60 F 04", "İnce kasa", 197, 600, 16, 5, 0),new Profile("RW60 F 05", "Takviyeli kasa", 500, 1300, 16, 5, 0)},new Profile[]{new Profile("RW60 F 02", "Kasa", 500, 600, 16, 4, 0),new Profile("RW60 F 06", "Kasa", 496, 600, 14, 4, 0),new Profile("RW60 F 03", "Geniş kasa", 950, 600, 16, 5, 0),new Profile("RW60 F 04", "İnce kasa", 197, 600, 16, 5, 0),new Profile("RW60 F 05", "Takviyeli kasa", 500, 1300, 16, 5, 0)},new Profile[]{new Profile("RW60 V 01", "Kanat", 670, 600, 16, 6, 0),new Profile("RW60 V 03", "Kanat", 666, 600, 14, 6, 0),new Profile("RW60 V 04", "Geniş kanat", 960, 600, 16, 6, 0)},new Profile[]{new Profile("25 G 30", "Cam çıtası", 170, 235, 0, 10, 0),new Profile("25 G 31", "Cam çıtası", 170, 170, 0, 10, 0),new Profile("25 G 21", "Cam çıtası", 198, 70, 0, 9, 0),new Profile("25 G 11", "Cam çıtası", 198, 120, 0, 9, 0),new Profile("25 G 10", "Cam çıtası", 198, 140, 0, 9, 0),new Profile("25 G 09", "Cam çıtası", 198, 160, 0, 9, 0),new Profile("25 G 12", "Cam çıtası", 198, 180, 0, 9, 0),new Profile("25 G 13", "Cam çıtası", 198, 200, 0, 9, 0),new Profile("25 G 14", "Cam çıtası", 198, 220, 0, 9, 0),new Profile("25 G 15", "Cam çıtası", 198, 240, 0, 9, 0),new Profile("25 G 16", "Cam çıtası", 198, 260, 0, 9, 0),new Profile("25 G 17", "Cam çıtası", 198, 280, 0, 9, 0)}),
   ASAS_ALDOKS("ASAŞ Düz Aldoks","ALDOKS",0xff38bdf8, ASAS_ALDOKS_SKIRT,new Profile[]{new Profile("A000538", "Dar kasa", 246, 455, 11, 572, 0),new Profile("A000536", "Geniş kasa", 416, 455, 11, 572, 0),new Profile("A000181", "Ekstra geniş kasa", 595, 455, 11, 572, 0),ASAS_ALDOKS_SKIRT,new Profile("A000184", "Takviyeli kasa", 1030, 455, 20, 574, 0)},new Profile[]{new Profile("A000537", "Dar kayıt", 246, 455, 11, 572, 0),new Profile("A000182", "Geniş kayıt", 425, 455, 11, 572, 0),new Profile("A003294", "Geniş kayıt", 760, 407, 14, 573, 0),new Profile("A000185", "Takviyeli kayıt", 1040, 455, 20, 574, 0),new Profile("A000110", "Takviyeli kayıt", 425, 1000, 20, 575, 0)},new Profile[]{new Profile("A000536", "Kanat kesiti", 416, 455, 11, 572, 0),new Profile("A000181", "Geniş kanat kesiti", 595, 455, 11, 572, 0),new Profile("A003293", "Geniş kanat kesiti", 930, 455, 14, 573, 0)},new Profile[]{new Profile("A000104", "Cam çıtası", 170, 290, 11, 577, 0),new Profile("A000105", "Cam çıtası", 170, 140, 11, 577, 0)}),
@@ -59,10 +65,14 @@ final class TemaCatalog {
     profile(3005, "Geniş kanat", 595, 454, 11, 72, R.drawable.tema_3005),
     profile(3008, "Ekstra geniş kanat", 930, 454, 14, 72, R.drawable.tema_3008)},
    new Profile[]{profile(3020, "Cam çıtası · geniş", 170, 291, 0, 74, R.drawable.tema_3020),
-    profile(3021, "Cam çıtası · dar", 170, 140, 0, 74, R.drawable.tema_3021)});
+    profile(3021, "Cam çıtası · dar", 170, 140, 0, 74, R.drawable.tema_3021)}),
+  RST116("RST 116", "https://www.rescara.com.tr/aluminyum-mimari-sistemler/surme-sistemleri/rst116/"),
+  RWT55("RWT 55", "https://www.asasarchitecture.com.tr/Sites/1/upload/files/06_RWT55_KATALOG-418.pdf"),
+  RWT65("RWT 65", "");
 
   String displayTitle() {
    switch (this) {
+    case RST116: case RWT55: case RWT65: return label;
     case C60: return "Tema · C60";
     case ALDOKS: return "Tema · ALDOX";
     case ASISTAL_AL45: return "Asistal · AL45 (ALDOX)";
@@ -76,11 +86,25 @@ final class TemaCatalog {
   final String label, url;
   final int accent;
   private final Profile skirt;
+  final boolean insulated;
+
+  Series(String label, String url) {
+   this.label = label;
+   this.url = url;
+   accent = 0xff70e7e0;
+   insulated = true;
+   skirt = SKETCH_SKIRT;
+   frames = new Profile[]{SKETCH_FRAME, SKETCH_SKIRT};
+   mullions = new Profile[]{SKETCH_RECORD};
+   sashes = new Profile[]{SKETCH_SASH};
+   beads = new Profile[0];
+  }
   final Profile[] frames, mullions, sashes, beads;
 
   Series(String label, String file, int accent, Profile skirt, Profile[] frames, Profile[] mullions, Profile[] sashes, Profile[] beads) {
    this.label = label;
    this.accent = accent;
+   insulated = false;
    url = label.startsWith("ASAŞ") ? "https://www.rescara.com.tr/media/information-center/catalogues/" : label.startsWith("Saray") ? "https://saray.com/" : label.startsWith("Asistal") ? "https://asistal.com/tr/tum-kataloglar" : "https://temaaluminyum.com.tr/wp-content/uploads/2022/03/"
     + file + "-SI%CC%87STEM-PROFI%CC%87LLERI%CC%87.pdf";
    this.skirt = skirt;
@@ -139,6 +163,7 @@ final class TemaCatalog {
   String label() { return name + " · " + ShopDimensions.mm(face) + " mm"; }
 
   String dimensions() {
+   if (page == 0) return "Şematik kesit";
    String section = ShopDimensions.mm(face) + " × " + ShopDimensions.mm(depth) + " mm";
    return wall == 0 ? section + " katalog ölçüsü" : section + " · et " + ShopDimensions.mm(wall) + " mm";
   }

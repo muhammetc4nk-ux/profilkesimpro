@@ -66,6 +66,22 @@ final class TemaElevation {
    low, low + piece.section.face * across, leaf);
  }
 
+ void sliding(Canvas canvas, TemaLayout.Opening bay, boolean towardLeft, float x, float y, float sx, float sy) {
+  float left = x + bay.left * sx, right = x + bay.right * sx;
+  float top = y + bay.top * sy, bottom = y + bay.bottom * sy;
+  glass(canvas, left, top, right, bottom, sx, sy);
+  float width = right - left;
+  float center = (top + bottom) / 2;
+  float start = left + width * (towardLeft ? .68f : .32f);
+  float end = left + width * (towardLeft ? .32f : .68f);
+  float head = (start - end) / 4;
+  float height = Math.min(Math.abs(head), (bottom - top) / 6);
+  paint.setColor(0xff8bf7e3);
+  canvas.drawLine(start, center, end, center, paint);
+  canvas.drawLine(end, center, end + head, center - height, paint);
+  canvas.drawLine(end, center, end + head, center + height, paint);
+ }
+
  void opening(Canvas canvas, TemaLayout.Opening bay, TemaLayout.Section sash, TemaLayout.Section skirt, boolean leftHinge,
                TemaJoinery.Corner sashCorner, int number, java.util.Map<String,Integer> angles, float x, float y, float sx, float sy) {
   float left = x + bay.left * sx, top = y + bay.top * sy;

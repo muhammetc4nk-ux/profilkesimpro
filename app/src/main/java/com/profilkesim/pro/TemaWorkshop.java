@@ -163,6 +163,7 @@ final class TemaWorkshop {
 
  void open() {
   app.page(series.displayTitle() + " · İmalat");
+  if (series.insulated) app.pageBack = app::openInsulatedSystems;
   form = app.body;
   LinearLayout material = section("Stok ve testere");
   LinearLayout row = horizontal(material);
@@ -179,8 +180,11 @@ final class TemaWorkshop {
   kerf.addTextChangedListener(watcher(save));
 
   LinearLayout jobs = section("Doğrama pozları");
-  chooseButton(jobs, "+ Yeni poz çiz", () -> newPosition(null));
-  chooseButton(jobs, "Kesim listesi tara", () -> app.openTemaCutReview(series, this::acceptScannedCuts, this::open));
+  chooseButton(jobs, series.insulated ? "Kendin Çiz" : "+ Yeni poz çiz", () -> newPosition(null));
+  if (series.insulated) {
+   app.planLabel(jobs, "Çizim şematiktir. İmalat listesi için mevcut kesim föyünü tarayın.", 14, 0xffc9dbe3);
+  }
+  chooseButton(jobs, series.insulated ? "Fotoğraftan liste oku" : "Kesim listesi tara", () -> app.openTemaCutReview(series, this::acceptScannedCuts, this::open));
   if (positions.isEmpty()) app.planLabel(jobs, "Poz ekleyerek çizime başlayın veya bir kesim föyü tarayın.", 14, 0xffc9dbe3);
   for (TemaPosition position : positions) {
    LinearLayout card = app.planCard(jobs, 0xff183447, 0xff214951, series.accent);
@@ -194,22 +198,23 @@ final class TemaWorkshop {
    }
    if (!position.cuts.isEmpty()) chooseButton(column(actions), "Föyü aç", () -> openPositionSheet(position));
    chooseButton(column(actions), "Poz ayarları", () -> positionOptions(position));
-   if (position.drawing != null) chooseButton(card, "Çizimi PDF al", () -> exportSavedDrawing(position));
+   if (!series.insulated && position.drawing != null) chooseButton(card, "Çizimi PDF al", () -> exportSavedDrawing(position));
   }
   if (!readyCuts().isEmpty()) app.button("Birleşik stok planını aç", () -> openOptimization(null));
   photoCard = section("Çizim dosyasından ölçü al");
   showPhotoCard();
+  if (series.insulated) app.button("Isı yalıtım sistemleri", app::openInsulatedSystems);
   app.button("Ana menü", app::home);
  }
 
  private void buildAdvanced(LinearLayout panel) {
-  chooseButton(panel, "Marka katalog PDF’ini aç", () -> openUrl(series.url));
+  if (!series.url.isEmpty()) chooseButton(panel, "Marka kataloğunu aç", () -> openUrl(series.url));
   String[] corners = {"45° gönye · uzun uç", "90° düz · dikeyler tam boy", "90° düz · yataylar tam boy"};
   choiceControl(panel, "Kasa köşesi", corners, corner, i -> corner = i);
   choiceControl(panel, "Kanat köşesi", corners, sashCorner, i -> sashCorner = i);
   choiceControl(panel, "Kayıt birleşimi", new String[]{"Dikey kayıtlar sürekli", "Yatay kayıtlar sürekli"},
    continuous, i -> continuous = i);
-  app.note("Cam çıtaları standartta 90° düz kesilir. 45° yalnız kasa/kanat gönye birleşimi içindir; açılı çizim seçerseniz çıta açıları şekilden ayrıca gösterilir.");
+  if (!series.insulated) app.note("Cam çıtaları standartta 90° düz kesilir. 45° yalnız kasa/kanat gönye birleşimi içindir; açılı çizim seçerseniz çıta açıları şekilden ayrıca gösterilir.");
   if (series == TemaCatalog.Series.ALDOKS) {
    chooseBead(panel, 3, "Sabit cam çıtası");
    chooseBead(panel, 4, "Kanat cam çıtası");
@@ -527,15 +532,17 @@ final class TemaWorkshop {
        }
       }
      }
-     if (!empty) {
+     if (!empty && opening && series == TemaCatalog.Series.RST116) {
+      elevation.sliding(c, bay, leftCells.contains(number), left, top, sx, sy);
+     } else if (!empty) {
       elevation.opening(c, bay, sash, skirt, leftCells.contains(number),
        TemaJoinery.Corner.values()[sashCorner], number, visibleAngles, left, top, sx, sy);
      }
      android.graphics.RectF bounds = new android.graphics.RectF(left + bay.left * sx, top + bay.top * sy,
       left + bay.right * sx, top + bay.bottom * sy);
-     String glass = measured && !empty ? glassSize(bay, sash, skirt) : null;
+     String glass = measured && !empty && !series.insulated ? glassSize(bay, sash, skirt) : null;
      bayDimensions.draw(c, bounds, bay, number, TemaBayDimensions.kind(bay, opening, empty), measured, annotation, glass);
-     if (!empty) elevation.openingAngles(c, bay, sash, skirt, TemaJoinery.Corner.values()[sashCorner], number, visibleAngles, left, top, sx, sy);
+     if (!empty && series != TemaCatalog.Series.RST116) elevation.openingAngles(c, bay, sash, skirt, TemaJoinery.Corner.values()[sashCorner], number, visibleAngles, left, top, sx, sy);
     }
     elevation.structureAngles(c, layout, members, TemaJoinery.Corner.values()[corner], left, top, sx, sy);
     labelStructure(c, layout, members, sx, sy);
@@ -681,6 +688,7 @@ final class TemaWorkshop {
      form.setPadding(app.dp(18), app.dp(8), app.dp(18), app.dp(8));
      CheckBox glass = new CheckBox(app);
      glass.setText("Cam kesim ölçüsü gir");
+     if (series.insulated) glass.setVisibility(View.GONE);
      if (deductions[index] > 0) form.addView(glass);
      EditText en = new EditText(app), boy = new EditText(app);
      addDimensionFields(form, en, boy, bay.width(), bay.height());
@@ -1266,7 +1274,7 @@ final class TemaWorkshop {
   });
   openingsButton.setTextSize(13);
   LinearLayout glassAndSashes = horizontal(workspace);
-  chooseButton(column(glassAndSashes), "Cam ölçüleri", () -> {
+  if (!series.insulated) chooseButton(column(glassAndSashes), "Cam ölçüleri", () -> {
    try {
     TemaLayout layout = geometry.get();
     if (hasOutlineSlope(lineProfiles)) {
@@ -1358,7 +1366,7 @@ final class TemaWorkshop {
    workspace.addView(notes, new LinearLayout.LayoutParams(-1, app.dp(42)));
   }
   TextView brandHeading = new TextView(app);
-  brandHeading.setText(series.displayTitle());
+  brandHeading.setText(series.displayTitle() + (series.insulated ? " · Şematik çizim" : ""));
   brandHeading.setTextColor(0xffe2f6ff);
   brandHeading.setTextSize(16);
   brandHeading.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -1425,7 +1433,7 @@ final class TemaWorkshop {
   styleTool(pdf, false);
   LinearLayout.LayoutParams pdfSize = new LinearLayout.LayoutParams(-2, app.dp(42));
   pdfSize.setMargins(app.dp(2), app.dp(2), app.dp(2), app.dp(2));
-  ribbon.addView(pdf, 0, pdfSize);
+  if (!series.insulated) ribbon.addView(pdf, 0, pdfSize);
   pdf.setOnClickListener(v -> {
    try {
     if (!frameAdded[0]) throw new IllegalArgumentException("Önce kasa ekleyin.");
@@ -1440,7 +1448,7 @@ final class TemaWorkshop {
   boolean[] handled = {false};
   AlertDialog dialog = new AlertDialog.Builder(app).setTitle(editingPosition.name + " · " + series.displayTitle())
    .setView(workspace).setNegativeButton("Taslağı kaydet", null)
-   .setPositiveButton("Kesim listesi oluştur", null).create();
+   .setPositiveButton(series.insulated ? "Tamam" : "Kesim listesi oluştur", null).create();
   positionsButton.setOnClickListener(v -> {
    saveDraft.run();
    handled[0] = true;
@@ -1456,6 +1464,10 @@ final class TemaWorkshop {
    }
   });
   dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w -> {
+   if (series.insulated) {
+    dialog.dismiss();
+    return;
+   }
    try {
     if (!frameAdded[0]) throw new IllegalArgumentException("Önce kasa ekleyin.");
     if (pendingRecord[0] != null) throw new IllegalArgumentException("Kaydın bitiş ucunu seçin veya araç değiştirerek iptal edin.");
@@ -1624,7 +1636,7 @@ final class TemaWorkshop {
     LinearLayout identity = column(row);
     app.planLabel(identity, item.code + " · " + item.label() + (index == selected ? " ✓" : ""), 16, index == selected ? 0xff79ffe0 : 0xffbfe4ff)
      .setTypeface(null, android.graphics.Typeface.BOLD);
-    app.planLabel(identity, item.dimensions() + " · s. " + item.page, 13, 0xffffd794);
+    app.planLabel(identity, item.dimensions() + (item.page > 0 ? " · s. " + item.page : ""), 13, 0xffffd794);
     return row;
    }
   });
@@ -1749,8 +1761,16 @@ final class TemaWorkshop {
         canvas.drawRect(x0, y0, x1, y1, paint);
         if (sash) {
          paint.setColor(0xff89ffbd);
-         canvas.drawLine(x0, y0, x1, (y0 + y1) / 2, paint);
-         canvas.drawLine(x0, y1, x1, (y0 + y1) / 2, paint);
+         if (series == TemaCatalog.Series.RST116) {
+          float start = x0 + cellWidth * .25f, end = x1 - cellWidth * .25f;
+          float mid = (y0 + y1) / 2, head = cellWidth * .12f;
+          canvas.drawLine(start, mid, end, mid, paint);
+          canvas.drawLine(end, mid, end - head, mid - head, paint);
+          canvas.drawLine(end, mid, end - head, mid + head, paint);
+         } else {
+          canvas.drawLine(x0, y0, x1, (y0 + y1) / 2, paint);
+          canvas.drawLine(x0, y1, x1, (y0 + y1) / 2, paint);
+         }
         }
        }
       }
@@ -2143,7 +2163,7 @@ final class TemaWorkshop {
   if (!position.source.isEmpty()) app.note(position.source);
   addOptimizationLink(section("Birleşik stok planı"), position);
   for (TemaCutBatch.Line line : position.cuts) {
-   if (series != TemaCatalog.Series.ALDOKS && series.isBead(line.key, line.label)) continue;
+   if (!series.insulated && series != TemaCatalog.Series.ALDOKS && series.isBead(line.key, line.label)) continue;
    LinearLayout row = section(cutTitle(line.key, line.label));
    app.planLabel(row, ShopDimensions.roundedMm(line.length) + " mm × " + line.quantity + " adet", 15, Color.WHITE);
   }
@@ -2159,7 +2179,7 @@ final class TemaWorkshop {
    for (MainActivity.CutRow row : photo.getValue()) {
     String code = TemaCatalog.normalizeCode(row.code);
     String name = row.name.trim();
-    if (series != TemaCatalog.Series.ALDOKS && series.isBead(code, name)) continue;
+    if (!series.insulated && series != TemaCatalog.Series.ALDOKS && series.isBead(code, name)) continue;
     String label = (code + " " + name).trim();
     String context = position.source + " · " + label;
     int length = ShopDimensions.tenths(row.draft[0], context + " kesim ölçüsü");
@@ -2186,7 +2206,7 @@ final class TemaWorkshop {
   for (TemaPosition position : positions) {
    List<TemaCutBatch.Line> visible = new ArrayList<>();
    for (TemaCutBatch.Line line : position.cuts) {
-    if (position.drawing != null || series == TemaCatalog.Series.ALDOKS || !series.isBead(line.key, line.label)) visible.add(line);
+    if (position.drawing != null || series.insulated || series == TemaCatalog.Series.ALDOKS || !series.isBead(line.key, line.label)) visible.add(line);
    }
    if (!visible.isEmpty()) ready.put(position.name, visible);
   }
@@ -2276,6 +2296,7 @@ final class TemaWorkshop {
  }
 
  private void configureBeads(TemaJoinery.Order order) {
+  if (series.beads.length == 0) return;
   TemaCatalog.Profile fixed = series.beads[profileIndices[3]], sash = series.beads[profileIndices[4]];
   TemaJoinery.Corner beadCorner = TemaJoinery.Corner.HORIZONTAL_FULL;
   order.fixedBead = new TemaJoinery.Bead(fixed.code, fixed.face, 0, beadCorner);

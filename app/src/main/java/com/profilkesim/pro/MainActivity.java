@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
   }
 
   boolean shows(CutRow row) {
-   return series == null || !series.isBead(TemaCatalog.normalizeCode(row.code), row.name);
+   return series == null || series.insulated || !series.isBead(TemaCatalog.normalizeCode(row.code), row.name);
   }
 
   String profileTitle(CutRow row) {
@@ -463,6 +463,8 @@ public class MainActivity extends Activity {
   homeButton("İşlem geçmişi", android.R.drawable.ic_menu_recent_history, WorkshopActions.Tone.NAVIGATION, 0xffa9c4e1, this::history);
   temaMenu(TemaCatalog.Series.ALDOKS);
   temaMenu(TemaCatalog.Series.C60);
+  homeButton("Isı Yalıtım Sistemleri İmalat", android.R.drawable.ic_menu_agenda,
+   WorkshopActions.Tone.DOCUMENT, 0xff70e7e0, this::openInsulatedSystems);
   homeButton("Fotoğraftan kesim listesi oku", android.R.drawable.ic_menu_camera, WorkshopActions.Tone.IMPORT, 0xff96c0ff,
    () -> openPhotoReview(generalReview));
   homeButton("Profil kesim optimizasyonu", android.R.drawable.ic_menu_sort_by_size, WorkshopActions.Tone.PRIMARY, 0xff6bedae, this::opt);
@@ -613,6 +615,20 @@ public class MainActivity extends Activity {
    .show();
  }
 
+ void openInsulatedSystems() {
+  page("Isı Yalıtım Sistemleri İmalat");
+  pageBack = this::home;
+  for (TemaCatalog.Series series : new TemaCatalog.Series[]{
+   TemaCatalog.Series.RST116, TemaCatalog.Series.RWT55, TemaCatalog.Series.RWT65}) {
+   homeButton(series.label, android.R.drawable.ic_menu_manage, WorkshopActions.Tone.DOCUMENT,
+    series.accent, () -> {
+     temaWorkshop = temaWorkshops.get(series);
+     temaWorkshop.open();
+    });
+  }
+  button("Ana menü", this::home);
+ }
+
  private void temaMenu(TemaCatalog.Series series) {
   WorkshopActions.Tone tone = series == TemaCatalog.Series.C60 ? WorkshopActions.Tone.PRIMARY : WorkshopActions.Tone.DOCUMENT;
   homeButton(series.label + " imalat", android.R.drawable.ic_menu_manage, tone, series.accent, () -> {
@@ -701,7 +717,7 @@ public class MainActivity extends Activity {
  }
 
  void openTemaCutReview(TemaCatalog.Series series, PhotoResult<Map<Integer, List<CutRow>>> accept, Runnable back) {
-  openPhotoReview(new PhotoReview("Tema " + series.label + " · Kesim listesi tara", series, accept, back));
+  openPhotoReview(new PhotoReview(series.displayTitle() + (series.insulated ? " · Fotoğraftan liste oku" : " · Kesim listesi tara"), series, accept, back));
  }
 
  private void photo() {
