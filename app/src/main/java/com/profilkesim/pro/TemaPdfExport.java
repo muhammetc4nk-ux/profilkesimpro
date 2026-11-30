@@ -35,7 +35,7 @@ final class TemaPdfExport {
   int pageWidth = landscape ? 842 : 595, pageHeight = landscape ? 595 : 842;
   PdfDocument pdf = new PdfDocument();
   Bitmap balcony = BitmapFactory.decodeResource(resources, R.drawable.pdf_balcony);
-  Pages pages = new Pages(pdf, pageWidth, pageHeight, series.label + " · " + name,
+  Pages pages = new Pages(pdf, pageWidth, pageHeight, series.displayTitle() + " · " + name,
    WorkshopClock.format(timestamp, "dd.MM.yyyy  HH:mm:ss"), balcony);
   Map<Integer, Bitmap> sections = new LinkedHashMap<>();
   try {
