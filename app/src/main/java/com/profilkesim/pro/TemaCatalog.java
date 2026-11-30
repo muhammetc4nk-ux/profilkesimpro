@@ -87,9 +87,20 @@ final class TemaCatalog {
     new Profile("AT64F02", "Geniş kasa", 600, 642, 20, 0, 0)},
    new Profile[]{new Profile("AT64M01", "Orta kayıt", 650, 642, 19, 0, 0)},
    new Profile[]{new Profile("AT64V04", "Kanat", 1100, 742, 20, 0, 0)}),
-  RWT64("RWT 64", "");
+  RWT64("RWT 64", ""),
+  AB40("Asistal · AB40", "https://asistal.com/storage/products/media/3688/ab40-m-2025-v2.pdf", BalconyPlan.Rules.AB40),
+  AB40T("Asistal · AB40T", "https://asistal.com/storage/products/media/235/asistal-ab40t-montaj-katalogu.pdf", BalconyPlan.Rules.AB40T),
+  TIARA_TWIN("Albert Genau · Tiara Twin",
+   "https://www.albertgenau.com/upload/Node/28583/files/Dimension_Chart_23_AG%2B1.pdf", BalconyPlan.Rules.OUTLINE),
+  OPTIMA08("Albert Genau · Optima 08",
+   "https://www.albertgenau.com/tr/ekonomik-cam-balkon-optima", BalconyPlan.Rules.OUTLINE),
+  SARAY_BALCONY("Saray · Katlanır Cam Balkon",
+   "https://saray.com/drive/ALU%20%7C%20CATALOG%20-%20ALU%20%7C%20KATALOG/7.%20Other%20Systems%20%7C%20Dig%CC%86er%20Sistemler/Folding%20Glass%20Balcony%20Systems%20%7C%20Cam%20Balkon%20Sistemleri.pdf", BalconyPlan.Rules.OUTLINE),
+  TEMA_BALCONY("Tema · Katlanır Cam Balkon",
+   "https://temaaluminyum.com.tr/wp-content/uploads/2022/03/Tema-Web.pdf", BalconyPlan.Rules.OUTLINE);
 
   String displayTitle() {
+   if (balcony != null) return label;
    switch (this) {
     case RST116: case RWT55: case RWT65: case RWT64:
     case ASAS_RST116: case ASAS_RWT55: case ASAS_RWT64: return label;
@@ -107,6 +118,7 @@ final class TemaCatalog {
   final int accent;
   private final Profile skirt;
   final boolean insulated;
+  final BalconyPlan.Rules balcony;
 
   boolean sliding() { return this == RST116 || this == ASAS_RST116; }
 
@@ -114,11 +126,20 @@ final class TemaCatalog {
    this(label, url, new Profile[]{SKETCH_FRAME}, new Profile[]{SKETCH_RECORD}, new Profile[]{SKETCH_SASH});
   }
 
+  Series(String label, String url, BalconyPlan.Rules balcony) {
+   this(label, url, new Profile[]{SKETCH_FRAME}, new Profile[]{SKETCH_RECORD}, new Profile[]{SKETCH_SASH}, balcony);
+  }
+
   Series(String label, String url, Profile[] frames, Profile[] mullions, Profile[] sashes) {
+   this(label, url, frames, mullions, sashes, null);
+  }
+
+  Series(String label, String url, Profile[] frames, Profile[] mullions, Profile[] sashes, BalconyPlan.Rules balcony) {
    this.label = label;
    this.url = url;
    accent = 0xff70e7e0;
-   insulated = true;
+   insulated = balcony == null;
+   this.balcony = balcony;
    skirt = SKETCH_SKIRT;
    this.frames = withSkirt(frames, skirt);
    this.mullions = mullions;
@@ -131,6 +152,7 @@ final class TemaCatalog {
    this.label = label;
    this.accent = accent;
    insulated = false;
+   balcony = null;
    url = label.startsWith("ASAŞ") ? "https://www.rescara.com.tr/media/information-center/catalogues/" : label.startsWith("Saray") ? "https://saray.com/" : label.startsWith("Asistal") ? "https://asistal.com/tr/tum-kataloglar" : "https://temaaluminyum.com.tr/wp-content/uploads/2022/03/"
     + file + "-SI%CC%87STEM-PROFI%CC%87LLERI%CC%87.pdf";
    this.skirt = skirt;

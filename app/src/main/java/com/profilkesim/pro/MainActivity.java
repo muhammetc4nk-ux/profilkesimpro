@@ -465,6 +465,8 @@ public class MainActivity extends Activity {
   temaMenu(TemaCatalog.Series.C60);
   homeButton("Isı Yalıtım Sistemleri İmalat", android.R.drawable.ic_menu_agenda,
    WorkshopActions.Tone.DOCUMENT, 0xff70e7e0, this::openInsulatedSystems);
+  homeButton("Cam Balkon İmalatları", android.R.drawable.ic_menu_crop,
+   WorkshopActions.Tone.DOCUMENT, 0xff70e7e0, this::openBalconySystems);
   homeButton("Fotoğraftan kesim listesi oku", android.R.drawable.ic_menu_camera, WorkshopActions.Tone.IMPORT, 0xff96c0ff,
    () -> openPhotoReview(generalReview));
   homeButton("Profil kesim optimizasyonu", android.R.drawable.ic_menu_sort_by_size, WorkshopActions.Tone.PRIMARY, 0xff6bedae, this::opt);
@@ -641,6 +643,30 @@ public class MainActivity extends Activity {
     temaWorkshop = temaWorkshops.get(index == 0 && manufacturer != null ? manufacturer : series);
     temaWorkshop.open();
    }).setNegativeButton("Geri", null).show();
+ }
+
+ void openBalconySystems() {
+  page("Cam Balkon İmalatları");
+  pageBack = this::home;
+  String[] brands = {"Albert Genau", "Asistal", "Saray", "Tema"};
+  TemaCatalog.Series[][] choices = {
+   {TemaCatalog.Series.TIARA_TWIN, TemaCatalog.Series.OPTIMA08},
+   {TemaCatalog.Series.AB40, TemaCatalog.Series.AB40T},
+   {TemaCatalog.Series.SARAY_BALCONY}, {TemaCatalog.Series.TEMA_BALCONY}
+  };
+  for (int i = 0; i < brands.length; i++) {
+   TemaCatalog.Series[] systems = choices[i];
+   homeButton(brands[i], android.R.drawable.ic_menu_manage, WorkshopActions.Tone.DOCUMENT, 0xff70e7e0, () -> {
+    String[] labels = new String[systems.length];
+    for (int j = 0; j < systems.length; j++) labels[j] = systems[j].displayTitle();
+    new android.app.AlertDialog.Builder(this).setTitle("Cam balkon serisini seç")
+     .setItems(labels, (dialog, index) -> {
+      temaWorkshop = temaWorkshops.get(systems[index]);
+      temaWorkshop.open();
+     }).setNegativeButton("Geri", null).show();
+   });
+  }
+  button("Ana menü", this::home);
  }
 
  private void temaMenu(TemaCatalog.Series series) {

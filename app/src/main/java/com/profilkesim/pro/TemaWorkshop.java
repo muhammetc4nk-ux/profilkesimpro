@@ -164,6 +164,7 @@ final class TemaWorkshop {
  void open() {
   app.page(series.displayTitle() + " · İmalat");
   if (series.insulated) app.pageBack = app::openInsulatedSystems;
+  if (series.balcony != null) app.pageBack = app::openBalconySystems;
   form = app.body;
   LinearLayout material = section("Stok ve testere");
   LinearLayout row = horizontal(material);
@@ -180,7 +181,15 @@ final class TemaWorkshop {
   kerf.addTextChangedListener(watcher(save));
 
   LinearLayout jobs = section("Doğrama pozları");
-  chooseButton(jobs, series.insulated ? "Kendin Çiz" : "+ Yeni poz çiz", () -> newPosition(null));
+  chooseButton(jobs, series.insulated || series.balcony != null ? "Kendin Çiz" : "+ Yeni poz çiz", () -> newPosition(null));
+  if (series.balcony != null) {
+   chooseButton(jobs, "Fotoğraftan çizim oku", this::pickDrawingPhoto);
+   chooseButton(jobs, "Üretici teknik dokümanı", () -> openUrl(series.url));
+   String description = series.balcony == BalconyPlan.Rules.OUTLINE
+    ? "Yerleşim çizimi ve PDF kullanılabilir. Otomatik kesim payı için seri imalat tablosu gerekir."
+    : "Düz, tek cephe ve eşit kanatlı sistem için katalog hesabı.";
+   app.planLabel(jobs, description, 14, 0xffc9dbe3);
+  }
   if (series.insulated) {
    app.planLabel(jobs, "Çizim PDF’i alınabilir. İmalat listesi için mevcut kesim föyünü tarayın.", 14, 0xffc9dbe3);
    if (!series.url.isEmpty()) chooseButton(jobs, "Teknik katalog PDF’i", () -> openUrl(series.url));
@@ -205,6 +214,7 @@ final class TemaWorkshop {
   photoCard = section("Çizim dosyasından ölçü al");
   showPhotoCard();
   if (series.insulated) app.button("Isı yalıtım sistemleri", app::openInsulatedSystems);
+  if (series.balcony != null) app.button("Cam balkon markaları", app::openBalconySystems);
   app.button("Ana menü", app::home);
  }
 
@@ -273,8 +283,112 @@ final class TemaWorkshop {
  }
 
  private void drawEditor(DrawingDimensions imported) {
-  try { openDrawEditor(imported); } catch (RuntimeException ex) { android.util.Log.e("TemaWorkshop", "Drawing editor initialization", ex); toast("Çizim açılamadı: "+ex.getClass().getSimpleName()); }
+  try { if (series.balcony != null) openBalconyEditor(imported); else openDrawEditor(imported); } catch (RuntimeException ex) { android.util.Log.e("TemaWorkshop", "Drawing editor initialization", ex); toast("Çizim açılamadı: "+ex.getClass().getSimpleName()); }
  }
+ private void openBalconyEditor(DrawingDimensions imported) {
+  TemaPosition position = activePosition;
+  ScrollView scroll = new ScrollView(app);
+  LinearLayout panel = new LinearLayout(app);
+  panel.setOrientation(LinearLayout.VERTICAL);
+  panel.setPadding(app.dp(12), app.dp(8), app.dp(12), app.dp(12));
+  panel.setBackgroundColor(0xff10263b);
+  scroll.addView(panel);
+  LinearLayout row = horizontal(panel);
+  EditText width = app.input(column(row), "Dış en (mm)", imported == null ? value("width") : mm(imported.width));
+  EditText height = app.input(column(row), "Dış boy (mm)", imported == null ? value("height") : mm(imported.height));
+  String initialPanels = value("balconyPanels");
+  if (imported != null && imported.vertical >= 1 && imported.horizontal <= 0) {
+   initialPanels = String.valueOf(imported.vertical + 1);
+  }
+  EditText count = app.input(panel, "Kanat adedi", initialPanels.isEmpty() ? "3" : initialPanels);
+  width.setInputType(DECIMAL);
+  height.setInputType(DECIMAL);
+  count.setInputType(InputType.TYPE_CLASS_NUMBER);
+  CheckBox left = new CheckBox(app);
+  left.setText("Kanatlar solda toplansın");
+  left.setTextColor(0xffdcf6ff);
+  left.setChecked("1".equals(value("balconyLeft")));
+  panel.addView(left);
+  if (imported != null) app.planLabel(panel, "Fotoğraftan gelen dış ölçüleri ve kanat adedini kontrol edin. Çizim düz tek cepheyi gösterir.", 14, 0xffcfe9ff);
+  BalconyPlan[] outline = {null}, calculated = {null};
+  View preview = new View(app) {
+   private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+   @Override protected void onDraw(Canvas canvas) {
+    if (outline[0] != null) BalconyElevation.draw(canvas, paint, outline[0], 0, 0, getWidth(), getHeight());
+   }
+  };
+  preview.setBackgroundColor(0xfff3f9fc);
+  panel.addView(preview, new LinearLayout.LayoutParams(-1, app.dp(240)));
+  LinearLayout results = new LinearLayout(app);
+  results.setOrientation(LinearLayout.VERTICAL);
+  panel.addView(results);
+  Runnable refresh = () -> {
+   results.removeAllViews();
+   outline[0] = calculated[0] = null;
+   try {
+    String w = width.getText().toString(), h = height.getText().toString(), n = count.getText().toString();
+    outline[0] = balconyPlan(BalconyPlan.Rules.OUTLINE, w, h, n, left.isChecked());
+    calculated[0] = balconyPlan(series.balcony, w, h, n, left.isChecked());
+    BalconyPlan plan = calculated[0];
+    outline[0] = plan;
+    if (!plan.cuts.isEmpty()) {
+     app.planLabel(results, "Cam · " + plan.glassSize() + " · " + plan.panels + " adet", 16, 0xff80f6dc);
+     app.planLabel(results, "Kanat yüksekliği · " + BalconyPlan.mm(plan.sashHeight), 14, 0xffdff6ff);
+     for (BalconyPlan.Cut cut : plan.cuts) {
+      app.planLabel(results, cut.code + " · " + cut.part + " · " + BalconyPlan.mm(cut.length)
+       + " × " + cut.quantity, 14, 0xffdff6ff);
+     }
+    }
+   } catch (IllegalArgumentException error) {
+    app.planLabel(results, error.getMessage(), 14, 0xffffc389);
+   }
+   preview.invalidate();
+  };
+  for (EditText field : new EditText[]{width, height, count}) field.addTextChangedListener(watcher(refresh));
+  left.setOnCheckedChangeListener((button, checked) -> refresh.run());
+  Runnable save = () -> {
+   draft.put("width", width.getText().toString());
+   draft.put("height", height.getText().toString());
+   draft.put("balconyPanels", count.getText().toString());
+   draft.put("balconyLeft", left.isChecked() ? "1" : "0");
+   position.drawing = snapshotDraft();
+   savePositions();
+  };
+  AlertDialog dialog = new AlertDialog.Builder(app).setTitle(position.name + " · " + series.displayTitle())
+   .setView(scroll).setNegativeButton("Taslağı kaydet", null).setPositiveButton("Çizimi PDF al", null).create();
+  dialog.setOnShowListener(view -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+   if (calculated[0] == null) {
+    toast("PDF için ölçüleri ve kanat adedini kontrol edin.");
+    return;
+   }
+   save.run();
+   previewBalcony(position, calculated[0]);
+  }));
+  dialog.setOnDismissListener(view -> {
+   saveOpenEditor = null;
+   save.run();
+   if (!app.isFinishing() && !app.isDestroyed()) open();
+  });
+  refresh.run();
+  saveOpenEditor = save;
+  dialog.show();
+  if (dialog.getWindow() != null) dialog.getWindow().setSoftInputMode(
+   android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+ }
+
+ private BalconyPlan balconyPlan(BalconyPlan.Rules rules, String width, String height, String panels, boolean left) {
+  return new BalconyPlan(rules, ShopDimensions.tenths(width, "Dış en"),
+   ShopDimensions.tenths(height, "Dış boy"), MainActivity.cutNumber(panels, "Kanat adedi"), left);
+ }
+
+ private void previewBalcony(TemaPosition position, BalconyPlan balcony) {
+  TemaJoinery.Order order = new TemaJoinery.Order();
+  order.width = balcony.width;
+  order.height = balcony.height;
+  order.balcony = balcony;
+  app.previewTemaPdf(position.name, series, order, null, java.util.Collections.emptySet(), 0, 0);
+ }
+
  private void openDrawEditor(DrawingDimensions imported) {
   TemaPosition editingPosition = activePosition;
   ScrollView scroll = new ScrollView(app);
@@ -1719,6 +1833,10 @@ final class TemaWorkshop {
  }
 
  private void newPosition(DrawingDimensions imported) {
+  if (series.balcony != null) {
+   createPosition(imported, null, null);
+   return;
+  }
   if (imported != null) {
    chooseProfile("Kasa", series.frames, 0, frame -> chooseProfile("Orta kayıt", series.mullions, 0, record -> chooseProfile("Kanat", series.sashes, 0, sash -> createPosition(imported, new int[]{frame, record, sash}, null))));
    return;
@@ -2251,6 +2369,11 @@ final class TemaWorkshop {
  private void exportSavedDrawing(TemaPosition position) {
   try {
    loadDraft(position.drawing);
+   if (series.balcony != null) {
+    previewBalcony(position, balconyPlan(series.balcony, value("width"), value("height"), value("balconyPanels"),
+     "1".equals(value("balconyLeft"))));
+    return;
+   }
    String serialized = value("editorDrawing");
    if (!serialized.isEmpty() && !new org.json.JSONObject(serialized).optBoolean("frame")) {
     throw new IllegalArgumentException("PDF için önce kasa çizimini tamamlayın.");
@@ -3056,7 +3179,9 @@ final class TemaWorkshop {
   width.setInputType(DECIMAL);
   height.setInputType(DECIMAL);
   AlertDialog dialog = new AlertDialog.Builder(app).setTitle("Çizime aktar")
-   .setMessage("Dış ölçüleri doğrulayın. Algılanan kayıtlar taslak olarak aktarılır. Eksik bölgesel kayıt ve kanatları çizimde doğrulayın.")
+   .setMessage(series.balcony == null
+    ? "Dış ölçüleri doğrulayın. Algılanan kayıtlar taslak olarak aktarılır. Eksik bölgesel kayıt ve kanatları çizimde doğrulayın."
+    : "Dış ölçüleri doğrulayın. Aktarımdan sonra kanat adedini ve toplama yönünü kontrol edin.")
    .setView(fields).setNegativeButton("Vazgeç", null).setPositiveButton("Aktar", null).create();
   dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
    try {

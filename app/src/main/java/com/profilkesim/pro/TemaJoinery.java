@@ -20,6 +20,7 @@ final class TemaJoinery {
  enum ProfileRole { FRAME, MULLION, SASH }
 
  static final class Order {
+  BalconyPlan balcony;
   TemaLayout layout;
   Map<String,Integer> recordAngles = Collections.emptyMap();
   Map<Integer,TemaLayout.Section> sashProfiles = Collections.emptyMap();
