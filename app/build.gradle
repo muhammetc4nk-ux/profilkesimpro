@@ -2,16 +2,30 @@ plugins {
     id 'com.android.application'
 }
 
+def gateDigest = { String key ->
+    def value = providers.environmentVariable(key).orElse('').get().trim()
+    if (value && !(value ==~ /[A-Fa-f0-9]{64}/)) {
+        throw new GradleException("Invalid SHA-256 digest for " + key)
+    }
+    return '"' + value.toLowerCase(java.util.Locale.ROOT) + '"'
+}
+
 android {
     namespace 'com.profilkesim.pro'
     compileSdk 35
+
+    buildFeatures {
+        buildConfig true
+    }
 
     defaultConfig {
         applicationId 'com.profilkesim.pro'
         minSdk 23
         targetSdk 34
-        versionCode 13
-        versionName '2.2.0'
+        versionCode 14
+        versionName '2.3.0'
+        buildConfigField 'String', 'MOTOR_GATE_SHA256', gateDigest('PROFILX_MOTOR_GATE_SHA256')
+        buildConfigField 'String', 'DEALER_GATE_SHA256', gateDigest('PROFILX_DEALER_GATE_SHA256')
     }
 
     def workshopKey = providers.environmentVariable('ATOLYE_KEYSTORE_FILE').orNull

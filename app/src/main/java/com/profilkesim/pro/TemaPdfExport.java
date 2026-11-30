@@ -47,12 +47,22 @@ final class TemaPdfExport {
     pages.balconyDrawing(balconyPlan);
     if (!balconyPlan.cuts.isEmpty()) {
      pages.next("Düz cephe · Katalog kesim ölçüleri");
-     pages.line("Cam · " + balconyPlan.glassSize(), balconyPlan.panels + " adet", true);
-     if (balconyPlan.sashHeight > 0) pages.line("Kanat yüksekliği", BalconyPlan.mm(balconyPlan.sashHeight), true);
+     for (int i = 1; i <= balconyPlan.panels; i++) {
+      pages.line("K" + i + " · Cam eni × boyu", balconyPlan.glassSize(), true);
+      double sashWidth = balconyPlan.horizontalSash(i, series.balcony);
+      String sash = BalconyPlan.mm(sashWidth);
+      if (balconyPlan.sashHeight > 0) sash += " × " + BalconyPlan.mm(balconyPlan.sashHeight);
+      pages.line("K" + i + " · Kanat profili", sash, false);
+     }
+     List<TemaCutBatch.Line> lines = new java.util.ArrayList<>();
      for (String allowance : balconyPlan.allowances) pages.line(allowance, "", false);
      for (BalconyPlan.Cut cut : balconyPlan.cuts) {
       pages.line(cut.code + " · " + cut.part, BalconyPlan.mm(cut.length) + " × " + cut.quantity, true);
+      if (!cut.code.startsWith("AB40-EP") && !"CCh-8S".equals(cut.code)) {
+       lines.add(new TemaCutBatch.Line(cut.code, cut.part, (int) Math.round(cut.length * 10), cut.quantity, ""));
+      }
      }
+     if (!lines.isEmpty()) writeLinesOptimization(pages, resources, sections, name, series, lines, stock, kerf);
     }
     pages.finish();
     pdf.writeTo(output);
@@ -62,9 +72,10 @@ final class TemaPdfExport {
     pages.next("Doğrama çizimi");
     pages.line("Dış kasa · " + size(order.width, order.height), "", false);
     List<PvcCutPlan.Row> pvcCuts = java.util.Collections.emptyList();
+    List<TemaCutBatch.Line> pvcProfiles = new java.util.ArrayList<>();
     String cutProblem = "";
     if (series.pvc != null) {
-     try { pvcCuts = PvcCutPlan.calculate(series.pvc, order); }
+     try { pvcCuts = PvcCutPlan.calculate(series.pvc, order, pvcProfiles); }
      catch (IllegalArgumentException error) { cutProblem = error.getMessage(); }
     }
     if (pvcCuts.isEmpty()) pages.line("Yerleşim çizimi · İmalat kesim listesi içermez.", "", false);
@@ -93,6 +104,7 @@ final class TemaPdfExport {
      pages.line("Referans: dış kasa kenarı ve orta kayıt ekseni.", "", false);
      if (!cutProblem.isEmpty()) pages.line(cutProblem, "", false);
      for (PvcCutPlan.Row cut : pvcCuts) pages.line(cut.part, cut.measure, true);
+     if (!pvcCuts.isEmpty()) writeLinesOptimization(pages, resources, sections, name, series, pvcProfiles, stock, kerf);
     }
     pages.finish();
     pdf.writeTo(output);
@@ -239,14 +251,50 @@ final class TemaPdfExport {
   return sections.get(profile.image);
  }
 
+ private static Bitmap stockSection(Resources resources, Map<Integer, Bitmap> sections,
+       TemaCatalog.Series series, String code) {
+  TemaCatalog.Profile profile = series.find(code);
+  if (profile != null) return profileImage(resources, sections, profile);
+  int res;
+  switch (code) {
+   case "AB40-11": res = R.drawable.catalog_ab40_11; break;
+   case "AB40-21": res = R.drawable.catalog_ab40_21; break;
+   case "AB40-31": res = R.drawable.catalog_ab40_31; break;
+   case "AB40T-01": res = R.drawable.catalog_ab40t_01; break;
+   case "AB40T-11": res = R.drawable.catalog_ab40t_11; break;
+   case "AB40T-12": res = R.drawable.catalog_ab40t_12; break;
+   case "AB40T-14": res = R.drawable.catalog_ab40t_14; break;
+   case "RFG46 F 01": res = R.drawable.catalog_rfg46_f_01; break;
+   case "RFG46 F 05": res = R.drawable.catalog_rfg46_f_05; break;
+   case "RFG46 V 06": res = R.drawable.catalog_rfg46_v_06; break;
+   case "RFG46 A 09": res = R.drawable.catalog_rfg46_a_09; break;
+   case "RFG46 A 10": res = R.drawable.catalog_rfg46_a_10; break;
+   case "RFG46 A 11": res = R.drawable.catalog_rfg46_a_11; break;
+   default: return null;
+  }
+  if (!sections.containsKey(res)) sections.put(res, BitmapFactory.decodeResource(resources, res));
+  return sections.get(res);
+ }
+
  private static void writeOptimization(Pages pages, Resources resources, Map<Integer, Bitmap> sections,
                                        String name, TemaCatalog.Series series,
                                        TemaJoinery.Plan plan, int stock, int kerf) {
+  writePacked(pages, resources, sections, series, stock, kerf, () -> TemaCutBatch.packPlan(name, plan, stock, kerf));
+ }
+
+ private static void writeLinesOptimization(Pages pages, Resources resources, Map<Integer, Bitmap> sections,
+       String name, TemaCatalog.Series series, List<TemaCutBatch.Line> lines, int stock, int kerf) {
+  writePacked(pages, resources, sections, series, stock, kerf,
+   () -> TemaCutBatch.pack(java.util.Collections.singletonMap(name, lines), stock, kerf));
+ }
+
+ private static void writePacked(Pages pages, Resources resources, Map<Integer, Bitmap> sections,
+       TemaCatalog.Series series, int stock, int kerf, java.util.function.Supplier<TemaCutBatch.Result> packing) {
   pages.next("Profil bazında kesim optimizasyonu");
   pages.line("Stok boyu " + metres(stock) + " · Testere payı " + mm(kerf) + " mm/kesim", "", false);
   TemaCutBatch.Result result;
   try {
-   result = TemaCutBatch.packPlan(name, plan, stock, kerf);
+   result = packing.get();
   } catch (IllegalArgumentException error) {
    pages.line("Optimizasyon oluşturulamadı", "", false);
    pages.line(error.getMessage(), "", true);
@@ -263,7 +311,7 @@ final class TemaPdfExport {
    }
    long length = 0;
    for (TemaCutBatch.Bar bar : profile.bars) length += bar.layout.stock;
-   pages.line(series.displayOf(profile.key), profile.bars.size() + " boy × " + metres(stock)
+   pages.line(profile.key + " · " + profile.label, profile.bars.size() + " boy × " + metres(stock)
     + " = " + metres(length), true);
   }
   pages.y += 12;
@@ -276,8 +324,8 @@ final class TemaPdfExport {
     saw += (long) kerf * bar.pieces.size();
     net += bar.layout.used - (long) kerf * bar.pieces.size();
    }
-   String title = profile.key + " · " + series.nameOf(profile.key);
-   Bitmap section = profileImage(resources, sections, series.find(profile.key));
+   String title = profile.key + " · " + profile.label;
+   Bitmap section = stockSection(resources, sections, series, profile.key);
    if (pages.y + 190 > pages.height - MARGIN) pages.next("Kesim optimizasyonu · Devam");
    pages.optimizationProfile(title, section);
    pages.line(profile.bars.size() + " boy × " + metres(stock) + " = " + metres((long) stock * profile.bars.size()), "", false);

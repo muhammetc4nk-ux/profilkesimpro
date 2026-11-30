@@ -37,6 +37,9 @@ jobs:
           gradle-version: '8.9'
 
       - name: Test and build debug APK
+        env:
+          PROFILX_MOTOR_GATE_SHA256: ${{ secrets.PROFILX_MOTOR_GATE_SHA256 }}
+          PROFILX_DEALER_GATE_SHA256: ${{ secrets.PROFILX_DEALER_GATE_SHA256 }}
         run: gradle testDebugUnitTest assembleDebug --stacktrace
 
       - name: Prepare ProfilX APK
@@ -54,6 +57,7 @@ jobs:
         run: |
           mkdir -p dist/ProfilX-PC
           cp app/src/main/assets/ProfilX-Kompozit.html dist/ProfilX-PC/ProfilX-PC.html
+          cp app/src/main/assets/ProfilX-{Sections,Workshop}.js app/src/main/assets/mascot-*.webp dist/ProfilX-PC/
           python3 scripts/package-desktop-ocr.py dist/ProfilX-PC
 
       - name: Upload desktop drawing workspace

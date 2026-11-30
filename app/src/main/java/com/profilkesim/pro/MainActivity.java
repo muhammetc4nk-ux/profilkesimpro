@@ -24,6 +24,7 @@ public class MainActivity extends Activity {
  LinearLayout root,body;
  private FrameLayout shell;
  private BalconyBackdrop backdrop;
+ private WorkshopMascots mascots;
  private LedTrace mastheadTrace;
  private boolean rgbRunning;
  private TemaWorkshop temaWorkshop;
@@ -144,6 +145,14 @@ public class MainActivity extends Activity {
   backdrop.setHome(home);
   root=new LinearLayout(this);root.setOrientation(1);
   shell.addView(root, new FrameLayout.LayoutParams(-1, -1));
+  if (mascots == null) {
+   mascots = new WorkshopMascots(this);
+   FrameLayout.LayoutParams size = new FrameLayout.LayoutParams(dp(82), dp(64), Gravity.BOTTOM | Gravity.END);
+   size.setMargins(0, 0, dp(7), dp(7));
+   shell.addView(mascots, size);
+  }
+  mascots.bringToFront();
+  mascots.setActive(screenResumed && InterfaceMotion.enabled(this));
   FrameLayout header = new FrameLayout(this);
   header.setBackground(rgbPanel(0xf9142332, 0xf9193440, 0xff58838c));
   LinearLayout masthead = new LinearLayout(this);
@@ -413,6 +422,7 @@ public class MainActivity extends Activity {
   rgbRunning = motion;
   InterfaceMotion.redraw(root);
   if (backdrop != null) backdrop.setActive(motion);
+  if (mascots != null) mascots.setActive(motion);
   if (mastheadTrace != null) mastheadTrace.setActive(motion);
  }
  @Override protected void onPause() {
@@ -420,6 +430,7 @@ public class MainActivity extends Activity {
   clockHandler.removeCallbacks(clockTick);
   rgbRunning = false;
   if (backdrop != null) backdrop.setActive(false);
+  if (mascots != null) mascots.setActive(false);
   if (mastheadTrace != null) mastheadTrace.setActive(false);
   if (savePhotoReview != null) savePhotoReview.run();
   super.onPause();
@@ -431,6 +442,7 @@ public class MainActivity extends Activity {
    compositeWorkspace = null;
   }
   if (backdrop != null) backdrop.setActive(false);
+  if (mascots != null) mascots.setActive(false);
   clockHandler.removeCallbacks(clockTick);
   super.onDestroy();
  }
@@ -493,15 +505,19 @@ public class MainActivity extends Activity {
  }
 
  private void openCompositeWorkspace() {
-  page("Kompozit Fire Optimizasyonu");
-  pageBack = this::home;
+  openDrawingWorkspace("Kompozit Fire Optimizasyonu", "opt", this::home);
+ }
+
+ private void openDrawingWorkspace(String title, String mode, Runnable back) {
+  page(title);
+  pageBack = back;
   try {
-   compositeWorkspace = new CompositeWorkspace(this);
+   compositeWorkspace = new CompositeWorkspace(this, mode);
    root.removeView((View) body.getParent());
    root.addView(compositeWorkspace, new LinearLayout.LayoutParams(-1, 0, 1));
   } catch (java.io.IOException error) {
-   note("Kompozit çalışma alanı açılamadı.");
-   button("Ana menü", this::home);
+   note("Çizim çalışma alanı açılamadı.");
+   button("Geri", back);
   }
  }
 
@@ -576,6 +592,11 @@ public class MainActivity extends Activity {
 
  private void openMotorGate() {
   page("Motor kumanda tanıtımları");
+  if (BuildConfig.MOTOR_GATE_SHA256.isEmpty()) {
+   note("Bu sürümde erişim yapılandırılmamış.");
+   button("Ana menü", this::home);
+   return;
+  }
   LinearLayout card = planCard(body, 0xff162b40, 0xff24445b, 0xff93daea);
   planLabel(card, "Kilitli klasör", 23, 0xffe5faff);
   EditText password = input(card, "Klasör şifresi", "");
@@ -590,7 +611,7 @@ public class MainActivity extends Activity {
    password.setSelection(password.length());
   });
   button("Klasörü aç", () -> {
-   if (!"alb12".contentEquals(password.getText())) {
+   if (!AlbertDealerAccess.accepts(password.getText(), BuildConfig.MOTOR_GATE_SHA256)) {
     password.setError("Şifre yanlış");
     return;
    }
@@ -648,35 +669,27 @@ public class MainActivity extends Activity {
  void openInsulatedSystems() {
   page("Isı Yalıtım Sistemleri İmalat");
   pageBack = this::home;
+  homeButton("Çoklu Kasa · Çizim ve Kesim PDF’i", android.R.drawable.ic_menu_crop,
+   WorkshopActions.Tone.PRIMARY, 0xff70e7e0,
+   () -> openDrawingWorkspace("Isı Yalıtımlı Doğrama", "thermal", this::openInsulatedSystems));
   for (TemaCatalog.Series series : new TemaCatalog.Series[]{
-   TemaCatalog.Series.RST116, TemaCatalog.Series.RWT55, TemaCatalog.Series.RWT64, TemaCatalog.Series.RWT65}) {
+   TemaCatalog.Series.ASAS_RST116, TemaCatalog.Series.ASAS_RWT55, TemaCatalog.Series.ASAS_RWT64}) {
    homeButton(series.label, android.R.drawable.ic_menu_manage, WorkshopActions.Tone.DOCUMENT,
-    series.accent, () -> chooseInsulatedBrand(series));
+    series.accent, () -> {
+     temaWorkshop = temaWorkshops.get(series);
+     temaWorkshop.open();
+    });
   }
   button("Ana menü", this::home);
- }
-
- private void chooseInsulatedBrand(TemaCatalog.Series series) {
-  TemaCatalog.Series manufacturer;
-  switch (series) {
-   case RST116: manufacturer = TemaCatalog.Series.ASAS_RST116; break;
-   case RWT55: manufacturer = TemaCatalog.Series.ASAS_RWT55; break;
-   case RWT64: manufacturer = TemaCatalog.Series.ASAS_RWT64; break;
-   default: manufacturer = null;
-  }
-  String[] labels = manufacturer == null ? new String[]{"Markasız · Şematik çizim"}
-   : new String[]{"ASAŞ / Rescara", "Markasız · Şematik çizim"};
-  new android.app.AlertDialog.Builder(this).setTitle(series.label + " · Marka seç")
-   .setItems(labels, (dialog, index) -> {
-    temaWorkshop = temaWorkshops.get(index == 0 && manufacturer != null ? manufacturer : series);
-    temaWorkshop.open();
-   }).setNegativeButton("Geri", null).show();
  }
 
  void openPvcSystems() {
   page("PVC Doğrama İmalat");
   pageBack = this::home;
-  homeButton("Kendin Çiz", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.PRIMARY,
+  homeButton("Çoklu Kasa · Çizim ve Kesim PDF’i", android.R.drawable.ic_menu_crop,
+   WorkshopActions.Tone.PRIMARY, 0xff70e7e0,
+   () -> openDrawingWorkspace("PVC Doğrama", "pvc", this::openPvcSystems));
+  homeButton("Kendin Çiz", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.EDIT,
    0xff70e7e0, () -> choosePvcSeries(false));
   homeButton("Fotoğraftan Çizim Oku", android.R.drawable.ic_menu_camera, WorkshopActions.Tone.IMPORT,
    0xff96c0ff, () -> choosePvcSeries(true));
@@ -684,8 +697,7 @@ public class MainActivity extends Activity {
  }
 
  private void choosePvcSeries(boolean scan) {
-  TemaCatalog.Series[] choices = {TemaCatalog.Series.GARNET70, TemaCatalog.Series.ELEGANCE80,
-   TemaCatalog.Series.ZENDOW70, TemaCatalog.Series.ELEGANS70, TemaCatalog.Series.DORADO76};
+  TemaCatalog.Series[] choices = {TemaCatalog.Series.ZENDOW70};
   String[] titles = new String[choices.length];
   for (int i = 0; i < choices.length; i++) titles[i] = choices[i].displayTitle();
   new android.app.AlertDialog.Builder(this).setTitle("PVC markası ve serisini seç")
@@ -704,23 +716,16 @@ public class MainActivity extends Activity {
  void openBalconySystems() {
   page("Cam Balkon İmalatları");
   pageBack = this::home;
-  String[] brands = {"Albert Genau", "Asistal", "ASAŞ / Rescara", "Saray", "Tema"};
-  TemaCatalog.Series[][] choices = {
-   {TemaCatalog.Series.TIARA_TWIN, TemaCatalog.Series.OPTIMA08},
-   {TemaCatalog.Series.AB40, TemaCatalog.Series.AB40T},
-   {TemaCatalog.Series.RFG46_PLUS}, {TemaCatalog.Series.SARAY_BALCONY}, {TemaCatalog.Series.TEMA_BALCONY}
-  };
-  for (int i = 0; i < brands.length; i++) {
-   TemaCatalog.Series[] systems = choices[i];
-   homeButton(brands[i], android.R.drawable.ic_menu_manage, WorkshopActions.Tone.DOCUMENT, 0xff70e7e0, () -> {
-    String[] labels = new String[systems.length];
-    for (int j = 0; j < systems.length; j++) labels[j] = systems[j].displayTitle();
-    new android.app.AlertDialog.Builder(this).setTitle("Cam balkon serisini seç")
-     .setItems(labels, (dialog, index) -> {
-      temaWorkshop = temaWorkshops.get(systems[index]);
-      temaWorkshop.open();
-     }).setNegativeButton("Geri", null).show();
-   });
+  homeButton("Çoklu Kasa · Çizim ve Kesim PDF’i", android.R.drawable.ic_menu_crop,
+   WorkshopActions.Tone.PRIMARY, 0xff70e7e0,
+   () -> openDrawingWorkspace("Cam Balkon Çizimi", "balcony", this::openBalconySystems));
+  for (TemaCatalog.Series series : new TemaCatalog.Series[]{
+   TemaCatalog.Series.AB40, TemaCatalog.Series.AB40T, TemaCatalog.Series.RFG46_PLUS}) {
+   homeButton(series.label + " · Kayıtlı pozlar", android.R.drawable.ic_menu_manage,
+    WorkshopActions.Tone.DOCUMENT, series.accent, () -> {
+     temaWorkshop = temaWorkshops.get(series);
+     temaWorkshop.open();
+    });
   }
   button("Ana menü", this::home);
  }
@@ -736,6 +741,11 @@ public class MainActivity extends Activity {
 
  private void openDealerGate() {
   page(albertReview.title);
+  if (BuildConfig.DEALER_GATE_SHA256.isEmpty()) {
+   note("Bu sürümde erişim yapılandırılmamış.");
+   button("Ana menü", this::home);
+   return;
+  }
   LinearLayout card = planCard(body, 0xff162b40, 0xff24445b, 0xff93daea);
   lightPanel(card);
   planLabel(card, "Bayilere özel", 23, 0xffe5faff).setTypeface(null, Typeface.BOLD);
@@ -756,7 +766,7 @@ public class MainActivity extends Activity {
    toggle.setText(hidden ? "Şifreyi gizle" : "Şifreyi göster");
   });
   Runnable enter = () -> {
-   if (!AlbertDealerAccess.accepts(password.getText())) {
+   if (!AlbertDealerAccess.accepts(password.getText(), BuildConfig.DEALER_GATE_SHA256)) {
     password.setError("Şifre hatalı.");
     return;
    }

@@ -104,7 +104,7 @@ final class TemaCatalog {
    PvcCutPlan.Rules.GARNET70, 700),
   ELEGANCE80("Fıratpen · Elegance 80 (3 contalı sabit cam)", "https://www.firatpen.com.tr/cmsfiles/tr-tr/products/elegance-80.pdf?v=4",
    PvcCutPlan.Rules.ELEGANCE80, 800),
-  ZENDOW70("Egepen · Zendow 70", "https://www.egepen.com.tr/zendow-sistemi-115", PvcCutPlan.Rules.OUTLINE, 700),
+  ZENDOW70("Egepen · Zendow 70 (L36 / Z58)", "https://www.marmarapen.com/wp-content/uploads/2019/03/urun-katalogu.pdf", PvcCutPlan.Rules.ZENDOW70, 700),
   ELEGANS70("ASAŞPEN · Elegans 70", "https://www.asaspen.com.tr/sites/1/upload/files/Uygulama_Secenekleri_elegans_70-42.pdf",
    PvcCutPlan.Rules.OUTLINE, 700),
   DORADO76("Winsa · Dorado 76", "https://www.winsa.com.tr/files/dorado-76-teknik-sartnamepdf_05-06-2023_14-57-57.pdf",
@@ -146,9 +146,13 @@ final class TemaCatalog {
    insulated = true;
    accent = 0xff70e7e0;
    skirt = SKETCH_SKIRT;
-   frames = new Profile[]{new Profile("PVC Kasa", "Standart kasa", 430, depth, 0, 0, 0), skirt};
-   mullions = new Profile[]{new Profile("PVC Kayıt", "Standart orta kayıt", 800, depth, 0, 0, 0)};
-   sashes = new Profile[]{new Profile("PVC Kanat", "Standart pencere kanadı", 660, depth, 0, 0, 0)};
+   boolean zendow = pvc == PvcCutPlan.Rules.ZENDOW70;
+   frames = new Profile[]{zendow ? new Profile("12600", "L36 kasa", 360, depth, 0, 0, R.drawable.zendow_12600)
+    : new Profile("PVC Kasa", "Standart kasa", 430, depth, 0, 0, 0), skirt};
+   mullions = new Profile[]{zendow ? new Profile("12625", "T40 orta kayıt", 800, depth, 0, 0, R.drawable.zendow_12625)
+    : new Profile("PVC Kayıt", "Standart orta kayıt", 800, depth, 0, 0, 0)};
+   sashes = new Profile[]{zendow ? new Profile("12615", "Z58 kanat", 580, depth, 0, 0, R.drawable.zendow_12615)
+    : new Profile("PVC Kanat", "Standart pencere kanadı", 660, depth, 0, 0, 0)};
    beads = new Profile[0];
   }
 

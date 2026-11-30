@@ -393,7 +393,13 @@ final class TemaWorkshop {
   order.width = balcony.width;
   order.height = balcony.height;
   order.balcony = balcony;
-  app.previewTemaPdf(position.name, series, order, null, java.util.Collections.emptySet(), 0, 0);
+  try {
+   int stock = ShopDimensions.tenths(stockText, "Stok boyu");
+   int kerf = ShopDimensions.tenths(kerfText, "Testere payı");
+   app.previewTemaPdf(position.name, series, order, null, java.util.Collections.emptySet(), stock, kerf);
+  } catch (IllegalArgumentException error) {
+   toast(error.getMessage());
+  }
  }
 
  private void openDrawEditor(DrawingDimensions imported) {
@@ -2493,8 +2499,8 @@ final class TemaWorkshop {
     toast(error.getMessage() + " PDF yerleşim çizimi olarak hazırlanacak.");
    }
   }
-  int stock = series.pvc != null ? 0 : ShopDimensions.tenths(stockText, "Stok boyu");
-  int kerf = series.pvc != null ? 0 : ShopDimensions.tenths(kerfText, "Testere payı");
+  int stock = ShopDimensions.tenths(stockText, "Stok boyu");
+  int kerf = ShopDimensions.tenths(kerfText, "Testere payı");
   app.previewTemaPdf(position.name, series, order, plan, leftHinges(), stock, kerf);
  }
 

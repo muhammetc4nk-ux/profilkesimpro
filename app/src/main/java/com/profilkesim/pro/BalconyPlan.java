@@ -102,6 +102,16 @@ final class BalconyPlan {
   cuts.add(new Cut(code, part, quantity, length));
  }
 
+ double horizontalSash(int number, Rules rules) {
+  boolean outer = number == 1 || number == panels;
+  switch (rules) {
+   case AB40: return glassWidth - (outer ? 29 : 14);
+   case AB40T: return glassWidth + 3;
+   case RFG46_PLUS: return glassWidth - (outer ? 20.2 : 8.6);
+   default: throw new IllegalArgumentException("Bu seri için kanat imalat ölçüsü yok.");
+  }
+ }
+
  static String mm(double mm) {
   return java.math.BigDecimal.valueOf(mm).setScale(2, java.math.RoundingMode.HALF_UP)
    .stripTrailingZeros().toPlainString().replace('.', ',') + " mm";

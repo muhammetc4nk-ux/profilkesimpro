@@ -27,16 +27,14 @@ final class CompositeWorkspace extends WebView {
   }
  };
 
- CompositeWorkspace(MainActivity app) throws IOException {
+ CompositeWorkspace(MainActivity app, String mode) throws IOException {
   super(app);
   this.app = app;
-  String html;
-  try (InputStream input = app.getAssets().open("ProfilX-Kompozit.html");
-       ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
-   byte[] buffer = new byte[8192];
-   for (int length; (length = input.read(buffer)) != -1;) bytes.write(buffer, 0, length);
-   html = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+  String html = readAsset("ProfilX-Kompozit.html");
+  for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-Workshop.js"}) {
+   html = html.replace("<script src=\"" + script + "\"></script>", "<script>\n" + readAsset(script) + "\n</script>");
   }
+  html = html.replace("</html>", "<script>window.openProfilXWorkspace(" + org.json.JSONObject.quote(mode) + ");</script></html>");
   getSettings().setJavaScriptEnabled(true);
   getSettings().setDomStorageEnabled(true);
   getSettings().setAllowContentAccess(false);
@@ -54,6 +52,15 @@ final class CompositeWorkspace extends WebView {
   });
   addJavascriptInterface(new Actions(), "ProfilX");
   loadDataWithBaseURL(ORIGIN, html, "text/html", "UTF-8", null);
+ }
+
+ private String readAsset(String name) throws IOException {
+  try (InputStream input = app.getAssets().open(name);
+       ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+   byte[] buffer = new byte[8192];
+   for (int length; (length = input.read(buffer)) != -1;) bytes.write(buffer, 0, length);
+   return new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+  }
  }
 
  @Override protected void onAttachedToWindow() {
@@ -85,16 +92,50 @@ final class CompositeWorkspace extends WebView {
      Toast.makeText(app, "PDF kaydetme ekranı açılamadı.", Toast.LENGTH_SHORT).show();
      return;
     }
-    String document = "ProfilX Kompozit Kesim Planı".equals(name) ? name : "ProfilX Kompozit Derz Çizimi";
-    manager.print(document, createPrintDocumentAdapter(document), null);
+    String document;
+    switch (name == null ? "" : name) {
+     case "ProfilX Kompozit Kesim Planı":
+     case "ProfilX Kompozit İmalat Raporu":
+     case "ProfilX Cam Balkon":
+     case "ProfilX PVC Doğrama":
+     case "ProfilX Isı Yalıtımlı Doğrama":
+      document = name;
+      break;
+     default:
+      document = "ProfilX Kompozit Derz Çizimi";
+    }
+    android.print.PrintDocumentAdapter delegate = createPrintDocumentAdapter(document);
+    manager.print(document, new android.print.PrintDocumentAdapter() {
+     @Override public void onStart() { delegate.onStart(); }
+     @Override public void onLayout(android.print.PrintAttributes oldAttributes,
+       android.print.PrintAttributes newAttributes, android.os.CancellationSignal signal,
+       LayoutResultCallback callback, android.os.Bundle extras) {
+      delegate.onLayout(oldAttributes, newAttributes, signal, callback, extras);
+     }
+     @Override public void onWrite(android.print.PageRange[] pages, android.os.ParcelFileDescriptor destination,
+       android.os.CancellationSignal signal, WriteResultCallback callback) {
+      delegate.onWrite(pages, destination, signal, callback);
+     }
+     @Override public void onFinish() {
+      delegate.onFinish();
+      evaluateJavascript("window.clearProfilXPrint && window.clearProfilXPrint()", null);
+     }
+    }, null);
    });
   }
 
   @JavascriptInterface public void catalog(String url) {
    Uri target = Uri.parse(url);
    String host = target.getHost();
-   if (!"https".equals(target.getScheme())
-    || !("www.astareklam.com.tr".equals(host) || "saray.com".equals(host))) return;
+   if (!"https".equals(target.getScheme()) || host == null) return;
+   switch (host) {
+    case "www.astareklam.com.tr": case "saray.com": case "asistal.com":
+    case "www.yavuzaluminyum.com": case "www.marmarapen.com": case "www.rescara.com.tr":
+    case "drive.temaaluminyum.com.tr":
+     break;
+    default:
+     return;
+   }
    app.runOnUiThread(() -> {
     if (!isAttachedToWindow()) return;
     try {

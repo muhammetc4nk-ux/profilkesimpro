@@ -6,10 +6,12 @@ import org.junit.Test;
 
 public final class WorkshopIdentityTest {
  @Test public void albertGateAcceptsOnlyTheRequestedPassword() {
-  assertTrue(AlbertDealerAccess.accepts("alb12"));
-  assertFalse(AlbertDealerAccess.accepts("ALB12"));
-  assertFalse(AlbertDealerAccess.accepts("alb12 "));
-  assertFalse(AlbertDealerAccess.accepts(""));
+  String fixture = "test-fixture-only";
+  String verifier = "144683cbcb0161d1a3ce57eaed505ea35c4e56a163694fbd5d7507d484d45688";
+  assertTrue(AlbertDealerAccess.accepts(fixture, verifier));
+  assertFalse(AlbertDealerAccess.accepts("different fixture", verifier));
+  assertFalse(AlbertDealerAccess.accepts(fixture, ""));
+  assertFalse(AlbertDealerAccess.accepts(fixture, "invalid"));
  }
 
  @Test public void networkTimeAdvancesMonotonicallyAndReturnsToThePhoneTimeOffline() {

@@ -1,0 +1,586 @@
+'use strict';
+
+const Workshop = (() => {
+ const systems = {
+  balcony: [
+   {id:'AB40',title:'Asistal · AB40',url:'https://asistal.com/storage/products/media/3688/ab40-m-2025-v2.pdf'},
+   {id:'AB40T',title:'Asistal · AB40T',url:'https://asistal.com/storage/products/media/235/asistal-ab40t-montaj-katalogu.pdf'},
+   {id:'RFG46',title:'ASAŞ / Rescara · RFG46+',url:'https://www.yavuzaluminyum.com/docs/rescara/rfg-46%2B-yavuz-metal.pdf',stock:6000}
+  ],
+  pvc: [
+   {id:'ZENDOW70',title:'Egepen · Zendow 70 (L36 / Z58)',url:'https://www.marmarapen.com/wp-content/uploads/2019/03/urun-katalogu.pdf',
+    face:36,codes:['12600','12625','12615'],sashPay:[50,34,18],recordPay:[72,56,40],fixedGlass:[82,66,50],sashGlass:[182,166,150]}
+  ],
+  thermal: [
+   {id:'RWT55',title:'ASAŞ / Rescara · RWT 55',url:'https://www.rescara.com.tr/Sites/1/upload/files/06_RWT55_KATALOG-418.pdf',profiles:['AT55F01','AT55M01','AT55V04']},
+   {id:'RWT64',title:'ASAŞ / Rescara · RWT 64',url:'https://www.rescara.com.tr/sites/1/upload/files/ASAS_Mimari_Sistemler_RWT64-317.pdf',profiles:['AT64F01','AT64M01','AT64V04']},
+   {id:'RST116',title:'ASAŞ / Rescara · RST 116',url:'https://drive.temaaluminyum.com.tr/06%20-%20ASA%C5%9E%20CEPHE%20S%C4%B0STEMLER%C4%B0%20%28ASA%C5%9E%20FACEDE%20SYSTEMS%29/05%20-%20RST116%20S%C3%9CRME%20S%C4%B0STEM%C4%B0.pdf',profiles:['AT116F16','AT116M03','AT116V01']}
+  ]
+ };
+ const labels = {pvc:'PVC Doğrama',balcony:'Cam Balkon',thermal:'Isı Yalıtımlı Doğrama'};
+ const NS = 'http://www.w3.org/2000/svg';
+ const fmt = new Intl.NumberFormat('tr-TR',{maximumFractionDigits:2});
+ const number = x => fmt.format(x);
+ const size = x => number(x)+' mm';
+ const round = x => Math.round(x*100)/100;
+ const $ = id => document.getElementById(id);
+ const named = (parent,tag,value) => {
+  const node = document.createElement(tag);
+  if(value !== undefined) node.textContent = value;
+  parent.append(node);
+  return node;
+ };
+ function createFrame(module) {
+  return {w:module==='balcony'?1800:1200,h:module==='balcony'?1900:1500,c:module==='balcony'?3:1,r:1,turn:0,head:0,sill:0,left:true,open:[],manual:[]};
+ }
+ function initial(module) {
+  return {brand:'',stock:6000,kerf:3,frames:[createFrame(module)],selected:0,title:''};
+ }
+ function dimensions(frame,module,system) {
+  const c=Number(frame.c),r=module==='balcony'?1:Number(frame.r);
+  const w=Number(frame.w),h=Number(frame.h),turn=Number(frame.turn);
+  const head=Number(frame.head??0),sill=Number(frame.sill??0);
+  if(![head,sill].every(angle=>Number.isFinite(angle)&&Math.abs(angle)<=75))throw Error('Üst ve alt çizgi eğimi −75° ile 75° arasında olmalı.');
+  const headRise=w*Math.tan(head*Math.PI/180),sillRise=w*Math.tan(sill*Math.PI/180);
+  const rightH=h+sillRise-headRise;
+  if(rightH<1||rightH>100000)throw Error('Eğimler nedeniyle sağ kasa boyu geçersiz.');
+  if(![w,h].every(x=>Number.isFinite(x)&&x>=1&&x<=100000)
+   || !Number.isInteger(c)||!Number.isInteger(r)||c<(module==='balcony'?2:1)||c>(module==='balcony'?24:12)||r<1||r>12
+   || !Number.isFinite(turn)||Math.abs(turn)>179.9) throw Error('Kasa eni, boyu, bölme adedi veya dönüş açısı geçersiz.');
+  const x=Array.from({length:c+1},(_,i)=>i*w/c),y=Array.from({length:r+1},(_,i)=>i*h/r);
+  if(system?.face) {
+   const face=system.face;
+   for(let i=1;i<c;i++) x[i]=face+i*(w-2*face)/c;
+   for(let i=1;i<r;i++) y[i]=face+i*(h-2*face)/r;
+  }
+  if(module!=='balcony') {
+   for(const [coordinates,source] of [[x,frame.columns],[y,frame.rows]]) {
+    if(!Array.isArray(source)||source.length!==coordinates.length-2) continue;
+    source.forEach((value,index)=>{coordinates[index+1]=Number(value);});
+    if(coordinates.some((value,index)=>!Number.isFinite(value)||(index>0&&value<=coordinates[index-1]))) {
+     throw Error('Kayıt eksenleri artan sırada ve kasa sınırları içinde olmalı.');
+    }
+   }
+  }
+  const panels=[];
+  for(let row=0;row<r;row++) for(let col=0;col<c;col++) {
+   const id=row*c+col+1;
+   panels.push({id,x:x[col],y:y[row],w:x[col+1]-x[col],h:y[row+1]-y[row],row,col,
+    opening:module==='balcony'||frame.open.includes(id)});
+  }
+  return {c,r,w,h,turn,head,sill,headRise,sillRise,rightH,x,y,panels};
+ }
+ function calculate(frame,module,system,d) {
+  const {w,h,c,r,panels}=d;
+  const result={pieces:[],glasses:[],sashes:[],notes:[]};
+  const positive=(value,label)=>{
+   if(!Number.isFinite(value)||round(value)<=0) throw Error(label+' için ölçü yetersiz.');
+   return round(value);
+  };
+  function cut(code,label,l,qty=1,material='profile') {
+   if(!qty)return;
+   result.pieces.push({code,label,l:positive(l,label),qty,material});
+  }
+  function glass(id,w,h) { result.glasses.push({id,w:positive(w,'Cam eni'),h:positive(h,'Cam boyu')}); }
+  function sash(id,w,h,label) { result.sashes.push({id,w:positive(w,'Kanat eni'),h:h==null?null:positive(h,'Kanat boyu'),label}); }
+  if(!system)return result;
+  if(d.head||d.sill) {
+   result.notes.push('Eğimli kasa için katalogdan doğrulanmış kesimleri elle girin. Düz kasa payları bu çizime uygulanmaz.');
+   manualCuts();
+   return result;
+  }
+  if(module==='balcony') {
+   const {id}=system;
+   let gw,gh;
+   if(id==='AB40') {
+    gw=(w-28-(c-1)*5.5)/c;gh=h-185;
+    if(gw>650||h-135>2200)throw Error('AB40 ölçü sınırı: en 650 mm, kanat boyu 2.200 mm.');
+    cut('AB40-11','Yatay kasa',w,2);cut('AB40-31','Yan kasa',h-124.6,2);
+    cut('AB40-21','Uç kanat yatayı',gw-29,4);cut('AB40-21','Ara kanat yatayı',gw-14,(c-2)*2);
+    cut('CCh-8S','Cam contası',gh-17,c,'seal');
+    panels.forEach(({id})=>sash(id,gw-(id===1||id===c?29:14),h-135,'Kanat yatay profil boyu'));
+    result.notes.push('Yan kasa −124,6 mm. Kanat boyu −135 mm. Cam boyu kanattan 50 mm kısa.');
+   } else if(id==='AB40T') {
+    const sw=(w-125.2-(c-2)*23.8)/c,sh=h-129.6;
+    gw=sw-3;gh=sh-70;
+    cut('AB40T-01','Yatay kasa',w,2);cut('AB40T-12','Yan kasa',h-118.6,2);
+    cut('AB40T-12','Yan kanat',sh,c*2);cut('AB40T-14','Kanat kilitleme',sh);
+    cut('AB40T-11','Yatay kanat',sw,c*2);cut('AB40-EP2','Yatay fitil',sw+19,c*4,'seal');
+    cut('AB40-EP1','Yan fitil',sh,(c+1)*2,'seal');
+    panels.forEach(({id})=>sash(id,sw,sh,'Kanat yatay profil boyu'));
+    result.notes.push('Yan kasa −118,6 mm. Kanat boyu −129,6 mm. Cam kanattan ende 3 mm, boyda 70 mm kısa.');
+   } else {
+    if(c!==3)throw Error('RFG46+ kataloğundaki imalat tablosu üç kanatlı düz cephe içindir.');
+    gw=(w-54.4-(c-1)*4.3)/c;gh=h-167.8;
+    cut('RFG46 F 01','Yatay kasa',w,2);cut('RFG46 F 05','Yan kasa',h-27.2,2);
+    cut('RFG46 V 06','Uç kanat yatayı',gw-20.2,4);cut('RFG46 V 06','Ara kanat yatayı',gw-8.6,2);
+    for(const [code,count] of [['A 09',4],['A 11',1],['A 10',1]])cut('RFG46 '+code,'Dikey profil',h-206,count);
+    panels.forEach(({id})=>sash(id,gw-(id===2?8.6:20.2),null,'Kanat yatay profil boyu'));
+    result.notes.push('Yan kasa −27,2 mm. Cam boyu −167,8 mm. Katalog, kanat boyu için ayrı dikey profil kesimlerini gösterir (dış boy −206 mm).');
+   }
+   panels.forEach(({id})=>glass(id,gw,gh));
+  } else if(module==='pvc') {
+   const [frameCode,recordCode,sashCode]=system.codes;
+   const deductions=(values,part)=>[values[Number(part.col>0)+Number(part.col+1<c)],values[Number(part.row>0)+Number(part.row+1<r)]];
+   cut(frameCode,'Üst ve alt kasa',w+6,2);cut(frameCode,'Sağ ve sol kasa',h+6,2);
+   cut(recordCode,'Dikey orta kayıt',h-system.recordPay[0],c-1);
+   for(let col=0;col<c;col++) {
+    const pay=system.recordPay[Number(col>0)+Number(col+1<c)];
+    cut(recordCode,'Yatay orta kayıt · '+(col+1)+'. sütun',d.x[col+1]-d.x[col]-pay,r-1);
+   }
+   for(const p of panels) {
+    if(p.opening) {
+     const [px,py]=deductions(system.sashPay,p);
+     sash(p.id,p.w-px,p.h-py,'Kanat kesim ölçüsü');
+     cut(sashCode,'Kanat yatayı · B'+p.id,p.w-px,2);
+     cut(sashCode,'Kanat dikeyi · B'+p.id,p.h-py,2);
+    }
+    const [gx,gy]=deductions(p.opening?system.sashGlass:system.fixedGlass,p);
+    glass(p.id,p.w-gx,p.h-gy);
+   }
+   result.notes.push('Zendow TD 2017.12, föy 2.1–2.2. 12600 L36 kasa, 12625 T40 orta kayıt ve 12615 Z58 kanat.');
+   result.notes.push('Kasa +6 mm. Kanat −50/34/18 mm. Orta kayıt −72/56/40 mm.');
+  } else {
+   result.notes.push('Katalog kesim föyünden girilen kesimler kullanılır. Yerleşim ölçüleri cam sipariş ölçüsü değildir.');
+   manualCuts();
+  }
+  return result;
+
+  function manualCuts() {
+   for(const item of frame.manual) {
+    if(!item.label&&!item.l) continue;
+    if(!String(item.code).trim()||!Number.isInteger(item.qty)||item.qty<1||item.qty>999)
+     throw Error('Kesim satırında katalog profilini ve 1–999 arası adet girin.');
+    if((system.profiles||system.codes)&&!(system.profiles||system.codes).includes(item.code))throw Error('Katalogdaki profil kodunu seçin.');
+    cut(item.code.trim(),item.label||'Kesim',Number(item.l),item.qty);
+    const angles=[item.left,item.right].filter(a=>a!==''&&a!=null);
+    if(angles.some(a=>!Number.isFinite(a)||Math.abs(a)>90))throw Error('Kesim açıları en fazla 90° olabilir.');
+    result.pieces[result.pieces.length-1].angles=[item.left,item.right];
+   }
+  }
+ }
+ function pack(cuts,stock,kerf) {
+  if(!Number.isFinite(stock)||stock<.01||!Number.isFinite(kerf)||kerf<0) throw Error('Stok boyu ve testere payını kontrol edin.');
+  const profiles=new Map();
+  for(const cut of cuts) {
+   if(cut.material==='seal')continue;
+   if(!profiles.has(cut.code))profiles.set(cut.code,[]);
+   const pieces=profiles.get(cut.code);
+   for(let i=0;i<cut.qty;i++)pieces.push(cut);
+  }
+  const capacity=Math.round(stock*100);
+  const packed=[];
+  for(const [code,pieces] of profiles) {
+   const sizes=pieces.sort((a,b)=>b.l-a.l).map(piece=>({piece,need:Math.round(piece.l*100)+Math.round(kerf*100)}));
+   const tooLong=sizes.filter(entry=>entry.need>capacity).map(entry=>entry.piece);
+   const fit=sizes.filter(entry=>entry.need<=capacity);
+   const empty=()=>({left:capacity,pieces:[]});
+   let bars=[];
+   for(const {piece,need} of fit) {
+    let bar=null;
+    for(const item of bars)if(item.left>=need&&(!bar||item.left<bar.left))bar=item;
+    if(!bar){bar=empty();bars.push(bar);}
+    bar.left-=need;bar.pieces.push(piece);
+   }
+   const lower=Math.ceil(fit.reduce((sum,item)=>sum+item.need,0)/capacity);
+   let budget=45000, optimal=lower===bars.length;
+   if(fit.length<=60)for(let count=lower;count<bars.length&&budget>0;count++) {
+    const candidate=Array.from({length:count},empty);
+    if(place(0,candidate)){bars=candidate;optimal=true;break;}
+    if(budget>0&&count+1===bars.length)optimal=true;
+   }
+   function place(i,trial) {
+    if(i===fit.length)return true;
+    if(--budget<0)return false;
+    const {piece,need}=fit[i],seen=new Set();
+    for(const bar of trial) {
+     if(bar.left<need||seen.has(bar.left))continue;
+     seen.add(bar.left);bar.left-=need;bar.pieces.push(piece);
+     if(place(i+1,trial))return true;
+     bar.pieces.pop();bar.left+=need;
+     if(budget<=0)break;
+    }
+    return false;
+   }
+   packed.push({code,bars,tooLong,optimal});
+  }
+  return packed;
+ }
+ function graph(parent,width,height,description) {
+  const node=document.createElementNS(NS,'svg');
+  node.setAttribute('viewBox','0 0 '+width+' '+height);
+  node.setAttribute('role','img');node.setAttribute('aria-label',description);
+  node.classList.add('tech-figure');parent.append(node);return node;
+ }
+ function svg(parent,tag,attributes,label) {
+  const node=document.createElementNS(NS,tag);
+  for(const [key,value] of Object.entries(attributes))node.setAttribute(key,value);
+  if(label!==undefined)node.textContent=label;
+  parent.append(node);return node;
+ }
+ function drawFrame(parent,d,module,frame) {
+  const g=graph(parent,660,380,'Ölçülendirilmiş kasa ön görünüşü');
+  const low=Math.min(0,d.headRise),high=Math.max(d.h,d.h+d.sillRise);
+  const scale=Math.min(485/d.w,234/(high-low)),w=d.w*scale;
+  const x=(660-w)/2,y=(305-(high-low)*scale)/2-low*scale;
+  const project=(px,py)=>{
+   const fraction=px/d.w;
+   return [x+px*scale,y+(fraction*d.headRise+py*(d.h+fraction*(d.sillRise-d.headRise))/d.h)*scale];
+  };
+  const polygon=(coords,style)=>svg(g,'polygon',{points:coords.map(([px,py])=>project(px,py).join(',')).join(' '),...style});
+  polygon([[0,0],[d.w,0],[d.w,d.h],[0,d.h]],{fill:'#d5e6ed',stroke:'#183c53','stroke-width':3});
+  for(const p of d.panels) {
+   const pad=Math.min(3/scale,p.w/5,p.h/5);
+   const x1=p.x+pad,y1=p.y+pad,x2=p.x+p.w-pad,y2=p.y+p.h-pad;
+   polygon([[x1,y1],[x2,y1],[x2,y2],[x1,y2]],
+    {fill:p.opening?'#b1e7e1':'#dbeaf4',stroke:'#20546b','stroke-width':1});
+   const center=project(p.x+p.w/2,p.y+p.h/2);
+   if(p.opening&&p.w*scale>20&&p.h*scale>20&&module!=='balcony') {
+    svg(g,'polyline',{points:[[x1,y1],[x2,p.y+p.h/2],[x1,y2]].map(([x,y])=>project(x,y).join(',')).join(' '),
+      fill:'none',stroke:'#486e83','stroke-width':1,'stroke-dasharray':'4 3'});
+   }
+   if(p.w*scale>18&&p.h*scale>15)svg(g,'text',{x:center[0],y:center[1]+4,'text-anchor':'middle','font-size':Math.min(13,p.w*scale/3.8),fill:'#12384b'},
+    (module==='balcony'?'K':'B')+p.id+(module==='balcony'&&p.w*scale>34?(frame.left?' ←':' →'):''));
+  }
+  const below=y+high*scale+21;
+  svg(g,'path',{d:`M${x},${below-13}v13 h${w} v-13 M${x-8},${y}h-21 v${d.h*scale} h21`,fill:'none',stroke:'#173b56','stroke-width':1});
+  svg(g,'text',{x:330,y:below+21,'text-anchor':'middle',fill:'#133b55','font-size':15},size(d.w));
+  svg(g,'text',{x:x-39,y:y+d.h*scale/2,transform:`rotate(-90 ${x-39} ${y+d.h*scale/2})`,'text-anchor':'middle',fill:'#133b55','font-size':15},size(d.h));
+  if(d.head||d.sill) {
+   const right=x+w;
+   const [,start]=project(d.w,0),[,end]=project(d.w,d.h);
+   svg(g,'path',{d:`M${right+8},${start}h21 V${end} h-21`,fill:'none',stroke:'#173b56','stroke-width':1});
+   svg(g,'text',{x:right+42,y:(start+end)/2,transform:`rotate(90 ${right+42} ${(start+end)/2})`,
+    'text-anchor':'middle',fill:'#133b55','font-size':15},size(d.rightH));
+  }
+  return g;
+ }
+ function planPoints(frames) {
+  let x=0,y=0,heading=0;
+  return frames.map(({d},i)=>{
+   if(i) heading+=d.turn*Math.PI/180;
+   const segment={x,y,endX:x+d.w*Math.cos(heading),endY:y+d.w*Math.sin(heading)};
+   x=segment.endX;y=segment.endY;return segment;
+  });
+ }
+ function drawPlan(parent,frames) {
+  const points=planPoints(frames);
+  const xs=points.flatMap(p=>[p.x,p.endX]),ys=points.flatMap(p=>[p.y,p.endY]);
+  const left=Math.min(...xs),top=Math.min(...ys),w=Math.max(...xs)-left,h=Math.max(...ys)-top;
+  const scale=Math.min(530/Math.max(1,w),174/Math.max(1,h));
+  const x=n=>(660-w*scale)/2+(n-left)*scale,y=n=>(252-h*scale)/2+(n-top)*scale;
+  const graphEl=graph(parent,660,252,'Kasa planı ve dönüş açıları');
+  for(const [i,p] of points.entries()) {
+   const color=i%2?'#196b67':'#275a82';
+   svg(graphEl,'line',{x1:x(p.x),y1:y(p.y),x2:x(p.endX),y2:y(p.endY),stroke:color,'stroke-width':5,'stroke-linecap':'round'});
+   svg(graphEl,'circle',{cx:x(p.x),cy:y(p.y),r:4,fill:'#102b41'});
+   if(i&&frames[i].d.turn)svg(graphEl,'text',{x:x(p.x)+5,y:y(p.y)+20,'font-size':12,fill:'#133b55',
+    stroke:'#f4f9fb','stroke-width':3,'paint-order':'stroke'},number(frames[i].d.turn)+'°');
+   const px=(x(p.x)+x(p.endX))/2,py=(y(p.y)+y(p.endY))/2;
+   svg(graphEl,'text',{x:px,y:py-10,'text-anchor':'middle','font-size':13,fill:'#122f42',stroke:'#f4f9fb','stroke-width':3,'paint-order':'stroke'},'Kasa '+(i+1));
+  }
+ }
+ function table(parent,headers) {
+  const node=named(parent,'table');node.className='workshop-table';
+  const header=node.createTHead().insertRow();
+  headers.forEach(value=>named(header,'th',value).scope='col');
+  const body=node.createTBody();
+  return values=>{
+   const row=body.insertRow();
+   values.forEach(value=>named(row,'td',value));
+  };
+ }
+ function action(parent,label,handler) {
+  const button=named(parent,'button',label);
+  button.type='button';button.onclick=handler;return button;
+ }
+ function field(parent,label,value,update,options={}) {
+  const wrapper=named(parent,'label',label);
+  const input=named(wrapper,'input');
+  input.type=options.type||'number';input.value=value??'';
+  if(input.type==='number') {
+   input.step=options.step||'0.1';
+   if(options.min!==undefined)input.min=options.min;
+   if(options.max!==undefined)input.max=options.max;
+  }
+  input.onchange=()=>update(input.type==='number'&&input.value!==''?Number(input.value):input.value);
+  return input;
+ }
+ let module='balcony', current=null, active=false;
+ const undo=[],redo=[];
+ function persist() {
+  try{localStorage.setItem('profilx-workshop-'+module,JSON.stringify(current));}catch(error){}
+ }
+ function mutate(update,controls=true) {
+  undo.push(JSON.stringify(current));if(undo.length>60)undo.shift();
+  redo.length=0;update();persist();
+  if(controls)drawControls();
+  render();
+ }
+ function history(from,to) {
+  if(!from.length)return;
+  to.push(JSON.stringify(current));current=JSON.parse(from.pop());persist();drawControls();render();
+ }
+ function drawControls() {
+  const state=current, frame=state.frames[state.selected],system=systems[module].find(a=>a.id===state.brand);
+  const list=$('caseList'),editor=$('caseFields'),project=$('projectFields');
+  list.replaceChildren();editor.replaceChildren();project.replaceChildren();
+  $('workshopHeading').textContent=labels[module];
+  const brandLabel=named(project,'label','Marka / seri');
+  const select=named(brandLabel,'select');
+  for(const item of [{id:'',title:'Marka ve seri seçin'},...systems[module]]) {
+   const option=named(select,'option',item.title);option.value=item.id;
+  }
+  select.value=state.brand;
+  select.onchange=()=>mutate(()=>{
+   state.brand=select.value;
+   const chosen=systems[module].find(a=>a.id===state.brand);
+   if(chosen?.stock)state.stock=chosen.stock;
+   if(chosen?.id==='RFG46')state.frames.forEach(f=>{f.c=3;});
+   state.frames.forEach(f=>{f.manual=[];});
+  });
+  field(project,'Proje adı',state.title,v=>mutate(()=>{state.title=v;},false),{type:'text'});
+  field(project,'Stok boyu (mm)',state.stock,v=>mutate(()=>{state.stock=v;},false),{min:1});
+  field(project,'Testere payı (mm / kesim)',state.kerf,v=>mutate(()=>{state.kerf=v;},false),{min:0});
+  $('drawingCatalog').disabled=!system;
+  state.frames.forEach((f,i)=>{
+   const btn=action(list,'Kasa '+(i+1),()=>{state.selected=i;persist();drawControls();render();});
+   btn.setAttribute('aria-pressed',String(i===state.selected));
+  });
+  const update=(key,value,controls=false)=>mutate(()=>{frame[key]=value;},controls);
+  $('caseHeading').textContent='Kasa '+(state.selected+1);
+  $('caseRemove').disabled=state.frames.length<2;
+  $('caseBefore').disabled=state.selected===0;
+  $('caseAfter').disabled=state.selected===state.frames.length-1;
+  field(editor,'Dış en (mm)',frame.w,v=>update('w',v,true),{min:1});
+  field(editor,'Sol dış boy (mm)',frame.h,v=>update('h',v,true),{min:1});
+  field(editor,'Üst çizgi eğimi (°)',frame.head??0,v=>update('head',v,true),{min:-75,max:75});
+  field(editor,'Alt çizgi eğimi (°)',frame.sill??0,v=>update('sill',v,true),{min:-75,max:75});
+  const count=field(editor,module==='balcony'?'Kanat adedi':'Sütun adedi',frame.c,
+   v=>mutate(()=>{frame.c=v;frame.columns=[];frame.open=[];}),{step:1,min:module==='balcony'?2:1,max:module==='balcony'?24:12});
+  count.disabled=system?.id==='RFG46';
+  if(module!=='balcony') field(editor,'Sıra adedi',frame.r,
+   v=>mutate(()=>{frame.r=v;frame.rows=[];frame.open=[];}),{step:1,min:1,max:12});
+  const turn=field(editor,'Önceki kasaya göre dönüş (°)',state.selected===0?0:frame.turn,v=>update('turn',v),{min:-179.9,max:179.9});
+  turn.disabled=state.selected===0;
+  if(module==='balcony') {
+   const label=named(editor,'label','Kanat toplama yönü');
+   const direction=named(label,'select');
+   for(const value of ['Sol','Sağ'])named(direction,'option',value);
+   direction.value=frame.left?'Sol':'Sağ';direction.onchange=()=>update('left',direction.value==='Sol',true);
+  } else {
+   try {
+    const d=dimensions(frame,module,system);
+    const custom=named(editor,'div');custom.className='case-divisions';
+    named(custom,'strong','Kayıt eksenleri (mm)');
+    const axis=named(custom,'div');axis.className='grid';
+    for(const [axisLabel,points,key] of [['Soldan',d.x,'columns'],['Üstten',d.y,'rows']]) {
+     points.slice(1,-1).forEach((value,i)=>{
+      field(axis,axisLabel+' · '+(i+1),round(value),v=>mutate(()=>{
+       const values=points.slice(1,-1);values[i]=v;frame[key]=values;
+      }),{min:0.1});
+     });
+    }
+    const buttons=named(custom,'div');buttons.className='actions';
+    if(d.c>1||d.r>1)action(buttons,'Kayıtları eşitle',()=>mutate(()=>{frame.columns=[];frame.rows=[];}));
+    for(const p of d.panels) {
+     const cell=action(buttons,'B'+p.id+' · '+(p.opening?'Kanat':'Sabit'),()=>mutate(()=>{
+      frame.open=p.opening?frame.open.filter(id=>id!==p.id):[...frame.open,p.id];
+     }));
+     cell.setAttribute('aria-pressed',String(p.opening));
+    }
+   }catch(error){}
+  }
+  if(system&&(module==='thermal'||frame.head||frame.sill)) {
+   const panel=named(editor,'div');panel.className='case-divisions';
+   named(panel,'strong','Katalog föyünden kesim ekle');
+   for(const [index,item] of frame.manual.entries()) {
+    const row=named(panel,'div');row.className='grid manual-row';
+    const available=system.profiles||system.codes;
+    if(available) {
+     const label=named(row,'label','Profil kodu');
+     const picker=named(label,'select');
+     for(const code of available)named(picker,'option',code);
+     picker.value=item.code;picker.onchange=()=>mutate(()=>{item.code=picker.value;},false);
+    } else field(row,'Katalog profil kodu',item.code,v=>mutate(()=>{item.code=v;},false),{type:'text'});
+    field(row,'Parça adı',item.label,v=>mutate(()=>{item.label=v;},false),{type:'text'});
+    field(row,'Kesim (mm)',item.l,v=>mutate(()=>{item.l=v;},false),{min:1});
+    field(row,'Adet',item.qty,v=>mutate(()=>{item.qty=v;},false),{min:1,step:1});
+    field(row,'Sol kesim açısı (°)',item.left,v=>mutate(()=>{item.left=v;},false),{min:-90,max:90});
+    field(row,'Sağ kesim açısı (°)',item.right,v=>mutate(()=>{item.right=v;},false),{min:-90,max:90});
+    action(row,'Sil',()=>mutate(()=>frame.manual.splice(index,1)));
+   }
+   action(panel,'Kesim satırı ekle',()=>mutate(()=>frame.manual.push({code:(system.profiles||system.codes)?.[0]??'',label:'',l:'',qty:1})));
+  }
+ }
+ function render() {
+  const wrap=$('workshopResult'),status=$('workshopStatus');
+  const system=systems[module].find(a=>a.id===current.brand);
+  wrap.replaceChildren();status.textContent='';
+  $('drawingUndo').disabled=!undo.length;$('drawingRedo').disabled=!redo.length;
+  let frames;
+  try {frames=current.frames.map((frame,i)=>{
+   try{return {frame,d:dimensions(frame,module,system),i};}
+   catch(error){throw Error('Kasa '+(i+1)+' · '+error.message);}
+  });}catch(error){status.textContent=error.message;$('workshopPdf').disabled=true;return;}
+  $('workshopPdf').disabled=false;
+  const summary=named(wrap,'section');summary.className='sheet';
+  named(summary,'h2',current.title||labels[module]+' · Teknik çizim');
+  named(summary,'p',(system?.title||'Yerleşim çizimi')+' · '+frames.length+' kasa');
+  if(frames.length>1)drawPlan(summary,frames);
+  const geometry=table(summary,['Kasa','Dış en','Sol / sağ boy','Dönüş']);
+  frames.forEach(({d,i})=>geometry(['Kasa '+(i+1),size(d.w),d.h===d.rightH?size(d.h):size(d.h)+' / '+size(d.rightH),i?number(d.turn)+'°':'Başlangıç']));
+  const all=[];
+  for(const {frame,d,i} of frames) {
+   const card=named(wrap,'section');card.className='sheet workshop-frame';
+   if(i!==current.selected)card.classList.add('frame-inactive');
+   named(card,'h2','Kasa '+(i+1)+' · Ön görünüş');
+   drawFrame(card,d,module,frame);
+   if(d.head||d.sill) {
+    const profileGeometry=table(card,['Kasa kenarı','Geometrik boy','Eğim']);
+    profileGeometry(['Üst',size(Math.hypot(d.w,d.headRise)),number(d.head)+'°']);
+    profileGeometry(['Alt',size(Math.hypot(d.w,d.sillRise)),number(d.sill)+'°']);
+    const bays=table(card,['Bölme','Dış en','Sol boy','Sağ boy']);
+    const displayHeight=(x,h)=>h*(d.h+(x/d.w)*(d.sillRise-d.headRise))/d.h;
+    d.panels.forEach(p=>bays(['B'+p.id,size(p.w),size(displayHeight(p.x,p.h)),size(displayHeight(p.x+p.w,p.h))]));
+   }
+   if(!system)continue;
+   let result;
+   try{result=calculate(frame,module,system,d);}
+   catch(error){named(card,'p',error.message).className='fabrication-note';continue;}
+   const sashById=new Map(result.sashes.map(item=>[item.id,item]));
+   const glassById=new Map(result.glasses.map(item=>[item.id,item]));
+   if(result.sashes.length||result.glasses.length) {
+    named(card,'h3',module==='balcony'?'Kanat ve cam ölçüleri':'Bölme, kanat ve cam kesim ölçüleri');
+    const add=table(card,[module==='balcony'?'Kanat':'Bölme','Kanat profil eni','Kanat boyu','Cam eni','Cam boyu']);
+    d.panels.forEach(p=>{
+     const sash=sashById.get(p.id),glass=glassById.get(p.id);
+     add([(module==='balcony'?'K':'B')+p.id,sash?size(sash.w):'—',sash?.h!=null?size(sash.h):'—',
+      glass?size(glass.w):'—',glass?size(glass.h):'—']);
+    });
+   }
+   if(result.pieces.length) {
+    named(card,'h3','Kesim listesi');
+    const hasAngles=result.pieces.some(cut=>cut.angles?.some(a=>a!==''&&a!=null));
+    const add=table(card,['Profil','Parça','Kesim (mm)','Adet',...(hasAngles?['Sol / sağ açı']:[])]);
+    result.pieces.forEach(cut=>{
+     const angles=cut.angles??[];
+     const angle=value=>value==null||value===''?'—':number(value)+'°';
+     add([cut.code,cut.label,number(cut.l),String(cut.qty),...(hasAngles?[angle(angles[0])+' / '+angle(angles[1])]:[])]);
+     all.push({...cut,frame:i+1});
+    });
+   }
+   for(const note of result.notes)named(card,'p',note).className='fabrication-note';
+  }
+  if(!system){status.textContent='Kesim hesabı için marka ve seri seçin.';return;}
+  if(frames.some(({d,i})=>i&&d.turn)) {
+   named(summary,'p','Dönüş, bağımsız kasaların plandaki yerleşim açısıdır. Birleşim ve açılı kasa profili kesimleri bu hesaba dahil değildir.').className='fabrication-note';
+  }
+  if(!all.length)return;
+  const optimization=named(wrap,'section');optimization.className='sheet workshop-optimization';
+  named(optimization,'h2','Profil bazında stok ve kesim optimizasyonu');
+  try {
+   const groups=pack(all,Number(current.stock),Number(current.kerf));
+   const total=groups.reduce((sum,{bars})=>sum+bars.length,0);
+   named(optimization,'p',total+' boy × '+size(current.stock)+' · Testere '+size(current.kerf)+' / kesim');
+   for(const {code,bars,tooLong,optimal} of groups) {
+    const group=named(optimization,'div');group.className='stock-group';
+    named(group,'h3',code+' · '+bars.length+' boy × '+size(current.stock));
+    if(!optimal)named(group,'small','Bulunan en iyi yerleşim');
+    else if(bars.length)named(group,'small','Asgari stok adedi');
+    if(bars.length)named(group,'p','Toplam kalan: '+size(bars.reduce((sum,bar)=>sum+bar.left,0)/100));
+    const assets=window.ProfilXSections||{};
+    const asset=assets[code];
+    if(asset) {
+     const image=named(group,'img');image.src=asset;image.alt=code+' · katalog kesiti';image.className='section-image';
+    }
+    for(const cut of tooLong)named(group,'p','Stok boyunu aşıyor · Kasa '+cut.frame+' · '+cut.label+' · '+size(cut.l)).className='fabrication-note';
+    bars.forEach((bar,i)=>{
+     const stock=named(group,'div');stock.className='stock-line';
+     named(stock,'p','Boy '+(i+1)+' · Kalan '+size(bar.left/100));
+     const g=graph(stock,660,22,'Boy '+(i+1)+' kesim sırası');
+     svg(g,'rect',{x:0,y:1,width:660,height:20,fill:'#eef3f5',stroke:'#35566d'});
+     let start=0;
+     bar.pieces.forEach((piece,j)=>{
+      svg(g,'rect',{x:start,y:1,width:660*piece.l/current.stock,height:20,
+       fill:j%2?'#a3d9d4':'#76afd0',stroke:'#35566d','stroke-width':0.7});
+      start+=660*(piece.l+Number(current.kerf))/current.stock;
+     });
+     named(stock,'small',bar.pieces.map(p=>'K'+p.frame+' · '+size(p.l)).join('  /  '));
+    });
+   }
+  }catch(error){named(optimization,'p',error.message).className='fabrication-note';}
+ }
+ function open(type) {
+  if(!systems[type])return;
+  if(active&&type===module){drawControls();render();return;}
+  module=type;active=true;
+  try{current=JSON.parse(localStorage.getItem('profilx-workshop-'+type));}catch(error){current=null;}
+  if(!current?.frames?.length)current=initial(type);
+  undo.length=redo.length=0;drawControls();render();
+ }
+ function shift(offset) {
+  mutate(()=>{
+   const i=current.selected,j=i+offset;
+   const frames=current.frames;
+   [frames[i],frames[j]]=[frames[j],frames[i]];
+   current.selected=j;
+  });
+ }
+ function init(showModels) {
+  const appendTurn = angle => mutate(()=>{
+   const frame=JSON.parse(JSON.stringify(current.frames[current.selected]));
+   frame.turn=angle;
+   current.frames.splice(++current.selected,0,frame);
+  });
+  $('caseL').onclick=()=>appendTurn(90);$('caseR').onclick=()=>appendTurn(-90);
+  $('drawingTemplates').onclick=()=>{
+   const models=Array.from({length:100},(_,i)=>{
+    const balcony=module==='balcony';
+    const c=balcony?(current.brand==='RFG46'?3:2+i%5):1+i%5;
+    const r=balcony?1:1+Math.floor(i/5)%4;
+    const w=c*(440+Math.floor(i/20)*35)*10,h=(balcony?1650+Math.floor(i/20)*115:r*600+Math.floor(i/20)*25)*10;
+    const mask=balcony?null:BigInt(i%(1<<Math.min(c*r,12)));
+    return {w,h,c,r,mask,left:i%2===0,label:balcony?c+' kanat':c+' sütun × '+r+' sıra'};
+   });
+   showModels(module,models,model=>mutate(()=>{
+    const frame=current.frames[current.selected];
+    Object.assign(frame,{w:model.w/10,h:model.h/10,c:model.c,r:model.r,left:model.left,columns:[],rows:[],open:[]});
+    if(model.mask!=null)for(let i=0;i<model.c*model.r;i++)if(model.mask&(1n<<BigInt(i)))frame.open.push(i+1);
+   }));
+  };
+  $('caseAdd').onclick=()=>mutate(()=>{
+   const frame=createFrame(module);
+   if(current.brand==='RFG46')frame.c=3;
+   current.frames.push(frame);current.selected=current.frames.length-1;
+  });
+  $('caseDuplicate').onclick=()=>mutate(()=>{
+   const frame=JSON.parse(JSON.stringify(current.frames[current.selected]));
+   current.frames.splice(++current.selected,0,frame);
+  });
+  $('caseRemove').onclick=()=>mutate(()=>{
+   current.frames.splice(current.selected,1);current.selected=Math.min(current.selected,current.frames.length-1);
+  });
+  $('caseBefore').onclick=()=>shift(-1);$('caseAfter').onclick=()=>shift(1);
+  $('drawingUndo').onclick=()=>history(undo,redo);$('drawingRedo').onclick=()=>history(redo,undo);
+  $('drawingCatalog').onclick=()=>{
+   const system=systems[module].find(item=>item.id===current.brand);
+   if(system) {
+    if(window.ProfilX)window.ProfilX.catalog(system.url);
+    else window.open(system.url,'_blank','noopener,noreferrer');
+   }
+  };
+  $('workshopPdf').onclick=()=>{
+   if(window.ProfilX)window.ProfilX.print('ProfilX '+labels[module]);
+   else window.print();
+  };
+ }
+ function importSize(w,h) {
+  if(!active)return;
+  mutate(()=>{
+   const frame=current.frames[current.selected];frame.w=Number(w);frame.h=Number(h);
+   frame.columns=[];frame.rows=[];
+  });
+ }
+ return {open,init,importSize};
+})();
