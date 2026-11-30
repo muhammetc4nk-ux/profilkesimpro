@@ -596,7 +596,7 @@ public class MainActivity extends Activity {
  }
 
  private void chooseBrand(TemaCatalog.Series series, java.util.function.Consumer<TemaCatalog.Series> action) {
-  new android.app.AlertDialog.Builder(this).setTitle("Hangi marka " + series.label + " sistemi yapacaksınız?").setItems(new String[]{"Tema", "Asistal", "Saray Alüminyum"}, (dialog, index) -> action.accept(index == 0 ? series : index == 1 ? (series == TemaCatalog.Series.C60 ? TemaCatalog.Series.ASISTAL_C60 : TemaCatalog.Series.ASISTAL_AL45) : (series == TemaCatalog.Series.C60 ? TemaCatalog.Series.SARAY_C60 : TemaCatalog.Series.SARAY_ALDOKS))).show();
+  new android.app.AlertDialog.Builder(this).setTitle("Hangi marka " + series.label + " sistemi yapacaksınız?").setItems(new String[]{"Tema", "Asistal", "Saray Alüminyum", "ASAŞ"}, (dialog, index) -> action.accept(index == 0 ? series : index == 1 ? (series == TemaCatalog.Series.C60 ? TemaCatalog.Series.ASISTAL_C60 : TemaCatalog.Series.ASISTAL_AL45) : index == 2 ? (series == TemaCatalog.Series.C60 ? TemaCatalog.Series.SARAY_C60 : TemaCatalog.Series.SARAY_ALDOKS) : (series == TemaCatalog.Series.C60 ? TemaCatalog.Series.ASAS_RW60 : TemaCatalog.Series.ASAS_ALDOKS))).show();
  }
 
  private void temaMenu(TemaCatalog.Series series) {
@@ -809,7 +809,7 @@ public class MainActivity extends Activity {
   }
   preparingTemaPdf = true;
   String safeName = name.replaceAll("[^\\p{L}\\p{N} ._()-]", "_").trim();
-  String fileName = "Tema-" + series.label + "-" + (safeName.isEmpty() ? "Poz" : safeName) + ".pdf";
+  String fileName = series.displayTitle().replace(" · ", "-") + "-" + (safeName.isEmpty() ? "Poz" : safeName) + ".pdf";
   pdfMessage("PDF hazırlanıyor…");
   pdfNotification("PDF indiriliyor…", fileName, true, null);
   new Thread(() -> {
