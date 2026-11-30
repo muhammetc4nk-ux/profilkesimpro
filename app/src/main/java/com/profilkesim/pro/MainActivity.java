@@ -596,7 +596,7 @@ public class MainActivity extends Activity {
  }
 
  private void chooseBrand(TemaCatalog.Series series, java.util.function.Consumer<TemaCatalog.Series> action) {
-  new android.app.AlertDialog.Builder(this).setTitle("Hangi marka " + series.label + " sistemi yapacaksınız?").setItems(new String[]{"Tema", "Asistal"}, (dialog, index) -> action.accept(index == 0 ? series : (series == TemaCatalog.Series.C60 ? TemaCatalog.Series.ASISTAL_C60 : TemaCatalog.Series.ASISTAL_AL45))).show();
+  new android.app.AlertDialog.Builder(this).setTitle("Hangi marka " + series.label + " sistemi yapacaksınız?").setItems(new String[]{"Tema", "Asistal", "Saray Alüminyum"}, (dialog, index) -> action.accept(index == 0 ? series : index == 1 ? (series == TemaCatalog.Series.C60 ? TemaCatalog.Series.ASISTAL_C60 : TemaCatalog.Series.ASISTAL_AL45) : (series == TemaCatalog.Series.C60 ? TemaCatalog.Series.SARAY_C60 : TemaCatalog.Series.SARAY_ALDOKS))).show();
  }
 
  private void temaMenu(TemaCatalog.Series series) {
