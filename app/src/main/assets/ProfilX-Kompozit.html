@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ProfilX · Kompozit</title>
+<style>
+:root{color-scheme:dark;--ink:#edfaff;--muted:#acc5d5;--edge:#33576d;--beat:0}
+*{box-sizing:border-box}
+body{margin:0;background:#091625;color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1040px;margin:auto;padding:20px}
+h1{margin:0;font-size:clamp(24px,4vw,36px);letter-spacing:-.035em}
+h2{margin:0 0 10px;font-size:21px}
+h3{margin:0 0 4px}
+.header{padding:6px 0 17px}
+.rail{height:6px;border-radius:7px;margin:12px 0;background:linear-gradient(90deg,#ff408c,#805fff,#00eaff,#4fff99,#ffbf53,#ff408c);background-size:200% 100%;animation:flow 4s linear infinite;filter:brightness(calc(1 + var(--beat)*.75));transform:scaleY(calc(1 + var(--beat)*.65));box-shadow:0 0 calc(10px + var(--beat)*26px) #39e4ff}
+@keyframes flow{to{background-position:200%}}
+@media(prefers-reduced-motion:reduce){.rail{animation:none;filter:none;transform:none}}
+.tabs,.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
+button,select,input{font:inherit}
+button{border:1px solid var(--edge);border-radius:9px;background:#172c42;color:var(--ink);padding:9px 13px;cursor:pointer}
+button:hover,button:focus-visible{border-color:#67fff0}
+button.primary,button[aria-selected=true]{background:#65f0d7;color:#061f24;border-color:#65f0d7;font-weight:700}
+button:disabled{opacity:.5;cursor:default}
+section,.sheet{border:1px solid var(--edge);border-radius:13px;background:#112438;padding:15px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}
+label{display:block;color:var(--muted);font-size:14px}
+input:not([type=checkbox]),select{width:100%;padding:8px 9px;border:1px solid var(--edge);border-radius:8px;background:#09192a;color:var(--ink)}
+input[type=file]{max-width:320px}
+input[type=checkbox]{accent-color:#55e8cc}
+input[type=color]{height:41px;padding:3px}
+table{width:100%;border-collapse:collapse;margin:6px 0}
+td,th{padding:5px;border-bottom:1px solid var(--edge);text-align:left}
+td:first-child{min-width:68px}
+td button{padding:4px 8px}
+.status{color:#ffd696;margin:8px 0}
+.meta,small{color:var(--muted)}
+.sheet canvas, #drawing{display:block;width:100%;max-width:740px;margin:9px auto;border-radius:8px;background:#f5faff}
+#drawing{touch-action:none}
+.metrics{margin:6px 0;color:#9bffe7;font-weight:700}
+[hidden]{display:none!important}
+@media(max-width:500px){main{padding:10px}section,.sheet{padding:10px}td,th{padding:3px;font-size:13px}td input:not([type=checkbox]){padding:6px 4px}}
+@media print{
+ :root{color-scheme:light}.controls,.header,.status{display:none!important}
+ body,main,section,.sheet{color:#102333;background:white;margin:0;padding:0;border:0}
+ h2,h3,p{color:#102333}.sheet,#drawingReport{break-inside:avoid;margin:0 0 18px}.metrics,.meta,small{color:#22394c}
+ .sheet canvas,#drawing{max-height:150mm;object-fit:contain;border:1px solid #9cb2c0}
+}
+</style>
+<main>
+ <div class="header"><h1>Kompozit Fire Optimizasyonu</h1><div class="rail" aria-hidden="true"></div>
+  <nav class="tabs" aria-label="Kompozit araçları">
+   <button id="optTab" aria-selected="true">Levha kesim planı</button>
+   <button id="drawTab" aria-selected="false">Kompozit çizim yap</button>
+  </nav>
+  <label id="musicOption" hidden>RGB için müzik dosyası <input id="music" type="file" accept="audio/*"></label>
+ </div>
+ <div id="opt">
+  <section class="controls">
+   <div class="grid">
+    <label>Marka / seri<select id="stockBrand"></select></label>
+    <label>Levha eni (mm)<input id="stockW" type="number" value="1250" min="1" step="0.1"></label>
+    <label>Levha boyu (mm)<input id="stockH" type="number" value="3200" min="1" step="0.1"></label>
+    <label>Testere payı (mm)<input id="kerf" type="number" value="3" min="0" step="0.1"></label>
+   </div>
+   <div class="actions"><label><input id="rotate" type="checkbox"> Parçaları 90° döndürmeye izin ver</label><button class="catalog" type="button">Kataloğu aç</button></div>
+  </section>
+  <section class="controls">
+   <h2>Kesilecek parçalar</h2>
+   <table><thead><tr><th>Parça</th><th>En (mm)</th><th>Boy (mm)</th><th>Adet</th><th></th></tr></thead><tbody id="items"></tbody></table>
+   <div class="actions">
+    <button id="addItem">+ Parça ekle</button><button id="calculate" class="primary">Optimizasyon hesapla</button><button id="optPdf" disabled>Kesim planı PDF</button>
+   </div>
+  </section>
+  <p id="optStatus" class="status" role="status"></p>
+  <div id="sheets"></div>
+ </div>
+ <div id="draw" hidden>
+  <section class="controls">
+   <div class="grid">
+    <label>Marka / seri<select id="drawBrand"></select></label>
+    <label>Renk<select id="finish"></select></label>
+    <label>Önizleme rengi<input id="color" type="color" value="#405365"></label>
+    <label>Çizim eni (mm)<input id="drawW" type="number" value="3000" min="1" step="0.1"></label>
+    <label>Çizim boyu (mm)<input id="drawH" type="number" value="2400" min="1" step="0.1"></label>
+   </div>
+   <div class="actions">
+    <button id="vertical">+ Dikey derz</button><button id="horizontal">+ Yatay derz</button>
+    <button id="undo">Geri al</button><button class="catalog">Renk kartelası</button>
+   </div>
+   <table><thead><tr><th>Yön</th><th>Konum (mm)</th><th>Açıklık (mm)</th><th></th></tr></thead><tbody id="joints"></tbody></table>
+   <small>Konumu soldan veya üstten ölçün. Derz çizgisini sürükleyerek de taşıyabilirsiniz.</small>
+   <div class="actions"><button id="transfer">Parçaları optimizasyona aktar</button><button id="drawPdf" class="primary">Çizimi PDF al</button></div>
+  </section>
+  <p id="drawStatus" class="status" role="status"></p>
+  <section id="drawingReport">
+   <h2>Kompozit yerleşimi</h2><p class="meta" id="drawingTitle"></p>
+   <canvas id="drawing" width="900" height="560" aria-label="Ölçülü kompozit ve derz çizimi"></canvas>
+   <table><thead><tr><th>Parça</th><th>Net en × boy</th><th>Adet</th></tr></thead><tbody id="panelList"></tbody></table>
+  </section>
+ </div>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const tr = new Intl.NumberFormat('tr-TR',{maximumFractionDigits:3});
+const mm = value => tr.format(value / 10);
+const brands = [
+ {name:'ASAŞ Alfabond', width:1250, height:3200, url:'https://www.astareklam.com.tr/katalog/aluminyum-kompozit-panel-kartelalari.pdf'},
+ {name:'Saraybond', width:1250, height:3200, url:'https://saray.com/drive/COLOR%20CHARTS%20-%20RENK%20KARTELALARI/Color%20Charts%20%7C%20Renk%20Kartelalar%C4%B1/Kompozit%20Panel.pdf',
+  colors:[['S 500 · Gri','#a3a8a9'],['S 9007 · Metalik alüminyum gri','#797c80'],['S 540 · Bakır','#94664f'],['S 520 · Koyu gri metalik','#53565d']]},
+ {name:'Saray Aluboard', width:1250, height:3200, url:'https://saray.com/urunler/aluboard/'},
+ {name:'Özel levha', width:1250, height:3200, url:''}
+];
+const standardColors = [['Antrasit · Temsilî','#405365'],['Beyaz · Temsilî','#eef0ed'],
+ ['Gri · Temsilî','#92999d'],['Siyah · Temsilî','#202329']];
+const colors = brand => [...(brand.colors || standardColors),['Özel renk','#405365']];
+function getBrand(id){return brands[Number($(id).value)]}
+function addOptions(select, entries){
+ select.replaceChildren(...entries.map(([label,value]) => new Option(label,value)));
+}
+for(const id of ['stockBrand','drawBrand']) addOptions($(id),brands.map((brand,i)=>[brand.name,i]));
+function updateColors(){
+ addOptions($('finish'),colors(getBrand('drawBrand')).map(([name],i)=>[name,i]));
+ $('color').value=colors(getBrand('drawBrand'))[0][1];
+}
+updateColors();
+function text(tag,value,parent){
+ const child=document.createElement(tag);child.textContent=value;if(parent)parent.append(child);return child;
+}
+function num(input,label,zero=false){
+ const n=Number(input.value);
+ const precise=Math.round(n*10);
+ if(input.value==='' || !Number.isFinite(n) || n > 100000 || n < 0 ||
+    (!zero && precise <= 0) || Math.abs(n*10-precise)>1e-6){
+  throw Error(label+' için '+(zero?'0 veya pozitif':'pozitif')+' bir değer girin (en çok 1 ondalık).');
+ }
+ return precise;
+}
+function field(cell, type, value, label){
+ const input=document.createElement('input');
+ input.type=type;input.value=value ?? '';input.setAttribute('aria-label',label);
+ if(type==='number')input.step='0.1';
+ cell.append(input);return input;
+}
+function addItem(item={}){
+ const row=$('items').insertRow();
+ field(row.insertCell(),'text',item.name || 'P'+($('items').rows.length),'Parça adı').maxLength=32;
+ field(row.insertCell(),'number',item.w,'Parça eni');
+ field(row.insertCell(),'number',item.h,'Parça boyu');
+ field(row.insertCell(),'number',item.qty || 1,'Parça adedi').step='1';
+ const remove=text('button','Sil',row.insertCell());
+ remove.onclick=()=>{row.remove();invalidatePlan();save();};
+}
+function optRows(){
+ return Array.from($('items').rows,row=>{
+  const [name,w,h,qty]=row.querySelectorAll('input');return {name:name.value,w:w.value,h:h.value,qty:qty.value};
+ });
+}
+function readPieces(){
+ const pieces=[];
+ for(const row of $('items').rows){
+  const [name,w,h,qty]=row.querySelectorAll('input');
+  if(!w.value&&!h.value)continue;
+  const label=name.value.trim()||'Parça';
+  const width=num(w,label+' eni'), height=num(h,label+' boyu'), count=Number(qty.value);
+  if(!Number.isInteger(count)||count<1||count+pieces.length>160)throw Error('Toplam adet 1–160 arasında olmalı.');
+  for(let i=0;i<count;i++)pieces.push({name:label,w:width,h:height});
+ }
+ if(!pieces.length)throw Error('En ve boy girilmiş en az bir parça ekleyin.');
+ return pieces;
+}
+function fits(a,b){return a.x>=b.x&&a.y>=b.y&&a.x+a.w<=b.x+b.w&&a.y+a.h<=b.y+b.h}
+function overlaps(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y}
+function splitFree(free,p){
+ const result=[];
+ for(const r of free){
+  if(!overlaps(r,p)){result.push(r);continue;}
+  const right=r.x+r.w, bottom=r.y+r.h, pr=p.x+p.w, pb=p.y+p.h;
+  if(p.x>r.x)result.push({...r,w:p.x-r.x});
+  if(pr<right)result.push({...r,x:pr,w:right-pr});
+  if(p.y>r.y)result.push({...r,h:p.y-r.y});
+  if(pb<bottom)result.push({...r,y:pb,h:bottom-pb});
+ }
+ return result.filter((r,i)=>!result.some((q,j)=>i!==j&&fits(r,q)&&(!fits(q,r)||j<i)));
+}
+function pack(order,w,h,kerf,rotate,method){
+ const bins=[];
+ function newBin(){return {parts:[],free:[{x:0,y:0,w:w+kerf,h:h+kerf}]};}
+ for(const piece of order){
+  let best=null;
+  const orientations=rotate&&piece.w!==piece.h?[[piece.w,piece.h,false],[piece.h,piece.w,true]]:[[piece.w,piece.h,false]];
+  function consider(bin,index){
+   for(const space of bin.free)for(const [pw,ph,rotated] of orientations){
+    const dx=space.w-pw-kerf,dy=space.h-ph-kerf;
+    if(dx<0||dy<0)continue;
+    const first=method===0?Math.min(dx,dy):method===1?space.w*space.h-(pw+kerf)*(ph+kerf):space.y;
+    const second=method===2?space.x:Math.max(dx,dy);
+    if(!best || first<best.first || (first===best.first&&second<best.second)){
+     best={bin,index,first,second,x:space.x,y:space.y,w:pw,h:ph,rotated};
+    }
+   }
+  }
+  bins.forEach(consider);
+  if(!best){
+   const bin=newBin();
+   consider(bin,bins.length);
+   if(!best)throw Error(piece.name+' ('+mm(piece.w)+' × '+mm(piece.h)+' mm) levhaya sığmıyor.');
+   bins.push(bin);
+  }
+  const {x,y,w:pw,h:ph,rotated}=best;
+  best.bin.parts.push({name:piece.name,x,y,w:pw,h:ph,rotated});
+  best.bin.free=splitFree(best.bin.free,{x,y,w:pw+kerf,h:ph+kerf});
+ }
+ return bins;
+}
+function optimize(pieces,w,h,kerf,rotate){
+ const area=pieces.reduce((sum,p)=>sum+p.w*p.h,0);
+ const lower=Math.ceil(area/(w*h));
+ const scores=[p=>p.w*p.h,p=>Math.max(p.w,p.h),p=>Math.min(p.w,p.h),p=>p.w,p=>p.h,p=>p.w+p.h];
+ let best=null;
+ for(const score of scores){
+  const order=pieces.slice().sort((a,b)=>score(b)-score(a));
+  for(let method=0;method<3;method++){
+   const bins=pack(order,w,h,kerf,rotate,method);
+   if(!best||bins.length<best.length)best=bins;
+   if(best.length===lower)return {bins:best,area,optimal:true};
+  }
+ }
+ return {bins:best,area,optimal:false};
+}
+function chart(canvas,w,h,parts,fill){
+ const context=canvas.getContext('2d');
+ const margin=44, scale=Math.min((canvas.width-2*margin)/w,(canvas.height-2*margin)/h);
+ const x=(canvas.width-w*scale)/2,y=(canvas.height-h*scale)/2;
+ context.fillStyle='#f7fbff';context.fillRect(0,0,canvas.width,canvas.height);
+ context.fillStyle='#d9e6ee';context.fillRect(x,y,w*scale,h*scale);
+ const palette=['#9ee2ed','#c6e6a4','#f8d49d','#c9c8f0','#9edfd1','#f2bacd'];
+ for(const [i,p] of parts.entries()){
+  const l=x+p.x*scale,t=y+p.y*scale,pw=p.w*scale,ph=p.h*scale;
+  context.fillStyle=fill||palette[i%palette.length];context.fillRect(l,t,pw,ph);
+  context.strokeStyle='#335468';context.lineWidth=1;context.strokeRect(l,t,pw,ph);
+  if(pw<26||ph<19)continue;
+  context.save();context.beginPath();context.rect(l+1,t+1,pw-2,ph-2);context.clip();
+  context.textAlign='center';context.font='bold 16px system-ui';
+  context.fillStyle=fill?'#fff':'#153144';
+  if(fill){context.shadowColor='#102333';context.shadowBlur=5;}
+  context.fillText(p.name+(p.rotated?' ↻':''),l+pw/2,t+Math.min(24,ph/2+5),pw-5);
+  if(ph>45){context.font='14px system-ui';context.fillText(mm(p.w)+' × '+mm(p.h),l+pw/2,t+43,pw-5);}
+  context.restore();
+ }
+ context.strokeStyle='#335468';context.lineWidth=2;context.strokeRect(x,y,w*scale,h*scale);
+ context.fillStyle='#153144';context.font='16px system-ui';context.textAlign='center';
+ context.fillText(mm(w)+' mm',canvas.width/2,y-11);
+ context.fillText(mm(h)+' mm',canvas.width/2,y+h*scale+25);
+ return {x,y,scale};
+}
+function invalidatePlan(){$('sheets').replaceChildren();$('optPdf').disabled=true;$('optStatus').textContent='';}
+function renderSheets(){
+ invalidatePlan();
+ try{
+  const w=num($('stockW'),'Levha eni'),h=num($('stockH'),'Levha boyu'),kerf=num($('kerf'),'Testere payı',true);
+  const result=optimize(readPieces(),w,h,kerf,$('rotate').checked);
+  const report=$('sheets'), n=result.bins.length;
+  text('h2','Kompozit kesim planı',report);
+  const summary=text('p',getBrand('stockBrand').name+' · '+mm(w)+' × '+mm(h)+' mm · Testere payı '+mm(kerf)+' mm',report);
+  summary.className='meta';
+  const waste=100*(1-result.area/(n*w*h));
+  text('p',n+' levha · Parçalar dışında kalan alan %'+tr.format(waste),report).className='metrics';
+  text('small',result.optimal?'Alan sınırına ulaşıldı. Levha adedi en az.':'Denenen yerleşimlerden en az levha kullanan plan.',report);
+  result.bins.forEach((bin,i)=>{
+   const card=text('article','',report);card.className='sheet';
+   text('h3','Levha '+(i+1)+' / '+n,card);
+   const canvas=document.createElement('canvas');canvas.width=900;canvas.height=560;card.append(canvas);
+   chart(canvas,w,h,bin.parts);
+   const list=text('table','',card);
+   for(const [j,p] of bin.parts.entries()){
+    const row=list.insertRow();
+    text('td',(j+1)+'. '+p.name+(p.rotated?' ↻':''),row);
+    text('td',mm(p.w)+' × '+mm(p.h)+' mm',row);
+    text('td','Sol '+mm(p.x)+' · Üst '+mm(p.y)+' mm',row);
+   }
+  });
+  $('optPdf').disabled=false;
+ }catch(error){$('optStatus').textContent=error.message;}
+}
+let seams=[],undoStack=[],draft=null,plot=null,drag=null;
+function snapshot(){undoStack.push(seams.map(seam=>({...seam})));if(undoStack.length>40)undoStack.shift();}
+function ranges(limit,dir){
+ const joints=seams.filter(s=>s.dir===dir).sort((a,b)=>a.at-b.at);
+ let start=0;
+ const items=[];
+ for(const seam of joints){
+  const left=seam.at-seam.gap/2,right=seam.at+seam.gap/2;
+  if(left<=start||right>=limit)throw Error('Derzler kenara değemez veya üst üste gelemez.');
+  items.push({start,size:left-start});start=right;
+ }
+ items.push({start,size:limit-start});return items;
+}
+function renderDrawing(){
+ const canvas=$('drawing');
+ const table=$('panelList');table.replaceChildren();
+ $('drawStatus').textContent='';draft=plot=null;
+ try{
+  const w=num($('drawW'),'Çizim eni'),h=num($('drawH'),'Çizim boyu');
+  const columns=ranges(w,'V'),rows=ranges(h,'H'),parts=[];
+  for(const row of rows)for(const column of columns){
+   parts.push({name:'P'+(parts.length+1),x:column.start,y:row.start,w:column.size,h:row.size});
+  }
+  plot=chart(canvas,w,h,parts,$('color').value);draft={w,h,parts};
+  const finish=colors(getBrand('drawBrand'))[Number($('finish').value)][0];
+  $('drawingTitle').textContent=getBrand('drawBrand').name+' · '+finish+' · '+mm(w)+' × '+mm(h)+' mm · '+parts.length+' parça';
+  for(const p of parts){
+   const row=table.insertRow();text('td',p.name,row);text('td',mm(p.w)+' × '+mm(p.h)+' mm',row);text('td','1',row);
+  }
+  if(seams.length){
+   const row=table.insertRow(),cell=text('td',seams.map(s=>(s.dir==='V'?'Dikey':'Yatay')+' '+mm(s.at)+' mm · Açıklık '+mm(s.gap)+' mm').join(' / '),row);
+   cell.colSpan=3;
+  }
+ }catch(error){
+  $('drawStatus').textContent=error.message;$('drawingTitle').textContent='';
+  canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);
+ }
+ $('drawPdf').disabled=$('transfer').disabled=!draft;
+ $('undo').disabled=!undoStack.length;
+}
+function drawSeamRows(){
+ $('joints').replaceChildren();
+ seams.forEach((seam,i)=>{
+  const row=$('joints').insertRow();text('td',seam.dir==='V'?'Dikey':'Yatay',row);
+  const at=field(row.insertCell(),'number',seam.at/10,'Derz konumu'),gap=field(row.insertCell(),'number',seam.gap/10,'Derz açıklığı');
+  for(const [input,key,label] of [[at,'at','Derz konumu'],[gap,'gap','Derz açıklığı']])input.onchange=()=>{
+   try{const value=num(input,label,key==='gap');snapshot();seam[key]=value;renderDrawing();save();}
+   catch(error){input.value=seam[key]/10;$('drawStatus').textContent=error.message;}
+  };
+  text('button','Sil',row.insertCell()).onclick=()=>{snapshot();seams.splice(i,1);drawSeamRows();renderDrawing();save();};
+ });
+}
+function addSeam(dir){
+ try{
+  if(seams.length>=20)throw Error('En çok 20 derz ekleyebilirsiniz.');
+  const limit=num($(dir==='V'?'drawW':'drawH'),'Çizim ölçüsü');
+  const widest=ranges(limit,dir).sort((a,b)=>b.size-a.size)[0];
+  if(widest.size<=100)throw Error('10 mm derz için boşluk kalmadı.');
+  snapshot();seams.push({dir,at:Math.round(widest.start+widest.size/2),gap:100});
+  drawSeamRows();renderDrawing();save();
+ }catch(error){$('drawStatus').textContent=error.message;}
+}
+function canvasPoint(event){
+ const rect=$('drawing').getBoundingClientRect();
+ return {x:(event.clientX-rect.left)*900/rect.width,y:(event.clientY-rect.top)*560/rect.height};
+}
+$('drawing').onpointerdown=event=>{
+ if(!plot||!draft)return;
+ const p=canvasPoint(event);
+ if(p.x<plot.x||p.x>plot.x+draft.w*plot.scale||p.y<plot.y||p.y>plot.y+draft.h*plot.scale)return;
+ const targets=seams.map(s=>({s,d:Math.abs((s.dir==='V'?p.x-plot.x:p.y-plot.y)-s.at*plot.scale)})).sort((a,b)=>a.d-b.d);
+ if(!targets.length||targets[0].d>20)return;
+ snapshot();drag={seam:targets[0].s,plot,id:event.pointerId};
+ event.currentTarget.setPointerCapture(event.pointerId);
+};
+$('drawing').onpointermove=event=>{
+ if(!drag||drag.id!==event.pointerId)return;
+ const p=canvasPoint(event),s=drag.seam,original=s.at;
+ const at=s.dir==='V'?p.x-drag.plot.x:p.y-drag.plot.y;
+ try{
+  s.at=Math.round(at/drag.plot.scale/10)*10;
+  ranges(num($(s.dir==='V'?'drawW':'drawH'),'Çizim ölçüsü'),s.dir);
+ }catch(error){s.at=original;return;}
+ drawSeamRows();renderDrawing();
+};
+function finishDrag(){if(drag){drag=null;save();}}
+$('drawing').onpointerup=finishDrag;$('drawing').onpointercancel=finishDrag;
+$('vertical').onclick=()=>addSeam('V');
+$('horizontal').onclick=()=>addSeam('H');
+$('undo').onclick=()=>{if(undoStack.length){seams=undoStack.pop();drawSeamRows();renderDrawing();save();}};
+function tab(toDraw){
+ $('opt').hidden=toDraw;$('draw').hidden=!toDraw;
+ $('optTab').setAttribute('aria-selected',String(!toDraw));$('drawTab').setAttribute('aria-selected',String(toDraw));
+ if(toDraw)renderDrawing();
+}
+$('optTab').onclick=()=>tab(false);$('drawTab').onclick=()=>tab(true);
+$('addItem').onclick=()=>{addItem();invalidatePlan();save();};
+$('calculate').onclick=renderSheets;
+$('items').oninput=()=>{invalidatePlan();save();};
+for(const id of ['stockW','stockH','kerf','rotate'])$(id).oninput=()=>{invalidatePlan();save();};
+$('stockBrand').onchange=()=>{
+ const brand=getBrand('stockBrand');$('stockW').value=brand.width;$('stockH').value=brand.height;invalidatePlan();save();
+};
+for(const id of ['drawW','drawH','color'])$(id).oninput=()=>{renderDrawing();save();};
+$('drawBrand').onchange=()=>{updateColors();renderDrawing();save();};
+$('finish').onchange=()=>{$('color').value=colors(getBrand('drawBrand'))[Number($('finish').value)][1];renderDrawing();save();};
+$('transfer').onclick=()=>{
+ if(!draft)return;
+ const grouped=new Map();
+ for(const p of draft.parts){
+  const w=Math.round(p.w)/10,h=Math.round(p.h)/10,key=w+'×'+h;
+  if(grouped.has(key))grouped.get(key).qty++;
+  else grouped.set(key,{name:p.name,w,h,qty:1});
+ }
+ if(draft.parts.some(p=>p.w%1||p.h%1)){
+  $('drawStatus').textContent='Net panel ölçüsü 0,05 mm içeriyor. Kesim aktarımı için derz konumunu ya da açıklığını düzeltin.';
+  return;
+ }
+ if(optRows().some(p=>p.w||p.h)&&!window.confirm('Mevcut kesim satırları çizimdeki parçalarla değiştirilsin mi?'))return;
+ $('items').replaceChildren();
+ grouped.forEach(addItem);
+ if($('stockBrand').value!==$('drawBrand').value){
+  $('stockBrand').value=$('drawBrand').value;$('stockBrand').onchange();
+ }
+ invalidatePlan();save();tab(false);
+};
+for(const button of document.querySelectorAll('.catalog')){
+ button.onclick=()=>{
+  const url=getBrand($('draw').hidden?'stockBrand':'drawBrand').url;
+  if(!url){$($('draw').hidden?'optStatus':'drawStatus').textContent='Bu marka için katalog yok.';return;}
+  if(window.ProfilX)ProfilX.catalog(url);else window.open(url,'_blank','noopener,noreferrer');
+ };
+}
+function printReport(name){if(window.ProfilX)ProfilX.print(name);else window.print();}
+$('optPdf').onclick=()=>printReport('ProfilX Kompozit Kesim Planı');
+$('drawPdf').onclick=()=>printReport('ProfilX Kompozit Derz Çizimi');
+const savedFields=['stockBrand','stockW','stockH','kerf','drawBrand','drawW','drawH','finish','color'];
+function save(){
+ try{
+  const fields=Object.fromEntries(savedFields.map(id=>[id,$(id).value]));
+  localStorage.setItem('profilx.composite',JSON.stringify({fields,seams,items:optRows(),rotate:$('rotate').checked}));
+ }catch(error){/* The editor also runs with local storage off. */}
+}
+try{
+ const saved=JSON.parse(localStorage.getItem('profilx.composite')||'null');
+ if(saved){
+  for(const id of savedFields.slice(0,7))if(saved.fields[id]!=null)$(id).value=saved.fields[id];
+  updateColors();$('finish').value=saved.fields.finish;$('color').value=saved.fields.color;
+  if($('finish').selectedIndex<0)$('finish').selectedIndex=0;
+  $('rotate').checked=saved.rotate;
+  seams=saved.seams;drawSeamRows();
+  saved.items.forEach(addItem);
+ }
+}catch(error){seams=[];}
+if(!$('items').rows.length)addItem();
+function setBass(value){document.documentElement.style.setProperty('--beat',Math.max(0,Math.min(1,value)));}
+window.setBass=setBass;
+if(!window.ProfilX){
+ $('musicOption').hidden=false;
+ const player=new Audio();let previousUrl,ctx,analyser,frame;
+ $('music').onchange=async ()=>{
+  const file=$('music').files[0];if(!file)return;
+  try{
+   if(!ctx){
+    ctx=new AudioContext();analyser=ctx.createAnalyser();analyser.fftSize=2048;
+    ctx.createMediaElementSource(player).connect(analyser);analyser.connect(ctx.destination);
+   }
+   await ctx.resume();
+   if(previousUrl)URL.revokeObjectURL(previousUrl);
+   previousUrl=URL.createObjectURL(file);player.src=previousUrl;player.loop=true;
+   await player.play();cancelAnimationFrame(frame);
+   const bins=new Uint8Array(analyser.frequencyBinCount);
+   const start=Math.ceil(35*analyser.fftSize/ctx.sampleRate),end=Math.ceil(150*analyser.fftSize/ctx.sampleRate);
+   function light(){
+    analyser.getByteFrequencyData(bins);
+    let power=0;for(let i=start;i<end;i++)power+=bins[i];
+    setBass(power/Math.max(1,end-start)/255);frame=requestAnimationFrame(light);
+   }
+   frame=requestAnimationFrame(light);
+  }catch(error){$($('draw').hidden?'optStatus':'drawStatus').textContent='Ses dosyası oynatılamadı.';}
+ };
+}
+</script>
+</html>

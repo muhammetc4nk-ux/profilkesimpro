@@ -33,6 +33,7 @@ public class MainActivity extends Activity {
  private PhotoReview photoReview = generalReview;
  private static final int SAVE_TEMA_PDF = 48;
  private java.io.File pendingTemaPdf;
+ private CompositeWorkspace compositeWorkspace;
  private boolean preparingTemaPdf;
  private boolean photoBatchRunning;
  private LinearLayout scanPanel;
@@ -120,6 +121,11 @@ public class MainActivity extends Activity {
  }
 
  void page(String title, boolean home) {
+  if (compositeWorkspace != null) {
+   root.removeView(compositeWorkspace);
+   compositeWorkspace.destroy();
+   compositeWorkspace = null;
+  }
   savePhotoReview = null;
   pageBack = null;
   scanPanel = null;
@@ -419,6 +425,11 @@ public class MainActivity extends Activity {
   super.onPause();
  }
  @Override protected void onDestroy() {
+  if (compositeWorkspace != null) {
+   root.removeView(compositeWorkspace);
+   compositeWorkspace.destroy();
+   compositeWorkspace = null;
+  }
   if (backdrop != null) backdrop.setActive(false);
   clockHandler.removeCallbacks(clockTick);
   super.onDestroy();
@@ -469,12 +480,27 @@ public class MainActivity extends Activity {
    WorkshopActions.Tone.DOCUMENT, 0xff70e7e0, this::openBalconySystems);
   homeButton("Fotoğraftan kesim listesi oku", android.R.drawable.ic_menu_camera, WorkshopActions.Tone.IMPORT, 0xff96c0ff,
    () -> openPhotoReview(generalReview));
+  homeButton("Kompozit Fire Optimizasyonu", android.R.drawable.ic_menu_sort_by_size,
+   WorkshopActions.Tone.PRIMARY, 0xff70eadd, this::openCompositeWorkspace);
   homeButton("Profil kesim optimizasyonu", android.R.drawable.ic_menu_sort_by_size, WorkshopActions.Tone.PRIMARY, 0xff6bedae, this::opt);
   homeButton("Motor kumanda tanıtımları", android.R.drawable.ic_lock_lock,
    WorkshopActions.Tone.DOCUMENT, 0xffffd192, this::openMotorGate);
   homeButton("Cam m² hesaplama", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.EDIT, 0xffd7b7ff, this::glass);
   homeButton("Albert Genau İmalat Kesim Listesi", android.R.drawable.ic_lock_lock, WorkshopActions.Tone.DOCUMENT, 0xffffd192,
    this::openDealerGate);
+ }
+
+ private void openCompositeWorkspace() {
+  page("Kompozit Fire Optimizasyonu");
+  pageBack = this::home;
+  try {
+   compositeWorkspace = new CompositeWorkspace(this);
+   root.removeView((View) body.getParent());
+   root.addView(compositeWorkspace, new LinearLayout.LayoutParams(-1, 0, 1));
+  } catch (java.io.IOException error) {
+   note("Kompozit çalışma alanı açılamadı.");
+   button("Ana menü", this::home);
+  }
  }
 
  private void homeSearch() {

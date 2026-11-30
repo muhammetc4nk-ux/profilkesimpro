@@ -46,16 +46,22 @@ final class InterfaceMotion {
   @Override protected void onDraw(Canvas canvas) {
    boolean animate = getWindowVisibility() == VISIBLE && enabled(getContext());
    float beat = animate ? WorkshopMusic.pulse() : 0;
-   if (animate) phase = (phase + .75f + beat * 4f) % 360;
+   if (animate) phase = (phase + .75f + beat * 6f) % 360;
    float step = getWidth() / 36f;
    float middle = getHeight() / 2f;
    for (int i = 0; i < 36; i++) {
     float wave = (float) (.5 + .5 * Math.sin(i * .44 - phase * Math.PI / 90));
-    float height = density * (4 + 5 * wave + beat * (2 + 5 * wave));
+    float height = density * (4 + 5 * wave + beat * (4 + 11 * wave));
     float x = step * (i + .5f);
     hsv[0] = (phase + i * 10f) % 360;
     paint.setColor(android.graphics.Color.HSVToColor(hsv));
     paint.setAlpha((int) (205 + 50 * beat));
+    if (beat > .03f) {
+     paint.setAlpha(Math.round(85 * beat));
+     canvas.drawRoundRect(x - step * .46f, middle - height / 2 - 2 * density,
+      x + step * .46f, middle + height / 2 + 2 * density, density * 3, density * 3, paint);
+     paint.setAlpha((int) (205 + 50 * beat));
+    }
     canvas.drawRoundRect(x - step * .31f, middle - height / 2, x + step * .31f,
      middle + height / 2, density * 2, density * 2, paint);
    }
@@ -138,8 +144,8 @@ final class InterfaceMotion {
    rail(canvas, top, left, right, bounds.top + 5.2f * density, phase, .86f + .14f * pulse, .93f + .07f * pulse);
    rail(canvas, bottom, left, right, bounds.bottom - 5.2f * density, 1 - phase, .77f + .23f * pulse, .88f + .12f * pulse);
    if (pulse > .04f && bounds.height() >= 42 * density) {
-    rail(canvas, bottom, left, right, bounds.top + 10 * density, 1 - phase, .34f + .48f * pulse, .77f * pulse);
-    rail(canvas, top, left, right, bounds.bottom - 10 * density, phase, .34f + .48f * pulse, .77f * pulse);
+    rail(canvas, bottom, left, right, bounds.top + 10 * density, 1 - phase, .52f + .48f * pulse, pulse);
+    rail(canvas, top, left, right, bounds.bottom - 10 * density, phase, .52f + .48f * pulse, pulse);
    }
    if (running && isVisible()) {
     unscheduleSelf(frame);

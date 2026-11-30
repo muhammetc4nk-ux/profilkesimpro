@@ -49,3 +49,9 @@ jobs:
         with:
           name: ProfilX
           path: dist/ProfilX.apk
+
+      - name: Upload desktop composite workspace
+        uses: actions/upload-artifact@v4
+        with:
+          name: ProfilX-Kompozit-PC
+          path: app/src/main/assets/ProfilX-Kompozit.html
