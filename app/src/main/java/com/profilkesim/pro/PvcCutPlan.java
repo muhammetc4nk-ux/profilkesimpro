@@ -17,11 +17,11 @@ final class PvcCutPlan {
   List<Row> rows = new ArrayList<>();
   if (rules == Rules.OUTLINE) return rows;
   TemaLayout layout = order.layout;
-  if (!"PVC Kasa".equals(layout.frame.left.code) || !"PVC Kasa".equals(layout.frame.top.code)
-   || !"PVC Kasa".equals(layout.frame.right.code) || !"PVC Kasa".equals(layout.frame.bottom.code)
+  if (!"PVC Kasa".equalsIgnoreCase(layout.frame.left.code) || !"PVC Kasa".equalsIgnoreCase(layout.frame.top.code)
+   || !"PVC Kasa".equalsIgnoreCase(layout.frame.right.code) || !"PVC Kasa".equalsIgnoreCase(layout.frame.bottom.code)
    || order.corner != TemaJoinery.Corner.MITER || order.sashCorner != TemaJoinery.Corner.MITER
    || order.topSlope != 0 || order.bottomSlope != 0 || TemaMiterGeometry.active(order.recordAngles)
-   || order.recordAngles.keySet().stream().anyMatch(key -> key.startsWith("a:") || key.startsWith("corner") || key.startsWith("e"))
+   || unsupportedProfiles(order)
    || layout.rails.size() != 1 || layout.rails.get(0).start != 0 || layout.rails.get(0).end != layout.width) {
    throw new IllegalArgumentException("PVC katalog hesabı düz, dört tarafı kasalı ve standart gönye köşeli pencere içindir.");
   }
@@ -46,6 +46,13 @@ final class PvcCutPlan {
     sash ? 196 : rules == Rules.ELEGANCE80 ? 114 : 96, false);
   }
   return rows;
+ }
+
+ private static boolean unsupportedProfiles(TemaJoinery.Order order) {
+  for (String key : order.recordAngles.keySet()) {
+   if (key.startsWith("a:") || key.startsWith("corner") || key.startsWith("e")) return true;
+  }
+  return false;
  }
 
  private static boolean supported(TemaLayout layout, TemaLayout.Member member, int end) {

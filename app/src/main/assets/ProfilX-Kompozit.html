@@ -122,7 +122,7 @@ td button{padding:4px 8px}
    </div>
    <div class="actions"><button id="joinTemplates">100 model</button><button id="joinCatalog">Teknik katalog</button><button id="joinPdf" class="primary">Çizimi PDF al</button></div>
    <label>Referans fotoğrafı<input id="joinPhoto" type="file" accept="image/*"></label>
-   <small id="joinPhotoNote">Fotoğrafı referans alıp dış ölçüleri girebilirsiniz.</small>
+   <small id="joinPhotoNote">Ölçüleri otomatik okumak için ilk yüklemede internet gerekir. Okunan değerleri çizimde kontrol edin.</small>
    <img id="joinImage" hidden alt="Yüklenen çizim fotoğrafı" style="display:block;max-width:100%;max-height:240px;margin:8px 0">
    <div id="joinCells" class="actions" aria-label="Pencere kanatları"></div>
   </section>
@@ -599,6 +599,7 @@ function openJoinery(type){
  $('joinRowsLabel').hidden=type!=='pvc';$('joinLeftLabel').hidden=type==='pvc';
  addOptions($('joinBrand'),[['Marka / seri seç',''],...(type==='pvc'?pvcBrands:balconyBrands).map(([label],i)=>[label,i])]);
  $('joinBrand').value='';$('joinW').value=$('joinH').value='';
+ $('joinPhoto').value='';$('joinImage').hidden=true;
  $('joinColumns').value=type==='pvc'?1:3;$('joinRows').value=1;
  sashMask=0n;renderJoinery();
 }
@@ -692,23 +693,59 @@ $('joinTemplates').onclick=()=>{if($('joinBrand').value.length)joinModelGallery(
 $('joinCatalog').onclick=()=>{if($('joinBrand').value.length)window.open(joinBrand()[1],'_blank','noopener,noreferrer');else $('joinBrand').focus();};
 for(const id of ['joinW','joinH','joinColumns','joinRows','joinLeft'])$(id).oninput=renderJoinery;
 $('joinPdf').onclick=()=>window.print();
-let photoUrl='';
+let photoUrl='', ocrEngine;
+function loadOcr(){
+ if(window.Tesseract)return Promise.resolve(window.Tesseract);
+ if(!ocrEngine){
+  ocrEngine=new Promise((resolve,reject)=>{
+   const script=document.createElement('script');
+   script.src='https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';
+   script.integrity='sha384-r1ru3tcf6FhnCFR4B7pIFG+BhFF9LlFtz/P1y4pblWn3AGs9y3lBx5SKLNf4+rED';
+   script.crossOrigin='anonymous';
+   script.onload=()=>resolve(window.Tesseract);
+   script.onerror=()=>{ocrEngine=null;script.remove();reject(Error('OCR yüklenemedi.'));};
+   document.head.append(script);
+  });
+ }
+ return ocrEngine;
+}
+function readDimensions(raw){
+ const number='(\\d{2,5}(?:[,.]\\d)?)';
+ const pair=raw.match(new RegExp('(?:^|[^\\d,.])'+number+'\\s*[x×]\\s*'+number+'(?![\\d,.])','ig'));
+ if(pair&&pair.length===1){
+  const values=pair[0].match(new RegExp(number,'g'));
+  return values.map(value=>value.replace(',','.'));
+ }
+ const width=raw.match(new RegExp('(?:\\bEN|GEN[İI]ŞL[İI]K|WIDTH)\\s*[:=]?\\s*'+number,'i'));
+ const height=raw.match(new RegExp('(?:\\bBOY|Y[ÜU]KSEKL[İI]K|HEIGHT)\\s*[:=]?\\s*'+number,'i'));
+ if(width&&height)return [width[1],height[1]].map(value=>value.replace(',','.'));
+ return null;
+}
 $('joinPhoto').onchange=async ()=>{
  const file=$('joinPhoto').files[0];if(!file)return;
  if(photoUrl)URL.revokeObjectURL(photoUrl);
- photoUrl=URL.createObjectURL(file);$('joinImage').src=photoUrl;$('joinImage').hidden=false;
- if(!window.TextDetector)return;
+ const active=photoUrl=URL.createObjectURL(file), target=joinType;
+ $('joinImage').src=active;$('joinImage').hidden=false;
+ $('joinPhotoNote').textContent='Fotoğraftaki ölçüler okunuyor…';
+ let worker;
  try{
-  const bitmap=await createImageBitmap(file);
-  let recognized;
-  try{recognized=await new TextDetector().detect(bitmap);}finally{bitmap.close();}
-  const words=recognized.map(word=>word.rawValue).join(' ');
-  const match=words.match(/(\d{2,5}(?:[,.]\d)?)\s*[x×]\s*(\d{2,5}(?:[,.]\d)?)/i);
+  const engine=await loadOcr();
+  worker=await engine.createWorker('eng',1,{
+   workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js',
+   corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0',
+   langPath:'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int'
+  });
+  const result=await worker.recognize(file);
+  if(active!==photoUrl||target!==joinType)return;
+  const match=readDimensions(result.data.text);
   if(match){
-   $('joinW').value=match[1].replace(',','.');$('joinH').value=match[2].replace(',','.');
-   $('joinPhotoNote').textContent='Okunan ölçüleri çizimde doğrulayın.';renderJoinery();
-  }
- }catch(error){$('joinPhotoNote').textContent='Otomatik okuma kullanılamadı. Fotoğraftan ölçüleri elle girin.';}
+   $('joinW').value=match[0];$('joinH').value=match[1];
+   $('joinPhotoNote').textContent='Okunan dış ölçüleri ve bölme adedini kontrol edin.';
+   renderJoinery();
+  }else $('joinPhotoNote').textContent='Tek bir en × boy çifti bulunamadı. Ölçüleri fotoğraftan kontrol edip girin.';
+ }catch(error){
+  if(active===photoUrl&&target===joinType)$('joinPhotoNote').textContent='Otomatik okuma kullanılamadı. Fotoğraftan ölçüleri elle girin.';
+ }finally{if(worker)await worker.terminate();}
 };
 $('pvcTab').onclick=()=>openJoinery('pvc');
 $('balconyTab').onclick=()=>openJoinery('balcony');
