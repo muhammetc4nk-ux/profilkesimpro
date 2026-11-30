@@ -19,7 +19,14 @@ final class TemaCatalog {
  private static final Profile ALDOKS_ANGLE = profile(3011, "45° köşe profili", 656, 655, 0, 75, R.drawable.tema_3011);
  private static final Profile C60_SKIRT = profile(3109, "Etek profili", 1330, 600, 20, 81, R.drawable.tema_3109);
 
+ private static final Profile ASISTAL_SKIRT = new Profile("C60 141-15", "Etek profili", 1328, 600, 18, 13, 0);
+ static final Profile ASISTAL_ADAPTER = new Profile("C60 171-15", "Kanat adaptörü", 237, 570, 15, 14, 0);
  enum Series {
+  ASISTAL_C60("Asistal C60", "C60", 0xfff87171,
+   new Profile[]{new Profile("C60 112-15", "Standart kasa", 490, 600, 15, 8, 0),new Profile("C60 113-15", "Geniş kasa", 980, 600, 15, 9, 0),new Profile("C60 111-15", "İnce kasa", 190, 600, 20, 8, 0),new Profile("C60 011-15", "Bini kasa", 660, 600, 15, 11, 0),new Profile("C60 012-15", "Geniş bini kasa", 1038, 600, 15, 12, 0)},
+   new Profile[]{new Profile("C60 112-15", "Standart kasa", 490, 600, 15, 8, 0),new Profile("C60 113-15", "Geniş kasa", 980, 600, 15, 9, 0),new Profile("C60 111-15", "İnce kasa", 190, 600, 20, 8, 0),new Profile("C60 131-15", "Takviyeli kayıt", 620, 1200, 15, 10, 0),new Profile("C60 132-19", "Takviyeli kayıt", 490, 1300, 19, 10, 0)},
+   new Profile[]{new Profile("C60 011-15", "Bini kasa", 660, 600, 15, 11, 0),new Profile("C60 012-15", "Geniş bini kasa", 1038, 600, 15, 12, 0)},
+   new Profile[]{new Profile("C11 190-13", "Cam çıtası", 190, 218, 13, 17, 0),new Profile("C11 236-13", "Cam çıtası", 236, 172, 13, 17, 0),new Profile("C11 170", "Cam çıtası", 170, 170, 0, 17, 0)}),
   C60("C60", "C60", 0xff4ff3d2,
    new Profile[]{C60_STANDARD, C60_WIDE, C60_ONE_SIDE, C60_SKIRT, C60_CURVED},
    new Profile[]{C60_STANDARD, C60_WIDE, C60_SLIM},
@@ -73,10 +80,11 @@ final class TemaCatalog {
    return isBead(code) || (" " + CutSheet.identity(name) + " ").matches(".* (CITA|CITASI|CITALAR|CITALARI) .*");
   }
 
-  Profile skirt() { return this == ALDOKS ? ALDOKS_SKIRT : C60_SKIRT; }
+  Profile skirt() { return this == ALDOKS ? ALDOKS_SKIRT : this == ASISTAL_C60 ? ASISTAL_SKIRT : C60_SKIRT; }
 
   Profile find(String code) {
    if (skirt().code.equals(code)) return skirt();
+   if (this == ASISTAL_C60 && ASISTAL_ADAPTER.code.equals(code)) return ASISTAL_ADAPTER;
    if (this == C60 && C60_ADAPTER.code.equals(code)) return C60_ADAPTER;
    for (Profile[] group : new Profile[][]{frames, mullions, sashes, beads}) {
     for (Profile profile : group) if (profile.code.equals(code)) return profile;
