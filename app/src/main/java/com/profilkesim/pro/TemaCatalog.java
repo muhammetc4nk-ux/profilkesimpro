@@ -60,6 +60,18 @@ final class TemaCatalog {
    new Profile[]{profile(3020, "Cam çıtası · geniş", 170, 291, 0, 74, R.drawable.tema_3020),
     profile(3021, "Cam çıtası · dar", 170, 140, 0, 74, R.drawable.tema_3021)});
 
+  String displayTitle() {
+   switch (this) {
+    case C60: return "Tema · C60";
+    case ALDOKS: return "Tema · ALDOX";
+    case ASISTAL_AL45: return "Asistal · AL45 (ALDOX)";
+    case ASAS_RW60: return "ASAŞ · RW60 (C60)";
+    case ASAS_ALDOKS: return "ASAŞ · Düz Aldoks (ALDOX)";
+    case SARAY_ALDOKS: return "Saray · ALDOX";
+    case SARAY_C60: return "Saray · C60";
+    default: return "Asistal · C60";
+   }
+  }
   final String label, url;
   final int accent;
   final Profile[] frames, mullions, sashes, beads;
