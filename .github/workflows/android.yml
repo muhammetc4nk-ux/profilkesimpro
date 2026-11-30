@@ -57,7 +57,7 @@ jobs:
         run: |
           mkdir -p dist/ProfilX-PC
           cp app/src/main/assets/ProfilX-Kompozit.html dist/ProfilX-PC/ProfilX-PC.html
-          cp app/src/main/assets/ProfilX-{Sections,Workshop}.js app/src/main/assets/mascot-*.webp dist/ProfilX-PC/
+          cp app/src/main/assets/ProfilX-{Sections,ExtraSections,Workshop}.js app/src/main/assets/mascot-*.webp dist/ProfilX-PC/
           python3 scripts/package-desktop-ocr.py dist/ProfilX-PC
 
       - name: Upload desktop drawing workspace

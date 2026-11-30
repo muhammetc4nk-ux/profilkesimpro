@@ -31,8 +31,12 @@ final class CompositeWorkspace extends WebView {
   super(app);
   this.app = app;
   String html = readAsset("ProfilX-Kompozit.html");
-  for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-Workshop.js"}) {
+  for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-ExtraSections.js", "ProfilX-Workshop.js"}) {
    html = html.replace("<script src=\"" + script + "\"></script>", "<script>\n" + readAsset(script) + "\n</script>");
+  }
+  for (String image : new String[]{"mascot-yellow.webp", "mascot-white.webp"}) {
+   String uri = "data:image/webp;base64," + android.util.Base64.encodeToString(readBytes(image), android.util.Base64.NO_WRAP);
+   html = html.replace("src=\"" + image + "\"", "src=\"" + uri + "\"");
   }
   html = html.replace("</html>", "<script>window.openProfilXWorkspace(" + org.json.JSONObject.quote(mode) + ");</script></html>");
   getSettings().setJavaScriptEnabled(true);
@@ -55,11 +59,15 @@ final class CompositeWorkspace extends WebView {
  }
 
  private String readAsset(String name) throws IOException {
+  return new String(readBytes(name), StandardCharsets.UTF_8);
+ }
+
+ private byte[] readBytes(String name) throws IOException {
   try (InputStream input = app.getAssets().open(name);
        ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
    byte[] buffer = new byte[8192];
    for (int length; (length = input.read(buffer)) != -1;) bytes.write(buffer, 0, length);
-   return new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+   return bytes.toByteArray();
   }
  }
 
@@ -84,6 +92,12 @@ final class CompositeWorkspace extends WebView {
  }
 
  private final class Actions {
+  @JavascriptInterface public void back() {
+   app.runOnUiThread(() -> {
+    if (isAttachedToWindow()) app.onBackPressed();
+   });
+  }
+
   @JavascriptInterface public void print(String name) {
    app.runOnUiThread(() -> {
     if (!isAttachedToWindow()) return;
@@ -131,7 +145,7 @@ final class CompositeWorkspace extends WebView {
    switch (host) {
     case "www.astareklam.com.tr": case "saray.com": case "asistal.com":
     case "www.yavuzaluminyum.com": case "www.marmarapen.com": case "www.rescara.com.tr":
-    case "drive.temaaluminyum.com.tr":
+    case "drive.temaaluminyum.com.tr": case "akpaas.com.tr": case "pendor.com.tr":
      break;
     default:
      return;

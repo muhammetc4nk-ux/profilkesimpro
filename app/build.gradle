@@ -22,8 +22,8 @@ android {
         applicationId 'com.profilkesim.pro'
         minSdk 23
         targetSdk 34
-        versionCode 14
-        versionName '2.3.0'
+        versionCode 15
+        versionName '2.3.1'
         buildConfigField 'String', 'MOTOR_GATE_SHA256', gateDigest('PROFILX_MOTOR_GATE_SHA256')
         buildConfigField 'String', 'DEALER_GATE_SHA256', gateDigest('PROFILX_DEALER_GATE_SHA256')
     }

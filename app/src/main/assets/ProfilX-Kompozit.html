@@ -2,7 +2,7 @@
 <html lang="tr">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ProfilX · Kompozit</title>
+<title>ProfilX · Çizim ve İmalat</title>
 <style>
 :root{color-scheme:dark;--ink:#edfaff;--muted:#acc5d5;--edge:#33576d;--beat:0}
 *{box-sizing:border-box}
@@ -40,7 +40,7 @@ td button{padding:4px 8px}
 [hidden]{display:none!important}
 @media(max-width:500px){main{padding:10px}section,.sheet{padding:10px}td,th{padding:3px;font-size:13px}td input:not([type=checkbox]){padding:6px 4px}}
 #joinImage{display:block;max-width:100%;max-height:220px;margin:8px 0}
-.actions button[aria-pressed=true]{background:#1f575c;border-color:#65f0d7}
+:is(.actions,.editor-nav,.drawing-tools,.drawing-toolbar,.case-strip) button[aria-pressed=true]{background:#1f575c;border-color:#65f0d7}
 .case-divisions{grid-column:1/-1;margin:5px 0}
 .manual-row{align-items:end;margin:6px 0}
 .tech-figure{display:block;width:100%;max-width:800px;margin:10px auto;background:#f4f9fb;border:1px solid #9cb2c0;border-radius:8px}
@@ -53,8 +53,8 @@ td button{padding:4px 8px}
 .stock-line p{margin:0}
 .workshop-table{table-layout:auto}
 .workshop-table th,.workshop-table td{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.workshop-mascots{position:fixed;bottom:12px;right:12px;display:flex;align-items:flex-end;gap:3px;pointer-events:none;z-index:2}
-.workshop-mascots img{width:clamp(28px,5vw,45px);aspect-ratio:4/5;object-fit:cover;border-radius:7px;animation:mascot-dance .72s ease-in-out infinite alternate;box-shadow:0 2px 10px #0007}
+.workshop-mascots{margin-inline-start:auto;display:flex;flex:0 0 auto;align-items:flex-end;gap:3px;pointer-events:none;padding-top:6px}
+.workshop-mascots img{width:clamp(19px,4vw,30px);aspect-ratio:4/5;object-fit:cover;border-radius:7px;animation:mascot-dance .72s ease-in-out infinite alternate;box-shadow:0 2px 10px #0007}
 .workshop-mascots img+img{animation-delay:-.35s}
 @keyframes mascot-dance{from{transform:translateY(0) rotate(-8deg)}to{transform:translateY(-8px) rotate(8deg)}}
 @media(prefers-reduced-motion:reduce){.workshop-mascots img{animation:none}}
@@ -84,21 +84,77 @@ td button{padding:4px 8px}
  h2,h3,p{color:#102333}.sheet,#drawingReport{break-inside:avoid;margin:0 0 18px}.metrics,.meta,small{color:#22394c}
  .sheet canvas,#drawing{max-height:150mm;object-fit:contain;border:1px solid #9cb2c0}
 }
+
+.workspace-title{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.workspace-title h1{font-size:clamp(19px,3.4vw,27px)}
+.module-picker{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}
+.module-picker button{text-align:left;padding:18px 16px;font-weight:700}
+body:is([data-route=balcony],[data-route=pvc],[data-route=thermal]) main{max-width:1440px;padding:8px 12px}
+body:is([data-route=balcony],[data-route=pvc],[data-route=thermal]) .header{padding:0 0 3px}
+body:is([data-route=balcony],[data-route=pvc],[data-route=thermal]) .rail{height:3px;margin:7px 0}
+.editor-nav,.drawing-tools,.drawing-toolbar,.drawing-cases{display:flex;align-items:center;gap:6px}
+.editor-nav{margin-bottom:8px}
+.editor-nav button[aria-pressed=true]{font-weight:700}
+.editor-nav button{flex:1 1 0;min-width:0;padding:7px 5px;white-space:normal;line-height:1.25}
+.drawing-pane{padding:7px;display:flex;flex-direction:column;gap:6px}
+.drawing-brand{align-self:flex-start;padding:5px 8px;font-size:13px}
+body.drawing-expanded{overflow:hidden}
+body.drawing-expanded :is(.drawing-brand,.header,.editor-nav,#workshopStatus){display:none}
+.drawing-tools button,.drawing-toolbar button,.drawing-cases button{padding:5px 8px;font-size:13px;min-height:36px}
+#expandDrawing{margin-inline-start:auto}
+.drawing-stage{height:clamp(240px,calc(100dvh - 285px),900px);min-height:240px;overflow:hidden;background:#f4f9fb;border-radius:8px;
+ border:1px solid #9cb2c0;position:relative;touch-action:none;user-select:none;cursor:grab}
+.drawing-stage:active{cursor:grabbing}
+.drawing-stage.stage-grid{background-image:linear-gradient(#ccdde4 1px,transparent 1px),linear-gradient(90deg,#ccdde4 1px,transparent 1px);background-size:24px 24px}
+.drawing-stage .tech-figure{height:100%;width:100%;max-width:none;margin:0;border:0;border-radius:0;background:transparent}
+.drawing-stage.hide-dimensions .figure-dimensions{display:none}
+.drawing-stage [data-panel],.drawing-stage [data-case]{cursor:pointer}
+.drawing-stage [data-panel]:hover{fill:#82d9cf}
+.drawing-toolbar{flex-wrap:wrap}.drawing-toolbar output{font-size:13px;min-width:37px;color:var(--muted)}
+.case-strip{display:flex;gap:6px;overflow-x:auto;min-width:0;scrollbar-width:thin}
+.case-strip button{flex:0 0 auto;white-space:nowrap}
+.drawing-cases .case-strip{flex:1 1 auto}
+.drawing-cases>button{flex:none}
+#settingsCases{padding-bottom:4px}
+#workshopStatus{margin:4px 0;font-size:13px}
+.grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}
+.grid>*,.case-divisions{min-width:0}
+.table-scroll{overflow-x:auto}
+body.drawing-expanded #drawingPane{position:fixed;inset:0;z-index:5;gap:6px;border-radius:0;margin:0;background:#091625}
+body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
+@media (max-width:420px){.drawing-pane{padding:5px}.drawing-stage{height:clamp(215px,calc(100dvh - 260px),650px);min-height:215px}}
+@media print{
+ #modulePicker{display:none!important}
+ #joinery:not([hidden]) #manufacturingPane[hidden]{display:block!important}
+ .table-scroll{overflow:visible}
+}
 </style>
 <script src="ProfilX-Sections.js"></script>
+<script src="ProfilX-ExtraSections.js"></script>
 <script src="ProfilX-Workshop.js"></script>
 <main>
- <div class="header"><h1 id="pageTitle">Kompozit Fire Optimizasyonu</h1><div class="rail" aria-hidden="true"></div>
-  <nav class="tabs" aria-label="Çizim ve kesim araçları">
+ <header class="header">
+  <div class="workspace-title">
+   <h1 id="pageTitle">ProfilX</h1>
+ <div class="workshop-mascots" aria-hidden="true">
+  <img src="mascot-yellow.webp" alt=""><img src="mascot-white.webp" alt="">
+ </div>
+   <button id="moduleHome" type="button" hidden>Modüller</button>
+   <button id="nativeBack" type="button" hidden>Geri</button>
+  </div>
+  <div class="rail" aria-hidden="true"></div>
+  <nav id="compositeNav" class="tabs" aria-label="Kompozit araçları" hidden>
    <button id="optTab" aria-selected="true">Levha kesim planı</button>
    <button id="drawTab" aria-selected="false">Kompozit çizim yap</button>
-   <button id="pvcTab" aria-selected="false">PVC Doğrama</button>
-   <button id="balconyTab" aria-selected="false">Cam Balkon İmalatları</button>
-     <button id="thermalTab" aria-selected="false">Isı Yalıtımlı Doğrama</button>
   </nav>
-  <label id="musicOption" hidden>RGB için müzik dosyası <input id="music" type="file" accept="audio/*"></label>
- </div>
- <div id="opt">
+ </header>
+ <nav id="modulePicker" class="module-picker" aria-label="Modüller" hidden>
+  <button id="compositeTab" type="button">Kompozit</button>
+  <button id="balconyTab" type="button">Cam Balkon</button>
+  <button id="pvcTab" type="button">PVC Doğrama</button>
+  <button id="thermalTab" type="button">Isı Yalıtımlı Doğrama</button>
+ </nav>
+ <div id="opt" hidden>
   <section class="controls">
    <div class="grid">
     <label>Marka / seri<select id="stockBrand"></select></label>
@@ -145,25 +201,50 @@ td button{padding:4px 8px}
   </section>
  </div>
  <div id="joinery" hidden>
-  <section class="controls">
-   <h2 id="workshopHeading"></h2>
+  <nav class="editor-nav controls" aria-label="Çalışma alanı">
+   <button id="workspaceDrawing" type="button" aria-pressed="true">Çizim</button>
+   <button id="workspaceSettings" type="button" aria-pressed="false">Ölçü ve ayarlar</button>
+   <button id="workspaceManufacturing" type="button" aria-pressed="false">İmalat</button>
+  </nav>
+  <p id="workshopStatus" class="status" role="status" hidden></p>
+  <section id="drawingPane" class="drawing-pane controls">
+   <button id="drawingBrand" class="drawing-brand" type="button">Marka seç</button>
+   <div class="drawing-tools">
+    <button id="projectionElevation" type="button" aria-pressed="true">Ön görünüş</button>
+    <button id="projectionPlan" type="button" aria-pressed="false">Üstten plan</button>
+    <button id="expandDrawing" type="button" aria-pressed="false">Tam ekran</button>
+   </div>
+   <div id="drawingStage" class="drawing-stage" role="region" aria-label="Etkileşimli çizim alanı" tabindex="0"></div>
+   <div class="drawing-toolbar">
+    <button id="zoomOut" type="button" aria-label="Uzaklaştır">−</button>
+    <button id="zoomFit" type="button" aria-label="Çizimi sığdır">Sığdır</button>
+    <button id="zoomIn" type="button" aria-label="Yakınlaştır">+</button>
+    <output id="zoomLevel" aria-live="polite">100%</output>
+    <button id="drawingDimensions" type="button" aria-pressed="true">Ölçüler</button>
+    <button id="drawingGrid" type="button" aria-pressed="true">Izgara</button>
+   </div>
+   <div class="drawing-cases">
+    <div id="caseList" class="case-strip" aria-label="Kasalar"></div>
+    <button id="caseAdd" type="button">+ Kasa</button>
+   </div>
+  </section>
+  <section id="settingsPane" class="controls" hidden>
    <div id="projectFields" class="grid"></div>
+   <p id="catalogMode" class="meta"></p>
    <div class="actions">
-    <button id="drawingCatalog" type="button">Teknik katalog</button>
+    <button id="drawingCatalog" type="button">İmalat kataloğu</button>
     <button id="drawingTemplates" type="button">Çizim modelleri</button>
     <button id="drawingUndo" type="button">Geri al</button>
     <button id="drawingRedo" type="button">İleri al</button>
-    <button id="workshopPdf" class="primary" type="button">Çizim ve kesim PDF’i</button>
    </div>
-   <div id="caseList" class="actions" aria-label="Kasalar"></div>
+   <div id="settingsCases" class="case-strip" aria-label="Düzenlenecek kasa"></div>
    <div class="actions">
-    <button id="caseAdd" type="button">+ Kasa ekle</button>
     <button id="caseDuplicate" type="button">Kasayı kopyala</button>
     <button id="caseRemove" type="button">Kasayı kaldır</button>
     <button id="caseBefore" type="button">← Öne taşı</button>
     <button id="caseAfter" type="button">Arkaya taşı →</button>
-    <button id="caseL" type="button">+ 90° dönüş</button>
-    <button id="caseR" type="button">− 90° dönüş</button>
+    <button id="caseL" type="button">+ 90° kasa</button>
+    <button id="caseR" type="button">− 90° kasa</button>
    </div>
    <h3 id="caseHeading"></h3>
    <div id="caseFields" class="grid"></div>
@@ -173,11 +254,12 @@ td button{padding:4px 8px}
     <img id="joinImage" hidden alt="Yüklenen çizim fotoğrafı">
    </div>
   </section>
-  <p id="workshopStatus" class="status" role="status"></p>
-  <div id="workshopResult"></div>
- </div>
- <div class="workshop-mascots" aria-hidden="true">
-  <img src="mascot-yellow.webp" alt=""><img src="mascot-white.webp" alt="">
+  <div id="manufacturingPane" hidden>
+   <div class="actions controls">
+    <button id="workshopPdf" class="primary" type="button">Çizim ve kesim PDF’i</button>
+   </div>
+   <div id="workshopResult"></div>
+  </div>
  </div>
  <dialog id="gridDialog">
   <h2>Eşit panel ızgarası</h2>
@@ -501,15 +583,33 @@ $('gridApply').onclick=()=>{
   $('gridDialog').close();drawSeamRows();renderDrawing();save();
  }catch(error){$('gridStatus').textContent=error.message;}
 };
+const nativeWorkspace=Boolean(window.ProfilX);
+const routeTitles={modules:'ProfilX · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
+ draw:'Kompozit Çizimi',balcony:'Cam Balkon Çizimi',pvc:'PVC Doğrama Çizimi',thermal:'Isı Yalıtımlı Doğrama'};
+function showRoute(route) {
+ const composite=route==='opt'||route==='draw';
+ document.body.classList.remove('print-combined','drawing-expanded');
+ document.body.dataset.route=route;
+ $('modulePicker').hidden=route!=='modules'||nativeWorkspace;
+ $('moduleHome').hidden=route==='modules'||nativeWorkspace;
+ $('nativeBack').hidden=!nativeWorkspace;
+ $('compositeNav').hidden=!composite;
+ $('pageTitle').textContent=routeTitles[route];
+ $('opt').hidden=route!=='opt';$('draw').hidden=route!=='draw';
+ $('joinery').hidden=composite||route==='modules';
+ $('optTab').setAttribute('aria-selected',String(route==='opt'));
+ $('drawTab').setAttribute('aria-selected',String(route==='draw'));
+ window.scrollTo(0,0);
+}
 function tab(toDraw){
- document.body.classList.remove('print-combined');
- $('opt').hidden=toDraw;$('draw').hidden=!toDraw;$('joinery').hidden=true;
  activeWorkshop=null;
- for(const id of ['pvcTab','balconyTab','thermalTab'])$(id).setAttribute('aria-selected','false');
- $('optTab').setAttribute('aria-selected',String(!toDraw));$('drawTab').setAttribute('aria-selected',String(toDraw));
+ showRoute(toDraw?'draw':'opt');
  if(toDraw)renderDrawing();
 }
 $('optTab').onclick=()=>tab(false);$('drawTab').onclick=()=>tab(true);
+$('compositeTab').onclick=()=>tab(false);
+$('moduleHome').onclick=()=>{activeWorkshop=null;showRoute('modules');};
+$('nativeBack').onclick=()=>window.ProfilX?.back();
 $('addItem').onclick=()=>{addItem();invalidatePlan();save();};
 $('calculate').onclick=()=>renderSheets();
 $('items').oninput=()=>{invalidatePlan();save();};
@@ -584,10 +684,8 @@ try{
 if(!$('items').rows.length)addItem();
 function setBass(value){document.documentElement.style.setProperty('--beat',Math.max(0,Math.min(1,value)));}
 window.setBass=setBass;
-if(!window.ProfilX) $('pageTitle').textContent='ProfilX · PC Çizim ve Kesim';
 if(window.ProfilX) {
  $('desktopPhoto').hidden=true;
- document.querySelector('.workshop-mascots').hidden=true;
 }
 let manualModel=()=>{},activeWorkshop=null;
 function showModels(title,models,choose,manual){
@@ -631,15 +729,13 @@ function showCompositeModels(){
  },()=>{$('drawW').focus();});
 }
 function openJoinery(type) {
- document.body.classList.remove('print-combined');
  if(activeWorkshop!==type){
   if(photoUrl)URL.revokeObjectURL(photoUrl);
   photoUrl='';$('joinPhoto').value='';$('joinImage').hidden=true;
   $('joinPhotoNote').textContent='Okunan dış ölçüleri çizimde kontrol edin.';
  }
  activeWorkshop=type;
- $('opt').hidden=$('draw').hidden=true;$('joinery').hidden=false;
- for(const id of ['optTab','drawTab','pvcTab','balconyTab','thermalTab'])$(id).setAttribute('aria-selected',String(id===type+'Tab'));
+ showRoute(type);
  Workshop.open(type);
 }
 let photoUrl='', ocrEngine;
@@ -704,8 +800,9 @@ $('compositeModels').onclick=showCompositeModels;
 Workshop.init((type,models,choose)=>showModels(
  type==='balcony'?'Cam balkon modelleri':'Doğrama modelleri',
  models.map(model=>({...model,parts:panelGrid(model.w,model.h,model.c,model.r,model.mask)})),choose,()=>{}));
+if(!nativeWorkspace)showRoute('modules');
 window.openProfilXWorkspace = type=>{
- if(type==='draw')tab(true);
+ if(type==='opt'||type==='draw')tab(type==='draw');
  else if(type==='balcony'||type==='pvc'||type==='thermal')openJoinery(type);
 };
 </script>
