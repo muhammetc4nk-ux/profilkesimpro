@@ -216,7 +216,8 @@ final class TemaWorkshop {
    adapter = new CheckBox(app);
    adapter.setText(TemaCatalog.C60_ADAPTER.label());
    adapter.setTextColor(0xffeefbff);
-   adapter.setChecked(!"0".equals(value("adapter")));
+   adapter.setChecked(true);
+   adapter.setEnabled(false);
    panel.addView(adapter);
   }
   EditText extra = field(panel, "extraCuts", "Ek kesimler · kod;ölçü;adet;açı", "", InputType.TYPE_CLASS_TEXT);
@@ -292,7 +293,7 @@ final class TemaWorkshop {
   String[] names = {"Kasa","Orta kayıt","Kanat"};
   for(int i=0;i<3;i++){
    final int role=i;
-   Button b=new Button(app); b.setAllCaps(false); b.setText(names[i]+" · "+groups[i][picks[i]].label()); panel.addView(b);profileButtons[i]=b;
+   Button b=new Button(app); b.setAllCaps(false); b.setText(names[i]+" · "+groups[i][picks[i]].label()); WorkshopActions.style(app, b, WorkshopActions.Tone.EDIT); panel.addView(b);profileButtons[i]=b;
    b.setOnClickListener(v->chooseProfile(names[role],groups[role],picks[role],index->{beforeProfileChange[0].run();picks[role]=index;if(role==0)lineProfiles.remove("frame");b.setText(names[role]+" · "+groups[role][index].label());refreshDrawing[0].run();}));
   }
   java.util.TreeSet<Integer> xs=new java.util.TreeSet<>(), ys=new java.util.TreeSet<>();
@@ -1915,7 +1916,7 @@ final class TemaWorkshop {
    order.sashCorner = TemaJoinery.Corner.values()[sashCorner];
    order.sashCode = profileCode(2);
    order.sashFace = mm("face2", "Kanat yüz ölçüsü");
-   if (catalogSash(order, hasRecords)) order.adapterCode = TemaCatalog.C60_ADAPTER.code;
+   if (series == TemaCatalog.Series.C60) order.adapterCode = TemaCatalog.C60_ADAPTER.code;
   }
   return order;
  }
