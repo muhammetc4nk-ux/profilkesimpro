@@ -1356,6 +1356,10 @@ final class TemaWorkshop {
    workspace.addView(notes, new LinearLayout.LayoutParams(-1, app.dp(42)));
   }
   workspace.addView(board, new LinearLayout.LayoutParams(-1, 0, 1));
+  if (imported != null) {
+   persistDrawing.run();
+   board.post(() -> { board.requestLayout(); board.invalidate(); });
+  }
   drawingStatus.setTextColor(0xff70f5be);
   drawingStatus.setPadding(app.dp(8), app.dp(3), app.dp(8), app.dp(3));
   drawingStatus.setText(frameAdded[0] ? "Araç seçin. İki parmakla yakınlaştırın." : "Önce kasa ekleyin.");
@@ -2593,7 +2597,7 @@ final class TemaWorkshop {
     notes[corner].setTextColor(status[0][corner] ? TemaElevation.VALID_CUT : TemaElevation.INVALID_CUT);
     pick[corner].setAlpha(status[0][corner] ? 1f : .85f);
     pick[corner].setContentDescription(TemaMiterGeometry.NAMES[corner] + (status[0][corner] ? " · Uygun" : " · Uyuşmuyor"));
-    pick[corner].setBackgroundTintList(android.content.res.ColorStateList.valueOf(status[0][corner] ? 0xffe6f2ea : 0xffffdede));
+    pick[corner].setBackgroundTintList(android.content.res.ColorStateList.valueOf(status[0][corner] ? 0xff235345 : 0xff65383e));
    }
    result.setText(error != null ? error : (valid ? "Birleşimler uygun" : "Kırmızı köşeleri düzeltin")
     + " · Üst " + slopeLabel(fit.top) + " · Alt " + slopeLabel(fit.bottom));
@@ -2942,7 +2946,7 @@ final class TemaWorkshop {
   width.setInputType(DECIMAL);
   height.setInputType(DECIMAL);
   AlertDialog dialog = new AlertDialog.Builder(app).setTitle("Çizime aktar")
-   .setMessage("Dış ölçüleri doğrulayın. Bulunan tam boy kayıt çizgileri konumlarıyla aktarılır.")
+   .setMessage("Dış ölçüleri doğrulayın. Algılanan kayıtlar taslak olarak aktarılır. Eksik bölgesel kayıt ve kanatları çizimde doğrulayın.")
    .setView(fields).setNegativeButton("Vazgeç", null).setPositiveButton("Aktar", null).create();
   dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
    try {

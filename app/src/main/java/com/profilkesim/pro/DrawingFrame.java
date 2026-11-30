@@ -20,7 +20,7 @@ final class DrawingFrame {
    }
   }
   List<Integer> axes = new ArrayList<>();
-  int inset = Math.max(3, across / 34), threshold = Math.max(8, along * 3 / 4);
+  int inset = Math.max(3, across / 34), threshold = Math.max(8, along * 2 / 3);
   for (int i = inset; i < across - inset && axes.size() < 12;) {
    if (ink[i] < threshold) { i++; continue; }
    int start = i++;
@@ -47,7 +47,8 @@ final class DrawingFrame {
   int bestArea = 0;
   for (Stroke a : horizontal) {
    for (Stroke b : horizontal) {
-    if (b.axis - a.axis < height * .13f) continue;
+    if (Math.abs(b.axis - a.axis) < height * .13f) continue;
+    if (b.axis < a.axis) continue;
     int left = (a.start + b.start) / 2, right = (a.end + b.end) / 2, span = right - left;
     int tolerance = Math.max(7, span / 16);
     if (Math.abs(a.start - b.start) > tolerance || Math.abs(a.end - b.end) > tolerance) continue;

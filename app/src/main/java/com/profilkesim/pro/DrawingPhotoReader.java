@@ -15,7 +15,7 @@ final class DrawingPhotoReader {
  private DrawingPhotoReader() {}
 
  static DrawingDimensions scan(Bitmap original, TextRecognizer recognizer) throws InterruptedException, ExecutionException {
-  Bitmap input = CutPhotoReader.thumbnail(original, 2100);
+  Bitmap input = CutPhotoReader.thumbnail(original, 2400);
   try {
    return scanImage(input, recognizer);
   } finally {
@@ -28,18 +28,19 @@ final class DrawingPhotoReader {
   Bitmap enhanced = CutPhotoReader.localContrast(original);
   try {
    CutSheet.Bounds outline = frame(enhanced);
+   if (outline == null) outline = frame(original);
    DrawingDimensions result = DrawingDimensions.readSketch(first.text, first.lines, outline);
    Scan second = read(enhanced, recognizer, 0, enhanced.getWidth(), enhanced.getHeight());
    String transcript = mergeText(first.text, second.text);
    result = result.withFallback(DrawingDimensions.readSketch(second.text, second.lines, outline));
-   if (complete(result)) return attach(result, transcript, enhanced, outline);
+   if (complete(result) && outline != null) return attach(result, transcript, enhanced, outline);
    if (darkPage(original)) {
     Bitmap negative = invert(original);
     try {
      Scan lightInk = read(negative, recognizer, 0, negative.getWidth(), negative.getHeight());
      transcript = mergeText(transcript, lightInk.text);
      result = result.withFallback(DrawingDimensions.readSketch(lightInk.text, lightInk.lines, outline));
-     if (complete(result)) return attach(result, transcript, enhanced, outline);
+     if (complete(result) && outline != null) return attach(result, transcript, enhanced, outline);
     } finally {
      negative.recycle();
     }
@@ -67,9 +68,9 @@ final class DrawingPhotoReader {
      Scan scan = read(rotated, recognizer, 0, rotated.getWidth(), rotated.getHeight());
      DrawingDimensions alternate = DrawingDimensions.readSketch(scan.text, scan.lines, rotatedOutline);
      DrawingDimensions combined = result.withFallback(alternate);
-     if (complete(combined)) {
+     if (complete(combined) && (rotatedOutline != null || outline != null)) {
       return attach(combined, mergeText(transcript, scan.text),
-       complete(alternate) ? rotated : enhanced, complete(alternate) ? rotatedOutline : outline);
+       rotatedOutline != null ? rotated : enhanced, rotatedOutline != null ? rotatedOutline : outline);
      }
     } finally {
      if (rotated != enhanced) rotated.recycle();
