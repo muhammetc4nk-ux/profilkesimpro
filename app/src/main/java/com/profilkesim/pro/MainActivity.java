@@ -629,7 +629,7 @@ public class MainActivity extends Activity {
     (android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
    if (keyboard != null) keyboard.hideSoftInputFromWindow(password.getWindowToken(), 0);
    password.setText("");
-   openPhotoReview(albertReview);
+   openAlbertReports();
   };
   button("Giriş yap", enter);
   password.setOnEditorActionListener((view, action, event) -> {
@@ -640,6 +640,38 @@ public class MainActivity extends Activity {
   button("Ana menü", this::home);
  }
 
+ private static final String[] ALBERT_REPORTS = {"08 Optima Cam Balkon İmalat Raporu","Tiara Twin Cam Balkon İmalat Raporu","Sürme Sistemi İmalat Raporu","Giyotin Sistemi İmalat Raporu","Tam Balkon İmalat Raporu"};
+ private static final int ALBERT_IMPORT = 100, ALBERT_EXPORT = 110;
+ private java.io.File albertReportFile(int i) { return new java.io.File(new java.io.File(getFilesDir(),"albert_reports"),"report_"+i+".pdf"); }
+ private void openAlbertReports() {
+  page(albertReview.title);
+  for(int i=0;i<ALBERT_REPORTS.length;i++){ final int index=i; button(ALBERT_REPORTS[i],()->openAlbertReport(index)); note(albertReportFile(i).isFile()?"PDF hazır · Çevrimdışı erişim":"PDF henüz yüklenmedi"); }
+  button("Fotoğraftan kesim listesi oku",()->openPhotoReview(albertReview)); button("Ana menü",this::home);
+ }
+ private void openAlbertReport(int i){
+  page("Albert Genau · "+ALBERT_REPORTS[i]); pageBack=this::openAlbertReports;
+  java.io.File file=albertReportFile(i);
+  if(file.isFile()){
+   button("PDF görüntüle",()->{try{TemaPdfPreview.show(this,file,()->exportAlbertReport(i));}catch(Exception e){pdfMessage("PDF açılamadı.");}});
+   button("PDF indir",()->exportAlbertReport(i));
+   button("PDF paylaş",()->{Uri uri=androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".photos",file); Intent share=new Intent(Intent.ACTION_SEND).setType("application/pdf");share.putExtra(Intent.EXTRA_STREAM,uri);share.setClipData(android.content.ClipData.newRawUri("PDF",uri));share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(Intent.createChooser(share,"İmalat raporunu paylaş"));});
+  }else note("İmalat dosyası henüz yüklenmedi.");
+  button(file.isFile()?"PDF değiştir":"PDF yükle",()->{Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf");pick.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(pick,ALBERT_IMPORT+i);});
+  button("İmalat raporlarına dön",this::openAlbertReports);
+ }
+ private void exportAlbertReport(int i){Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/pdf");save.addCategory(Intent.CATEGORY_OPENABLE);save.putExtra(Intent.EXTRA_TITLE,"Albert Genau "+ALBERT_REPORTS[i]+".pdf");startActivityForResult(save,ALBERT_EXPORT+i);}
+ private void handleAlbertReport(int i,boolean importing,int result,Intent data){
+  if(result!=RESULT_OK||data==null||data.getData()==null)return;
+  java.io.File file=albertReportFile(i),temp=null;Uri uri=data.getData();
+  try{
+   if(importing){java.io.File folder=file.getParentFile();if(!folder.isDirectory()&&!folder.mkdirs())throw new java.io.IOException();temp=java.io.File.createTempFile("import_",".pdf",folder);
+    try(java.io.InputStream in=getContentResolver().openInputStream(uri);java.io.OutputStream out=new java.io.FileOutputStream(temp)){copyAlbertPdf(in,out);}
+    try(android.graphics.pdf.PdfRenderer renderer=new android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(temp,android.os.ParcelFileDescriptor.MODE_READ_ONLY))){if(renderer.getPageCount()==0)throw new java.io.IOException();}
+    android.system.Os.rename(temp.getAbsolutePath(),file.getAbsolutePath());pdfMessage("PDF yüklendi.");openAlbertReport(i);
+   }else{try(java.io.InputStream in=new java.io.FileInputStream(file);java.io.OutputStream out=getContentResolver().openOutputStream(uri)){copyAlbertPdf(in,out);}pdfMessage("PDF kaydedildi.");pdfNotification("PDF başarıyla indirildi",ALBERT_REPORTS[i],false,uri);}
+  }catch(Exception e){pdfMessage(importing?"Geçerli PDF yüklenemedi.":"PDF kaydedilemedi.");}finally{if(temp!=null)temp.delete();}
+ }
+ private static void copyAlbertPdf(java.io.InputStream in,java.io.OutputStream out)throws java.io.IOException{if(in==null||out==null)throw new java.io.IOException();byte[] b=new byte[16384];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
  private void openPhotoReview(PhotoReview review) {
   photoReview = review;
   photo();
@@ -894,6 +926,8 @@ public class MainActivity extends Activity {
 
  @Override protected void onActivityResult(int request, int result, Intent data) {
   super.onActivityResult(request, result, data);
+  if(request>=ALBERT_IMPORT&&request<ALBERT_IMPORT+ALBERT_REPORTS.length){handleAlbertReport(request-ALBERT_IMPORT,true,result,data);return;}
+  if(request>=ALBERT_EXPORT&&request<ALBERT_EXPORT+ALBERT_REPORTS.length){handleAlbertReport(request-ALBERT_EXPORT,false,result,data);return;}
   if (request == SAVE_TEMA_PDF) {
    finishTemaPdf(result, data);
    return;
