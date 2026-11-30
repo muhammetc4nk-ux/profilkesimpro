@@ -1389,6 +1389,7 @@ final class TemaWorkshop {
    chosenSashes.addAll(new java.util.TreeSet<>(openings));
   };
   capture.run();
+  if (imported != null) { editingPosition.drawing = snapshotDraft(); savePositions(); }
   Map<String, String> initial = new LinkedHashMap<>(draft);
   int initialCorner = corner, initialSashCorner = sashCorner, initialContinuous = continuous;
   int[] initialProfiles = profileIndices.clone();
@@ -1684,12 +1685,26 @@ final class TemaWorkshop {
  }
 
  private void newPosition(DrawingDimensions imported) {
+  if (imported != null) {
+   chooseProfile("Kasa", series.frames, 0, frame -> chooseProfile("Orta kayıt", series.mullions, 0, record -> chooseProfile("Kanat", series.sashes, 0, sash -> createPosition(imported, new int[]{frame, record, sash}))));
+   return;
+  }
+  createPosition(null, null);
+ }
+
+ private void createPosition(DrawingDimensions imported, int[] selectedProfiles) {
   positionName("Yeni doğrama pozu", nextPositionName(java.util.Collections.emptyList()), null, name -> {
    TemaPosition position = new TemaPosition(name);
    positions.add(position);
    savePositions();
    open();
-   editPosition(position, imported);
+   if (selectedProfiles == null) editPosition(position, imported);
+   else {
+    loadDraft(position.drawing);
+    System.arraycopy(selectedProfiles, 0, profileIndices, 0, 3);
+    activePosition = position;
+    drawEditor(imported);
+   }
   });
  }
 
