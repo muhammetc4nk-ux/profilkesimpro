@@ -160,7 +160,7 @@ final class TemaWorkshop {
  private String preference(int role) { return "tema.profile." + series.name() + "." + role; }
 
  void open() {
-  app.page("Tema " + series.label + " · İmalat");
+  app.page(series.displayTitle() + " · İmalat");
   form = app.body;
   LinearLayout material = section("Stok ve testere");
   LinearLayout row = horizontal(material);
@@ -201,7 +201,7 @@ final class TemaWorkshop {
  }
 
  private void buildAdvanced(LinearLayout panel) {
-  chooseButton(panel, "Tema katalog PDF’ini aç", () -> openUrl(series.url));
+  chooseButton(panel, "Marka katalog PDF’ini aç", () -> openUrl(series.url));
   String[] corners = {"45° gönye · uzun uç", "90° düz · dikeyler tam boy", "90° düz · yataylar tam boy"};
   choiceControl(panel, "Kasa köşesi", corners, corner, i -> corner = i);
   choiceControl(panel, "Kanat köşesi", corners, sashCorner, i -> sashCorner = i);
@@ -1355,6 +1355,13 @@ final class TemaWorkshop {
    notes.setOnClickListener(v -> showDrawingTranscript(importedText));
    workspace.addView(notes, new LinearLayout.LayoutParams(-1, app.dp(42)));
   }
+  TextView brandHeading = new TextView(app);
+  brandHeading.setText(series.displayTitle());
+  brandHeading.setTextColor(0xffe2f6ff);
+  brandHeading.setTextSize(16);
+  brandHeading.setTypeface(null, android.graphics.Typeface.BOLD);
+  brandHeading.setPadding(app.dp(10), app.dp(6), app.dp(10), app.dp(6));
+  workspace.addView(brandHeading, 0, new LinearLayout.LayoutParams(-1, -2));
   workspace.addView(board, new LinearLayout.LayoutParams(-1, 0, 1));
   if (imported != null) {
    persistDrawing.run();
@@ -1424,7 +1431,7 @@ final class TemaWorkshop {
    }
   });
   boolean[] handled = {false};
-  AlertDialog dialog = new AlertDialog.Builder(app).setTitle(editingPosition.name + " · " + series.label)
+  AlertDialog dialog = new AlertDialog.Builder(app).setTitle(editingPosition.name + " · " + series.displayTitle())
    .setView(workspace).setNegativeButton("Taslağı kaydet", null)
    .setPositiveButton("Kesim listesi oluştur", null).create();
   positionsButton.setOnClickListener(v -> {
