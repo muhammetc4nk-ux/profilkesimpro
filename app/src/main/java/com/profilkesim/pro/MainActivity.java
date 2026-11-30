@@ -531,6 +531,10 @@ public class MainActivity extends Activity {
  }
 
  private void openSearchTema(TemaCatalog.Series series, boolean scan) {
+  if (series == TemaCatalog.Series.C60) {
+   chooseC60Brand(selected -> { temaWorkshop = temaWorkshops.get(selected); if (scan) temaWorkshop.openDrawingScan(); else temaWorkshop.openNewDrawing(); });
+   return;
+  }
   temaWorkshop = temaWorkshops.get(series);
   if (scan) temaWorkshop.openDrawingScan();
   else temaWorkshop.openNewDrawing();
@@ -591,9 +595,14 @@ public class MainActivity extends Activity {
   });
  }
 
+ private void chooseC60Brand(java.util.function.Consumer<TemaCatalog.Series> action) {
+  new android.app.AlertDialog.Builder(this).setTitle("Hangi marka C60 sistemi yapacaksınız?").setItems(new String[]{"Tema", "Asistal"}, (dialog, index) -> action.accept(index == 0 ? TemaCatalog.Series.C60 : TemaCatalog.Series.ASISTAL_C60)).show();
+ }
+
  private void temaMenu(TemaCatalog.Series series) {
   WorkshopActions.Tone tone = series == TemaCatalog.Series.C60 ? WorkshopActions.Tone.PRIMARY : WorkshopActions.Tone.DOCUMENT;
-  homeButton("Tema " + series.label + " imalat", android.R.drawable.ic_menu_manage, tone, series.accent, () -> {
+  homeButton((series == TemaCatalog.Series.C60 ? "C60" : "Tema " + series.label) + " imalat", android.R.drawable.ic_menu_manage, tone, series.accent, () -> {
+   if (series == TemaCatalog.Series.C60) { chooseC60Brand(selected -> { temaWorkshop = temaWorkshops.get(selected); temaWorkshop.open(); }); return; }
    temaWorkshop = temaWorkshops.get(series);
    temaWorkshop.open();
   });
