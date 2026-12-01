@@ -27,14 +27,15 @@ final class CompositeWorkspace extends WebView {
   }
  };
 
- CompositeWorkspace(MainActivity app, String mode) throws IOException {
+ CompositeWorkspace(MainActivity app, String mode, String entryId, String state) throws IOException {
   super(app);
   this.app = app;
   String html = readAsset("ProfilX-Kompozit.html");
   for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-ExtraSections.js", "ProfilX-Workshop.js"}) {
    html = html.replace("<script src=\"" + script + "\"></script>", "<script>\n" + readAsset(script) + "\n</script>");
   }
-  html = html.replace("</html>", "<script>window.openProfilXWorkspace(" + org.json.JSONObject.quote(mode) + ");</script></html>");
+  html = html.replace("</html>", "<script>window.openProfilXWorkspace(" + scriptString(mode) + ","
+   + scriptString(entryId) + "," + scriptString(state) + ");</script></html>");
   getSettings().setJavaScriptEnabled(true);
   getSettings().setDomStorageEnabled(true);
   getSettings().setAllowContentAccess(false);
@@ -52,6 +53,12 @@ final class CompositeWorkspace extends WebView {
   });
   addJavascriptInterface(new Actions(), "ProfilX");
   loadDataWithBaseURL(ORIGIN, html, "text/html", "UTF-8", null);
+ }
+
+ private static String scriptString(String value) {
+  if (value == null) return "null";
+  return org.json.JSONObject.quote(value).replace("<", "\\u003c")
+   .replace(String.valueOf((char) 0x2028), "\\u2028").replace(String.valueOf((char) 0x2029), "\\u2029");
  }
 
  private String readAsset(String name) throws IOException {
@@ -88,6 +95,14 @@ final class CompositeWorkspace extends WebView {
  }
 
  private final class Actions {
+  @JavascriptInterface public void saveHistory(String id, String mode, String state) {
+   if (id == null || !id.matches("[0-9a-f]{32}") || mode == null || !mode.matches("draw|opt|balcony|pvc|thermal")
+    || state == null || state.length() > 500_000) return;
+   app.runOnUiThread(() -> {
+    if (isAttachedToWindow() && AccessGate.isUnlocked(app)) app.saveWorkspaceHistory(id, mode, state);
+   });
+  }
+
   @JavascriptInterface public void scanDrawing(String target) {
    if (target == null || !target.matches("pvc|balcony|thermal")) return;
    app.runOnUiThread(() -> {

@@ -734,6 +734,7 @@ const Workshop = (() => {
    }
   };
   $('workshopPdf').onclick=()=>{
+   window.saveProfilXOperation?.(module);
    if(window.ProfilX)window.ProfilX.print('ProfilX '+labels[module]);
    else window.print();
   };
@@ -745,5 +746,12 @@ const Workshop = (() => {
    frame.columns=[];frame.rows=[];
   });
  }
- return {open,init,importSize};
+ function restore(saved){
+  if(!saved?.frames?.length)throw Error('Kayıtlı kasa bulunamadı.');
+  current=saved;
+  undo.length=redo.length=0;
+  drawControls();
+  render();
+ }
+ return {open,init,importSize,restore,state:()=>current};
 })();
