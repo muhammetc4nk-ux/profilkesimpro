@@ -88,6 +88,7 @@ CUT_VISION_MODEL = 'gemini-3.1-flash-lite'
 CUT_VISION_PROVIDER_HEADER = 'X-ProfilX-Cut-Vision-Provider'
 CUT_IMAGE_LIMIT = 4 * 1024 * 1024
 CUT_VISION_SLOTS = threading.BoundedSemaphore(2)
+CUT_IMAGE_SLOTS = threading.BoundedSemaphore(2)
 CUT_ROW_FIELDS = {
     'code': 'string', 'name': 'string', 'length_tenths_mm': ['integer', 'null'],
     'quantity': ['integer', 'null'], 'note': 'string',
@@ -218,6 +219,78 @@ material. In the drawing result, keep overall dimensions separate from any rows.
 """
 
 
+SKETCH_LAYOUT_SCHEMA = {
+    'type': 'object', 'additionalProperties': False,
+    'required': ['frame_count', 'records', 'panels'],
+    'properties': {
+        'frame_count': {'type': 'integer'},
+        'records': {'type': 'array', 'maxItems': 48, 'items': {
+            'type': 'array', 'minItems': 4, 'maxItems': 4, 'items': {'type': 'integer'},
+        }},
+        'panels': {'type': 'array', 'maxItems': 48, 'items': {
+            'type': 'object', 'required': ['x', 'y', 'kind'], 'additionalProperties': False,
+            'properties': {'x': {'type': 'integer'}, 'y': {'type': 'integer'},
+                           'kind': {'type': 'string', 'enum': ['left', 'right', 'fixed', 'empty']}},
+        }},
+    },
+}
+DRAWING_VISION_SCHEMA['properties']['layout'] = SKETCH_LAYOUT_SCHEMA
+DRAWING_VISION_SCHEMA['required'].append('layout')
+# Automatic cut-list scans can report layout when they encounter a drawing.
+AUTO_VISION_SCHEMA['properties']['layout'] = SKETCH_LAYOUT_SCHEMA
+AUTO_VISION_SCHEMA['required'].append('layout')
+
+SKETCH_LAYOUT_PROMPT = """
+For a workshop sketch also describe editable joinery geometry. Rotate the drawing mentally so
+handwritten outer width reads horizontally. Set layout.frame_count to the number of independent
+drawn frames (0 if unclear); when it is not exactly 1, return empty records and panels and do
+not merge neighbouring sketches. Normalize coordinates on the inside of that single frame:
+0–1000 left to right and 0–1000 top to bottom. Record each visible internal divider as
+[xStart,yStart,xEnd,yEnd]. Use exact shared junction coordinates for T junctions. Preserve each
+divider's visible proportions and endpoints, including partial dividers. A thick drawn profile
+has one centre line. Ignore graph-paper ruling, the outline, dimensions and annotation strokes.
+Keep bays unequal where the drawing shows them unequal. For each clear sash or panel symbol give
+one point safely inside its bay with kind left/right (hinge side), fixed (explicitly fixed)
+or empty (explicitly empty). Leave ambiguous symbols out and mention them in the summary.
+"""
+DRAWING_VISION_PROMPT += SKETCH_LAYOUT_PROMPT
+AUTO_VISION_PROMPT += SKETCH_LAYOUT_PROMPT
+DRAWING_CUTS_PROMPT += SKETCH_LAYOUT_PROMPT
+
+
+def validate_sketch_layout(value):
+    if not isinstance(value, dict) or type(value.get('frame_count')) is not int:
+        return None
+    frame_count = max(0, min(20, value['frame_count']))
+    result = {'frame_count': frame_count, 'records': [], 'panels': []}
+    if frame_count != 1:
+        return result
+    records, panels = value.get('records'), value.get('panels')
+    if not isinstance(records, list) or not isinstance(panels, list):
+        return None
+    seen = set()
+    for line in records[:48]:
+        if not isinstance(line, list) or len(line) != 4 or any(type(v) is not int or not 0 <= v <= 1000 for v in line):
+            continue
+        x1, y1, x2, y2 = line
+        if x1 == x2 and 0 < x1 < 1000 and abs(y2 - y1) >= 20:
+            key = (x1, min(y1, y2), x1, max(y1, y2))
+        elif y1 == y2 and 0 < y1 < 1000 and abs(x2 - x1) >= 20:
+            key = (min(x1, x2), y1, max(x1, x2), y1)
+        else:
+            continue
+        if key not in seen:
+            seen.add(key)
+            result['records'].append(key)
+    for panel in panels[:48]:
+        if not isinstance(panel, dict):
+            continue
+        x, y, kind = panel.get('x'), panel.get('y'), panel.get('kind')
+        if type(x) is int and type(y) is int and 0 < x < 1000 and 0 < y < 1000 and kind in ('left', 'right', 'fixed', 'empty'):
+            result['panels'].append({'x': x, 'y': y, 'kind': kind})
+    return result
+
+
 def validate_drawing_output(value):
     if not isinstance(value, dict) or not isinstance(value.get('summary'), str):
         raise ValueError('Invalid drawing result.')
@@ -225,6 +298,9 @@ def validate_drawing_output(value):
     for key in ('width_tenths_mm', 'height_tenths_mm'):
         item = value.get(key)
         result[key] = item if type(item) is int and 0 < item <= 1_000_000 else None
+    layout = validate_sketch_layout(value.get('layout'))
+    if layout is not None:
+        result['layout'] = layout
     return result
 
 
@@ -247,6 +323,25 @@ def scan_auto_photo(photo, api_key, prompt=AUTO_VISION_PROMPT):
 
 def scan_drawing_cuts(photo, api_key):
     return scan_auto_photo(photo, api_key, DRAWING_CUTS_PROMPT)
+
+
+def scan_handwritten_measurements(photo):
+    try:
+        from handwritten_lengths import scan_lengths
+        lengths = scan_lengths(photo)
+    except (ImportError, OSError, ValueError) as error:
+        logging.warning("Handwritten digit reader unavailable: %s", type(error).__name__)
+        return None
+    if not lengths:
+        return None
+    return {
+        'summary': 'El yazısı, Gemini kotasından bağımsız okundu. Birimi ve her ölçüyü fotoğrafla karşılaştırın.',
+        'rows': [{
+            'code': '', 'name': '', 'length_tenths_mm': length, 'quantity': None, 'section_box': None,
+            'note': ('El yazısından okundu. Birimi ve değeri kontrol edin.' if length is not None
+                     else 'Bu ölçü belirsiz. Fotoğraftan kontrol edip yazın.'),
+        } for length in lengths],
+    }
 
 
 def gemini_photo(photo, api_key, prompt, schema):
@@ -794,9 +889,6 @@ class Request(BaseHTTPRequestHandler):
             self.reply(409)
             return
         api_key = os.getenv('PROFILX_GEMINI_API_KEY')
-        if not api_key:
-            self.reply(503)
-            return
         mode = self.headers.get('X-ProfilX-Vision-Mode', 'cut')
         scans = {'cut': scan_cut_photo, 'drawing': scan_drawing_photo, 'auto': scan_auto_photo,
                  'drawing-cuts': scan_drawing_cuts}
@@ -813,7 +905,7 @@ class Request(BaseHTTPRequestHandler):
         if not 4 <= size <= CUT_IMAGE_LIMIT:
             self.reply(413)
             return
-        if not CUT_VISION_SLOTS.acquire(blocking=False):
+        if not CUT_IMAGE_SLOTS.acquire(blocking=False):
             self.reply(429)
             return
         try:
@@ -821,6 +913,20 @@ class Request(BaseHTTPRequestHandler):
             if len(photo) != size or not photo.startswith(b'\xff\xd8\xff') or not photo.endswith(b'\xff\xd9'):
                 self.reply(400)
                 return
+            if mode == 'drawing-cuts':
+                local = scan_handwritten_measurements(photo)
+                if local is not None:
+                    self.reply(200, json.dumps(local, ensure_ascii=False).encode(), 'application/json; charset=utf-8')
+                    return
+        finally:
+            CUT_IMAGE_SLOTS.release()
+        if not api_key:
+            self.reply(503)
+            return
+        if not CUT_VISION_SLOTS.acquire(blocking=False):
+            self.reply(429)
+            return
+        try:
             if not self.app.rate('cut-vision:' + email, 5, 3600) or not self.app.rate('cut-vision:global', 40, 86400):
                 self.reply(429)
                 return

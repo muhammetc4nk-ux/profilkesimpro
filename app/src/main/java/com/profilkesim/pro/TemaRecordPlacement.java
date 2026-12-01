@@ -46,6 +46,32 @@ final class TemaRecordPlacement {
   return cells;
  }
 
+ static List<int[]> orderScannedSegments(List<int[]> records, int scale, int profile) {
+  List<int[]> pending = new ArrayList<>();
+  for (int[] record : records) pending.add(new int[]{record[0], record[1], record[2], record[3], profile});
+  List<int[]> ordered = new ArrayList<>();
+  SortedSet<Integer> noGrid = java.util.Collections.emptySortedSet();
+  int cellCount = 1;
+  boolean changed;
+  do {
+   changed = false;
+   java.util.Iterator<int[]> remaining = pending.iterator();
+   while (remaining.hasNext()) {
+    int[] candidate = remaining.next();
+    ordered.add(candidate);
+    int count = bays(noGrid, noGrid, ordered, scale).size();
+    if (count > cellCount) {
+     cellCount = count;
+     remaining.remove();
+     changed = true;
+    } else {
+     ordered.remove(ordered.size() - 1);
+    }
+   }
+  } while (changed);
+  return ordered;
+ }
+
  static Start start(List<int[]> cells, boolean vertical, int x, int y, int tolerance) {
   int cross = vertical ? 0 : 1, along = 1 - cross;
   int axis = vertical ? x : y, touch = vertical ? y : x;

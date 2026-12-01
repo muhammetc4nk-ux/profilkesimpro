@@ -96,6 +96,15 @@ with build_server(restarted, port=0) as service:
                 disabled = client.getresponse()
                 assert disabled.status == 503
                 disabled.read()
+                photo = b'\xff\xd8\xfftest\xff\xd9'
+                with patch('handwritten_lengths.scan_lengths', return_value=[2245, None, 6523]) as local:
+                    client.request('POST', '/api/cut-vision', photo, {
+                        'Cookie': cookie, 'Origin': settings[0], 'Content-Type': 'image/jpeg',
+                        **provider, 'X-ProfilX-Vision-Mode': 'drawing-cuts'})
+                    scanned = client.getresponse()
+                    assert scanned.status == 200
+                    assert [row['length_tenths_mm'] for row in json.loads(scanned.read())['rows']] == [2245, None, 6523]
+                    local.assert_called_once_with(photo)
             with patch.dict(os.environ, {'PROFILX_GEMINI_API_KEY': 'ci-only'}):
                 client.request('GET', '/api/cut-vision')
                 unauthorized = client.getresponse()
@@ -264,3 +273,18 @@ with patch('server.gemini_photo', return_value=loose_result):
     assert scan_auto_photo(b'demo', 'ci-only')['rows'][0]['quantity'] is None
 with patch('server.gemini_photo', return_value={**loose_result, 'standalone_list': False}):
     assert scan_auto_photo(b'demo', 'ci-only')['rows'] == []
+
+layout = {
+    'frame_count': 1,
+    'records': [[380, 0, 380, 1000], [380, 620, 1000, 620], [1000, 620, 380, 620],
+                [0, 0, 500, 400]],
+    'panels': [{'x': 200, 'y': 500, 'kind': 'left'}, {'x': 700, 'y': 300, 'kind': 'fixed'}],
+}
+geometry = validate_drawing_output({
+    'summary': 'Kasa ve iki kayıt', 'width_tenths_mm': 30000, 'height_tenths_mm': None, 'layout': layout,
+})['layout']
+assert geometry['records'] == [(380, 0, 380, 1000), (380, 620, 1000, 620)]
+assert geometry['panels'] == layout['panels']
+assert validate_drawing_output({
+    'summary': 'İki kasa', 'layout': {**layout, 'frame_count': 2},
+})['layout'] == {'frame_count': 2, 'records': [], 'panels': []}

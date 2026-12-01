@@ -68,8 +68,32 @@ final class CutVisionClient {
  }
 
  private static DrawingDimensions drawingDimensions(JSONObject report) {
-  return new DrawingDimensions(report.optInt("width_tenths_mm", -1), report.optInt("height_tenths_mm", -1))
+  DrawingDimensions result = new DrawingDimensions(report.optInt("width_tenths_mm", -1), report.optInt("height_tenths_mm", -1))
    .withSource(report.optString("summary"), java.util.Collections.emptyList(), java.util.Collections.emptyList());
+  JSONObject layout = report.optJSONObject("layout");
+  if (layout == null) return result;
+  List<int[]> records = new ArrayList<>();
+  List<DrawingDimensions.Panel> panels = new ArrayList<>();
+  JSONArray lines = layout.optJSONArray("records");
+  if (lines != null) for (int i = 0; i < Math.min(48, lines.length()); i++) {
+   JSONArray line = lines.optJSONArray(i);
+   if (line == null || line.length() != 4) continue;
+   int x1 = line.optInt(0, -1), y1 = line.optInt(1, -1), x2 = line.optInt(2, -1), y2 = line.optInt(3, -1);
+   if (x1 < 0 || y1 < 0 || x2 > 1000 || y2 > 1000) continue;
+   if (x1 == x2 && x1 > 0 && x1 < 1000 && y1 < y2
+    || y1 == y2 && y1 > 0 && y1 < 1000 && x1 < x2)
+    records.add(new int[]{x1 * 1000, y1 * 1000, x2 * 1000, y2 * 1000});
+  }
+  JSONArray bays = layout.optJSONArray("panels");
+  if (bays != null) for (int i = 0; i < Math.min(48, bays.length()); i++) {
+   JSONObject bay = bays.optJSONObject(i);
+   if (bay == null) continue;
+   int x = bay.optInt("x"), y = bay.optInt("y");
+   String kind = bay.optString("kind");
+   if (x > 0 && x < 1000 && y > 0 && y < 1000)
+    panels.add(new DrawingDimensions.Panel(x * 1000, y * 1000, kind));
+  }
+  return result.withSketch(new DrawingDimensions.Sketch(layout.optInt("frame_count"), records, panels));
  }
 
  private static JSONObject request(Bitmap original, String cookies, String mode) throws IOException, JSONException {
