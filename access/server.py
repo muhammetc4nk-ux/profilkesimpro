@@ -290,7 +290,7 @@ class Request(BaseHTTPRequestHandler):
         secure = '; Secure' if self.app.secure else ''
         self.send_header('Set-Cookie', f'{name}={value}; Path=/; Max-Age={age}; HttpOnly; SameSite=Lax{secure}')
 
-    def reply(self, status, body=b'', content='text/html; charset=utf-8', *, where=None, cookies=()):
+    def reply(self, status, body=b'', content='text/html; charset=utf-8', *, where=None, cookies=(), account=None):
         self.send_response(status)
         self.send_header('Content-Type',content)
         self.send_header('Content-Length',str(len(body)))
@@ -302,6 +302,8 @@ class Request(BaseHTTPRequestHandler):
             self.send_header('Strict-Transport-Security','max-age=31536000')
         for cookie in cookies:
             self.emit_cookie(*cookie)
+        if account:
+            self.send_header('X-ProfilX-Account', account)
         if where:
             self.send_header('Location',where)
         self.end_headers()
@@ -369,7 +371,7 @@ class Request(BaseHTTPRequestHandler):
         mobile = parse_qs(parsed.query).get('app') == ['android']
         email,cookies = self.authenticated()
         if path == '/session/android':
-            self.reply(204 if email else 401,cookies=cookies)
+            self.reply(204 if email else 401,cookies=cookies,account=email)
         elif path in ('/','/login','/register','/verify'):
             if email and path in ('/','/login'):
                 self.reply(303,where='/mobile/ready' if mobile else '/app/',cookies=cookies)
