@@ -1,9 +1,11 @@
 """Smoke-test the cloud access service against a disposable PostgreSQL database."""
+import http.client
 import json
 import os
+import threading
 from unittest.mock import MagicMock, patch
 
-from server import Access, send_code
+from server import Access, build_server, send_code
 
 mail = {}
 settings = ('https://profilx-ci.example.invalid', 'owner@gmail.com')
@@ -16,15 +18,36 @@ assert challenge, error
 assert app.verify(challenge, mail[email])
 assert not app.login(email, password, 'device-one')[0]
 app.change_access(email, 'approve')
-token, error = app.login(email, password, 'device-one')
+device = 'd' * 43
+token, error = app.login(email, password, device)
 assert token, error
 
 # Recreating the service must preserve both approval and the device binding.
 restarted = Access(None, *settings, database_url=database)
-assert restarted.session(token, 'device-one')[0] == email
+assert restarted.session(token, device)[0] == email
+with build_server(restarted, port=0) as service:
+    thread = threading.Thread(target=service.serve_forever, daemon=True)
+    thread.start()
+    try:
+        for headers, expected_status, expected_account in (
+            ({}, 401, None), ({'Cookie': '__Host-px-session=' + token}, 401, None),
+            ({'Cookie': f'__Host-px-session={token}; __Host-px-device={device}'}, 204, email),
+        ):
+            client = http.client.HTTPConnection('127.0.0.1', service.server_port, timeout=8)
+            try:
+                client.request('GET', '/session/android', headers=headers)
+                response = client.getresponse()
+                assert response.status == expected_status
+                assert response.getheader('X-ProfilX-Account') == expected_account
+            finally:
+                client.close()
+    finally:
+        service.shutdown()
+        thread.join()
+
 assert not restarted.login(email, password, 'device-two')[0]
 restarted.change_access(email, 'reset')
-assert not restarted.session(token, 'device-one')[0]
+assert not restarted.session(token, device)[0]
 assert restarted.login(email, password, 'device-two')[0]
 assert restarted.rate('ci-rate', 1, 30)
 assert not restarted.rate('ci-rate', 1, 30)

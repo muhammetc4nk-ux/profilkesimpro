@@ -1,0 +1,71 @@
+package com.profilkesim.pro;
+
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.view.Gravity;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+final class AccessBranding extends LinearLayout {
+    AccessBranding(Context context, boolean compact) {
+        super(context);
+        setOrientation(VERTICAL);
+        setGravity(Gravity.CENTER_HORIZONTAL);
+        setBackgroundColor(0xff0b1724);
+        setPadding(dp(14), dp(compact ? 6 : 12), dp(14), dp(compact ? 3 : 12));
+        addView(new InterfaceMotion.BeatStrip(context), new LayoutParams(-1, dp(23)));
+
+        ImageView logo = new ImageView(context);
+        logo.setImageResource(R.drawable.cannuryapi_access_logo);
+        logo.setContentDescription("Can Nur Yapı logosu");
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        int size = dp(compact ? 66 : 144);
+        LayoutParams logoMargins = new LayoutParams(size, size);
+        logoMargins.setMargins(0, dp(5), 0, dp(7));
+        addView(logo, logoMargins);
+
+        TextView name = label(context, "CANNURYAPI cambalkon SİSTEMLERİ", compact ? 14 : 18, 0xfff8e1a4);
+        name.setTypeface(null, Typeface.BOLD);
+        addView(name, new LayoutParams(-1, -2));
+
+        TextView signature = new TextView(context) {
+            @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+                super.onSizeChanged(width, height, oldWidth, oldHeight);
+                float textWidth = getPaint().measureText(getText().toString());
+                float left = (width - textWidth) / 2f;
+                getPaint().setShader(new LinearGradient(left, 0, Math.max(left + 1, left + textWidth), 0,
+                        new int[]{0xfffb72ac, 0xffffcf62, 0xff65efd6, 0xffa18aff}, null, Shader.TileMode.CLAMP));
+            }
+        };
+        signature.setText("muhammet.c.k");
+        signature.setTextColor(Color.WHITE);
+        signature.setTextSize(compact ? 18 : 24);
+        signature.setTypeface(null, Typeface.BOLD);
+        signature.setGravity(Gravity.CENTER);
+        addView(signature, new LayoutParams(-1, -2));
+
+        TextView support = label(context,
+                "Giriş sorunları için 05302668452 numaralı hattımızdan destek isteyebilirsiniz.",
+                compact ? 12 : 14, 0xffb9ccd7);
+        support.setPadding(0, dp(4), 0, dp(3));
+        addView(support, new LayoutParams(-1, -2));
+        if (!compact) addView(new InterfaceMotion.BeatStrip(context), new LayoutParams(-1, dp(24)));
+    }
+
+    private TextView label(Context context, String text, int size, int color) {
+        TextView label = new TextView(context);
+        label.setText(text);
+        label.setTextSize(size);
+        label.setTextColor(color);
+        label.setGravity(Gravity.CENTER);
+        return label;
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+}

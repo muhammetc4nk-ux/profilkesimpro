@@ -12,6 +12,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import java.net.URI;
 import java.net.URL;
@@ -78,6 +79,14 @@ public final class AccessGate {
         }
     }
 
+    public static void stop(Activity activity) {
+        AccessGate gate = GATES.get(activity);
+        if (gate != null && gate.unlocked) {
+            gate.unlocked = false;
+            gate.closeDialog();
+        }
+    }
+
     public static void destroy(Activity activity) {
         pause(activity);
         AccessGate gate = GATES.remove(activity);
@@ -87,7 +96,7 @@ public final class AccessGate {
     private void verify(boolean returnToApp) {
         if (!active) return;
         if (ORIGIN.isEmpty()) {
-            if (!entryVisible) showEntry();
+            if (!entryVisible) showEntry("");
             return;
         }
         handler.removeCallbacks(poll);
@@ -95,6 +104,7 @@ public final class AccessGate {
         String cookies = CookieManager.getInstance().getCookie(SESSION);
         NETWORK.execute(() -> {
             int code = -1;
+            String account = null;
             List<String> updates = null;
             HttpsURLConnection connection = null;
             try {
@@ -105,6 +115,7 @@ public final class AccessGate {
                 connection.setUseCaches(false);
                 if (cookies != null) connection.setRequestProperty("Cookie", cookies);
                 code = connection.getResponseCode();
+                if (code == 204) account = connection.getHeaderField("X-ProfilX-Account");
                 for (Map.Entry<String, List<String>> entry : connection.getHeaderFields().entrySet()) {
                     if ("Set-Cookie".equalsIgnoreCase(entry.getKey())) updates = entry.getValue();
                 }
@@ -115,23 +126,30 @@ public final class AccessGate {
             }
             final int status = code;
             final List<String> cookieUpdates = updates;
-            handler.post(() -> checked(request, status, cookieUpdates, returnToApp));
+            final String verifiedAccount = account;
+            handler.post(() -> checked(request, status, cookieUpdates, verifiedAccount, returnToApp));
         });
     }
 
-    private void checked(int request, int status, List<String> updates, boolean returnToApp) {
+    private void checked(int request, int status, List<String> updates, String account, boolean returnToApp) {
         if (!active || request != generation || activity.isFinishing()) return;
         if (status == 204) {
             if (updates != null) {
                 for (String cookie : updates) CookieManager.getInstance().setCookie(SESSION, cookie);
                 CookieManager.getInstance().flush();
             }
+            if (!unlocked && !returnToApp) {
+                showEntry(account == null ? "Kayıtlı hesap" : account);
+                return;
+            }
             unlocked = true;
             if (!accountPage || returnToApp) closeDialog();
             handler.postDelayed(poll, 60000);
         } else if (status == 401) {
             unlocked = false;
-            if (accountPage || (web == null && !entryVisible)) showEntry();
+            if (accountPage) showEntry("");
+            else if (web == null && returnToApp) showWeb(LOGIN, false);
+            else if (web == null && !entryVisible) showEntry("");
         } else {
             unlocked = false;
             showStatus(true);
@@ -187,9 +205,11 @@ public final class AccessGate {
         return panel;
     }
 
-    private void showEntry() {
+    private void showEntry(String account) {
         closeDialog();
         LinearLayout panel = entryPanel();
+        panel.addView(new AccessBranding(activity, false));
+
         TextView title = new TextView(activity);
         title.setTextColor(Color.WHITE);
         title.setTextSize(24);
@@ -197,7 +217,14 @@ public final class AccessGate {
         panel.addView(title);
 
         boolean configured = !ORIGIN.isEmpty();
-        if (!configured) {
+        boolean remembered = !account.isEmpty();
+        if (remembered) {
+            TextView details = new TextView(activity);
+            details.setTextColor(Color.WHITE);
+            details.setTextSize(16);
+            details.setText("Gmail adresi\n" + account + "\n\nKayıtlı oturum  ••••••••");
+            panel.addView(details);
+        } else if (!configured) {
             TextView status = new TextView(activity);
             status.setTextColor(Color.WHITE);
             status.setTextSize(16);
@@ -205,25 +232,47 @@ public final class AccessGate {
             panel.addView(status);
         }
 
-        Button register = new Button(activity);
-        register.setText("Kayıt Ol");
-        register.setEnabled(configured);
-        register.setOnClickListener(view -> showWeb(REGISTER, false));
-        panel.addView(register);
-
         Button login = new Button(activity);
         login.setText("Giriş Yap");
         login.setEnabled(configured);
-        login.setOnClickListener(view -> showWeb(LOGIN, false));
+        login.setOnClickListener(view -> {
+            if (remembered) {
+                showStatus(false);
+                verify(true);
+            } else {
+                showWeb(LOGIN, false);
+            }
+        });
         panel.addView(login);
 
+        if (!remembered) {
+            Button register = new Button(activity);
+            register.setText("Kayıt Ol");
+            register.setEnabled(configured);
+            register.setOnClickListener(view -> showWeb(REGISTER, false));
+            panel.addView(register);
+        }
+
+        Button music = new Button(activity);
+        music.setText(WorkshopMusic.enabled(activity) ? "Müziği kapat" : "Müziği aç");
+        music.setOnClickListener(view -> {
+            boolean enabled = !WorkshopMusic.enabled(activity);
+            WorkshopMusic.setEnabled(activity, enabled);
+            music.setText(enabled ? "Müziği kapat" : "Müziği aç");
+        });
+        panel.addView(music);
+
+        ScrollView scroll = new ScrollView(activity);
+        scroll.setFillViewport(true);
+        scroll.addView(panel);
         entryVisible = true;
-        show(panel);
+        show(scroll);
     }
 
     private void showStatus(boolean failed) {
         closeDialog();
         LinearLayout panel = entryPanel();
+        panel.addView(new AccessBranding(activity, false));
         TextView status = new TextView(activity);
         status.setTextColor(Color.WHITE);
         status.setTextSize(19);
@@ -258,6 +307,7 @@ public final class AccessGate {
         closeDialog();
         accountPage = account;
         LinearLayout panel = panel();
+        if (!account) panel.addView(new AccessBranding(activity, true));
         web = new WebView(activity);
         web.getSettings().setJavaScriptEnabled(false);
         web.getSettings().setAllowFileAccess(false);

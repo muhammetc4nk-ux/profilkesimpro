@@ -438,6 +438,10 @@ public class MainActivity extends Activity {
   if (savePhotoReview != null) savePhotoReview.run();
   super.onPause();
  }
+ @Override protected void onStop() {
+  AccessGate.stop(this);
+  super.onStop();
+ }
  @Override protected void onDestroy() {
   AccessGate.destroy(this);
   if (compositeWorkspace != null) {
