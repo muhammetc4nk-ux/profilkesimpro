@@ -18,6 +18,14 @@ assert challenge, error
 assert app.verify(challenge, mail[email])
 assert not app.login(email, password, 'device-one')[0]
 app.change_access(email, 'approve')
+owner = settings[1]
+owner_challenge, error = app.register(owner, password)
+assert owner_challenge, error
+assert app.verify(owner_challenge, mail[owner])
+owner_device = 'o' * 43
+owner_token, error = app.login(owner, password, owner_device)
+assert owner_token, error
+
 device = 'd' * 43
 token, error = app.login(email, password, device)
 assert token, error
@@ -39,6 +47,20 @@ with build_server(restarted, port=0) as service:
                 response = client.getresponse()
                 assert response.status == expected_status
                 assert response.getheader('X-ProfilX-Account') == expected_account
+            finally:
+                client.close()
+        for account_token, account_device, expected_status in (
+            (token, device, 403), (owner_token, owner_device, 200),
+        ):
+            client = http.client.HTTPConnection('127.0.0.1', service.server_port, timeout=8)
+            try:
+                client.request('GET', '/admin?app=android', headers={
+                    'Cookie': f'__Host-px-session={account_token}; __Host-px-device={account_device}',
+                })
+                response = client.getresponse()
+                assert response.status == expected_status
+                if expected_status == 200:
+                    assert 'Erişim yönetimi' in response.read().decode()
             finally:
                 client.close()
     finally:
