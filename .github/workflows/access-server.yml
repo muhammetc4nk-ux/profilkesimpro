@@ -24,7 +24,7 @@ jobs:
           docker volume create profilx-test-data
           docker run --detach --name profilx-test --publish 127.0.0.1:8787:8787 \
             --mount source=profilx-test-data,target=/var/data \
-            --env PROFILX_OWNER_GMAIL=profilx-ci@gmail.com \
+            --env PROFILX_OWNER_GMAIL=profilxci@gmail.com \
             --env RENDER_EXTERNAL_URL=https://profilx-ci.example.invalid \
             --env PORT=8787 profilx-access
           curl --fail --retry 10 --retry-connrefused --retry-delay 1 \
@@ -34,4 +34,4 @@ jobs:
           docker exec profilx-test test -f /var/data/profilx/access.sqlite3
       - name: Show server logs on failure
         if: failure()
-        run: docker logs profilx-test
+        run: docker logs profilx-test 2>/dev/null || true
