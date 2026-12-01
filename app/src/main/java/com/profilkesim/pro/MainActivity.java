@@ -207,6 +207,18 @@ public class MainActivity extends Activity {
   lightSize.topMargin = dp(5);
   identity.addView(light, lightSize);
 
+  Button account = new Button(this);
+  account.setText("Hesabım");
+  account.setAllCaps(false);
+  account.setTextSize(12);
+  WorkshopActions.style(this, account, WorkshopActions.Tone.DOCUMENT);
+  account.setMinWidth(dp(76));
+  account.setPadding(dp(9), 0, dp(9), 0);
+  Runnable openAccount = AccessGate.accountAction(this);
+  account.setOnClickListener(view -> openAccount.run());
+  masthead.addView(account, new LinearLayout.LayoutParams(-2, dp(48)));
+  InterfaceMotion.buttonFeedback(account);
+
   header.addView(masthead, new FrameLayout.LayoutParams(-1, -2));
   LedTrace trace = new LedTrace(this);
   mastheadTrace = trace;
@@ -491,8 +503,6 @@ public class MainActivity extends Activity {
   page(getApplicationInfo().loadLabel(getPackageManager()).toString(), true);
   body.addView(new InterfaceMotion.BeatStrip(this), new LinearLayout.LayoutParams(-1, dp(22)));
   homeSearch();
-  homeButton("Hesabım", android.R.drawable.ic_menu_manage,
-   WorkshopActions.Tone.DOCUMENT, 0xff88e0e0, AccessGate.accountAction(this));
   homeButton("İşlem geçmişi", android.R.drawable.ic_menu_recent_history, WorkshopActions.Tone.NAVIGATION, 0xffa9c4e1, this::history);
   temaMenu(TemaCatalog.Series.ALDOKS);
   temaMenu(TemaCatalog.Series.C60);
@@ -605,16 +615,13 @@ public class MainActivity extends Activity {
 
  private void openMotorGate() {
   page("Motor kumanda tanıtımları");
-  if (BuildConfig.MOTOR_GATE_SHA256.isEmpty()) {
-   note("Bu sürümde erişim yapılandırılmamış.");
-   button("Ana menü", this::home);
-   return;
-  }
   LinearLayout card = planCard(body, 0xff162b40, 0xff24445b, 0xff93daea);
   planLabel(card, "Kilitli klasör", 23, 0xffe5faff);
   EditText password = input(card, "Klasör şifresi", "");
   password.setSingleLine(true);
-  password.setTransformationMethod(android.text.method.PasswordTransformationMethod.getInstance());
+  password.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+  password.setSaveEnabled(false);
+  if (android.os.Build.VERSION.SDK_INT >= 26) password.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
   CheckBox visible = new CheckBox(this);
   visible.setText("Şifreyi göster");
   visible.setTextColor(0xffe5faff);
@@ -624,7 +631,7 @@ public class MainActivity extends Activity {
    password.setSelection(password.length());
   });
   button("Klasörü aç", () -> {
-   if (!AlbertDealerAccess.accepts(password.getText(), BuildConfig.MOTOR_GATE_SHA256)) {
+   if (!AlbertDealerAccess.accepts(password.getText(), BuildConfig.FOLDER_GATE_SHA256)) {
     password.setError("Şifre yanlış");
     return;
    }
@@ -741,11 +748,6 @@ public class MainActivity extends Activity {
 
  private void openDealerGate() {
   page(albertReview.title);
-  if (BuildConfig.DEALER_GATE_SHA256.isEmpty()) {
-   note("Bu sürümde erişim yapılandırılmamış.");
-   button("Ana menü", this::home);
-   return;
-  }
   LinearLayout card = planCard(body, 0xff162b40, 0xff24445b, 0xff93daea);
   lightPanel(card);
   planLabel(card, "Bayilere özel", 23, 0xffe5faff).setTypeface(null, Typeface.BOLD);
@@ -753,6 +755,8 @@ public class MainActivity extends Activity {
   password.setContentDescription("Bayi şifresi");
   password.setSingleLine(true);
   password.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+  password.setSaveEnabled(false);
+  if (android.os.Build.VERSION.SDK_INT >= 26) password.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
   password.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
   Button toggle = new Button(this);
   toggle.setText("Şifreyi göster");
@@ -766,7 +770,7 @@ public class MainActivity extends Activity {
    toggle.setText(hidden ? "Şifreyi gizle" : "Şifreyi göster");
   });
   Runnable enter = () -> {
-   if (!AlbertDealerAccess.accepts(password.getText(), BuildConfig.DEALER_GATE_SHA256)) {
+   if (!AlbertDealerAccess.accepts(password.getText(), BuildConfig.FOLDER_GATE_SHA256)) {
     password.setError("Şifre hatalı.");
     return;
    }
