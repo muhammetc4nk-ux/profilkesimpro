@@ -9,7 +9,8 @@
 
   function updateBeat() {
     const position = Math.floor(track.currentTime * 20);
-    brand.style.setProperty('--bass', (energy?.[position] ?? 0) / 255);
+    const bass = (energy?.[position] ?? 0) / 255;
+    document.body.style.setProperty('--bass', Math.pow(bass, 0.65));
     frame = requestAnimationFrame(updateBeat);
   }
 
@@ -27,7 +28,7 @@
 
   track.addEventListener('pause', () => {
     cancelAnimationFrame(frame);
-    brand.style.setProperty('--bass', 0);
+    document.body.style.setProperty('--bass', 0);
     toggle.textContent = 'Müziği aç';
   });
 

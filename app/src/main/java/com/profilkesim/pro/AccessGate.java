@@ -29,8 +29,9 @@ public final class AccessGate {
     private static final String ORIGIN = BuildConfig.ACCESS_ORIGIN;
     private static final String SESSION = ORIGIN + "/session/android";
     private static final String LOGIN = "/login?app=android";
-    private static final String REGISTER = "/register?app=android";
     private static final String ACCOUNT = "/account?app=android";
+    private static final String CHOOSE = LOGIN + "&choose=1";
+    private static final String LOGOUT = "/logout?app=android";
     private static final Map<Activity, AccessGate> GATES = new WeakHashMap<>();
     private static final ExecutorService NETWORK = Executors.newSingleThreadExecutor();
     private final Activity activity;
@@ -63,6 +64,13 @@ public final class AccessGate {
         return () -> {
             AccessGate gate = forActivity(activity);
             if (gate.unlocked) gate.showWeb(ACCOUNT, true);
+        };
+    }
+
+    public static Runnable logoutAction(Activity activity) {
+        return () -> {
+            AccessGate gate = forActivity(activity);
+            if (gate.unlocked) gate.showWeb(LOGOUT, true);
         };
     }
 
@@ -106,7 +114,7 @@ public final class AccessGate {
     private void verify(boolean returnToApp) {
         if (!active) return;
         if (ORIGIN.isEmpty()) {
-            if (!entryVisible) showEntry("");
+            if (!entryVisible) showUnconfigured();
             return;
         }
         handler.removeCallbacks(poll);
@@ -114,7 +122,6 @@ public final class AccessGate {
         String cookies = CookieManager.getInstance().getCookie(SESSION);
         NETWORK.execute(() -> {
             int code = -1;
-            String account = null;
             List<String> updates = null;
             HttpsURLConnection connection = null;
             try {
@@ -125,7 +132,6 @@ public final class AccessGate {
                 connection.setUseCaches(false);
                 if (cookies != null) connection.setRequestProperty("Cookie", cookies);
                 code = connection.getResponseCode();
-                if (code == 204) account = connection.getHeaderField("X-ProfilX-Account");
                 for (Map.Entry<String, List<String>> entry : connection.getHeaderFields().entrySet()) {
                     if ("Set-Cookie".equalsIgnoreCase(entry.getKey())) updates = entry.getValue();
                 }
@@ -136,12 +142,11 @@ public final class AccessGate {
             }
             final int status = code;
             final List<String> cookieUpdates = updates;
-            final String verifiedAccount = account;
-            handler.post(() -> checked(request, status, cookieUpdates, verifiedAccount, returnToApp));
+            handler.post(() -> checked(request, status, cookieUpdates, returnToApp));
         });
     }
 
-    private void checked(int request, int status, List<String> updates, String account, boolean returnToApp) {
+    private void checked(int request, int status, List<String> updates, boolean returnToApp) {
         if (!active || request != generation || activity.isFinishing()) return;
         if (status == 204) {
             if (updates != null) {
@@ -149,7 +154,7 @@ public final class AccessGate {
                 CookieManager.getInstance().flush();
             }
             if (!unlocked && !returnToApp) {
-                showEntry(account == null ? "Kayıtlı hesap" : account);
+                if (web == null) showWeb(CHOOSE, false);
                 return;
             }
             unlocked = true;
@@ -158,9 +163,7 @@ public final class AccessGate {
             handler.postDelayed(poll, 60000);
         } else if (status == 401) {
             unlocked = false;
-            if (accountPage) showEntry("");
-            else if (web == null && returnToApp) showWeb(LOGIN, false);
-            else if (web == null && !entryVisible) showEntry("");
+            if (accountPage || web == null) showWeb(LOGIN, false);
         } else {
             unlocked = false;
             showStatus(true);
@@ -211,6 +214,7 @@ public final class AccessGate {
             loginBackdrop.setHome(true);
             scene.addView(loginBackdrop, new FrameLayout.LayoutParams(-1, -1));
             scene.addView(content, new FrameLayout.LayoutParams(-1, -1));
+            scene.addView(new LoginLights(activity), new FrameLayout.LayoutParams(-1, -1));
             dialog.setContentView(scene);
         }
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -233,7 +237,7 @@ public final class AccessGate {
         return panel;
     }
 
-    private void showEntry(String account) {
+    private void showUnconfigured() {
         closeDialog();
         LinearLayout panel = entryPanel();
         panel.addView(new AccessBranding(activity, false));
@@ -244,51 +248,13 @@ public final class AccessGate {
         title.setText("ProfilX hesabı");
         panel.addView(title);
 
-        boolean configured = !ORIGIN.isEmpty();
-        boolean remembered = !account.isEmpty();
-        if (remembered) {
-            TextView details = new TextView(activity);
-            details.setTextColor(Color.WHITE);
-            details.setTextSize(16);
-            details.setText("Gmail adresi\n" + account + "\n\nKayıtlı oturum  ••••••••");
-            panel.addView(details);
-        } else if (!configured) {
-            TextView status = new TextView(activity);
-            status.setTextColor(Color.WHITE);
-            status.setTextSize(16);
-            status.setText("Kayıt ve giriş için ProfilX yöneticisinin giriş sunucusunu etkinleştirmesi gerekiyor.");
-            panel.addView(status);
-        }
+        TextView status = new TextView(activity);
+        status.setTextColor(Color.WHITE);
+        status.setTextSize(16);
+        status.setText("Kayıt ve giriş için ProfilX yöneticisinin giriş sunucusunu etkinleştirmesi gerekiyor.");
+        panel.addView(status);
 
-        Button login = new Button(activity);
-        login.setText("Giriş Yap");
-        login.setEnabled(configured);
-        login.setOnClickListener(view -> {
-            if (remembered) {
-                showStatus(false);
-                verify(true);
-            } else {
-                showWeb(LOGIN, false);
-            }
-        });
-        panel.addView(login);
-
-        if (!remembered) {
-            Button register = new Button(activity);
-            register.setText("Kayıt Ol");
-            register.setEnabled(configured);
-            register.setOnClickListener(view -> showWeb(REGISTER, false));
-            panel.addView(register);
-        }
-
-        Button music = new Button(activity);
-        music.setText(WorkshopMusic.enabled(activity) ? "Müziği kapat" : "Müziği aç");
-        music.setOnClickListener(view -> {
-            boolean enabled = !WorkshopMusic.enabled(activity);
-            WorkshopMusic.setEnabled(activity, enabled);
-            music.setText(enabled ? "Müziği kapat" : "Müziği aç");
-        });
-        panel.addView(music);
+        panel.addView(musicToggle());
         panel.addView(AccessBranding.authorizationNotice(activity));
 
         ScrollView scroll = new ScrollView(activity);
@@ -296,6 +262,18 @@ public final class AccessGate {
         scroll.addView(panel);
         entryVisible = true;
         show(scroll);
+    }
+
+    private Button musicToggle() {
+        Button music = new Button(activity);
+        music.setAllCaps(false);
+        music.setText(WorkshopMusic.enabled(activity) ? "Müziği kapat" : "Müziği aç");
+        music.setOnClickListener(view -> {
+            boolean enabled = !WorkshopMusic.enabled(activity);
+            WorkshopMusic.setEnabled(activity, enabled);
+            music.setText(enabled ? "Müziği kapat" : "Müziği aç");
+        });
+        return music;
     }
 
     private void showStatus(boolean failed) {
@@ -365,7 +343,14 @@ public final class AccessGate {
             }
         });
         panel.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
-        if (!account) panel.addView(AccessBranding.authorizationNotice(activity));
+        if (!account) {
+            LinearLayout footer = panel();
+            footer.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+            footer.setBackgroundColor(0xe8091725);
+            footer.addView(musicToggle(), new LinearLayout.LayoutParams(-2, -2));
+            footer.addView(AccessBranding.authorizationNotice(activity));
+            panel.addView(footer);
+        }
         show(panel);
         web.loadUrl(ORIGIN + path);
     }

@@ -46,6 +46,13 @@ assert restarted.session(legacy_token, legacy_device)[0] == owner
 assert restarted.session(owner_token, owner_device)[0] == owner
 assert restarted.session(second_owner_token, second_owner_device)[0] == owner
 assert not restarted.session(second_owner_token, owner_device)[0]
+pending = 'pending@gmail.com'
+challenge, error = app.register(pending, password)
+assert challenge, error
+assert restarted.verify(challenge, mail[pending])
+assert 'onayı bekleniyor' in restarted.login(pending, password, device)[1]
+assert restarted.recent_accounts(device) == [email]
+assert restarted.recent_accounts('unseen-device') == []
 with build_server(restarted, port=0) as service:
     thread = threading.Thread(target=service.serve_forever, daemon=True)
     thread.start()
@@ -74,14 +81,45 @@ with build_server(restarted, port=0) as service:
                 response = client.getresponse()
                 assert response.status == expected_status
                 if expected_status == 200:
-                    assert 'Erişim yönetimi' in response.read().decode()
+                    page = response.read().decode()
+                    assert 'Erişim yönetimi' in page
+                    assert pending in page and 'Yetki bekleniyor' in page
             finally:
                 client.close()
+        client = http.client.HTTPConnection('127.0.0.1', service.server_port, timeout=8)
+        try:
+            cookie = f'__Host-px-session={token}; __Host-px-device={device}'
+            headers = {'Cookie': cookie, 'Origin': settings[0],
+                       'Content-Type': 'application/x-www-form-urlencoded'}
+            client.request('POST', '/logout', 'app=android&logout=1', headers)
+            response = client.getresponse()
+            assert response.status == 303 and response.getheader('Location') == '/login?app=android'
+            response.read()
+            assert not restarted.session(token, device)[0]
+
+            headers['Cookie'] = f'__Host-px-device={device}'
+            client.request('POST', '/login', 'app=android&pick=client%40gmail.com', headers)
+            response = client.getresponse()
+            page = response.read().decode()
+            assert response.status == 200 and 'Daha önce giriş yapılan hesaplar' in page
+            assert f'name="email" value="{email}"' in page
+
+            client.request('POST', '/login', 'app=android&pick=owner%40gmail.com', headers)
+            response = client.getresponse()
+            assert 'name="email" value=""' in response.read().decode()
+        finally:
+            client.close()
     finally:
         service.shutdown()
         thread.join()
 
 assert not restarted.login(email, password, 'device-two')[0]
+new_token, error = restarted.login(email, password, device)
+assert new_token, error
+switched, error = restarted.login(owner, password, device, previous_session=new_token, previous_account=email)
+assert switched, error
+assert not restarted.session(new_token, device)[0]
+assert restarted.recent_accounts(device) == [owner, email]
 restarted.logout(owner_token)
 assert not restarted.session(owner_token, owner_device)[0]
 assert restarted.session(second_owner_token, second_owner_device)[0] == owner

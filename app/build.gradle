@@ -19,8 +19,8 @@ android {
         applicationId 'com.profilkesim.pro'
         minSdk 23
         targetSdk 34
-        versionCode 38
-        versionName '2.4.14'
+        versionCode 39
+        versionName '2.4.15'
         buildConfigField 'String', 'ACCESS_ORIGIN', '"' + accessOrigin + '"'
         buildConfigField 'String', 'FOLDER_GATE_SHA256', '"cd861a3cb08626a42851a4df90fc11716da854fdb6da26a5f409755b06304230"'
     }

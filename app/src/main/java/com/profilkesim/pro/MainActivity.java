@@ -207,6 +207,9 @@ public class MainActivity extends Activity {
   lightSize.topMargin = dp(5);
   identity.addView(light, lightSize);
 
+  LinearLayout accountActions = new LinearLayout(this);
+  accountActions.setOrientation(LinearLayout.VERTICAL);
+  masthead.addView(accountActions, new LinearLayout.LayoutParams(-2, -2));
   Button account = new Button(this);
   account.setText("Hesabım");
   account.setAllCaps(false);
@@ -216,8 +219,18 @@ public class MainActivity extends Activity {
   account.setPadding(dp(9), 0, dp(9), 0);
   Runnable openAccount = AccessGate.accountAction(this);
   account.setOnClickListener(view -> openAccount.run());
-  masthead.addView(account, new LinearLayout.LayoutParams(-2, dp(48)));
+  accountActions.addView(account, new LinearLayout.LayoutParams(-1, dp(44)));
   InterfaceMotion.buttonFeedback(account);
+  Button logout = new Button(this);
+  logout.setText("Hesaptan çık");
+  logout.setAllCaps(false);
+  logout.setTextSize(12);
+  WorkshopActions.style(this, logout, WorkshopActions.Tone.DOCUMENT);
+  logout.setPadding(dp(9), 0, dp(9), 0);
+  Runnable exitAccount = AccessGate.logoutAction(this);
+  logout.setOnClickListener(view -> exitAccount.run());
+  accountActions.addView(logout, new LinearLayout.LayoutParams(-1, dp(44)));
+  InterfaceMotion.buttonFeedback(logout);
 
   header.addView(masthead, new FrameLayout.LayoutParams(-1, -2));
   LedTrace trace = new LedTrace(this);

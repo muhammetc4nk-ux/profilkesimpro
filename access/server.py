@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parent
 SESSION_SECONDS = 90 * 24 * 3600
 DEVICE_SECONDS = 10 * 365 * 24 * 3600
 CHALLENGE_SECONDS = 15 * 60
+RECENT_ACCOUNTS = 6
 COOKIE_NAMES = ('session', 'device', 'verify')
 PASSWORD_SLOTS = threading.BoundedSemaphore(2)
 STYLE = """*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;background:#0b1724;color:#eef6fa;font:16px system-ui;line-height:1.5}
@@ -40,7 +41,20 @@ h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;mar
 .login-slogan{margin:.75rem 0;padding:.75rem;border:1px solid #77d8e789;border-radius:12px;background:linear-gradient(120deg,#5b2772b0,#17546fba,#60224fba);color:#faffff;font-size:clamp(1.15rem,3vw,1.55rem);font-weight:750;text-shadow:0 0 calc(12px + var(--bass)*14px) #59d7ff}
 .login-rail{height:5px;margin:.6rem 0;border-radius:8px;background:linear-gradient(90deg,#ff69a8,#a37bff,#61dfff,#6bf2b2,#ffbf50,#ff69a8);background-size:200% 100%;animation:profilx-rgb 5s linear infinite;transform:scaleY(calc(1 + var(--bass,0)*.9));box-shadow:0 0 calc(3px + var(--bass,0)*22px) #66dfff}
 .login-notice{margin-top:1rem;padding:.7rem 1rem;border:1px solid #557da7;border-radius:.7rem;text-align:center;color:#dceefa}.login-notice p{margin:.45rem 0}.login-notice small{color:#f8dca1}
-@keyframes profilx-rgb{to{background-position:200% 0}}@media(prefers-reduced-motion:reduce){.login-rail{animation:none;transform:none}}"""
+.recent-accounts h2{margin:0 0 .5rem}.recent-accounts button{max-width:100%;overflow-wrap:anywhere;background:#1a3b51;color:#e6faff;border:1px solid #71cee6}.logout-form{display:inline-block}
+.pc-login{--bass:0;--rainbow:#ff69a8,#a37bff,#61dfff,#6bf2b2,#ffbf50,#ff69a8}
+.login-brand{--bass:inherit}.pc-login main{box-shadow:0 0 calc(22px + var(--bass)*45px) #57bdff64,0 0 calc(45px + var(--bass)*75px) #c55bff62}
+.pc-login .login-rail{height:9px;background-image:repeating-linear-gradient(90deg,transparent 0 8px,#091727 8px 11px),linear-gradient(90deg,var(--rainbow),#a37bff,#61dfff);box-shadow:0 0 calc(5px + var(--bass)*34px) #66dfff}
+.login-edges{position:fixed;inset:0;pointer-events:none;z-index:2;overflow:hidden}
+.login-edges i{position:absolute;inset-block:0;width:clamp(5px,1.5vw,14px);background:repeating-linear-gradient(0deg,transparent 0 8px,#071e31 8px 12px),linear-gradient(0deg,var(--rainbow),#a37bff,#61dfff);background-size:100% 12px,100% 200%;animation:profilx-side 4s linear infinite;box-shadow:0 0 calc(11px + var(--bass)*35px) calc(1px + var(--bass)*9px) #6de5fd;opacity:calc(.58 + var(--bass)*.36)}
+.login-edges i:first-child{left:0}.login-edges i:last-child{right:0;animation-direction:reverse;box-shadow:0 0 calc(11px + var(--bass)*35px) calc(1px + var(--bass)*9px) #ff66d5}
+.login-edges::before,.login-edges::after{content:'';position:absolute;inset-block:0;width:clamp(17px,14vw,220px);opacity:calc(.10 + var(--bass)*.60);animation:profilx-wave 3s ease-in-out infinite alternate}
+.login-edges::before{left:0;background:radial-gradient(ellipse at left 35%,#51e9edaa,transparent 75%);transform-origin:left}
+.login-edges::after{right:0;background:radial-gradient(ellipse at right 65%,#f15ad8aa,transparent 75%);transform-origin:right;animation-delay:-1.5s}
+@keyframes profilx-rgb{to{background-position:200% 0}}
+@keyframes profilx-side{to{background-position:0 0,0 200%}}
+@keyframes profilx-wave{from{transform:scaleX(.4)}to{transform:scaleX(1.2)}}
+@media(prefers-reduced-motion:reduce){.login-rail,.login-edges i,.login-edges::before,.login-edges::after{animation:none;transform:none}.pc-login{--bass:0!important}}"""
 
 
 def timestamp():
@@ -142,6 +156,9 @@ class Access:
                 '''CREATE TABLE IF NOT EXISTS owner_sessions (token TEXT PRIMARY KEY,
                    email TEXT NOT NULL REFERENCES accounts(email),
                    device TEXT NOT NULL, expires BIGINT NOT NULL, UNIQUE (email, device))''',
+                '''CREATE TABLE IF NOT EXISTS recent_accounts (
+                   device TEXT NOT NULL, email TEXT NOT NULL REFERENCES accounts(email),
+                   used BIGINT NOT NULL, PRIMARY KEY (device,email))''',
                 '''CREATE TABLE IF NOT EXISTS challenges (id TEXT PRIMARY KEY, email TEXT NOT NULL,
                    salt BYTEA NOT NULL, password BYTEA NOT NULL, code TEXT NOT NULL,
                    expires BIGINT NOT NULL, remaining INTEGER NOT NULL)''',
@@ -223,7 +240,7 @@ class Access:
             db.execute('DELETE FROM challenges WHERE email=?', (row['email'],))
             return True
 
-    def login(self, email, password, device):
+    def login(self, email, password, device, *, previous_session='', previous_account=None):
         if not 12 <= len(password) <= 128 or len(password.encode()) > 512:
             return None, 'Gmail adresi veya şifre hatalı.'
         with self.db() as db:
@@ -252,7 +269,27 @@ class Access:
                 db.execute('''INSERT INTO sessions VALUES (?,?,?,?) ON CONFLICT (email)
                            DO UPDATE SET token=excluded.token, device=excluded.device, expires=excluded.expires''',
                            session)
+            if previous_account and previous_account != email:
+                self.remember_account(db, key, previous_account)
+            self.remember_account(db, key, email)
+            if previous_session:
+                self.delete_session(db, digest(previous_session))
         return token, ''
+
+    def remember_account(self, db, device_key, email):
+        db.execute('''INSERT INTO recent_accounts VALUES (?,?,?) ON CONFLICT (device,email)
+                   DO UPDATE SET used=excluded.used''', (device_key,email,time.time_ns()))
+        db.execute('''DELETE FROM recent_accounts WHERE device=? AND email NOT IN
+                   (SELECT email FROM recent_accounts WHERE device=? ORDER BY used DESC,email LIMIT ?)''',
+                   (device_key,device_key,RECENT_ACCOUNTS))
+
+    def recent_accounts(self, device):
+        if not device:
+            return []
+        with self.db() as db:
+            return [row['email'] for row in db.execute(
+                'SELECT email FROM recent_accounts WHERE device=? ORDER BY used DESC,email LIMIT ?',
+                (digest(device),RECENT_ACCOUNTS)).fetchall()]
 
     def session(self, token, device):
         if not token or not device:
@@ -277,11 +314,15 @@ class Access:
                 db.execute(f'UPDATE {table} SET expires=? WHERE token=?', (now+SESSION_SECONDS,key))
             return row['email'],renew
 
-    def logout(self, token):
-        key = digest(token)
-        with self.db() as db:
-            db.execute('DELETE FROM sessions WHERE token=?', (key,))
-            db.execute('DELETE FROM owner_sessions WHERE token=?', (key,))
+    def delete_session(self, db, key):
+        db.execute('DELETE FROM sessions WHERE token=?', (key,))
+        db.execute('DELETE FROM owner_sessions WHERE token=?', (key,))
+
+    def logout(self, token, device='', email=None):
+        with self.db(serialize=True) as db:
+            if email and device:
+                self.remember_account(db, digest(device), email)
+            self.delete_session(db, digest(token))
 
     def change_access(self, email, action):
         with self.db(serialize=True) as db:
@@ -307,6 +348,7 @@ LOGIN_ASSETS = {
     '/login-assets/player.js': ('login-player.js', 'text/javascript; charset=utf-8'),
 }
 LOGIN_BRAND = '''
+<div class="login-edges" aria-hidden="true"><i></i><i></i></div>
 <section class="login-brand" aria-label="CANNURYAPI">
   <div class="login-rail" aria-hidden="true"></div>
   <img src="/login-assets/logo.webp" width="150" height="150" alt="Can Nur Yapı logosu">
@@ -384,10 +426,11 @@ class Request(BaseHTTPRequestHandler):
 <title>{esc(title)} · ProfilX</title><style>{STYLE}</style><body class="{theme}"><main><header><strong>ProfilX</strong><h1>{esc(title)}</h1></header>{notice}{content}</main></body></html>'''
         self.reply(status,body.encode(),cookies=cookies)
 
-    def form(self, mode, mobile, message='', *, cookies=()):
+    def form(self, mode, mobile, message='', *, cookies=(), selected='', current=None):
         tail = '?app=android' if mobile else ''
+        login_tail = '?app=android&choose=1' if mobile else ''
         platform = '<input type="hidden" name="app" value="android">' if mobile else ''
-        tabs = f'<nav><a href="/login{tail}">Giriş yap</a><a href="/register{tail}">Kayıt ol</a></nav>'
+        tabs = f'<nav><a href="/login{login_tail}">Giriş yap</a><a href="/register{tail}">Kayıt ol</a></nav>'
         if mode == 'verify':
             fields = '<label>Gmail doğrulama kodu<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required></label>'
             title = 'E-postanı doğrula'
@@ -396,21 +439,38 @@ class Request(BaseHTTPRequestHandler):
             title = 'Kayıt ol' if new else 'Giriş yap'
             complete = 'new-password' if new else 'current-password'
             hint = '<p class="subtle">Şifren 12–128 karakter olmalı.</p>' if new else ''
-            fields = hint + f'<label>Gmail adresi<input type="email" name="email" autocomplete="username" maxlength="254" required></label><label>Şifre<input type="password" name="password" autocomplete="{complete}" minlength="12" maxlength="128" required></label>'
+            fields = hint + f'<label>Gmail adresi<input type="email" name="email" value="{esc(selected)}" autocomplete="username" maxlength="254" required></label><label>Şifre<input type="password" name="password" autocomplete="{complete}" minlength="12" maxlength="128" required></label>'
+        chooser = ''
+        if mode == 'login':
+            recent = self.app.recent_accounts(self.cookie('device'))
+            if current:
+                recent = [current] + [email for email in recent if email != current]
+            if recent:
+                choices = ''.join(f'<button name="pick" value="{esc(email)}">{esc(email)}</button>' for email in recent)
+                chooser = ('<section class="recent-accounts"><h2>Daha önce giriş yapılan hesaplar</h2>'
+                           f'<form method="post" action="/login">{platform}{choices}</form></section>')
+            if current:
+                destination = '/mobile/ready' if mobile else '/app/'
+                chooser = (f'<section><p>Açık oturum: {esc(current)}</p><a class="button" href="{destination}">Uygulamaya dön</a>'
+                           f'{self.logout_form(mobile)}</section>' + chooser)
         branding = '' if mobile else LOGIN_BRAND
         footer = '' if mobile else LOGIN_NOTICE
-        self.html(title, branding + tabs +
+        self.html(title, branding + tabs + chooser +
                   f'<section><form method="post" action="/{mode}">{platform}{fields}<button>{title}</button></form></section>'
                   + footer, message, cookies=cookies, theme='embedded-login' if mobile else 'pc-login')
+
+    def logout_form(self, mobile):
+        platform = '<input type="hidden" name="app" value="android">' if mobile else ''
+        return (f'<form class="logout-form" method="post" action="/logout">{platform}'
+                '<button name="logout" value="1">Hesaptan çık</button></form>')
 
     def account(self, email, mobile, cookies):
         tail = '?app=android' if mobile else ''
         destination = '/mobile/ready' if mobile else '/app/'
-        platform = '<input type="hidden" name="app" value="android">' if mobile else ''
         admin = f'<a class="button" href="/admin{tail}">Erişim yönetimi</a>' if email == self.app.owner else ''
         role = '<p class="subtle">Yönetici</p>' if email == self.app.owner else ''
         self.html('Hesabım', f'<section><p>{esc(email)}</p>{role}<a class="button" href="{destination}">Uygulamaya dön</a>'
-                  f'{admin}<form method="post" action="/logout">{platform}<button>Çıkış yap</button></form></section>', cookies=cookies)
+                  f'{admin}{self.logout_form(mobile)}</section>', cookies=cookies)
 
     def admin(self, mobile, cookies=(), message=''):
         tail = '?app=android' if mobile else ''
@@ -418,14 +478,15 @@ class Request(BaseHTTPRequestHandler):
         with self.app.db() as db:
             rows = db.execute('''SELECT e.email,a.created,a.device,g.added
                FROM (SELECT email FROM accounts UNION SELECT email FROM approvals) e
-               LEFT JOIN accounts a ON a.email=e.email LEFT JOIN approvals g ON g.email=e.email ORDER BY e.email''').fetchall()
+               LEFT JOIN accounts a ON a.email=e.email LEFT JOIN approvals g ON g.email=e.email
+               ORDER BY CASE WHEN a.created IS NOT NULL AND g.added IS NULL THEN 0 ELSE 1 END, e.email''').fetchall()
         blocks = [f'<nav><a href="/account{tail}">Hesabım</a></nav><section><form action="/admin" method="post">{platform}'
                   '<label>İzin verilecek Gmail adresi<input type="email" name="email" required></label>'
                   '<button name="action" value="approve">Adres ekle ve onayla</button></form></section>']
         for row in rows:
             email = esc(row['email'])
             joined = 'Kayıt doğrulandı' if row['created'] else 'Kayıt bekleniyor'
-            approved = 'Onaylı' if row['added'] else 'Onay bekliyor'
+            approved = 'Onaylı' if row['added'] else 'Yetki bekleniyor'
             is_owner = row['email'] == self.app.owner
             device = 'Cihaz sınırı yok' if is_owner else ('Cihaz bağlı' if row['device'] else 'Cihaz bağlı değil')
             reset = 'Tüm oturumları kapat' if is_owner else 'Cihaz bağını sıfırla'
@@ -438,7 +499,8 @@ class Request(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urlsplit(self.path)
         path = unquote(parsed.path)
-        mobile = parse_qs(parsed.query).get('app') == ['android']
+        query = parse_qs(parsed.query)
+        mobile = query.get('app') == ['android']
         if path in LOGIN_ASSETS:
             filename, content_type = LOGIN_ASSETS[path]
             asset = ROOT / 'app' / filename
@@ -451,14 +513,11 @@ class Request(BaseHTTPRequestHandler):
         if path == '/session/android':
             self.reply(204 if email else 401,cookies=cookies,account=email)
         elif path in ('/','/login','/register','/verify'):
-            if email and path in ('/','/login'):
-                if mobile:
+            if path in ('/','/login'):
+                if email and mobile and query.get('choose') != ['1']:
                     self.reply(303,where='/mobile/ready',cookies=cookies)
                 else:
-                    self.html('Giriş yap', LOGIN_BRAND +
-                              f'<section><p>Gmail adresi: {esc(email)}</p><p class="subtle">Kayıtlı oturum</p>'
-                              '<a class="button" href="/app/">Giriş Yap</a><a class="button" href="/account">Hesabım</a></section>'
-                              + LOGIN_NOTICE, cookies=cookies, theme='pc-login')
+                    self.form('login',mobile,cookies=cookies,current=email)
             else:
                 self.form(path[1:] or 'login',mobile)
         elif path == '/mobile/ready':
@@ -471,6 +530,13 @@ class Request(BaseHTTPRequestHandler):
                 self.reply(303, where='/login?app=android' if mobile else '/login')
             else:
                 self.account(email, mobile, cookies)
+        elif path == '/logout':
+            if not email:
+                self.reply(303,where='/login?app=android' if mobile else '/login')
+            else:
+                destination = '/mobile/ready' if mobile else '/app/'
+                self.html('Hesaptan çık', f'<section><p>{esc(email)}</p>{self.logout_form(mobile)}'
+                          f'<a class="button" href="{destination}">Vazgeç</a></section>', cookies=cookies)
         elif path == '/admin':
             if email != self.app.owner:
                 self.reply(403)
@@ -524,7 +590,8 @@ class Request(BaseHTTPRequestHandler):
             return
         mobile = form.get('app') == 'android'
         if path == '/logout':
-            self.app.logout(self.cookie('session'))
+            email,_ = self.authenticated()
+            self.app.logout(self.cookie('session'),self.cookie('device'),email)
             self.reply(303,where='/login?app=android' if mobile else '/login',cookies=[('session','',0)])
             return
         if path == '/verify':
@@ -536,6 +603,13 @@ class Request(BaseHTTPRequestHandler):
             return
         if path not in ('/login','/register','/admin'):
             self.reply(404)
+            return
+        if path == '/login' and 'pick' in form:
+            current,cookies = self.authenticated()
+            selected = form['pick']
+            if selected != current and selected not in self.app.recent_accounts(self.cookie('device')):
+                selected = ''
+            self.form('login',mobile,cookies=cookies,selected=selected,current=current)
             return
         user,_ = self.authenticated() if path == '/admin' else (None,[])
         if path == '/admin' and user != self.app.owner:
@@ -570,9 +644,11 @@ class Request(BaseHTTPRequestHandler):
             return
         existing = self.cookie('device')
         device = existing or secrets.token_urlsafe(32)
-        token,message = self.app.login(email,password,device)
+        current,cookies = self.authenticated()
+        token,message = self.app.login(email,password,device,previous_session=self.cookie('session'),
+                                       previous_account=current)
         if not token:
-            self.form(mode,mobile,message)
+            self.form(mode,mobile,message,cookies=cookies,selected=email,current=current)
             return
         self.reply(303,where='/mobile/ready' if mobile else '/app/',
                    cookies=[('device',device,DEVICE_SECONDS),('session',token,SESSION_SECONDS)])
