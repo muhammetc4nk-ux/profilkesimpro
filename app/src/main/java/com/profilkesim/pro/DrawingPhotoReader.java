@@ -118,7 +118,7 @@ final class DrawingPhotoReader {
    int width = small.getWidth(), height = small.getHeight();
    return result.withSource(transcript,
     DrawingFrame.recordAxes((y, row) -> small.getPixels(row, 0, width, 0, y, width, 1), width, height, true),
-    DrawingFrame.recordAxes((y, row) -> small.getPixels(row, 0, width, 0, y, width, 1), width, height, false));
+    DrawingFrame.recordAxes((y, row) -> small.getPixels(row, 0, width, 0, y, width, 1), width, height, false), true);
   } finally {
    if (small != crop) small.recycle();
    if (crop != image) crop.recycle();

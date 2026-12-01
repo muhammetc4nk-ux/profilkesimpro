@@ -37,12 +37,18 @@ final class CutPhotoReader {
   final List<MainActivity.CutRow> rows;
   final Bitmap original, preview;
   final List<RectF> highlights;
+  final DrawingDimensions drawing;
 
   Result(List<MainActivity.CutRow> rows, Bitmap original, Bitmap preview, List<RectF> highlights) {
+   this(rows, original, preview, highlights, null);
+  }
+
+  Result(List<MainActivity.CutRow> rows, Bitmap original, Bitmap preview, List<RectF> highlights, DrawingDimensions drawing) {
    this.rows = rows;
    this.original = original;
    this.preview = preview;
    this.highlights = highlights;
+   this.drawing = drawing;
   }
  }
 

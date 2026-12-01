@@ -90,6 +90,8 @@ final class TamBalkonWorkshop {
 
  void startDrawing() { editor(-1, null, null); }
 
+ void importDrawing(DrawingDimensions dimensions, Bitmap photo) { editor(-1, dimensions, photo); }
+
  void pickGeminiPhoto() {
   app.pickGeminiPhoto(uri -> app.scanGeminiDrawing(uri, null, result -> editor(-1, result, null)));
  }
