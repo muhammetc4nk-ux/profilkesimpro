@@ -32,9 +32,14 @@ PASSWORD_SLOTS = threading.BoundedSemaphore(2)
 STYLE = """*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;background:#0b1724;color:#eef6fa;font:16px system-ui;line-height:1.5}
 main{max-width:50rem;margin:5vh auto;padding:1rem}header{border-bottom:1px solid #365366;margin-bottom:1.4rem}section{background:#132739;border:1px solid #39596d;border-radius:.65rem;padding:1.25rem;margin:.8rem 0}
 h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;margin:.8rem 0}input{display:block;color:inherit;background:#0b1b29;width:100%;border:1px solid #55778b;border-radius:.4rem;padding:.7rem;margin:.35rem 0;font:inherit}button,.button{font:inherit;background:#58d1be;color:#062c28;border:0;border-radius:.4rem;padding:.65rem .9rem;margin:.25rem .45rem .25rem 0;cursor:pointer;text-decoration:none;display:inline-block}a{color:#8fe8d7}.subtle{color:#b5c9d4}.alert{border-color:#9b7042}nav{display:flex;gap:1.2rem;flex-wrap:wrap;margin:.75rem 0}.account{overflow-wrap:anywhere}.account form{display:inline-block}@media(max-width:600px){main{margin:0 auto}}
-.login-brand{text-align:center;--bass:0}.login-brand img{width:min(44vw,150px);height:auto;border-radius:50%;display:block;margin:1rem auto}
-.login-brand strong{display:block;color:#f6daa1}.login-brand .signature{display:block;margin:.3rem 0;color:#73e9e2;background:linear-gradient(90deg,#fa78ad,#ffd165,#76f0d9,#ad94ff);background-clip:text;color:transparent;font-size:1.35rem;font-weight:750}
-.login-rail{height:5px;margin:.6rem 0;border-radius:8px;background:linear-gradient(90deg,#ff69a8,#a37bff,#61dfff,#6bf2b2,#ffbf50,#ff69a8);background-size:200% 100%;animation:profilx-rgb 5s linear infinite;transform:scaleY(calc(1 + var(--bass)*.9));box-shadow:0 0 calc(3px + var(--bass)*22px) #66dfff}
+.pc-login{background:linear-gradient(180deg,#081626a8,#0a1525d9),url('/login-assets/balcony.webp') center 42% / cover fixed no-repeat,#0b1724;min-height:100vh}
+.pc-login section,.pc-login footer,.embedded-login section{background:#102337e8;box-shadow:0 1rem 3rem #030a15a0}.embedded-login{background:transparent}
+.pc-login main{isolation:isolate;border:1px solid #6cd7e77a;border-radius:1.15rem;background:#0b172481;box-shadow:0 0 30px #57bdff48,0 0 65px #c55bff38}
+.login-brand{text-align:center;--bass:0}.login-brand img{width:min(36vw,140px);height:auto;border-radius:50%;display:block;margin:1rem auto;box-shadow:0 0 calc(20px + var(--bass)*28px) #eabf647e}
+.login-brand strong{display:block;color:#f6daa1}.login-brand .signature{display:block;margin:.3rem 0;background:linear-gradient(90deg,#fa78ad,#ffd165,#76f0d9,#ad94ff);background-clip:text;color:transparent;font-size:1.35rem;font-weight:750}
+.login-slogan{margin:.75rem 0;padding:.75rem;border:1px solid #77d8e789;border-radius:12px;background:linear-gradient(120deg,#5b2772b0,#17546fba,#60224fba);color:#faffff;font-size:clamp(1.15rem,3vw,1.55rem);font-weight:750;text-shadow:0 0 calc(12px + var(--bass)*14px) #59d7ff}
+.login-rail{height:5px;margin:.6rem 0;border-radius:8px;background:linear-gradient(90deg,#ff69a8,#a37bff,#61dfff,#6bf2b2,#ffbf50,#ff69a8);background-size:200% 100%;animation:profilx-rgb 5s linear infinite;transform:scaleY(calc(1 + var(--bass,0)*.9));box-shadow:0 0 calc(3px + var(--bass,0)*22px) #66dfff}
+.login-notice{margin-top:1rem;padding:.7rem 1rem;border:1px solid #557da7;border-radius:.7rem;text-align:center;color:#dceefa}.login-notice p{margin:.45rem 0}.login-notice small{color:#f8dca1}
 @keyframes profilx-rgb{to{background-position:200% 0}}@media(prefers-reduced-motion:reduce){.login-rail{animation:none;transform:none}}"""
 
 
@@ -270,6 +275,7 @@ def esc(value):
 
 LOGIN_ASSETS = {
     '/login-assets/logo.webp': ('login-logo.webp', 'image/webp'),
+    '/login-assets/balcony.webp': ('login-balcony.webp', 'image/webp'),
     '/login-assets/track.mp3': ('login-track.mp3', 'audio/mpeg'),
     '/login-assets/energy.bin': ('login-energy.bin', 'application/octet-stream'),
     '/login-assets/player.js': ('login-player.js', 'text/javascript; charset=utf-8'),
@@ -280,6 +286,7 @@ LOGIN_BRAND = '''
   <img src="/login-assets/logo.webp" width="150" height="150" alt="Can Nur Yapı logosu">
   <strong>CANNURYAPI cambalkon SİSTEMLERİ</strong>
   <span class="signature">muhammet.c.k</span>
+  <p class="login-slogan">Her milimetre hesapta, her kesim planda.</p>
   <p class="subtle">Giriş sorunları için <a href="tel:+905302668452">05302668452</a> numaralı hattımızdan destek isteyebilirsiniz.</p>
   <audio src="/login-assets/track.mp3" preload="none" loop></audio>
   <button type="button">Müziği aç</button>
@@ -287,6 +294,11 @@ LOGIN_BRAND = '''
 </section>
 <script src="/login-assets/player.js" defer></script>
 '''
+LOGIN_NOTICE = '''<footer class="login-notice">
+  <div class="login-rail" aria-hidden="true"></div>
+  <p>Kayıt olduktan sonra <a href="tel:+905302668452">05302668452</a> numaralı yönetim hattımızla iletişime geçerek uygulamaya giriş yetkisi isteyebilirsiniz.</p>
+  <small>(Ücretli abonelik içerir)</small>
+</footer>'''
 
 
 class Request(BaseHTTPRequestHandler):
@@ -340,10 +352,10 @@ class Request(BaseHTTPRequestHandler):
         email,renew = self.app.session(token,self.cookie('device'))
         return email, [('session',token,SESSION_SECONDS)] if renew else []
 
-    def html(self, title, content, message='', *, cookies=(), status=200):
+    def html(self, title, content, message='', *, cookies=(), status=200, theme=''):
         notice = '<section class="alert" role="status">'+esc(message)+'</section>' if message else ''
         body = f'''<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{esc(title)} · ProfilX</title><style>{STYLE}</style><main><header><strong>ProfilX</strong><h1>{esc(title)}</h1></header>{notice}{content}</main></html>'''
+<title>{esc(title)} · ProfilX</title><style>{STYLE}</style><body class="{theme}"><main><header><strong>ProfilX</strong><h1>{esc(title)}</h1></header>{notice}{content}</main></body></html>'''
         self.reply(status,body.encode(),cookies=cookies)
 
     def form(self, mode, mobile, message='', *, cookies=()):
@@ -360,7 +372,10 @@ class Request(BaseHTTPRequestHandler):
             hint = '<p class="subtle">Şifren 12–128 karakter olmalı.</p>' if new else ''
             fields = hint + f'<label>Gmail adresi<input type="email" name="email" autocomplete="username" maxlength="254" required></label><label>Şifre<input type="password" name="password" autocomplete="{complete}" minlength="12" maxlength="128" required></label>'
         branding = '' if mobile else LOGIN_BRAND
-        self.html(title,branding+tabs+f'<section><form method="post" action="/{mode}">{platform}{fields}<button>{title}</button></form></section>',message,cookies=cookies)
+        footer = '' if mobile else LOGIN_NOTICE
+        self.html(title, branding + tabs +
+                  f'<section><form method="post" action="/{mode}">{platform}{fields}<button>{title}</button></form></section>'
+                  + footer, message, cookies=cookies, theme='embedded-login' if mobile else 'pc-login')
 
     def account(self, email, mobile, cookies):
         tail = '?app=android' if mobile else ''
@@ -414,15 +429,15 @@ class Request(BaseHTTPRequestHandler):
                 else:
                     self.html('Giriş yap', LOGIN_BRAND +
                               f'<section><p>Gmail adresi: {esc(email)}</p><p class="subtle">Kayıtlı oturum</p>'
-                              '<a class="button" href="/app/">Giriş Yap</a><a class="button" href="/account">Hesabım</a></section>',
-                              cookies=cookies)
+                              '<a class="button" href="/app/">Giriş Yap</a><a class="button" href="/account">Hesabım</a></section>'
+                              + LOGIN_NOTICE, cookies=cookies, theme='pc-login')
             else:
                 self.form(path[1:] or 'login',mobile)
         elif path == '/mobile/ready':
             if not email:
                 self.reply(303,where='/login?app=android')
             else:
-                self.html('Oturum açık','<section><p>ProfilX çalışma alanı açılıyor.</p></section>',cookies=cookies)
+                self.html('Oturum açık','<section><p>ProfilX çalışma alanı açılıyor.</p></section>',cookies=cookies,theme='embedded-login')
         elif path == '/account':
             if not email:
                 self.reply(303, where='/login?app=android' if mobile else '/login')

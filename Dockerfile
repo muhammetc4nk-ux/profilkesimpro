@@ -7,7 +7,7 @@ COPY app/src/main/assets/ ./app/src/main/assets/
 COPY scripts/package-access-desktop.py scripts/package-desktop-ocr.py ./scripts/
 COPY access/ProfilX-Access.js access/ProfilX-Login.js ./access/
 COPY app/src/main/res/drawable-nodpi/cannuryapi_access_logo.webp ./app/src/main/res/drawable-nodpi/
-COPY app/src/main/res/raw/workshop_track.mp3 app/src/main/res/raw/workshop_energy.bin ./app/src/main/res/raw/
+COPY app/src/main/res/raw/workshop_track.mp3 app/src/main/res/raw/workshop_energy.bin app/src/main/res/raw/balcony_seascape.mp4 ./app/src/main/res/raw/
 RUN python3 scripts/package-access-desktop.py /build/desktop
 
 FROM python:3.12-slim-bookworm

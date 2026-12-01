@@ -5,6 +5,7 @@ import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -15,7 +16,7 @@ final class AccessBranding extends LinearLayout {
         super(context);
         setOrientation(VERTICAL);
         setGravity(Gravity.CENTER_HORIZONTAL);
-        setBackgroundColor(0xff0b1724);
+        setBackgroundColor(0x9c091424);
         setPadding(dp(14), dp(compact ? 6 : 12), dp(14), dp(compact ? 3 : 12));
         addView(new InterfaceMotion.BeatStrip(context), new LayoutParams(-1, dp(23)));
 
@@ -53,7 +54,36 @@ final class AccessBranding extends LinearLayout {
                 compact ? 12 : 14, 0xffb9ccd7);
         support.setPadding(0, dp(4), 0, dp(3));
         addView(support, new LayoutParams(-1, -2));
-        if (!compact) addView(new InterfaceMotion.BeatStrip(context), new LayoutParams(-1, dp(24)));
+        TextView slogan = label(context, "Her milimetre hesapta, her kesim planda.",
+                compact ? 15 : 21, Color.WHITE);
+        slogan.setTypeface(null, Typeface.BOLD);
+        slogan.setShadowLayer(dp(7), 0, 0, 0xff31c8f8);
+        slogan.setPadding(dp(10), dp(6), dp(10), dp(6));
+        GradientDrawable banner = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0xe01b2146, 0xe0153b50, 0xe0392450});
+        banner.setCornerRadius(dp(12));
+        banner.setStroke(dp(1), 0xff79e3ef);
+        slogan.setBackground(banner);
+        addView(slogan, new LayoutParams(-1, -2));
+        addView(new InterfaceMotion.BeatStrip(context), new LayoutParams(-1, dp(22)));
+    }
+
+    static LinearLayout authorizationNotice(Context context) {
+        LinearLayout footer = new LinearLayout(context);
+        footer.setOrientation(VERTICAL);
+        footer.setBackgroundColor(0xe8091725);
+        float density = context.getResources().getDisplayMetrics().density;
+        int pad = Math.round(13 * density);
+        footer.setPadding(pad, Math.round(3 * density), pad, Math.round(8 * density));
+        footer.addView(new InterfaceMotion.BeatStrip(context), new LayoutParams(-1, Math.round(14 * density)));
+
+        TextView notice = new TextView(context);
+        notice.setText("Kayıt olduktan sonra 05302668452 numaralı yönetim hattımızla iletişime geçerek uygulamaya giriş yetkisi isteyebilirsiniz. (Ücretli abonelik içerir)");
+        notice.setTextColor(0xffeef6fa);
+        notice.setTextSize(12);
+        notice.setGravity(Gravity.CENTER);
+        footer.addView(notice, new LayoutParams(-1, -2));
+        return footer;
     }
 
     private TextView label(Context context, String text, int size, int color) {

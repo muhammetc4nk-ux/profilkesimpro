@@ -435,9 +435,12 @@ public class MainActivity extends Activity {
   boolean motion = InterfaceMotion.enabled(this);
   rgbRunning = motion;
   InterfaceMotion.redraw(root);
-  if (backdrop != null) backdrop.setActive(motion);
+  refreshWorkspaceBackdrop();
   if (mascots != null) mascots.setActive(motion);
   if (mastheadTrace != null) mastheadTrace.setActive(motion);
+ }
+ void refreshWorkspaceBackdrop() {
+  if (backdrop != null) backdrop.setActive(screenResumed && InterfaceMotion.enabled(this) && AccessGate.isUnlocked(this));
  }
  @Override protected void onPause() {
   AccessGate.pause(this);

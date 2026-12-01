@@ -7,10 +7,12 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.KeyEvent;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -35,6 +37,7 @@ public final class AccessGate {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable poll = () -> verify(false);
     private Dialog dialog;
+    private BalconyBackdrop loginBackdrop;
     private WebView web;
     private boolean accountPage;
     private boolean entryVisible;
@@ -66,6 +69,7 @@ public final class AccessGate {
     public static void resume(Activity activity) {
         AccessGate gate = forActivity(activity);
         gate.active = true;
+        if (gate.loginBackdrop != null) gate.loginBackdrop.setActive(InterfaceMotion.enabled(activity));
         if (!gate.unlocked && gate.dialog == null && !ORIGIN.isEmpty()) gate.showStatus(false);
         gate.verify(false);
     }
@@ -74,9 +78,15 @@ public final class AccessGate {
         AccessGate gate = GATES.get(activity);
         if (gate != null) {
             gate.active = false;
+            if (gate.loginBackdrop != null) gate.loginBackdrop.setActive(false);
             gate.generation++;
             gate.handler.removeCallbacks(gate.poll);
         }
+    }
+
+    static boolean isUnlocked(Activity activity) {
+        AccessGate gate = GATES.get(activity);
+        return gate != null && gate.unlocked;
     }
 
     public static void stop(Activity activity) {
@@ -144,6 +154,7 @@ public final class AccessGate {
             }
             unlocked = true;
             if (!accountPage || returnToApp) closeDialog();
+            if (activity instanceof MainActivity) ((MainActivity) activity).refreshWorkspaceBackdrop();
             handler.postDelayed(poll, 60000);
         } else if (status == 401) {
             unlocked = false;
@@ -157,6 +168,10 @@ public final class AccessGate {
     }
 
     private void closeDialog() {
+        if (loginBackdrop != null) {
+            loginBackdrop.setActive(false);
+            loginBackdrop = null;
+        }
         if (dialog != null) {
             dialog.dismiss();
             dialog = null;
@@ -186,15 +201,28 @@ public final class AccessGate {
             }
             return true;
         });
-        dialog.setContentView(content);
+        if (accountPage) {
+            content.setBackgroundColor(Color.rgb(11, 23, 36));
+            dialog.setContentView(content);
+        } else {
+            if (activity instanceof MainActivity) ((MainActivity) activity).refreshWorkspaceBackdrop();
+            FrameLayout scene = new FrameLayout(activity);
+            loginBackdrop = new BalconyBackdrop(activity);
+            loginBackdrop.setHome(true);
+            scene.addView(loginBackdrop, new FrameLayout.LayoutParams(-1, -1));
+            scene.addView(content, new FrameLayout.LayoutParams(-1, -1));
+            dialog.setContentView(scene);
+        }
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         dialog.show();
+        if (loginBackdrop != null) loginBackdrop.setActive(active && InterfaceMotion.enabled(activity));
         dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
     }
 
     private LinearLayout panel() {
         LinearLayout panel = new LinearLayout(activity);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackgroundColor(Color.rgb(11, 23, 36));
+        panel.setBackgroundColor(Color.TRANSPARENT);
         return panel;
     }
 
@@ -261,6 +289,7 @@ public final class AccessGate {
             music.setText(enabled ? "Müziği kapat" : "Müziği aç");
         });
         panel.addView(music);
+        panel.addView(AccessBranding.authorizationNotice(activity));
 
         ScrollView scroll = new ScrollView(activity);
         scroll.setFillViewport(true);
@@ -276,6 +305,7 @@ public final class AccessGate {
         TextView status = new TextView(activity);
         status.setTextColor(Color.WHITE);
         status.setTextSize(19);
+        status.setBackgroundColor(0xd90b1724);
         status.setText(failed ? "Giriş sunucusuna ulaşılamadı. İnternet bağlantını kontrol et." : "ProfilX oturumu kontrol ediliyor…");
         panel.addView(status);
         if (failed) {
@@ -309,6 +339,7 @@ public final class AccessGate {
         LinearLayout panel = panel();
         if (!account) panel.addView(new AccessBranding(activity, true));
         web = new WebView(activity);
+        if (!account) web.setBackgroundColor(Color.TRANSPARENT);
         web.getSettings().setJavaScriptEnabled(false);
         web.getSettings().setAllowFileAccess(false);
         web.getSettings().setAllowContentAccess(false);
@@ -334,6 +365,7 @@ public final class AccessGate {
             }
         });
         panel.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+        if (!account) panel.addView(AccessBranding.authorizationNotice(activity));
         show(panel);
         web.loadUrl(ORIGIN + path);
     }
