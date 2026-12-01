@@ -5,7 +5,7 @@ import os
 import threading
 from unittest.mock import MagicMock, patch
 
-from server import Access, build_server, send_code
+from server import Access, SESSION_SECONDS, build_server, digest, send_code, timestamp
 
 mail = {}
 settings = ('https://profilx-ci.example.invalid', 'owner@gmail.com')
@@ -22,9 +22,18 @@ owner = settings[1]
 owner_challenge, error = app.register(owner, password)
 assert owner_challenge, error
 assert app.verify(owner_challenge, mail[owner])
+legacy_device = 'l' * 43
+legacy_token = 't' * 43
+with app.db() as db:
+    db.execute('UPDATE accounts SET device=? WHERE email=?', (digest(legacy_device), owner))
+    db.execute('INSERT INTO sessions VALUES (?,?,?,?)',
+               (digest(legacy_token), owner, digest(legacy_device), timestamp() + SESSION_SECONDS))
 owner_device = 'o' * 43
 owner_token, error = app.login(owner, password, owner_device)
 assert owner_token, error
+second_owner_device = 'p' * 43
+second_owner_token, error = app.login(owner, password, second_owner_device)
+assert second_owner_token, error
 
 device = 'd' * 43
 token, error = app.login(email, password, device)
@@ -33,6 +42,10 @@ assert token, error
 # Recreating the service must preserve both approval and the device binding.
 restarted = Access(None, *settings, database_url=database)
 assert restarted.session(token, device)[0] == email
+assert restarted.session(legacy_token, legacy_device)[0] == owner
+assert restarted.session(owner_token, owner_device)[0] == owner
+assert restarted.session(second_owner_token, second_owner_device)[0] == owner
+assert not restarted.session(second_owner_token, owner_device)[0]
 with build_server(restarted, port=0) as service:
     thread = threading.Thread(target=service.serve_forever, daemon=True)
     thread.start()
@@ -51,6 +64,7 @@ with build_server(restarted, port=0) as service:
                 client.close()
         for account_token, account_device, expected_status in (
             (token, device, 403), (owner_token, owner_device, 200),
+            (second_owner_token, second_owner_device, 200),
         ):
             client = http.client.HTTPConnection('127.0.0.1', service.server_port, timeout=8)
             try:
@@ -68,6 +82,12 @@ with build_server(restarted, port=0) as service:
         thread.join()
 
 assert not restarted.login(email, password, 'device-two')[0]
+restarted.logout(owner_token)
+assert not restarted.session(owner_token, owner_device)[0]
+assert restarted.session(second_owner_token, second_owner_device)[0] == owner
+restarted.change_access(owner, 'reset')
+assert not restarted.session(second_owner_token, second_owner_device)[0]
+assert not restarted.session(legacy_token, legacy_device)[0]
 restarted.change_access(email, 'reset')
 assert not restarted.session(token, device)[0]
 assert restarted.login(email, password, 'device-two')[0]
