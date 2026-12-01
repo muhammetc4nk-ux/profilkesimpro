@@ -239,8 +239,11 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    </div>
    <h3 id="caseHeading"></h3>
    <div id="caseFields" class="grid"></div>
+   <button id="nativeGeminiDrawing" type="button" hidden>Gemini ile çizim tara</button>
+   <small id="nativeGeminiStatus" role="status"></small>
    <div id="desktopPhoto">
     <label>Referans fotoğrafı<input id="joinPhoto" type="file" accept="image/*"></label>
+    <button id="webGeminiDrawing" type="button" hidden>Gemini ile çizim tara</button>
     <small id="joinPhotoNote">Okunan dış ölçüleri çizimde kontrol edin.</small>
     <img id="joinImage" hidden alt="Yüklenen çizim fotoğrafı">
    </div>
@@ -677,6 +680,8 @@ function setBass(value){document.documentElement.style.setProperty('--beat',Math
 window.setBass=setBass;
 if(window.ProfilX) {
  $('desktopPhoto').hidden=true;
+ $('nativeGeminiDrawing').hidden=false;
+ $('nativeGeminiDrawing').onclick=()=>{if(activeWorkshop)window.ProfilX.scanDrawing(activeWorkshop);};
 }
 let manualModel=()=>{},activeWorkshop=null;
 function showModels(title,models,choose,manual){
@@ -729,7 +734,7 @@ function openJoinery(type) {
  showRoute(type);
  Workshop.open(type);
 }
-let photoUrl='', ocrEngine;
+let photoUrl='', ocrEngine, photoReadGeneration=0;
 function loadOcr(){
  if(window.Tesseract)return Promise.resolve(window.Tesseract);
  if(!ocrEngine){
@@ -758,7 +763,7 @@ function readDimensions(raw){
 $('joinPhoto').onchange=async ()=>{
  const file=$('joinPhoto').files[0];if(!file)return;
  if(photoUrl)URL.revokeObjectURL(photoUrl);
- const active=photoUrl=URL.createObjectURL(file), target=activeWorkshop;
+ const active=photoUrl=URL.createObjectURL(file), target=activeWorkshop, read=++photoReadGeneration;
  $('joinImage').src=active;$('joinImage').hidden=false;
  $('joinPhotoNote').textContent='Fotoğraftaki ölçüler okunuyor…';
  let worker,workerUrl;
@@ -770,19 +775,91 @@ $('joinPhoto').onchange=async ()=>{
    cacheMethod:'none'
   });
   const result=await worker.recognize(file);
-  if(active!==photoUrl||target!==activeWorkshop)return;
+  if(active!==photoUrl||target!==activeWorkshop||read!==photoReadGeneration)return;
   const match=readDimensions(result.data.text);
   if(match){
    Workshop.importSize(match[0],match[1]);
    $('joinPhotoNote').textContent='Okunan dış ölçüleri ve bölme adedini kontrol edin.';
   }else $('joinPhotoNote').textContent='Tek bir en × boy çifti bulunamadı. Ölçüleri fotoğraftan kontrol edip girin.';
  }catch(error){
-  if(active===photoUrl&&target===activeWorkshop)$('joinPhotoNote').textContent='Otomatik okuma kullanılamadı. PC paketindeki OCR dosyasını HTML ile aynı klasörde tutun veya ölçüleri elle girin.';
+  if(active===photoUrl&&target===activeWorkshop&&read===photoReadGeneration)$('joinPhotoNote').textContent='Otomatik okuma kullanılamadı. PC paketindeki OCR dosyasını HTML ile aynı klasörde tutun veya ölçüleri elle girin.';
  }finally{
   if(worker)await worker.terminate();
   if(workerUrl)URL.revokeObjectURL(workerUrl);
  }
 };
+function applyGeminiDimensions(target,width,height,summary) {
+ if(target!==activeWorkshop)return;
+ const status=$(window.ProfilX?'nativeGeminiStatus':'joinPhotoNote');
+ const w=width>0?width/10:null,h=height>0?height/10:null;
+ const label='Dış en: '+(w===null?'Okunamadı':w+' mm')+' · Dış yükseklik: '+(h===null?'Okunamadı':h+' mm');
+ status.textContent=label+(summary?' · '+summary:'');
+ if(w!==null&&h!==null&&window.confirm(label+'\nBu ölçüleri çizime aktaralım mı? Mevcut bölmeler temizlenir.')) {
+  ++photoReadGeneration;
+  Workshop.importSize(w,h);
+ }
+}
+window.profilxGeminiDimensions=applyGeminiDimensions;
+
+if(!window.ProfilX&&location.protocol==='https:'&&location.pathname.startsWith('/app/')){
+ const button=$('webGeminiDrawing');
+ button.hidden=false;
+ button.onclick=()=>{
+  const source=$('joinImage'),target=activeWorkshop,active=photoUrl;
+  if(!active||!source.naturalWidth){$('joinPhotoNote').textContent='Önce bir çizim fotoğrafı seçin.';return;}
+  const dialog=document.createElement('dialog');
+  const form=document.createElement('form');
+  form.method='dialog';
+  const tip=document.createElement('p');tip.textContent='Sadece çerçeve içi gönderilir. Müşteri bilgilerini çerçevenin dışında bırakın.';
+  const preview=document.createElement('canvas');preview.style.cssText='display:block;max-width:100%;max-height:43vh;object-fit:contain;margin:auto';
+  const scale=Math.min(1,720/Math.max(source.naturalWidth,source.naturalHeight));
+  preview.width=Math.round(source.naturalWidth*scale);preview.height=Math.round(source.naturalHeight*scale);
+  form.append(tip,preview);
+  const limits=[5,12,95,88].map((value,i)=>{
+   const label=document.createElement('label');
+   label.textContent=['Sol kenar','Üst kenar','Sağ kenar','Alt kenar'][i]+' ';
+   const input=document.createElement('input');input.type='range';input.min=0;input.max=100;input.value=value;
+   label.append(input);form.append(label);return input;
+  });
+  function redraw(){
+   const [l,t,r,b]=limits.map(input=>Number(input.value)/100);
+   const x=l*preview.width,y=t*preview.height,w=(r-l)*preview.width,h=(b-t)*preview.height;
+   const ctx=preview.getContext('2d');
+   ctx.drawImage(source,0,0,preview.width,preview.height);
+   ctx.fillStyle='#0009';ctx.fillRect(0,0,preview.width,preview.height);
+   send.disabled=w<4||h<4;
+   if(send.disabled)return;
+   ctx.drawImage(source,l*source.naturalWidth,t*source.naturalHeight,(r-l)*source.naturalWidth,(b-t)*source.naturalHeight,x,y,w,h);
+   ctx.strokeStyle='#65f0db';ctx.lineWidth=3;ctx.strokeRect(x,y,w,h);
+  }
+  const cancel=document.createElement('button');cancel.value='cancel';cancel.textContent='Vazgeç';
+  const send=document.createElement('button');send.value='send';send.textContent='Seçili alanı Gemini’ye gönder';
+  form.append(cancel,send);dialog.append(form);document.body.append(dialog);
+  limits.forEach(input=>input.oninput=redraw);
+  dialog.addEventListener('close',async()=>{
+   const choice=dialog.returnValue;
+   dialog.remove();
+   if(choice!=='send'||active!==photoUrl||target!==activeWorkshop)return;
+   const [l,t,r,b]=limits.map(input=>Number(input.value)/100);
+   const sw=source.naturalWidth*(r-l),sh=source.naturalHeight*(b-t);
+   const zoom=Math.min(1,2000/Math.max(sw,sh));
+   const canvas=document.createElement('canvas');
+   canvas.width=Math.max(1,Math.round(sw*zoom));canvas.height=Math.max(1,Math.round(sh*zoom));
+   canvas.getContext('2d').drawImage(source,l*source.naturalWidth,t*source.naturalHeight,sw,sh,0,0,canvas.width,canvas.height);
+   button.disabled=true;$('joinPhotoNote').textContent='Gemini dış ölçüleri inceliyor…';
+   try{
+    const photo=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.82));
+    if(!photo)throw Error('Fotoğraf hazırlanamadı.');
+    const response=await fetch('/api/cut-vision',{method:'POST',headers:{'Content-Type':'image/jpeg','X-ProfilX-Cut-Vision-Provider':'gemini','X-ProfilX-Vision-Mode':'drawing'},body:photo});
+    if(!response.ok)throw Error(response.status===429?'Gemini kotası doldu veya servis meşgul.':response.status===503?'Gemini taraması henüz etkin değil.':'Gemini taraması tamamlanamadı.');
+    const result=await response.json();
+    if(active===photoUrl)applyGeminiDimensions(target,result.width_tenths_mm,result.height_tenths_mm,result.summary);
+   }catch(error){if(active===photoUrl&&target===activeWorkshop)$('joinPhotoNote').textContent=error.message;}
+   finally{button.disabled=false;}
+  },{once:true});
+  redraw();dialog.showModal();
+ };
+}
 $('pvcTab').onclick=()=>openJoinery('pvc');
 $('balconyTab').onclick=()=>openJoinery('balcony');
 $('thermalTab').onclick=()=>openJoinery('thermal');

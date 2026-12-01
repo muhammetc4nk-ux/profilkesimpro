@@ -30,7 +30,7 @@ final class UsageGuide {
   PHOTO_LIST(Folder.PHOTO, "Fotoğraftan kesim listesi", "galeri kamera fotoğraf liste tara oku ocr profil ölçü adet resim",
    "Ana menü → Fotoğraftan kesim listesi oku\nFotoğraf veya PDF ekle ya da kameradan çek. Her kaynak için profil kodu, kesim boyu ve adedi kontrol et. Eksik hücreleri doldur. Gerekirse tabloyu kırparak yeniden tara."),
   GEMINI(Folder.PHOTO, "Gemini ile ayrıntılı okuma", "gemini google yapay zekâ yapay zeka ai api çerçeve kırp kota bulut",
-   "Fotoğraftan kesim listesi oku → Gemini ile ayrıntılı oku\nÇerçeveyi tablonun çevresine sürükle. Müşteri bilgilerini dışarıda bırak, önizle ve gönder. Gelen önerileri kontrol ettikten sonra düzenlemeye alabilirsin. İnternet ve Gemini erişimi gerekir."),
+   "Fotoğraftan kesim listesi oku → Gemini ile kesim listesi tara. Çizim ekranlarında Gemini ile çizim tara seçeneğini kullan.\nÇerçeveyi okunacak alanın çevresine sürükle. Müşteri bilgilerini dışarıda bırak, önizle ve gönder. Gelen önerileri kontrol ettikten sonra düzenlemeye alabilirsin. İnternet ve Gemini erişimi gerekir."),
   EXPORT(Folder.PHOTO, "Toplu optimizasyon ve PDF", "toplu pdf indir yazdır rapor çıktı toplu kesim optimizasyon kesim şeması",
    "Fotoğraftan kesim listesi oku → Kaynakları onayla → Tüm kaynakları birlikte optimize et → Toplu optimizasyon PDF’sini indir\nPDF’de profil kodu ve adı, varsa kesit resmi, stok boyu ve kesim sırası bulunur. Çubuklarda yeşil parçayı, sarı testere payını, kırmızı kalanı gösterir."),
   STOCK(Folder.TOOLS, "Profil kesim optimizasyonu", "profil kesim stok çubuk boy testere payı fire kalan optimizasyon",

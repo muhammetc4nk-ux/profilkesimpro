@@ -88,6 +88,22 @@ final class CompositeWorkspace extends WebView {
  }
 
  private final class Actions {
+  @JavascriptInterface public void scanDrawing(String target) {
+   if (target == null || !target.matches("pvc|balcony|thermal")) return;
+   app.runOnUiThread(() -> {
+    if (!isAttachedToWindow() || !AccessGate.isUnlocked(app)) return;
+    app.pickGeminiPhoto(uri -> {
+     if (!isAttachedToWindow()) return;
+     app.scanGeminiDrawing(uri, null, result -> {
+      if (!isAttachedToWindow()) return;
+      evaluateJavascript("window.profilxGeminiDimensions(" +
+       org.json.JSONObject.quote(target) + "," + result.width + "," + result.height + "," +
+       org.json.JSONObject.quote(result.sourceText) + ")", null);
+     });
+    });
+   });
+  }
+
   @JavascriptInterface public void back() {
    app.runOnUiThread(() -> {
     if (isAttachedToWindow()) app.onBackPressed();

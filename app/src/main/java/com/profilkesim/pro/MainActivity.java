@@ -97,6 +97,8 @@ public class MainActivity extends Activity {
   }
  }
  static final int PICK_IMAGE=41,TAKE_PHOTO=42;
+ private static final int PICK_GEMINI_IMAGE=124;
+ private PhotoResult<Uri> pendingGeminiImage;
  int navy=0xff173447,teal=0xff087e89;
  int dp(int n){return (int)(n*getResources().getDisplayMetrics().density);}
  TextView text(String s,int size){
@@ -810,6 +812,11 @@ public class MainActivity extends Activity {
     temaWorkshop = temaWorkshops.get(TemaCatalog.Series.ZENDOW70);
     temaWorkshop.openDrawingScan();
    });
+  button("Gemini ile çizim tara · Zendow", () -> {
+   temaWorkshop = temaWorkshops.get(TemaCatalog.Series.ZENDOW70);
+   temaWorkshop.open();
+   temaWorkshop.pickGeminiDrawing();
+  });
   savedWorkshopButton(TemaCatalog.Series.ZENDOW70);
   button("Ana menü", this::home);
  }
@@ -903,6 +910,7 @@ public class MainActivity extends Activity {
   note("ProfilX " + BuildConfig.VERSION_NAME + " · Tam Balkon Çizim ve İmalat");
   button("Tam Balkon · Çizim yap", () -> tamBalkon().startDrawing());
   button("Tam Balkon · Fotoğraftan çizim oku", () -> tamBalkon().pickPhoto());
+  button("Tam Balkon · Gemini ile çizim tara", () -> tamBalkon().pickGeminiPhoto());
   button("Tam Balkon · Pozlar ve toplu imalat PDF’si", () -> tamBalkon().open());
   button("Fotoğraftan kesim listesi oku", () -> openPhotoReview(albertReview));
   for(int i=0;i<ALBERT_REPORTS.length;i++){
@@ -922,6 +930,7 @@ public class MainActivity extends Activity {
   if (i == TAM_BALKON_REPORT) {
    button("Çizim yap", tamBalkon()::startDrawing);
    button("Fotoğraftan çizim oku", tamBalkon()::pickPhoto);
+   button("Gemini ile çizim tara", tamBalkon()::pickGeminiPhoto);
    button("Pozlar ve toplu imalat PDF’si", tamBalkon()::open);
    button("Fotoğraftan kesim listesi oku", () -> openPhotoReview(albertReview));
   }
@@ -992,6 +1001,18 @@ public class MainActivity extends Activity {
  }
 
  void addPhotoButtons(Runnable saveDraft) {
+  button("Gemini ile kesim listesi tara", () -> {
+   saveDraft.run();
+   PhotoReview review = photoReview;
+   pickGeminiPhoto(uri -> {
+    if (photoReview != review) return;
+    int number = ++review.photoNumber;
+    review.photoSources.put(number, uri);
+    review.failedPhotos.put(number, "Gemini taraması bekliyor.");
+    showDetected();
+    prepareGeminiCrop(number);
+   });
+  });
   button("Fotoğraf veya PDF ekle", () -> {
    saveDraft.run();
    Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -1203,6 +1224,17 @@ public class MainActivity extends Activity {
  @Override protected void onActivityResult(int request, int result, Intent data) {
   outstandingResults.remove(request);
   super.onActivityResult(request, result, data);
+  if (request == PICK_GEMINI_IMAGE) {
+   PhotoResult<Uri> selected = pendingGeminiImage;
+   pendingGeminiImage = null;
+   if (selected != null && result == RESULT_OK && data != null && data.getData() != null) {
+    Uri source = data.getData();
+    try { getContentResolver().takePersistableUriPermission(source, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+    catch (SecurityException ignored) { }
+    selected.accept(source);
+   }
+   return;
+  }
   if(request>=ALBERT_IMPORT&&request<ALBERT_IMPORT+ALBERT_REPORTS.length){handleAlbertReport(request-ALBERT_IMPORT,true,result,data);return;}
   if(request>=ALBERT_EXPORT&&request<ALBERT_EXPORT+ALBERT_REPORTS.length){handleAlbertReport(request-ALBERT_EXPORT,false,result,data);return;}
   if (tamBalkon != null && tamBalkon.result(request, result, data)) return;
@@ -1499,8 +1531,55 @@ public class MainActivity extends Activity {
  }
 
  private void prepareGeminiCrop(int number) {
-  Uri source = photoReview.photoSources.get(number);
-  if (source == null || cutVisionRunning) return;
+  prepareGeminiImage(photoReview.photoSources.get(number), null, (crop, cookies) -> runCutVision(number, crop, cookies));
+ }
+
+ void pickGeminiPhoto(PhotoResult<Uri> onPhoto) {
+  if (pendingGeminiImage != null || cutVisionRunning) return;
+  pendingGeminiImage = onPhoto;
+  Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
+   .addCategory(Intent.CATEGORY_OPENABLE)
+   .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+  try {
+   startActivityForResult(picker, PICK_GEMINI_IMAGE);
+  } catch (RuntimeException error) {
+   pendingGeminiImage = null;
+   pdfMessage("Fotoğraf seçici açılamadı.");
+  }
+ }
+
+ private interface GeminiUpload { void send(Bitmap crop, String cookies); }
+
+ void scanGeminiDrawing(Uri uri, Bitmap image, PhotoResult<DrawingDimensions> onResult) {
+  prepareGeminiImage(uri, image, (crop, cookies) -> {
+   if (cutVisionRunning) return;
+   cutVisionRunning = true;
+   LinearLayout target = body;
+   pdfMessage("Gemini dış ölçüleri inceliyor…");
+   new Thread(() -> {
+    try {
+     DrawingDimensions result = CutVisionClient.scanDrawing(crop, cookies);
+     runOnUiThread(() -> {
+      cutVisionRunning = false;
+      if (!isDestroyed() && !isFinishing() && body == target) onResult.accept(result);
+     });
+    } catch (java.io.IOException | org.json.JSONException | RuntimeException error) {
+     showGeminiError(target, error);
+    }
+   }, "gemini-drawing").start();
+  });
+ }
+
+ private void showGeminiError(LinearLayout target, Exception error) {
+  runOnUiThread(() -> {
+   cutVisionRunning = false;
+   if (!isDestroyed() && !isFinishing() && body == target)
+    pdfMessage(error instanceof java.io.IOException ? error.getMessage() : "Gemini sonucu okunamadı.");
+  });
+ }
+
+ private void prepareGeminiImage(Uri source, Bitmap existing, GeminiUpload upload) {
+  if ((source == null && existing == null) || cutVisionRunning) return;
   LinearLayout target = body;
   String cookies = BuildConfig.ACCESS_ORIGIN.isEmpty() ? null
    : android.webkit.CookieManager.getInstance().getCookie(CutVisionClient.ENDPOINT);
@@ -1508,13 +1587,13 @@ public class MainActivity extends Activity {
   new Thread(() -> {
    try {
     CutVisionClient.check(cookies);
-    Bitmap image = decodeSampledPhoto(source);
+    Bitmap image = existing == null ? decodeSampledPhoto(source) : existing;
     if (image == null) throw new java.io.IOException("Fotoğraf açılamadı.");
     runOnUiThread(() -> {
      cutVisionRunning = false;
      if (!isDestroyed() && !isFinishing() && target == body) {
-      showGeminiFrame(number, image, cookies);
-     } else image.recycle();
+      showGeminiFrame(image, cookies, upload);
+     } else if (existing == null) image.recycle();
     });
    } catch (java.io.IOException | RuntimeException error) {
     runOnUiThread(() -> {
@@ -1526,7 +1605,7 @@ public class MainActivity extends Activity {
   }, "gemini-crop").start();
  }
 
- private void showGeminiFrame(int number, Bitmap image, String cookies) {
+ private void showGeminiFrame(Bitmap image, String cookies, GeminiUpload upload) {
   LinearLayout controls = new LinearLayout(this);
   controls.setOrientation(LinearLayout.VERTICAL);
   controls.setPadding(dp(12), 0, dp(12), dp(6));
@@ -1537,13 +1616,13 @@ public class MainActivity extends Activity {
   reset.setText("Çerçeveyi sıfırla");
   reset.setOnClickListener(view -> frame.reset());
   controls.addView(reset);
-  new AlertDialog.Builder(this).setTitle("Kesim listesini çerçevele")
-   .setMessage("Köşeleri sürükle veya çerçeveyi içinden tutup taşı. Profil resimlerini dahil et, müşteri bilgilerini dışarıda bırak.")
+  new AlertDialog.Builder(this).setTitle("Okunacak alanı çerçevele")
+   .setMessage("Köşeleri sürükle veya çerçeveyi içinden tutup taşı. Ölçüleri ve ilgili çizimi dahil et, müşteri bilgilerini dışarıda bırak.")
    .setView(controls).setNegativeButton("Vazgeç", null)
-   .setPositiveButton("Önizle", (dialog, which) -> confirmGeminiCrop(number, image, frame.selection(), cookies)).show();
+   .setPositiveButton("Önizle", (dialog, which) -> confirmGeminiCrop(image, frame.selection(), cookies, upload)).show();
  }
 
- private void confirmGeminiCrop(int number, Bitmap image, android.graphics.RectF area, String cookies) {
+ private void confirmGeminiCrop(Bitmap image, android.graphics.RectF area, String cookies, GeminiUpload upload) {
   int width = image.getWidth(), height = image.getHeight();
   int left = Math.max(0, (int) Math.ceil(area.left * width));
   int top = Math.max(0, (int) Math.ceil(area.top * height));
@@ -1554,17 +1633,18 @@ public class MainActivity extends Activity {
    return;
   }
   Bitmap cropped = Bitmap.createBitmap(image, left, top, right - left, bottom - top);
+  Bitmap selection = cropped;
   ImageView preview = new ImageView(this);
-  preview.setImageBitmap(cropped);
+  preview.setImageBitmap(selection);
   preview.setAdjustViewBounds(true);
   preview.setMaxHeight(dp(290));
   preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
-  preview.setContentDescription("Gemini’ye gönderilecek kesim tablosu");
+  preview.setContentDescription("Gemini’ye gönderilecek fotoğraf alanı");
   new AlertDialog.Builder(this).setTitle("Gemini’ye gönderilecek alan")
    .setMessage("Google’a yalnızca bu görüntü gönderilir. Müşteri adı, telefon veya gizli bilgiler görünüyorsa geri dön ve alanı yeniden seç.")
    .setView(preview)
-   .setNegativeButton("Yeniden seç", (dialog, which) -> showGeminiFrame(number, image, cookies))
-   .setPositiveButton("Gemini’ye gönder", (dialog, which) -> runCutVision(number, cropped, cookies)).show();
+   .setNegativeButton("Yeniden seç", (dialog, which) -> showGeminiFrame(image, cookies, upload))
+   .setPositiveButton("Gemini’ye gönder", (dialog, which) -> upload.send(selection, cookies)).show();
  }
 
  private void runCutVision(int number, Bitmap image, String cookies) {
