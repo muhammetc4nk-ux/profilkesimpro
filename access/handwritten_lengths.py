@@ -165,6 +165,12 @@ def scan_lengths(photo):
         leaders = votes.most_common(2)
         value = leaders[0][0] if leaders and (len(leaders) == 1 or leaders[0][1] > leaders[1][1]) else None
         results.append(value)
+    known = [value for value in results if value is not None]
+    if len(known) >= 3:
+        typical = float(np.median(known))
+        # A lost decimal can look like a highly confident long integer. Keep an
+        # isolated order-of-magnitude outlier editable instead of proposing it.
+        results = [None if value is not None and value > typical * 8 else value for value in results]
     return results if sum(value is not None for value in results) >= 2 else []
 
 

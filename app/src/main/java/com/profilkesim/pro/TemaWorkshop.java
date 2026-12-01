@@ -474,11 +474,17 @@ final class TemaWorkshop {
    frameAdded[0]=true;xs.clear();ys.clear();localLines.clear();openings.clear();leftCells.clear();emptyCells.clear();lineProfiles.clear();
    if(imported.width>0)sizes[0].setText(mm(imported.width));
    if(imported.height>0)sizes[1].setText(mm(imported.height));
-   int nx=Math.max(0,Math.min(12,imported.vertical)),ny=Math.max(0,Math.min(12,imported.horizontal));
-   if (!imported.xRecords.isEmpty()) xs.addAll(imported.xRecords);
-   else for(int i=1;i<=nx;i++)xs.add(Math.round(1000000f*i/(nx+1)));
-   if (!imported.yRecords.isEmpty()) ys.addAll(imported.yRecords);
-   else for(int i=1;i<=ny;i++)ys.add(Math.round(1000000f*i/(ny+1)));
+   if (imported.sketch != null && imported.sketch.frames == 1) {
+    localLines.addAll(TemaRecordPlacement.orderScannedSegments(imported.sketch.records, DRAWING_SCALE, picks[1]));
+    if (localLines.size() < imported.sketch.records.size()) {
+     toast("Bazı kayıt uçları kasaya veya başka bir kayda bağlanamadı. Krokiyle karşılaştırıp tamamlayın.");
+    }
+    applyScannedPanels(bays.get(), imported.sketch.panels, openings, leftCells, emptyCells);
+   } else {
+    xs.addAll(imported.xRecords);
+    ys.addAll(imported.yRecords);
+   }
+
   }
   java.util.ArrayDeque<Runnable> redo=new java.util.ArrayDeque<>();
   java.util.function.Supplier<Runnable> snapshot=()->{
@@ -1142,6 +1148,21 @@ final class TemaWorkshop {
     drawingStatus.setText("Kasa: 1 | Dikey: "+xs.size()+" | Yatay: "+ys.size()+" | Kanat: "+openings.size());persistDrawing.run();invalidate();return;
    }
   };
+  if (imported != null && drawing != null) {
+   Bitmap originalSketch = CutPhotoReader.thumbnail(drawing, 1000);
+   Button reference = new Button(app);
+   reference.setAllCaps(false);
+   reference.setText("Orijinal krokiyi göster");
+   WorkshopActions.style(app, reference, WorkshopActions.Tone.IMPORT);
+   panel.addView(reference, new LinearLayout.LayoutParams(-1, -2));
+   reference.setOnClickListener(view -> {
+    PhotoScanView preview = new PhotoScanView(app, originalSketch, null, false);
+    android.widget.FrameLayout container = new android.widget.FrameLayout(app);
+    container.addView(preview, new android.widget.FrameLayout.LayoutParams(-1, app.dp(360)));
+    new AlertDialog.Builder(app).setTitle("Orijinal kroki").setView(container)
+     .setPositiveButton("Çizime dön", null).show();
+   });
+  }
   refreshDrawing[0]=board::invalidate;
   LinearLayout historyTools=new LinearLayout(app);panel.addView(historyTools);
   Button undoButton=new Button(app);undoButton.setText("↶ Geri al");historyTools.addView(undoButton,new LinearLayout.LayoutParams(0,app.dp(52),1));
@@ -3220,8 +3241,32 @@ final class TemaWorkshop {
   pickDrawingPhoto();
  }
 
+ static void applyScannedPanels(List<int[]> bays, List<DrawingDimensions.Panel> panels,
+   java.util.Set<Integer> openings, java.util.Set<Integer> left, java.util.Set<Integer> empty) {
+  java.util.Map<Integer, String> choices = new java.util.HashMap<>();
+  for (DrawingDimensions.Panel panel : panels) {
+   for (int i = 0; i < bays.size(); i++) {
+    int[] bay = bays.get(i);
+    if (panel.x <= bay[0] || panel.x >= bay[2] || panel.y <= bay[1] || panel.y >= bay[3]) continue;
+    int number = i + 1;
+    String previous = choices.get(number);
+    choices.put(number, previous == null || previous.equals(panel.kind) ? panel.kind : "");
+    break;
+   }
+  }
+  for (java.util.Map.Entry<Integer, String> entry : choices.entrySet()) {
+   int cell = entry.getKey();
+   String kind = entry.getValue();
+   if ("empty".equals(kind)) empty.add(cell);
+   else if ("left".equals(kind) || "right".equals(kind)) {
+    openings.add(cell);
+    if ("left".equals(kind)) left.add(cell);
+   }
+  }
+ }
+
  void pickGeminiDrawing() {
-  app.pickGeminiPhoto(uri -> app.scanGeminiDrawing(uri, null, this::reviewGeminiDimensions));
+  app.pickGeminiPhoto(uri -> app.scanGeminiDrawingWithPhoto(uri, null, this::reviewGeminiDimensions));
  }
 
  void importDrawing(DrawingDimensions dimensions, Bitmap photo) {
@@ -3233,9 +3278,11 @@ final class TemaWorkshop {
   reviewDrawingImport();
  }
 
- private void reviewGeminiDimensions(DrawingDimensions result) {
-  if (!result.sourceText.isEmpty()) toast(result.sourceText);
+ private void reviewGeminiDimensions(DrawingDimensions result, Bitmap photo) {
+  drawing = photo;
+  drawingUri = null;
   recognized = result;
+  if (photoCard != null && app.body == form) showPhotoCard();
   reviewDrawingImport();
  }
 
@@ -3263,7 +3310,7 @@ final class TemaWorkshop {
   chooseButton(photoCard, "Çizim fotoğrafı veya PDF ekle", this::pickDrawingPhoto);
   chooseButton(photoCard, "Gemini ile çizim tara", () -> {
    if (drawing == null) pickGeminiDrawing();
-   else app.scanGeminiDrawing(null, drawing, this::reviewGeminiDimensions);
+   else app.scanGeminiDrawingWithPhoto(null, drawing, this::reviewGeminiDimensions);
   });
   if (drawingReading) {
    app.planLabel(photoCard, "Çizim taranıyor…", 14, series.accent);
@@ -3304,6 +3351,19 @@ final class TemaWorkshop {
 
  private void reviewDrawingImport() {
   DrawingDimensions scanned = recognized;
+  if (series.balcony == null && scanned.sketch != null && scanned.sketch.frames > 1) {
+   new AlertDialog.Builder(app).setTitle("Fotoğrafta birden fazla kasa var")
+    .setMessage("Her kasayı kendi dış ölçüleriyle ayrı çerçeveleyip ayrı poz olarak aktarın.")
+    .setNegativeButton("Kapat", null)
+    .setPositiveButton("Tek kasayı seç", (dialog, which) -> {
+     if (drawing == null) pickGeminiDrawing();
+     else app.scanGeminiDrawingWithPhoto(null, drawing, this::reviewGeminiDimensions);
+    }).show();
+   return;
+  }
+  boolean hasLayout = scanned.sketch != null && scanned.sketch.frames == 1
+   && (!scanned.sketch.records.isEmpty() || !scanned.sketch.panels.isEmpty())
+   || !scanned.xRecords.isEmpty() || !scanned.yRecords.isEmpty();
   LinearLayout fields = new LinearLayout(app);
   fields.setOrientation(LinearLayout.VERTICAL);
   fields.setPadding(app.dp(18), app.dp(8), app.dp(18), 0);
@@ -3311,11 +3371,23 @@ final class TemaWorkshop {
   EditText height = app.input(fields, "Dış boy (mm)", scanned.height > 0 ? mm(scanned.height) : "");
   width.setInputType(DECIMAL);
   height.setInputType(DECIMAL);
-  AlertDialog dialog = new AlertDialog.Builder(app).setTitle("Çizime aktar")
-   .setMessage(series.balcony == null
-    ? "Dış ölçüleri doğrulayın. Algılanan kayıtlar taslak olarak aktarılır. Eksik bölgesel kayıt ve kanatları çizimde doğrulayın."
-    : "Dış ölçüleri doğrulayın. Aktarımdan sonra kanat adedini ve toplama yönünü kontrol edin.")
-   .setView(fields).setNegativeButton("Vazgeç", null).setPositiveButton("Aktar", null).create();
+  if (drawing != null) {
+   fields.addView(new PhotoScanView(app, CutPhotoReader.thumbnail(drawing, 800), null, false),
+    new LinearLayout.LayoutParams(-1, app.dp(125)));
+  }
+  boolean referenceOnly = series.balcony == null && !hasLayout;
+  String hint = series.balcony != null
+   ? "Dış ölçüleri, kanat adedini ve toplama yönünü doğrulayın."
+   : referenceOnly ? "Kayıt ve kanat yerleri okunamadı. Alanı Gemini ile yeniden seçebilir veya fotoğrafı referans alarak çizebilirsiniz."
+   : "Okunan kayıt ve kanat yerleri taslak olarak aktarılır. Fotoğrafla karşılaştırıp dış ölçüleri doğrulayın.";
+  AlertDialog.Builder builder = new AlertDialog.Builder(app).setTitle("Çizime aktar").setMessage(hint)
+   .setView(fields).setNegativeButton("Vazgeç", null)
+   .setPositiveButton(referenceOnly ? "Referansla aç" : "Aktar", null);
+  if (referenceOnly) builder.setNeutralButton("Gemini ile oku", (dialog, which) -> {
+   if (drawing == null) pickGeminiDrawing();
+   else app.scanGeminiDrawingWithPhoto(null, drawing, this::reviewGeminiDimensions);
+  });
+  AlertDialog dialog = builder.create();
   dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
    try {
     int w = ShopDimensions.tenths(width.getText().toString(), "Dış en");

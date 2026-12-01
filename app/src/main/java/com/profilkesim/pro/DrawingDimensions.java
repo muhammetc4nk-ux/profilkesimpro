@@ -39,6 +39,30 @@ final class DrawingDimensions {
  final int width, height, vertical, horizontal, fixed;
  final String sourceText;
  final boolean outlineDetected;
+ final Sketch sketch;
+
+ static final class Sketch {
+  final int frames;
+  final List<int[]> records;
+  final List<Panel> panels;
+
+  Sketch(int frames, List<int[]> records, List<Panel> panels) {
+   this.frames = frames;
+   this.records = records;
+   this.panels = panels;
+  }
+ }
+
+ static final class Panel {
+  final int x, y;
+  final String kind;
+
+  Panel(int x, int y, String kind) {
+   this.x = x;
+   this.y = y;
+   this.kind = kind;
+  }
+ }
  final List<Integer> xRecords, yRecords;
  private final boolean widthConflict, heightConflict;
 
@@ -51,12 +75,12 @@ final class DrawingDimensions {
  private DrawingDimensions(int width, int height, int vertical, int horizontal, int fixed,
                            boolean widthConflict, boolean heightConflict) {
   this(width, height, vertical, horizontal, fixed, widthConflict, heightConflict,
-   "", Collections.emptyList(), Collections.emptyList(), false);
+   "", Collections.emptyList(), Collections.emptyList(), false, null);
  }
 
  private DrawingDimensions(int width, int height, int vertical, int horizontal, int fixed,
                            boolean widthConflict, boolean heightConflict, String sourceText,
-                           List<Integer> xRecords, List<Integer> yRecords, boolean outlineDetected) {
+                           List<Integer> xRecords, List<Integer> yRecords, boolean outlineDetected, Sketch sketch) {
   this.width = width;
   this.height = height;
   this.vertical = vertical;
@@ -66,6 +90,7 @@ final class DrawingDimensions {
   this.heightConflict = heightConflict;
   this.sourceText = sourceText;
   this.outlineDetected = outlineDetected;
+  this.sketch = sketch;
   this.xRecords = xRecords;
   this.yRecords = yRecords;
  }
@@ -75,11 +100,16 @@ final class DrawingDimensions {
  }
 
  DrawingDimensions withSource(String text, List<Integer> xs, List<Integer> ys, boolean outline) {
-  return new DrawingDimensions(width, height, vertical, horizontal, fixed, widthConflict, heightConflict, text, xs, ys, outline);
+  return new DrawingDimensions(width, height, vertical, horizontal, fixed, widthConflict, heightConflict, text, xs, ys, outline, sketch);
  }
 
  DrawingDimensions withOuterSize(int width, int height) {
-  return new DrawingDimensions(width, height, vertical, horizontal, fixed, false, false, sourceText, xRecords, yRecords, outlineDetected);
+  return new DrawingDimensions(width, height, vertical, horizontal, fixed, false, false, sourceText, xRecords, yRecords, outlineDetected, sketch);
+ }
+
+ DrawingDimensions withSketch(Sketch layout) {
+  return new DrawingDimensions(width, height, vertical, horizontal, fixed, widthConflict, heightConflict,
+   sourceText, xRecords, yRecords, outlineDetected, layout);
  }
 
  boolean hasValues() { return width > 0 || height > 0 || vertical >= 0 || horizontal >= 0 || fixed >= 0; }

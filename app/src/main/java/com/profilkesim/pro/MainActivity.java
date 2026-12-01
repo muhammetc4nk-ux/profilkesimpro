@@ -1758,17 +1758,21 @@ public class MainActivity extends Activity {
  private interface GeminiUpload { void send(Bitmap crop, String cookies); }
 
  void scanGeminiDrawing(Uri uri, Bitmap image, PhotoResult<DrawingDimensions> onResult) {
+  scanGeminiDrawingWithPhoto(uri, image, (result, crop) -> onResult.accept(result));
+ }
+
+ void scanGeminiDrawingWithPhoto(Uri uri, Bitmap image, java.util.function.BiConsumer<DrawingDimensions, Bitmap> onResult) {
   prepareGeminiImage(uri, image, (crop, cookies) -> {
    if (cutVisionRunning) return;
    cutVisionRunning = true;
    LinearLayout target = body;
-   pdfMessage("Gemini dış ölçüleri inceliyor…");
+   pdfMessage("Çizim, kayıtlar ve ölçüler okunuyor…");
    new Thread(() -> {
     try {
      DrawingDimensions result = readGeminiDrawing(crop, cookies);
      runOnUiThread(() -> {
       cutVisionRunning = false;
-      if (!isDestroyed() && !isFinishing() && body == target) onResult.accept(result);
+      if (!isDestroyed() && !isFinishing() && body == target) onResult.accept(result, crop);
      });
     } catch (java.io.IOException | org.json.JSONException | RuntimeException error) {
      showGeminiError(target, error);
@@ -1841,7 +1845,7 @@ public class MainActivity extends Activity {
   reset.setOnClickListener(view -> frame.reset());
   controls.addView(reset);
   new AlertDialog.Builder(this).setTitle("Okunacak alanı çerçevele")
-   .setMessage("Köşeleri sürükle veya çerçeveyi içinden tutup taşı. Ölçüleri ve ilgili çizimi dahil et, müşteri bilgilerini dışarıda bırak.")
+   .setMessage("Çerçeveyi tek bir çizimi ve dış ölçülerini kapsayacak şekilde ayarla. Müşteri bilgilerini dışarıda bırak.")
    .setView(controls).setNegativeButton("Vazgeç", null)
    .setPositiveButton("Önizle", (dialog, which) -> confirmGeminiCrop(image, frame.selection(), cookies, upload)).show();
  }
