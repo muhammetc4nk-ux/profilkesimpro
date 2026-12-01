@@ -249,9 +249,9 @@ final class TamBalkonPdf {
       optimizationPage(true, kerf);
       photoGroup(plan);
      } else if (index == 0) photoGroup(plan);
-     List<TemaCutBatch.Piece> pieces = new ArrayList<>();
-     for (int cut : bar.pieces) pieces.add(new TemaCutBatch.Piece("", cut, ""));
-     stockBar(bar, pieces, ++index, kerf, () -> photoGroup(plan));
+     List<TemaCutBatch.Piece> barPieces = new ArrayList<>();
+     for (int cut : bar.pieces) barPieces.add(new TemaCutBatch.Piece("", cut, ""));
+     stockBar(bar, barPieces, ++index, kerf, () -> photoGroup(plan));
     }
    }
   }
