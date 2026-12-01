@@ -76,3 +76,11 @@ GitHub Actions’ta `PROFILX_ACCESS_ORIGIN` depo değişkenine sunucunun tam HTT
 Android'de cihaz içi taramadan sonra **Gemini ile ayrıntılı oku** seçilebilir. Uygulama sürüklenebilir çerçeveyle seçilen tablo bölgesini önizletir ve kullanıcı onayıyla yalnızca bu bölgeyi gönderir. Kişisel, hassas veya gizli verileri içeren belgelerde cihaz içi taramayı kullanın.
 
 Bulut taraması için [Google AI Studio](https://aistudio.google.com/apikey) üzerinden ücretsiz katmandaki bir proje için anahtar oluşturup giriş sunucusuna gizli `PROFILX_GEMINI_API_KEY` değişkeni olarak ekleyin. Faturalandırmayı kapalı tutun. Sunucu `gemini-3.1-flash-lite` kullanır. Ücretsiz kota dolduğunda istek durur. Uygulama hiçbir otomatik ücretli sağlayıcı geçişi yapmaz. Anahtar yoksa cihaz içi tarama kullanılabilir.
+
+### El yazısı ölçü listesini okuma
+
+Bulutta çizimden kesim taraması, uygun el yazısı listelerini Gemini isteği yapmadan
+okuyabilir. Tanıyıcı, Yann LeCun ve Corinna Cortes'in [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
+lisanslı [MNIST veri seti](https://keras.io/api/datasets/mnist/) ile eğitildi.
+`handwritten_digits.npz` model ağırlıkları aynı lisansla dağıtılır. Eğitimde döndürme,
+inceltme ve sentetik 1 örnekleri kullanıldı. Tahminleri kesimden önce kontrol edin.

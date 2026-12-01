@@ -88,6 +88,7 @@ CUT_VISION_MODEL = 'gemini-3.1-flash-lite'
 CUT_VISION_PROVIDER_HEADER = 'X-ProfilX-Cut-Vision-Provider'
 CUT_IMAGE_LIMIT = 4 * 1024 * 1024
 CUT_VISION_SLOTS = threading.BoundedSemaphore(2)
+CUT_IMAGE_SLOTS = threading.BoundedSemaphore(2)
 CUT_ROW_FIELDS = {
     'code': 'string', 'name': 'string', 'length_tenths_mm': ['integer', 'null'],
     'quantity': ['integer', 'null'], 'note': 'string',
@@ -247,6 +248,25 @@ def scan_auto_photo(photo, api_key, prompt=AUTO_VISION_PROMPT):
 
 def scan_drawing_cuts(photo, api_key):
     return scan_auto_photo(photo, api_key, DRAWING_CUTS_PROMPT)
+
+
+def scan_handwritten_measurements(photo):
+    try:
+        from handwritten_lengths import scan_lengths
+        lengths = scan_lengths(photo)
+    except (ImportError, OSError, ValueError) as error:
+        logging.warning("Handwritten digit reader unavailable: %s", type(error).__name__)
+        return None
+    if not lengths:
+        return None
+    return {
+        'summary': 'El yazısı, Gemini kotasından bağımsız okundu. Birimi ve her ölçüyü fotoğrafla karşılaştırın.',
+        'rows': [{
+            'code': '', 'name': '', 'length_tenths_mm': length, 'quantity': None, 'section_box': None,
+            'note': ('El yazısından okundu. Birimi ve değeri kontrol edin.' if length is not None
+                     else 'Bu ölçü belirsiz. Fotoğraftan kontrol edip yazın.'),
+        } for length in lengths],
+    }
 
 
 def gemini_photo(photo, api_key, prompt, schema):
@@ -794,9 +814,6 @@ class Request(BaseHTTPRequestHandler):
             self.reply(409)
             return
         api_key = os.getenv('PROFILX_GEMINI_API_KEY')
-        if not api_key:
-            self.reply(503)
-            return
         mode = self.headers.get('X-ProfilX-Vision-Mode', 'cut')
         scans = {'cut': scan_cut_photo, 'drawing': scan_drawing_photo, 'auto': scan_auto_photo,
                  'drawing-cuts': scan_drawing_cuts}
@@ -813,7 +830,7 @@ class Request(BaseHTTPRequestHandler):
         if not 4 <= size <= CUT_IMAGE_LIMIT:
             self.reply(413)
             return
-        if not CUT_VISION_SLOTS.acquire(blocking=False):
+        if not CUT_IMAGE_SLOTS.acquire(blocking=False):
             self.reply(429)
             return
         try:
@@ -821,6 +838,20 @@ class Request(BaseHTTPRequestHandler):
             if len(photo) != size or not photo.startswith(b'\xff\xd8\xff') or not photo.endswith(b'\xff\xd9'):
                 self.reply(400)
                 return
+            if mode == 'drawing-cuts':
+                local = scan_handwritten_measurements(photo)
+                if local is not None:
+                    self.reply(200, json.dumps(local, ensure_ascii=False).encode(), 'application/json; charset=utf-8')
+                    return
+        finally:
+            CUT_IMAGE_SLOTS.release()
+        if not api_key:
+            self.reply(503)
+            return
+        if not CUT_VISION_SLOTS.acquire(blocking=False):
+            self.reply(429)
+            return
+        try:
             if not self.app.rate('cut-vision:' + email, 5, 3600) or not self.app.rate('cut-vision:global', 40, 86400):
                 self.reply(429)
                 return

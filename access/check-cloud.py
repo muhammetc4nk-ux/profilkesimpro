@@ -96,6 +96,15 @@ with build_server(restarted, port=0) as service:
                 disabled = client.getresponse()
                 assert disabled.status == 503
                 disabled.read()
+                photo = b'\xff\xd8\xfftest\xff\xd9'
+                with patch('handwritten_lengths.scan_lengths', return_value=[2245, None, 6523]) as local:
+                    client.request('POST', '/api/cut-vision', photo, {
+                        'Cookie': cookie, 'Origin': settings[0], 'Content-Type': 'image/jpeg',
+                        **provider, 'X-ProfilX-Vision-Mode': 'drawing-cuts'})
+                    scanned = client.getresponse()
+                    assert scanned.status == 200
+                    assert [row['length_tenths_mm'] for row in json.loads(scanned.read())['rows']] == [2245, None, 6523]
+                    local.assert_called_once_with(photo)
             with patch.dict(os.environ, {'PROFILX_GEMINI_API_KEY': 'ci-only'}):
                 client.request('GET', '/api/cut-vision')
                 unauthorized = client.getresponse()
