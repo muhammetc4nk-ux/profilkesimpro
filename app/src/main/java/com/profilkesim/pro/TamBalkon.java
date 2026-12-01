@@ -1,0 +1,158 @@
+package com.profilkesim.pro;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.regex.Pattern;
+
+final class TamBalkon {
+ static final int MAX_POSITIONS = 50;
+ static final String[] COLORS = {"Albert simli antrasit gri", "Natural"};
+ static final int[] SWATCHES = {0xff424951, 0xffb2bdc4};
+ static final String[] MOTORS = {"ALBERT GENAU MOTOR · G05001", "SOMFY MOTOR · G05002"};
+ static final String[] GLASS_NAMES = {"DIŞ", "ORTA", "İÇ-SABİT"};
+ static final String[] GLASS_TYPES = {"5 mm + 12 + 5 mm Isıcam", "5 mm + 12 + 5 mm Isıcam", "4.4.2 (0,76) + 9 + 5 mm Isıcam"};
+ private static final int[] GLASS_HEIGHT_OFFSETS = {92, 83, 81};
+
+ enum Base {
+  WIDTH("En", 0, 1), PANEL("T", 1, 0), TWO("2T", 2, 0), THREE("3T", 3, 0), FIXED("Sabit", 0, 0);
+  final String label;
+  final int heightFactor, widthFactor;
+  Base(String label, int heightFactor, int widthFactor) {
+   this.label = label; this.heightFactor = heightFactor; this.widthFactor = widthFactor;
+  }
+ }
+
+ static final class Profile {
+  final String code, name, section;
+  final Base base;
+  final int offset, quantity, stock;
+  Profile(String code, String name, String section, Base base, int offset, int quantity, int stock) {
+   this.code = code; this.name = name; this.section = section; this.base = base;
+   this.offset = offset; this.quantity = quantity; this.stock = stock;
+  }
+  int length(Position poz) { return base.heightFactor * poz.module() + base.widthFactor * poz.width + offset; }
+  String title() { return code.isEmpty() ? name : code + " · " + name; }
+  String formula() {
+   if (base == Base.FIXED) return offset == 0 ? "Kullanılmaz" : "Sabit " + offset;
+   return base.label + (offset < 0 ? " − " + -offset : " + " + offset);
+  }
+ }
+
+ static final List<Profile> PROFILES = Collections.unmodifiableList(java.util.Arrays.asList(
+  new Profile("B15115", "137×127 MOTOR KAPAĞI PROFİLİ", "", Base.WIDTH, -6, 2, 7000),
+  new Profile("B15114", "35×34 ÇEKTİRME PROFİLİ", "Orta", Base.WIDTH, -188, 1, 6700),
+  new Profile("B15114", "35×34 ÇEKTİRME PROFİLİ", "Dış", Base.WIDTH, -184, 1, 6700),
+  new Profile("B15119", "117×28 TRABZAN PROFİLİ", "", Base.WIDTH, -188, 1, 6700),
+  new Profile("B15118", "47 · 61×74 YAN DİKME İKİLİ KANAL PROFİLİ", "", Base.TWO, -147, 2, -1),
+  new Profile("B15117", "46 · 19×84 YAN DİKME TEKLİ KANAL PROFİLİ", "Uzun", Base.THREE, -163, 2, -1),
+  new Profile("B15117", "46 · 19×84 YAN DİKME TEKLİ KANAL PROFİLİ", "Kısa", Base.TWO, -145, 2, -1),
+  new Profile("B15122", "49 · 16×116 YAN DİKME PROFİLİ", "", Base.THREE, -163, 2, -1),
+  new Profile("B15139", "37×127 ALT KASA PROFİLİ", "", Base.WIDTH, -28, 1, 7000),
+  new Profile("B15143", "74×36 ÇEKTİRME PROFİLİ", "", Base.WIDTH, -180, 1, 6700),
+  new Profile("B15145", "73×36 UZAK ÇEKTİRME PROFİLİ", "", Base.FIXED, 0, 0, 6700),
+  new Profile("B15140", "35×48 ÇEKTİRME PROFİLİ", "", Base.WIDTH, -182, 2, 6700),
+  new Profile("B15141", "65×43 İSPANYOLET KİLİT PROFİLİ", "", Base.PANEL, -36, 2, 6000),
+  new Profile("B15142", "38×30 KİLİT KARŞILIK PROFİLİ", "", Base.PANEL, -21, 2, 6000),
+  new Profile("B15164", "61×74 YAN DİKME İKİLİ TIRNAKSIZ KANAL PROFİLİ", "", Base.PANEL, -18, 2, 6000),
+  new Profile("B15121", "18×50 PANEL PROFİLİ", "Üst panel üstü", Base.WIDTH, -184, 1, 6700),
+  new Profile("B15121", "18×50 PANEL PROFİLİ", "Orta panel yanları", Base.PANEL, -41, 2, 6700),
+  new Profile("B15121", "18×50 PANEL PROFİLİ", "Üst panel yanları", Base.PANEL, -36, 2, 6700),
+  new Profile("B15120", "48 · 35×14 YAN DİKME KAPAK PROFİLİ", "İç panel üstü", Base.TWO, -145, 2, -1),
+  new Profile("B15120", "48 · 35×14 YAN DİKME KAPAK PROFİLİ", "Orta panel üstü", Base.PANEL, -57, 2, -1),
+  new Profile("TS85003201", "Ø70×1,2 mm SEKİZGEN KORUMA BORUSU", "", Base.WIDTH, -85, 1, 7000),
+  new Profile("", "ZİNCİR", "Sabit", Base.FIXED, 400, 2, 0),
+  new Profile("", "ZİNCİR", "Kesim ölçüsü", Base.TWO, 212, 2, 0)
+ ));
+ static final int BRUSH_OVERRIDE = PROFILES.size();
+
+ static final class Position {
+  final String name;
+  final int width, height, color, motor;
+  final Map<Integer, Integer> adjusted;
+
+  Position(String name, int width, int height, int color, int motor, Map<Integer, Integer> adjusted) {
+   if (name.trim().isEmpty() || name.trim().length() > 40)
+    throw new IllegalArgumentException("Poz adını 1–40 karakterle yazın.");
+   if (width < 850 || width > 4500 || height < 1200 || height > 4500)
+    throw new IllegalArgumentException("Dış eni 850–4500 mm, yüksekliği 1200–4500 mm aralığında girin.");
+   if (color < 0 || color >= COLORS.length || motor < 0 || motor >= MOTORS.length)
+    throw new IllegalArgumentException("Renk ve motor seçimini kontrol edin.");
+   this.name = name.trim(); this.width = width; this.height = height;
+   this.color = color; this.motor = motor;
+   this.adjusted = Collections.unmodifiableMap(new LinkedHashMap<>(adjusted));
+  }
+
+  int module() { return (height - 1) / 3; }
+  int roundedHeight() { return module() * 3 + 1; }
+  boolean reference() {
+   return motor == 0 && ((width == 2400 && height == 2290) || (width == 2375 && height == 2270));
+  }
+  int glassWidth(int i) { return width - (i == 0 ? 141 : 145); }
+  int glassHeight(int i) { return module() - GLASS_HEIGHT_OFFSETS[i]; }
+  int cut(int index) { return adjusted.getOrDefault(index, PROFILES.get(index).length(this)); }
+ }
+
+ static final String[] ACCESSORIES = {
+  "G05040 · VERTIFLEX CLEAN TWIN ÜÇLÜ PANEL SETİ", "AW1600106 / AG806 CONTA",
+  "B8505401 / YARIK HORTUM YAN KAPAMA CONTASI", "B8505405 / 15×18 BALON CONTA",
+  "B8505308 / KIL FIRÇA 048×0800", "B8505305 / KIL FIRÇA 067×1000"
+ };
+
+ static String accessory(Position p, int row) {
+  switch (row) {
+   case 0: return "1 set";
+   case 1: return meters(4 * p.width - 728);
+   case 2: return meters(5 * p.width);
+   case 3: return meters(p.width);
+   case 4: return meters(6 * p.width - 1104);
+   case 5:
+    if (p.adjusted.containsKey(BRUSH_OVERRIDE)) return meters(p.adjusted.get(BRUSH_OVERRIDE)) + " · Elle";
+    if (p.reference()) return p.width == 2400 ? meters(25386) : meters(25134);
+    return "Elle doğrulanmalı";
+   default: throw new IllegalArgumentException("Aksesuar satırı bulunamadı.");
+  }
+ }
+
+ static String meters(int mm) { return String.format(Locale.forLanguageTag("tr"), "%.3f m", mm / 1000d); }
+
+ static int[] referenceFromText(String text) {
+  String sheet = text.toUpperCase(Locale.ROOT);
+  if (!sheet.contains("VERTIFLEX") && !sheet.contains("B15115")) return null;
+  boolean first = containsMeasurements(sheet, 2400, 2290, 2394, 2126);
+  boolean second = containsMeasurements(sheet, 2375, 2270, 2369, 2105);
+  if (first == second) return null;
+  return first ? new int[]{2400, 2290} : new int[]{2375, 2270};
+ }
+
+ private static boolean containsMeasurements(String text, int... values) {
+  for (int value : values) {
+   if (!Pattern.compile("(?<![0-9])" + value + "(?![0-9])").matcher(text).find()) return false;
+  }
+  return true;
+ }
+
+ static Map<Integer, TemaCutBatch.Result> optimize(List<Position> positions, int sideStock, int kerfTenths) {
+  Map<Integer, Map<String, List<TemaCutBatch.Line>>> batches = new TreeMap<>();
+  for (Position p : positions) {
+   for (int i = 0; i < PROFILES.size(); i++) {
+    Profile profile = PROFILES.get(i);
+    if (profile.stock == 0 || profile.quantity == 0) continue;
+    int stock = profile.stock < 0 ? sideStock : profile.stock;
+    Map<String, List<TemaCutBatch.Line>> byPosition = batches.computeIfAbsent(stock, ignored -> new LinkedHashMap<>());
+    byPosition.computeIfAbsent(p.name, ignored -> new ArrayList<>()).add(new TemaCutBatch.Line(
+     profile.code + ":" + p.color, profile.code + " · " + COLORS[p.color], p.cut(i) * ShopDimensions.PER_MM,
+     profile.quantity, profile.section.isEmpty() ? profile.name : profile.section));
+   }
+  }
+  Map<Integer, TemaCutBatch.Result> result = new LinkedHashMap<>();
+  for (Map.Entry<Integer, Map<String, List<TemaCutBatch.Line>>> batch : batches.entrySet()) {
+   result.put(batch.getKey(), TemaCutBatch.pack(batch.getValue(), batch.getKey() * ShopDimensions.PER_MM, kerfTenths));
+  }
+  return result;
+ }
+}
