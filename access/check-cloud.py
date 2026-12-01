@@ -6,7 +6,7 @@ import threading
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
-from server import Access, SESSION_SECONDS, build_server, digest, scan_cut_photo, send_code, timestamp, validate_drawing_output
+from server import Access, SESSION_SECONDS, build_server, digest, scan_auto_photo, scan_cut_photo, send_code, timestamp, validate_drawing_output
 
 mail = {}
 settings = ('https://profilx-ci.example.invalid', 'owner@gmail.com')
@@ -125,6 +125,19 @@ with build_server(restarted, port=0) as service:
                     assert scanned.status == 200
                     assert json.loads(scanned.read())['width_tenths_mm'] == 24000
                     drawing.assert_called_once_with(photo, 'ci-only')
+                raw_drawing = {'rows': [], 'drawing_detected': True, 'width_tenths_mm': 22000,
+                               'height_tenths_mm': None, 'summary': 'En: 220 cm. Boy belirsiz.'}
+                with patch('server.gemini_photo', return_value=raw_drawing) as scan:
+                    client.request('POST', '/api/cut-vision', photo, {
+                        **vision_headers, **provider, 'X-ProfilX-Vision-Mode': 'auto'})
+                    scanned = client.getresponse()
+                    assert scanned.status == 200
+                    report = json.loads(scanned.read())
+                    assert report['rows'] == []
+                    assert report['drawing'] == {'width_tenths_mm': 22000, 'height_tenths_mm': None,
+                                                  'summary': 'En: 220 cm. Boy belirsiz.'}
+                    assert scan.call_count == 1
+                    assert scan.call_args.args[3]['properties']['drawing_detected']['type'] == 'boolean'
                 with patch('server.scan_cut_photo', side_effect=HTTPError(
                         'https://generativelanguage.googleapis.com', 429, 'Quota', {}, None)):
                     client.request('POST', '/api/cut-vision', photo, {**vision_headers, **provider})
@@ -221,3 +234,9 @@ print('Mocked Gemini request and unreadable values passed.')
 assert validate_drawing_output({
     'width_tenths_mm': 24000, 'height_tenths_mm': True, 'summary': 'Boy okunamadı.',
 }) == {'width_tenths_mm': 24000, 'height_tenths_mm': None, 'summary': 'Boy okunamadı.'}
+
+with patch('server.gemini_photo', return_value={
+    'rows': [], 'drawing_detected': False, 'width_tenths_mm': 22000,
+    'height_tenths_mm': 25000, 'summary': 'Çizim bulunamadı.',
+}):
+    assert 'drawing' not in scan_auto_photo(b'demo', 'ci-only')

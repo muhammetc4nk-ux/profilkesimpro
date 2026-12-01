@@ -20,10 +20,16 @@ final class CutVisionClient {
  static final class Report {
   final List<MainActivity.CutRow> rows;
   final String summary;
+  final DrawingDimensions drawing;
 
   Report(List<MainActivity.CutRow> rows, String summary) {
+   this(rows, summary, null);
+  }
+
+  Report(List<MainActivity.CutRow> rows, String summary, DrawingDimensions drawing) {
    this.rows = rows;
    this.summary = summary;
+   this.drawing = drawing;
   }
  }
 
@@ -34,7 +40,7 @@ final class CutVisionClient {
  private CutVisionClient() {}
 
  static Report scan(Bitmap original, String cookies) throws IOException, JSONException {
-  JSONObject report = request(original, cookies, "cut");
+  JSONObject report = request(original, cookies, "auto");
   JSONArray proposals = report.getJSONArray("rows");
   List<MainActivity.CutRow> rows = new ArrayList<>();
   for (int i = 0; i < proposals.length(); ++i) {
@@ -45,11 +51,15 @@ final class CutVisionClient {
    row.readNote = proposal.getString("note");
    rows.add(row);
   }
-  return new Report(rows, report.getString("summary"));
+  JSONObject drawing = report.optJSONObject("drawing");
+  return new Report(rows, report.getString("summary"), drawing == null ? null : drawingDimensions(drawing));
  }
 
  static DrawingDimensions scanDrawing(Bitmap image, String cookies) throws IOException, JSONException {
-  JSONObject report = request(image, cookies, "drawing");
+  return drawingDimensions(request(image, cookies, "drawing"));
+ }
+
+ private static DrawingDimensions drawingDimensions(JSONObject report) {
   return new DrawingDimensions(report.optInt("width_tenths_mm", -1), report.optInt("height_tenths_mm", -1))
    .withSource(report.optString("summary"), java.util.Collections.emptyList(), java.util.Collections.emptyList());
  }
