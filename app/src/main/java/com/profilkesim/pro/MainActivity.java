@@ -1,6 +1,7 @@
 package com.profilkesim.pro;
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.os.Bundle;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -38,6 +39,7 @@ public class MainActivity extends Activity {
  private CompositeWorkspace compositeWorkspace;
  private boolean preparingTemaPdf;
  private boolean photoBatchRunning;
+ private boolean cutVisionRunning;
  private LinearLayout scanPanel;
  private Runnable savePhotoReview;
  Runnable pageBack;
@@ -49,7 +51,8 @@ public class MainActivity extends Activity {
   final Runnable back;
   final Map<Integer, List<CutRow>> detected = new LinkedHashMap<>();
   final Map<String, String> stockDrafts = new HashMap<>();
-  final Map<Integer, String> failedPhotos = new LinkedHashMap<>(), sourceNames = new LinkedHashMap<>();
+  final Map<Integer, String> failedPhotos = new LinkedHashMap<>(), sourceNames = new LinkedHashMap<>(),
+   visionSummaries = new LinkedHashMap<>();
   final Map<Integer, Uri> photoSources = new LinkedHashMap<>();
   final Map<Integer, CutPhotoReader.Result> scans = new LinkedHashMap<>();
   String[] extraDraft = {"", "", "", String.valueOf(DEFAULT_PROFILE_STOCK), String.valueOf(DEFAULT_KERF)};
@@ -84,6 +87,7 @@ public class MainActivity extends Activity {
   final int length, qty;
   final Bitmap icon;
   String[] draft;
+  String readNote = "";
   CutRow(String code, String name, int length, int qty, Bitmap icon) {
    this.code = code;
    this.name = name;
@@ -812,24 +816,38 @@ public class MainActivity extends Activity {
  private java.io.File albertReportFile(int i) { return new java.io.File(new java.io.File(getFilesDir(),"albert_reports"),"report_"+i+".pdf"); }
  private void openAlbertReports() {
   page(albertReview.title);
-  for(int i=0;i<ALBERT_REPORTS.length;i++){ final int index=i; button(ALBERT_REPORTS[i],()->openAlbertReport(index)); note(albertReportFile(i).isFile()?"PDF hazır · Çevrimdışı erişim":"PDF henüz yüklenmedi"); }
-  button("Fotoğraftan kesim listesi oku",()->openPhotoReview(albertReview)); button("Ana menü",this::home);
+  note("ProfilX " + BuildConfig.VERSION_NAME + " · Tam Balkon Çizim ve İmalat");
+  button("Tam Balkon · Çizim yap", () -> tamBalkon().startDrawing());
+  button("Tam Balkon · Fotoğraftan çizim oku", () -> tamBalkon().pickPhoto());
+  button("Tam Balkon · Pozlar ve toplu imalat PDF’si", () -> tamBalkon().open());
+  button("Fotoğraftan kesim listesi oku", () -> openPhotoReview(albertReview));
+  for(int i=0;i<ALBERT_REPORTS.length;i++){
+   final int index=i;
+   button(ALBERT_REPORTS[i],()->openAlbertReport(index));
+   if(albertReportFile(i).isFile()) note("PDF hazır · Çevrimdışı erişim");
+   else if(i != TAM_BALKON_REPORT) note("PDF henüz yüklenmedi");
+  }
+  button("Ana menü",this::home);
+ }
+ private TamBalkonWorkshop tamBalkon() {
+  if (tamBalkon == null) tamBalkon = new TamBalkonWorkshop(this);
+  return tamBalkon;
  }
  private void openAlbertReport(int i){
   page("Albert Genau · "+ALBERT_REPORTS[i]); pageBack=this::openAlbertReports;
   if (i == TAM_BALKON_REPORT) {
-   if (tamBalkon == null) tamBalkon = new TamBalkonWorkshop(this);
-   button("Çizim yap", tamBalkon::startDrawing);
-   button("Fotoğraftan çizim oku", tamBalkon::pickPhoto);
-   button("Pozlar ve toplu imalat PDF’si", tamBalkon::open);
+   button("Çizim yap", tamBalkon()::startDrawing);
+   button("Fotoğraftan çizim oku", tamBalkon()::pickPhoto);
+   button("Pozlar ve toplu imalat PDF’si", tamBalkon()::open);
+   button("Fotoğraftan kesim listesi oku", () -> openPhotoReview(albertReview));
   }
   java.io.File file=albertReportFile(i);
   if(file.isFile()){
    button("PDF görüntüle",()->{try{TemaPdfPreview.show(this,file,()->exportAlbertReport(i));}catch(Exception e){pdfMessage("PDF açılamadı.");}});
    button("PDF indir",()->exportAlbertReport(i));
    button("PDF paylaş",()->{Uri uri=androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".photos",file); Intent share=new Intent(Intent.ACTION_SEND).setType("application/pdf");share.putExtra(Intent.EXTRA_STREAM,uri);share.setClipData(android.content.ClipData.newRawUri("PDF",uri));share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(Intent.createChooser(share,"İmalat raporunu paylaş"));});
-  }else note("İmalat dosyası henüz yüklenmedi.");
-  button(file.isFile()?"PDF değiştir":"PDF yükle",()->{Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf");pick.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(pick,ALBERT_IMPORT+i);});
+  }else if(i != TAM_BALKON_REPORT) note("İmalat dosyası henüz yüklenmedi.");
+  button(file.isFile()?"PDF değiştir":i == TAM_BALKON_REPORT?"Hazır PDF yükle (isteğe bağlı)":"PDF yükle",()->{Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf");pick.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(pick,ALBERT_IMPORT+i);});
   button("İmalat raporlarına dön",this::openAlbertReports);
  }
  void openTamBalkonFolder() { openAlbertReport(TAM_BALKON_REPORT); }
@@ -862,7 +880,7 @@ public class MainActivity extends Activity {
   }
   page(photoReview.title);
   pageBack = photoReview.back == null ? null : this::closeTemaCutReview;
-  note("Kesim föyü, el yazılı liste veya PDF ekleyin. Her kaynağın ölçülerini ve adetlerini kontrol edin.");
+  note("Kesim föyü, el yazılı liste veya PDF ekleyin. İlk tarama cihazda yapılır. Her kaynağın profil kodlarını, ölçülerini ve adetlerini kontrol edin.");
   addPhotoButtons(() -> {});
   if (photoReview.accept == null) button("Elle satır ekle", this::showDetected);
   addPhotoBackButton();
@@ -1266,6 +1284,7 @@ public class MainActivity extends Activity {
 
  private void acceptScan(int number, CutPhotoReader.Result result) {
   photoReview.scans.put(number, result);
+  photoReview.visionSummaries.remove(number);
   if (result.rows.isEmpty()) {
    photoReview.failedPhotos.put(number, "Kesim satırı bulunamadı. Liste alanını seçip yeniden tarayabilirsiniz.");
   } else {
@@ -1353,6 +1372,18 @@ public class MainActivity extends Activity {
   LinearLayout card = planCard(body, 0xff13283a, 0xff20414d, 0xff55ddd5);
   planLabel(card, photoReview.sourceName(number), 19, Color.WHITE).setTypeface(null, Typeface.BOLD);
   if (status != null) planLabel(card, status, 14, 0xffffcc8b);
+  String summary = photoReview.visionSummaries.get(number);
+  if (summary != null) planLabel(card, "Yapay zekâ önerisi · " + summary, 14, 0xff9fecea);
+  List<CutRow> rows = photoReview.detected.get(number);
+  if (rows != null) {
+   int missing = 0;
+   for (CutRow row : rows) {
+    if (row.draft == null ? row.length < 0 || row.qty < 0
+     : row.draft[0].trim().isEmpty() || row.draft[1].trim().isEmpty()) missing++;
+   }
+   planLabel(card, rows.size() + " satır · " + missing + " satırda ölçü veya adet eksik", 13,
+    missing > 0 ? 0xffffcc8b : 0xff9fecea);
+  }
   CutPhotoReader.Result scan = photoReview.scans.get(number);
   if (scan != null && scan.preview != null) {
    card.addView(new PhotoScanView(this, scan.preview, scan.highlights, false), new LinearLayout.LayoutParams(-1, dp(167)));
@@ -1360,6 +1391,8 @@ public class MainActivity extends Activity {
    if (status != null) photoSelectionButton(card, "Profil, ölçü ve adet sütunlarını seç", () ->
     selectCutArea(number, scan.original, DrawingMeasureView.Mode.COLUMNS));
   }
+  if (photoReview.photoSources.containsKey(number))
+   photoSelectionButton(card, "Yapay zekâyla ayrıntılı oku", () -> confirmCutVision(number));
   Button remove = new Button(this);
   remove.setAllCaps(false);
   remove.setText("Kaynağı plandan çıkar");
@@ -1374,9 +1407,81 @@ public class MainActivity extends Activity {
     CutDocumentPages.deleteRendered(this, photoReview.photoSources.remove(number));
     photoReview.scans.remove(number);
     photoReview.sourceNames.remove(number);
+    photoReview.visionSummaries.remove(number);
     showDetected();
    }).show());
   card.addView(remove, new LinearLayout.LayoutParams(-1, dp(48)));
+ }
+
+ private void confirmCutVision(int number) {
+  if (cutVisionRunning) return;
+  new AlertDialog.Builder(this).setTitle("Yapay zekâyla ayrıntılı oku")
+   .setMessage("Bu sayfanın görseli analiz için OpenAI’ye gönderilir. Yalnızca paylaşabileceğin belgelerde kullan. Cihazdaki okuma, önerileri kabul edene kadar saklanır.")
+   .setNegativeButton("Vazgeç", null)
+   .setPositiveButton("Analiz et", (dialog, which) -> runCutVision(number)).show();
+ }
+
+ private void runCutVision(int number) {
+  Uri source = photoReview.photoSources.get(number);
+  if (source == null || cutVisionRunning) return;
+  if (savePhotoReview != null) savePhotoReview.run();
+  PhotoReview review = photoReview;
+  LinearLayout target = body;
+  String cookies = BuildConfig.ACCESS_ORIGIN.isEmpty() ? null
+   : android.webkit.CookieManager.getInstance().getCookie(CutVisionClient.ENDPOINT);
+  cutVisionRunning = true;
+  pdfMessage("Yapay zekâ listeyi inceliyor…");
+  new Thread(() -> {
+   try {
+    CutVisionClient.check(cookies);
+    Bitmap image = decodeSampledPhoto(source);
+    try {
+     CutVisionClient.Report report = CutVisionClient.scan(image, cookies);
+     runOnUiThread(() -> {
+      cutVisionRunning = false;
+      if (!isDestroyed() && !isFinishing() && target == body && review == photoReview)
+       showCutVision(number, report);
+     });
+    } finally {
+     if (image != null) image.recycle();
+    }
+   } catch (java.io.IOException | org.json.JSONException | RuntimeException error) {
+    runOnUiThread(() -> {
+     cutVisionRunning = false;
+     if (!isDestroyed() && !isFinishing() && target == body)
+      pdfMessage(error instanceof java.io.IOException ? error.getMessage() : "Yapay zekâ önerisi okunamadı.");
+    });
+   }
+  }, "cut-vision").start();
+ }
+
+ private void showCutVision(int number, CutVisionClient.Report report) {
+  if (report.rows.isEmpty()) {
+   pdfMessage(report.summary.isEmpty() ? "Yapay zekâ okunabilir kesim satırı bulamadı." : report.summary);
+   return;
+  }
+  List<CutRow> previous = photoReview.detected.get(number);
+  StringBuilder list = new StringBuilder("Cihaz okuması: " + (previous == null ? 0 : previous.size())
+   + " satır · Yapay zekâ: " + report.rows.size() + " satır\n\n" + report.summary);
+  for (CutRow row : report.rows) {
+   list.append("\n\n").append((row.code + " " + row.name).trim())
+    .append("\n").append(row.length < 0 ? "Ölçü belirsiz" : ShopDimensions.mm(row.length) + " mm")
+    .append(" · ").append(row.qty < 0 ? "Adet belirsiz" : row.qty + " adet");
+   if (!row.readNote.isEmpty()) list.append("\n").append(row.readNote);
+  }
+  ScrollView scroll = new ScrollView(this);
+  TextView details = new TextView(this);
+  details.setText(list);
+  details.setPadding(dp(18), dp(10), dp(18), dp(10));
+  scroll.addView(details);
+  new AlertDialog.Builder(this).setTitle("Yapay zekâ önerilerini karşılaştır")
+   .setView(scroll).setNegativeButton("Cihaz okumasını koru", null)
+   .setPositiveButton("Önerileri düzenlemeye al", (dialog, which) -> {
+    photoReview.detected.put(number, report.rows);
+    photoReview.failedPhotos.remove(number);
+    photoReview.visionSummaries.put(number, report.summary.isEmpty() ? "Satırları belgeden kontrol et." : report.summary);
+    showDetected();
+   }).show();
  }
 
  String cutSourceName(int number) { return photoReview.sourceName(number); }
@@ -1494,6 +1599,7 @@ public class MainActivity extends Activity {
     visible = true;
     LinearLayout profile = planCard(body, 0xff121f38, 0xff244361, 0xff5685a4);
     LinearLayout profileHeader = profileHeading(profile, photoReview.profileTitle(row), row.icon);
+    if (!row.readNote.isEmpty()) planLabel(profile, row.readNote, 13, 0xffffcc8b);
     TextView edit = text("Düzelt", 13);
     edit.setTextColor(0xff9deef1);
     edit.setMinHeight(dp(48));
@@ -1620,6 +1726,7 @@ public class MainActivity extends Activity {
     photoReview.photoSources.clear();
     photoReview.scans.clear();
     photoReview.sourceNames.clear();
+    photoReview.visionSummaries.clear();
     photoReview.extraDraft = new String[]{"", "", "", String.valueOf(DEFAULT_PROFILE_STOCK), String.valueOf(DEFAULT_KERF)};
     photo();
    }).show());

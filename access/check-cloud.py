@@ -5,7 +5,7 @@ import os
 import threading
 from unittest.mock import MagicMock, patch
 
-from server import Access, SESSION_SECONDS, build_server, digest, send_code, timestamp
+from server import Access, SESSION_SECONDS, build_server, digest, scan_cut_photo, send_code, timestamp
 
 mail = {}
 settings = ('https://profilx-ci.example.invalid', 'owner@gmail.com')
@@ -89,6 +89,23 @@ with build_server(restarted, port=0) as service:
         client = http.client.HTTPConnection('127.0.0.1', service.server_port, timeout=8)
         try:
             cookie = f'__Host-px-session={token}; __Host-px-device={device}'
+            with patch.dict(os.environ, {'PROFILX_OPENAI_API_KEY': ''}):
+                client.request('GET', '/api/cut-vision', headers={'Cookie': cookie})
+                disabled = client.getresponse()
+                assert disabled.status == 503
+                disabled.read()
+            with patch.dict(os.environ, {'PROFILX_OPENAI_API_KEY': 'ci-only'}):
+                client.request('GET', '/api/cut-vision')
+                unauthorized = client.getresponse()
+                assert unauthorized.status == 401
+                unauthorized.read()
+                photo = b'\xff\xd8\xfftest\xff\xd9'
+                vision_headers = {'Cookie': cookie, 'Origin': settings[0], 'Content-Type': 'image/jpeg'}
+                with patch('server.scan_cut_photo', return_value={'rows': [], 'summary': 'Okunamadı'}) as scan:
+                    client.request('POST', '/api/cut-vision', photo, vision_headers)
+                    scanned = client.getresponse()
+                    assert scanned.status == 200 and json.loads(scanned.read())['rows'] == []
+                    scan.assert_called_once_with(photo, 'ci-only')
             headers = {'Cookie': cookie, 'Origin': settings[0],
                        'Content-Type': 'application/x-www-form-urlencoded'}
             client.request('POST', '/logout', 'app=android&logout=1', headers)
@@ -145,3 +162,21 @@ with patch.dict(os.environ, {'PROFILX_BREVO_API_KEY': 'ci-only', 'PROFILX_BREVO_
         assert '12345678' in message['textContent']
 
 print('PostgreSQL registration, approval, device binding, restart and email payload passed.')
+
+vision_response = MagicMock()
+with patch('server.json.load', return_value={
+    'status': 'completed',
+    'output': [{'type': 'message', 'content': [{'type': 'output_text', 'text': json.dumps({
+        'summary': 'Kontrol edin.',
+        'rows': [{'code': 'B15117', 'name': 'Yan dikme', 'length_tenths_mm': None,
+                  'quantity': 2, 'note': 'El yazısı ölçüsü belirsiz.'}],
+    })}]}],
+}), patch('server.urlopen', return_value=vision_response) as request:
+    result = scan_cut_photo(b'demo', 'ci-only')
+    assert result['rows'][0]['length_tenths_mm'] is None
+    assert result['rows'][0]['quantity'] == 2
+    payload = json.loads(request.call_args.args[0].data)
+    assert payload['store'] is False and payload['text']['format']['strict'] is True
+    assert payload['input'][0]['content'][0]['image_url'].startswith('data:image/jpeg;base64,')
+
+print('Mocked vision request and unreadable values passed.')
