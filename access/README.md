@@ -22,4 +22,4 @@ docker compose exec profilx python3 server.py approve kullanici@gmail.com
 
 ## Android
 
-GitHub Actions’ta `PROFILX_ACCESS_ORIGIN` depo değişkenine sunucunun tam HTTPS adresini yaz. Ardından **Android APK** iş akışını başlat. Adres ayarlanana kadar Android derlemesindeki çalışma alanı kapalı kalır. İş akışı debug imzalı bir APK üretir. Mevcut kullanıcı APK’sının üzerine kurulan sürümü önceki dağıtımın anahtarıyla imzala.
+GitHub Actions’ta `PROFILX_ACCESS_ORIGIN` depo değişkenine sunucunun tam HTTPS adresini yaz. Ardından **Android APK** iş akışını başlat. Adres APK’ya eklenmemişse açılışta giriş sunucusunun HTTPS adresini gir ve **Kayıt Ol** veya **Giriş Yap** seçeneğine dokun. ProfilX, sunucu yanıt verdikten sonra adresi kaydeder. Giriş sunucusuna bağlanılamadığında **Sunucu adresini değiştir** düğmesiyle adresi düzeltebilirsin. İş akışı debug imzalı bir APK üretir. Mevcut kullanıcı APK’sının üzerine kurulan sürümü önceki dağıtımın anahtarıyla imzala.
