@@ -139,16 +139,9 @@ final class TamBalkonPdf {
      String.valueOf(row.quantity), p.adjusted.containsKey(i) ? "Elle · " + row.formula() : row.formula());
     TamBalkonSections.draw(canvas, row.code, MARGIN + 4, top + 2, 34, y - top - 4, INK);
    }
-   y += 5;
-   y = cells(MARGIN, y, 8, true, new int[]{367}, "AKSESUAR, CONTA VE FIRÇA");
-   for (int i = 0; i < TamBalkon.ACCESSORIES.length; i++) {
-    y = cells(MARGIN, y, 7.2f, false, new int[]{277, 90}, TamBalkon.ACCESSORIES[i], TamBalkon.accessory(p, i));
-   }
-   y += 4;
-   y = cells(MARGIN, y, 7, false, new int[]{367}, "Uygun kanal sayılı AG kumandayı siparişte belirtin. Stok 5/6 m grubu · " + stock + " mm.");
 
    float x = 415, w = 139, h = Math.min(218, w * p.height / p.width);
-   text("ÖN GÖRÜNÜŞ · " + p.name, x, 96, 8, true);
+   text("ÖN GÖRÜNÜŞ", x, 96, 8, true);
    elevation(canvas, p, x, 114, w, h, true);
    line(x, 108, x + w, 108);
    text(p.width + " mm", x + 45, 105, 8, false);
@@ -157,6 +150,17 @@ final class TamBalkonPdf {
    cells(x, 171 + h, 7.5f, false, new int[]{146}, "T = ⌊(dış yükseklik − 1) / 3⌋ = " + p.module() + " mm. Çizim şematiktir.");
    drive(x, 216 + h);
    if (!p.reference()) cells(x, 405 + h, 7.5f, false, new int[]{146}, "Hesap kaynağı · Örnek föylerden türetilen ölçüler");
+   if (y + 136 > 800) {
+    page("VERTIFLEX CLEAN TWIN · Poz aksesuarları");
+    y = cells(MARGIN, y, 9, true, new int[]{367}, "Poz · " + p.name);
+   }
+   y += 5;
+   y = cells(MARGIN, y, 8, true, new int[]{367}, "AKSESUAR, CONTA VE FIRÇA");
+   for (int i = 0; i < TamBalkon.ACCESSORIES.length; i++) {
+    y = cells(MARGIN, y, 7.2f, false, new int[]{277, 90}, TamBalkon.ACCESSORIES[i], TamBalkon.accessory(p, i));
+   }
+   y += 4;
+   y = cells(MARGIN, y, 7, false, new int[]{367}, "Uygun kanal sayılı AG kumandayı siparişte belirtin. Stok 5/6 m grubu · " + stock + " mm.");
   }
 
   void drive(float x, float top) {
