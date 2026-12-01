@@ -15,6 +15,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PROFILX_BIND=0.0.0.0 \
     PROFILX_DATA=/var/data/profilx
 COPY access/server.py .
+RUN pip install --no-cache-dir 'psycopg[binary]==3.2.13'
 COPY --from=desktop /build/desktop ./app
 EXPOSE 8787
 # The host may attach a root-owned disk. Start the Python process without root privileges.

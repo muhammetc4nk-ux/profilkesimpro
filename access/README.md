@@ -63,6 +63,10 @@ Sağlık kontrolü yolu olarak `/login` kullan. Render kendi HTTPS adresini sağ
 
 Yönetici adresini `PROFILX_OWNER_GMAIL` olarak ekle. Doğrulama e-postası için `PROFILX_SMTP_HOST`, `PROFILX_SMTP_PORT`, `PROFILX_SMTP_FROM`, `PROFILX_SMTP_USER` ve `PROFILX_SMTP_PASSWORD` değerlerini sunucunun ortam değişkenlerinde sakla. Render’da kalıcı disk ve bu servisin kullandığı SMTP bağlantısı için ücretli bir servis gerekir.
 
+### Ücretsiz Render + Neon + Brevo
+
+Docker web servisini **Free** planla oluştur. Kalıcı veritabanı için Neon bağlantısını `PROFILX_DATABASE_URL` olarak ekle. Neon bağlantısında TLS doğrulaması için `sslmode=verify-full` kullan. Doğrulama e-postası için Brevo’da bir gönderici tanımla ve `PROFILX_BREVO_FROM` ile `PROFILX_BREVO_API_KEY` değişkenlerini Render’da ayarla. `PROFILX_OWNER_GMAIL` yönetici adresidir. `PROFILX_REQUIRE_CLOUD=1` ile servis tüm bu bağlantılar ayarlanana kadar başlamaz. Ücretsiz Render servisi uykuya geçtiğinde ilk istekte açılması zaman alabilir.
+
 ## Android
 
 GitHub Actions’ta `PROFILX_ACCESS_ORIGIN` depo değişkenine sunucunun tam HTTPS adresini yaz. Ardından **Android APK** iş akışını başlat. Yeni kullanıcı **Kayıt Ol**, kayıtlı kullanıcı **Giriş Yap** seçeneğini kullanır. Android paketinde bağlantı adresi GitHub Actions derleme ayarından alınır. İş akışı debug imzalı bir APK üretir. Mevcut kullanıcı APK’sının üzerine kurulan sürümü önceki dağıtımın anahtarıyla imzala.

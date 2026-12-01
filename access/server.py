@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import html
 import ipaddress
+import json
 import mimetypes
 import os
 import re
@@ -20,6 +21,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.request import Request as HttpRequest, urlopen
 
 ROOT = Path(__file__).resolve().parent
 SESSION_SECONDS = 90 * 24 * 3600
@@ -56,6 +58,23 @@ def digest_password(value, salt):
 
 
 def send_code(email, code):
+    subject = 'ProfilX kayıt doğrulama kodu'
+    body = f'ProfilX doğrulama kodun: {code}\nBu kod 15 dakika geçerlidir.'
+    api_key = os.getenv('PROFILX_BREVO_API_KEY')
+    if api_key:
+        message = json.dumps({
+            'sender': {'name': 'ProfilX', 'email': os.environ['PROFILX_BREVO_FROM']},
+            'to': [{'email': email}],
+            'subject': subject,
+            'textContent': body,
+        }).encode('utf-8')
+        request = HttpRequest('https://api.brevo.com/v3/smtp/email', data=message,
+                              headers={'Content-Type': 'application/json', 'api-key': api_key},
+                              method='POST')
+        with urlopen(request, timeout=12) as response:
+            if response.status != 201:
+                raise OSError('Brevo did not accept the verification email.')
+        return
     host = os.environ['PROFILX_SMTP_HOST']
     sender = os.environ['PROFILX_SMTP_FROM']
     port = int(os.getenv('PROFILX_SMTP_PORT', '465'))
@@ -64,8 +83,8 @@ def send_code(email, code):
     message = EmailMessage()
     message['From'] = sender
     message['To'] = email
-    message['Subject'] = 'ProfilX kayıt doğrulama kodu'
-    message.set_content(f'ProfilX doğrulama kodun: {code}\nBu kod 15 dakika geçerlidir.')
+    message['Subject'] = subject
+    message.set_content(body)
     tls = ssl.create_default_context()
     if port == 465:
         with smtplib.SMTP_SSL(host, port, context=tls, timeout=12) as smtp:
@@ -80,9 +99,18 @@ def send_code(email, code):
             smtp.send_message(message)
 
 
+class PostgresConnection:
+    def __init__(self, connection):
+        self.connection = connection
+
+    def execute(self, sql, values=()):
+        return self.connection.execute(sql.replace('?', '%s'), values)
+
+
 class Access:
-    def __init__(self, database, origin, owner, *, mailer=send_code, dev=False):
+    def __init__(self, database, origin, owner, *, database_url=None, mailer=send_code, dev=False):
         self.database = database
+        self.database_url = database_url
         self.origin = origin.rstrip('/')
         url = urlsplit(self.origin)
         if (url.scheme != 'https' and not (dev and url.scheme == 'http' and url.hostname in ('localhost','127.0.0.1'))) or not url.hostname or url.path or url.query or url.fragment or url.username or url.password:
@@ -91,41 +119,59 @@ class Access:
         self.owner = canonical_gmail(owner)
         self.mailer = mailer
         self.behind_proxy = os.getenv('PROFILX_PROXY_CLIENT_IP') == '1'
-        with self.db() as db:
-            db.executescript("""
-                PRAGMA journal_mode=WAL;
-                CREATE TABLE IF NOT EXISTS approvals (email TEXT PRIMARY KEY, added INTEGER NOT NULL);
-                CREATE TABLE IF NOT EXISTS accounts(email TEXT PRIMARY KEY,salt BLOB NOT NULL,password BLOB NOT NULL,
-                  created INTEGER NOT NULL,device TEXT);
-                CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE REFERENCES accounts(email),
-                  device TEXT NOT NULL,expires INTEGER NOT NULL);
-                CREATE TABLE IF NOT EXISTS challenges(id TEXT PRIMARY KEY,email TEXT NOT NULL,salt BLOB NOT NULL,
-                  password BLOB NOT NULL,code TEXT NOT NULL,expires INTEGER NOT NULL,remaining INTEGER NOT NULL);
-                CREATE TABLE IF NOT EXISTS limits(key TEXT PRIMARY KEY, time INTEGER NOT NULL, count INTEGER NOT NULL);
-            """)
-            db.execute("INSERT OR IGNORE INTO approvals VALUES (?,?)", (self.owner, timestamp()))
+        if not self.database_url:
+            with self.db() as db:
+                db.execute('PRAGMA journal_mode=WAL')
+        with self.db(serialize=True) as db:
+            schema = (
+                'CREATE TABLE IF NOT EXISTS approvals (email TEXT PRIMARY KEY, added BIGINT NOT NULL)',
+                '''CREATE TABLE IF NOT EXISTS accounts (email TEXT PRIMARY KEY, salt BYTEA NOT NULL,
+                   password BYTEA NOT NULL, created BIGINT NOT NULL, device TEXT)''',
+                '''CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY,
+                   email TEXT NOT NULL UNIQUE REFERENCES accounts(email),
+                   device TEXT NOT NULL, expires BIGINT NOT NULL)''',
+                '''CREATE TABLE IF NOT EXISTS challenges (id TEXT PRIMARY KEY, email TEXT NOT NULL,
+                   salt BYTEA NOT NULL, password BYTEA NOT NULL, code TEXT NOT NULL,
+                   expires BIGINT NOT NULL, remaining INTEGER NOT NULL)''',
+                'CREATE TABLE IF NOT EXISTS limits (key TEXT PRIMARY KEY, time BIGINT NOT NULL, count INTEGER NOT NULL)',
+            )
+            for statement in schema:
+                db.execute(statement)
+            db.execute('INSERT INTO approvals VALUES (?,?) ON CONFLICT (email) DO NOTHING',
+                       (self.owner, timestamp()))
 
     @contextlib.contextmanager
-    def db(self):
+    def db(self, *, serialize=False):
+        if self.database_url:
+            import psycopg
+            from psycopg.rows import dict_row
+
+            with psycopg.connect(self.database_url, row_factory=dict_row, connect_timeout=8) as connection:
+                if serialize:
+                    connection.execute('SELECT pg_advisory_xact_lock(304518274)')
+                yield PostgresConnection(connection)
+            return
         db = sqlite3.connect(self.database, timeout=12)
         db.row_factory = sqlite3.Row
         db.execute('PRAGMA foreign_keys=ON')
         try:
             with db:
+                if serialize:
+                    db.execute('BEGIN IMMEDIATE')
                 yield db
         finally:
             db.close()
 
     def rate(self, key, maximum, window):
         now = timestamp()
-        with self.db() as db:
-            db.execute('BEGIN IMMEDIATE')
+        with self.db(serialize=True) as db:
             db.execute('DELETE FROM limits WHERE time<?', (now - 86400,))
             row = db.execute('SELECT * FROM limits WHERE key=?', (key,)).fetchone()
             count = 1 if not row or row['time'] <= now - window else row['count'] + 1
             start = now if count == 1 else row['time']
             if count <= maximum:
-                db.execute('INSERT OR REPLACE INTO limits VALUES (?,?,?)', (key,start,count))
+                db.execute('''INSERT INTO limits VALUES (?,?,?) ON CONFLICT (key)
+                           DO UPDATE SET time=excluded.time, count=excluded.count''', (key,start,count))
             return count <= maximum
 
     def register(self, email, password):
@@ -153,15 +199,14 @@ class Access:
 
     def verify(self, secret, code):
         key = digest(secret)
-        with self.db() as db:
-            db.execute('BEGIN IMMEDIATE')
+        with self.db(serialize=True) as db:
             row = db.execute('SELECT * FROM challenges WHERE id=?', (key,)).fetchone()
             if not row or row['expires'] <= timestamp() or row['remaining'] <= 0:
                 return False
             if not hmac.compare_digest(row['code'],digest(secret + code)):
                 db.execute('UPDATE challenges SET remaining=remaining-1 WHERE id=?', (key,))
                 return False
-            db.execute('INSERT OR IGNORE INTO accounts VALUES (?,?,?,?,NULL)',
+            db.execute('INSERT INTO accounts VALUES (?,?,?,?,NULL) ON CONFLICT (email) DO NOTHING',
                        (row['email'],row['salt'],row['password'],timestamp()))
             db.execute('DELETE FROM challenges WHERE email=?', (row['email'],))
             return True
@@ -176,8 +221,7 @@ class Access:
             return None, 'Gmail adresi veya şifre hatalı.'
         key = digest(device)
         token = secrets.token_urlsafe(32)
-        with self.db() as db:
-            db.execute('BEGIN IMMEDIATE')
+        with self.db(serialize=True) as db:
             approved = db.execute('SELECT 1 FROM approvals WHERE email=?', (email,)).fetchone()
             if not approved:
                 return None, 'Adresin doğrulandı. Yönetici onayı bekleniyor.'
@@ -185,7 +229,8 @@ class Access:
                                  (key,email,key)).rowcount
             if not changed:
                 return None, 'Hesap başka bir cihaza bağlı. Cihaz değişikliği için yöneticiye başvur.'
-            db.execute('INSERT OR REPLACE INTO sessions VALUES (?,?,?,?)',
+            db.execute('''INSERT INTO sessions VALUES (?,?,?,?) ON CONFLICT (email)
+                       DO UPDATE SET token=excluded.token, device=excluded.device, expires=excluded.expires''',
                        (digest(token),email,key,timestamp()+SESSION_SECONDS))
         return token, ''
 
@@ -205,10 +250,9 @@ class Access:
             return row['email'],renew
 
     def change_access(self, email, action):
-        with self.db() as db:
-            db.execute('BEGIN IMMEDIATE')
+        with self.db(serialize=True) as db:
             if action == 'approve':
-                db.execute('INSERT OR IGNORE INTO approvals VALUES (?,?)',(email,timestamp()))
+                db.execute('INSERT INTO approvals VALUES (?,?) ON CONFLICT (email) DO NOTHING',(email,timestamp()))
             elif action in ('revoke','reset') and (action == 'reset' or email != self.owner):
                 if action == 'revoke':
                     db.execute('DELETE FROM approvals WHERE email=?',(email,))
@@ -468,8 +512,12 @@ if __name__ == '__main__':
     origin = os.getenv('PROFILX_ORIGIN') or os.getenv('RENDER_EXTERNAL_URL')
     if not origin:
         parser.error('PROFILX_ORIGIN değişkenine giriş sunucusunun HTTPS adresini girin.')
-    access = Access(directory/'access.sqlite3',origin,
-                    os.environ['PROFILX_OWNER_GMAIL'])
+    database_url = os.getenv('PROFILX_DATABASE_URL')
+    if os.getenv('PROFILX_REQUIRE_CLOUD') == '1':
+        if not all((database_url, os.getenv('PROFILX_BREVO_API_KEY'), os.getenv('PROFILX_BREVO_FROM'))):
+            parser.error('Bulut kurulumu için PROFILX_DATABASE_URL, PROFILX_BREVO_API_KEY ve PROFILX_BREVO_FROM gerekli.')
+    access = Access(directory/'access.sqlite3',origin,os.environ['PROFILX_OWNER_GMAIL'],
+                    database_url=database_url)
     if args.action != 'serve':
         try:
             email = canonical_gmail(args.email)

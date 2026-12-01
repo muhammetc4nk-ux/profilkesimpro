@@ -33,6 +33,18 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' 'http://127.0.0.1:8787/session/android')" = 401
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' 'http://127.0.0.1:8787/app/')" = 303
           docker exec profilx-test test -f /var/data/profilx/access.sqlite3
+      - name: Check persistent cloud accounts and email payload
+        run: |
+          docker network create profilx-cloud-test
+          docker run --detach --name profilx-postgres --network profilx-cloud-test \
+            --env POSTGRES_PASSWORD=profilx-ci-only postgres:17-alpine
+          for attempt in {1..15}; do
+            if docker exec profilx-postgres pg_isready -h 127.0.0.1 -U postgres; then break; fi
+            sleep 1
+          done
+          docker run --rm --interactive --network profilx-cloud-test --entrypoint python3 \
+            --env TEST_DATABASE_URL=postgresql://postgres:profilx-ci-only@profilx-postgres/postgres \
+            profilx-access - < access/check-cloud.py
       - name: Show server logs on failure
         if: failure()
         run: docker logs profilx-test || true
