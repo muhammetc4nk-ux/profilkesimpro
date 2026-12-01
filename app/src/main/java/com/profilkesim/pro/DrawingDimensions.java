@@ -38,6 +38,7 @@ final class DrawingDimensions {
 
  final int width, height, vertical, horizontal, fixed;
  final String sourceText;
+ final boolean outlineDetected;
  final List<Integer> xRecords, yRecords;
  private final boolean widthConflict, heightConflict;
 
@@ -50,12 +51,12 @@ final class DrawingDimensions {
  private DrawingDimensions(int width, int height, int vertical, int horizontal, int fixed,
                            boolean widthConflict, boolean heightConflict) {
   this(width, height, vertical, horizontal, fixed, widthConflict, heightConflict,
-   "", Collections.emptyList(), Collections.emptyList());
+   "", Collections.emptyList(), Collections.emptyList(), false);
  }
 
  private DrawingDimensions(int width, int height, int vertical, int horizontal, int fixed,
                            boolean widthConflict, boolean heightConflict, String sourceText,
-                           List<Integer> xRecords, List<Integer> yRecords) {
+                           List<Integer> xRecords, List<Integer> yRecords, boolean outlineDetected) {
   this.width = width;
   this.height = height;
   this.vertical = vertical;
@@ -64,16 +65,21 @@ final class DrawingDimensions {
   this.widthConflict = widthConflict;
   this.heightConflict = heightConflict;
   this.sourceText = sourceText;
+  this.outlineDetected = outlineDetected;
   this.xRecords = xRecords;
   this.yRecords = yRecords;
  }
 
  DrawingDimensions withSource(String text, List<Integer> xs, List<Integer> ys) {
-  return new DrawingDimensions(width, height, vertical, horizontal, fixed, widthConflict, heightConflict, text, xs, ys);
+  return withSource(text, xs, ys, outlineDetected);
+ }
+
+ DrawingDimensions withSource(String text, List<Integer> xs, List<Integer> ys, boolean outline) {
+  return new DrawingDimensions(width, height, vertical, horizontal, fixed, widthConflict, heightConflict, text, xs, ys, outline);
  }
 
  DrawingDimensions withOuterSize(int width, int height) {
-  return new DrawingDimensions(width, height, vertical, horizontal, fixed, false, false, sourceText, xRecords, yRecords);
+  return new DrawingDimensions(width, height, vertical, horizontal, fixed, false, false, sourceText, xRecords, yRecords, outlineDetected);
  }
 
  boolean hasValues() { return width > 0 || height > 0 || vertical >= 0 || horizontal >= 0 || fixed >= 0; }

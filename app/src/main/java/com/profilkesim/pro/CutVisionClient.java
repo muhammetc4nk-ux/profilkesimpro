@@ -27,13 +27,11 @@ final class CutVisionClient {
   }
  }
 
- private CutVisionClient() {}
-
- static void check(String cookies) throws IOException {
-  HttpsURLConnection connection = connect(cookies);
-  try { expect(connection.getResponseCode(), 204); }
-  finally { connection.disconnect(); }
+ static final class Unavailable extends IOException {
+  Unavailable(String message) { super(message); }
  }
+
+ private CutVisionClient() {}
 
  static Report scan(Bitmap original, String cookies) throws IOException, JSONException {
   JSONObject report = request(original, cookies, "cut");
@@ -124,10 +122,10 @@ final class CutVisionClient {
 
  private static void expect(int status, int expected) throws IOException {
   if (status == expected) return;
-  if (status == 503) throw new IOException("Bulut taraması etkin değil. Cihazda okunan listeyi kullanabilirsin.");
+  if (status == 503 || status == 502) throw new Unavailable("Bulut taraması etkin değil. Cihazda okunan listeyi kullanabilirsin.");
   if (status == 409) throw new IOException("Gemini taraması için ProfilX’i güncelle.");
   if (status == 401 || status == 403) throw new IOException("Bulut taraması için uygulamada oturum aç.");
-  if (status == 429) throw new IOException("Gemini kotası doldu veya servis meşgul. Cihazdaki taramayı kullanabilirsin.");
+  if (status == 429) throw new Unavailable("Gemini kotası doldu veya servis meşgul. Cihazdaki taramayı kullanabilirsin.");
   throw new IOException("Bulut taraması tamamlanamadı. Cihazda okunan liste korunuyor.");
  }
 }

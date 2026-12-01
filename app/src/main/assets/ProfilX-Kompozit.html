@@ -766,6 +766,9 @@ $('joinPhoto').onchange=async ()=>{
  const active=photoUrl=URL.createObjectURL(file), target=activeWorkshop, read=++photoReadGeneration;
  $('joinImage').src=active;$('joinImage').hidden=false;
  $('joinPhotoNote').textContent='Fotoğraftaki ölçüler okunuyor…';
+ await readJoinPhotoLocally(file,active,target,read);
+};
+async function readJoinPhotoLocally(file,active,target,read,afterGemini=false){
  let worker,workerUrl;
  try{
   const engine=await loadOcr();
@@ -777,7 +780,10 @@ $('joinPhoto').onchange=async ()=>{
   const result=await worker.recognize(file);
   if(active!==photoUrl||target!==activeWorkshop||read!==photoReadGeneration)return;
   const match=readDimensions(result.data.text);
-  if(match){
+  if(match&&afterGemini){
+   applyGeminiDimensions(target,Math.round(Number(match[0])*10),Math.round(Number(match[1])*10),
+    'Gemini kullanılamadı. Dış ölçüler tarayıcıda okundu.');
+  }else if(match){
    Workshop.importSize(match[0],match[1]);
    $('joinPhotoNote').textContent='Okunan dış ölçüleri ve bölme adedini kontrol edin.';
   }else $('joinPhotoNote').textContent='Tek bir en × boy çifti bulunamadı. Ölçüleri fotoğraftan kontrol edip girin.';
@@ -787,7 +793,7 @@ $('joinPhoto').onchange=async ()=>{
   if(worker)await worker.terminate();
   if(workerUrl)URL.revokeObjectURL(workerUrl);
  }
-};
+}
 function applyGeminiDimensions(target,width,height,summary) {
  if(target!==activeWorkshop)return;
  const status=$(window.ProfilX?'nativeGeminiStatus':'joinPhotoNote');
@@ -851,7 +857,13 @@ if(!window.ProfilX&&location.protocol==='https:'&&location.pathname.startsWith('
     const photo=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.82));
     if(!photo)throw Error('Fotoğraf hazırlanamadı.');
     const response=await fetch('/api/cut-vision',{method:'POST',headers:{'Content-Type':'image/jpeg','X-ProfilX-Cut-Vision-Provider':'gemini','X-ProfilX-Vision-Mode':'drawing'},body:photo});
-    if(!response.ok)throw Error(response.status===429?'Gemini kotası doldu veya servis meşgul.':response.status===503?'Gemini taraması henüz etkin değil.':'Gemini taraması tamamlanamadı.');
+    if([429,502,503].includes(response.status)){
+     if(active!==photoUrl||target!==activeWorkshop)return;
+     $('joinPhotoNote').textContent='Gemini kullanılamadı. Dış ölçüler tarayıcıda okunuyor…';
+     await readJoinPhotoLocally(photo,active,target,++photoReadGeneration,true);
+     return;
+    }
+    if(!response.ok)throw Error('Gemini taraması tamamlanamadı.');
     const result=await response.json();
     if(active===photoUrl)applyGeminiDimensions(target,result.width_tenths_mm,result.height_tenths_mm,result.summary);
    }catch(error){if(active===photoUrl&&target===activeWorkshop)$('joinPhotoNote').textContent=error.message;}

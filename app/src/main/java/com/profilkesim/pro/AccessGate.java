@@ -30,7 +30,6 @@ public final class AccessGate {
     private static final String SESSION = ORIGIN + "/session/android";
     private static final String LOGIN = "/login?app=android";
     private static final String ACCOUNT = "/account?app=android";
-    private static final String CHOOSE = LOGIN + "&choose=1";
     private static final String LOGOUT = "/logout?app=android";
     private static final Map<Activity, AccessGate> GATES = new WeakHashMap<>();
     private static final ExecutorService NETWORK = Executors.newSingleThreadExecutor();
@@ -44,6 +43,7 @@ public final class AccessGate {
     private boolean entryVisible;
     private boolean active;
     private boolean unlocked;
+    private long lastVerified;
     private int generation;
 
     private AccessGate(Activity activity) {
@@ -97,14 +97,6 @@ public final class AccessGate {
         return gate != null && gate.unlocked;
     }
 
-    public static void stop(Activity activity) {
-        AccessGate gate = GATES.get(activity);
-        if (gate != null && gate.unlocked) {
-            gate.unlocked = false;
-            gate.closeDialog();
-        }
-    }
-
     public static void destroy(Activity activity) {
         pause(activity);
         AccessGate gate = GATES.remove(activity);
@@ -153,17 +145,16 @@ public final class AccessGate {
                 for (String cookie : updates) CookieManager.getInstance().setCookie(SESSION, cookie);
                 CookieManager.getInstance().flush();
             }
-            if (!unlocked && !returnToApp) {
-                if (web == null) showWeb(CHOOSE, false);
-                return;
-            }
             unlocked = true;
+            lastVerified = android.os.SystemClock.elapsedRealtime();
             if (!accountPage || returnToApp) closeDialog();
             if (activity instanceof MainActivity) ((MainActivity) activity).refreshWorkspaceBackdrop();
             handler.postDelayed(poll, 60000);
         } else if (status == 401) {
             unlocked = false;
             if (accountPage || web == null) showWeb(LOGIN, false);
+        } else if (unlocked && android.os.SystemClock.elapsedRealtime() - lastVerified < 120000) {
+            handler.postDelayed(poll, 12000);
         } else {
             unlocked = false;
             showStatus(true);

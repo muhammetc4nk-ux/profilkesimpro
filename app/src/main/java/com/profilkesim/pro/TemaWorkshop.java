@@ -1877,10 +1877,6 @@ final class TemaWorkshop {
    else createPosition(imported, null, null);
    return;
   }
-  if (imported != null && series.pvc != null) {
-   createPosition(imported, null, null);
-   return;
-  }
   if (imported != null) {
    chooseProfile("Kasa", series.frames, 0, frame -> chooseProfile("Orta kayıt", series.mullions, 0, record -> chooseProfile("Kanat", series.sashes, 0, sash -> createPosition(imported, new int[]{frame, record, sash}, null))));
    return;
@@ -3226,6 +3222,15 @@ final class TemaWorkshop {
 
  void pickGeminiDrawing() {
   app.pickGeminiPhoto(uri -> app.scanGeminiDrawing(uri, null, this::reviewGeminiDimensions));
+ }
+
+ void importDrawing(DrawingDimensions dimensions, Bitmap photo) {
+  open();
+  if (photo != null) drawing = photo;
+  drawingUri = null;
+  recognized = dimensions;
+  if (photoCard != null && app.body == form) showPhotoCard();
+  reviewDrawingImport();
  }
 
  private void reviewGeminiDimensions(DrawingDimensions result) {
