@@ -31,7 +31,11 @@ COOKIE_NAMES = ('session', 'device', 'verify')
 PASSWORD_SLOTS = threading.BoundedSemaphore(2)
 STYLE = """*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;background:#0b1724;color:#eef6fa;font:16px system-ui;line-height:1.5}
 main{max-width:50rem;margin:5vh auto;padding:1rem}header{border-bottom:1px solid #365366;margin-bottom:1.4rem}section{background:#132739;border:1px solid #39596d;border-radius:.65rem;padding:1.25rem;margin:.8rem 0}
-h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;margin:.8rem 0}input{display:block;color:inherit;background:#0b1b29;width:100%;border:1px solid #55778b;border-radius:.4rem;padding:.7rem;margin:.35rem 0;font:inherit}button,.button{font:inherit;background:#58d1be;color:#062c28;border:0;border-radius:.4rem;padding:.65rem .9rem;margin:.25rem .45rem .25rem 0;cursor:pointer;text-decoration:none;display:inline-block}a{color:#8fe8d7}.subtle{color:#b5c9d4}.alert{border-color:#9b7042}nav{display:flex;gap:1.2rem;flex-wrap:wrap;margin:.75rem 0}.account{overflow-wrap:anywhere}.account form{display:inline-block}@media(max-width:600px){main{margin:0 auto}}"""
+h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;margin:.8rem 0}input{display:block;color:inherit;background:#0b1b29;width:100%;border:1px solid #55778b;border-radius:.4rem;padding:.7rem;margin:.35rem 0;font:inherit}button,.button{font:inherit;background:#58d1be;color:#062c28;border:0;border-radius:.4rem;padding:.65rem .9rem;margin:.25rem .45rem .25rem 0;cursor:pointer;text-decoration:none;display:inline-block}a{color:#8fe8d7}.subtle{color:#b5c9d4}.alert{border-color:#9b7042}nav{display:flex;gap:1.2rem;flex-wrap:wrap;margin:.75rem 0}.account{overflow-wrap:anywhere}.account form{display:inline-block}@media(max-width:600px){main{margin:0 auto}}
+.login-brand{text-align:center;--bass:0}.login-brand img{width:min(44vw,150px);height:auto;border-radius:50%;display:block;margin:1rem auto}
+.login-brand strong{display:block;color:#f6daa1}.login-brand .signature{display:block;margin:.3rem 0;color:#73e9e2;background:linear-gradient(90deg,#fa78ad,#ffd165,#76f0d9,#ad94ff);background-clip:text;color:transparent;font-size:1.35rem;font-weight:750}
+.login-rail{height:5px;margin:.6rem 0;border-radius:8px;background:linear-gradient(90deg,#ff69a8,#a37bff,#61dfff,#6bf2b2,#ffbf50,#ff69a8);background-size:200% 100%;animation:profilx-rgb 5s linear infinite;transform:scaleY(calc(1 + var(--bass)*.9));box-shadow:0 0 calc(3px + var(--bass)*22px) #66dfff}
+@keyframes profilx-rgb{to{background-position:200% 0}}@media(prefers-reduced-motion:reduce){.login-rail{animation:none;transform:none}}"""
 
 
 def timestamp():
@@ -264,6 +268,27 @@ def esc(value):
     return html.escape(str(value), quote=True)
 
 
+LOGIN_ASSETS = {
+    '/login-assets/logo.webp': ('login-logo.webp', 'image/webp'),
+    '/login-assets/track.mp3': ('login-track.mp3', 'audio/mpeg'),
+    '/login-assets/energy.bin': ('login-energy.bin', 'application/octet-stream'),
+    '/login-assets/player.js': ('login-player.js', 'text/javascript; charset=utf-8'),
+}
+LOGIN_BRAND = '''
+<section class="login-brand" aria-label="CANNURYAPI">
+  <div class="login-rail" aria-hidden="true"></div>
+  <img src="/login-assets/logo.webp" width="150" height="150" alt="Can Nur Yapı logosu">
+  <strong>CANNURYAPI cambalkon SİSTEMLERİ</strong>
+  <span class="signature">muhammet.c.k</span>
+  <p class="subtle">Giriş sorunları için <a href="tel:+905302668452">05302668452</a> numaralı hattımızdan destek isteyebilirsiniz.</p>
+  <audio src="/login-assets/track.mp3" preload="none" loop></audio>
+  <button type="button">Müziği aç</button>
+  <div class="login-rail" aria-hidden="true"></div>
+</section>
+<script src="/login-assets/player.js" defer></script>
+'''
+
+
 class Request(BaseHTTPRequestHandler):
     timeout = 20
 
@@ -334,14 +359,16 @@ class Request(BaseHTTPRequestHandler):
             complete = 'new-password' if new else 'current-password'
             hint = '<p class="subtle">Şifren 12–128 karakter olmalı.</p>' if new else ''
             fields = hint + f'<label>Gmail adresi<input type="email" name="email" autocomplete="username" maxlength="254" required></label><label>Şifre<input type="password" name="password" autocomplete="{complete}" minlength="12" maxlength="128" required></label>'
-        self.html(title,tabs+f'<section><form method="post" action="/{mode}">{platform}{fields}<button>{title}</button></form></section>',message,cookies=cookies)
+        branding = '' if mobile else LOGIN_BRAND
+        self.html(title,branding+tabs+f'<section><form method="post" action="/{mode}">{platform}{fields}<button>{title}</button></form></section>',message,cookies=cookies)
 
     def account(self, email, mobile, cookies):
         tail = '?app=android' if mobile else ''
         destination = '/mobile/ready' if mobile else '/app/'
         platform = '<input type="hidden" name="app" value="android">' if mobile else ''
         admin = f'<a class="button" href="/admin{tail}">Erişim yönetimi</a>' if email == self.app.owner else ''
-        self.html('Hesabım', f'<section><p>{esc(email)}</p><a class="button" href="{destination}">Uygulamaya dön</a>'
+        role = '<p class="subtle">Yönetici</p>' if email == self.app.owner else ''
+        self.html('Hesabım', f'<section><p>{esc(email)}</p>{role}<a class="button" href="{destination}">Uygulamaya dön</a>'
                   f'{admin}<form method="post" action="/logout">{platform}<button>Çıkış yap</button></form></section>', cookies=cookies)
 
     def admin(self, mobile, cookies=(), message=''):
@@ -369,12 +396,26 @@ class Request(BaseHTTPRequestHandler):
         parsed = urlsplit(self.path)
         path = unquote(parsed.path)
         mobile = parse_qs(parsed.query).get('app') == ['android']
+        if path in LOGIN_ASSETS:
+            filename, content_type = LOGIN_ASSETS[path]
+            asset = ROOT / 'app' / filename
+            if asset.is_file():
+                self.reply(200, asset.read_bytes(), content_type)
+            else:
+                self.reply(404)
+            return
         email,cookies = self.authenticated()
         if path == '/session/android':
             self.reply(204 if email else 401,cookies=cookies,account=email)
         elif path in ('/','/login','/register','/verify'):
             if email and path in ('/','/login'):
-                self.reply(303,where='/mobile/ready' if mobile else '/app/',cookies=cookies)
+                if mobile:
+                    self.reply(303,where='/mobile/ready',cookies=cookies)
+                else:
+                    self.html('Giriş yap', LOGIN_BRAND +
+                              f'<section><p>Gmail adresi: {esc(email)}</p><p class="subtle">Kayıtlı oturum</p>'
+                              '<a class="button" href="/app/">Giriş Yap</a><a class="button" href="/account">Hesabım</a></section>',
+                              cookies=cookies)
             else:
                 self.form(path[1:] or 'login',mobile)
         elif path == '/mobile/ready':

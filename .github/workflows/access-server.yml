@@ -12,6 +12,8 @@ on:
       - scripts/package-access-desktop.py
       - scripts/package-desktop-ocr.py
       - 'app/src/main/assets/**'
+      - 'app/src/main/res/raw/workshop_*'
+      - app/src/main/res/drawable-nodpi/cannuryapi_access_logo.webp
       - '.github/workflows/access-server.yml'
 
 jobs:
@@ -32,6 +34,12 @@ jobs:
           curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 \
             --output registration.html 'http://127.0.0.1:8787/register?app=android'
           grep -q 'action="/register"' registration.html
+          curl --fail --silent --show-error 'http://127.0.0.1:8787/login' --output pc-login.html
+          grep -q 'CANNURYAPI cambalkon SİSTEMLERİ' pc-login.html
+          for asset in logo.webp track.mp3 energy.bin player.js; do
+            curl --fail --silent --show-error "http://127.0.0.1:8787/login-assets/$asset" --output /dev/null
+          done
+          docker exec profilx-test grep -q 'profilx-account-bar' /srv/profilx/app/ProfilX-PC.html
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' 'http://127.0.0.1:8787/session/android')" = 401
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' 'http://127.0.0.1:8787/app/')" = 303
           docker exec profilx-test test -f /var/data/profilx/access.sqlite3
