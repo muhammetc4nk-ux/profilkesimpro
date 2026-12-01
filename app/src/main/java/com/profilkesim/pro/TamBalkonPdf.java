@@ -15,18 +15,18 @@ import java.util.Map;
 final class TamBalkonPdf {
  private static final int PAGE_WIDTH = 595, PAGE_HEIGHT = 842, MARGIN = 24;
  private static final int INK = 0xff182831, RULE = 0xffa4b1b5, FILL = 0xffdfebed;
- static final String REVIEW = "Örnek föylerden çıkarılan paylar. Kesim ve cam siparişinden önce üretici föyüyle karşılaştırın.";
+ private static final int CUT = 0xff258658, REMAIN = 0xffc8444f, KERF = 0xfff5be28;
 
  private TamBalkonPdf() {}
 
- static void write(OutputStream stream, String customer, List<TamBalkon.Position> positions, int stock, int kerf,
+ static void write(OutputStream stream, String customer, List<TamBalkon.Position> positions, int stock,
                    Map<Integer, TemaCutBatch.Result> batches) throws IOException {
   PdfDocument document = new PdfDocument();
   try {
    Writer writer = new Writer(document);
    try {
     for (TamBalkon.Position position : positions) writer.position(customer, position, stock);
-    writer.optimization(batches, kerf);
+    writer.optimization(batches);
    } finally {
     writer.finish();
    }
@@ -97,7 +97,6 @@ final class TamBalkonPdf {
    canvas.drawColor(Color.WHITE);
    text("ALBERT GENAU · TAM BALKON", MARGIN, 37, 15, true);
    text(title, MARGIN, 55, 10, true);
-   text("Üretim öncesi ölçü ve pay kontrolü gerekir.", MARGIN, PAGE_HEIGHT - 16, 8, false);
    text("ProfilX   /   " + number, PAGE_WIDTH - 84, PAGE_HEIGHT - 16, 8, false);
    y = 69;
   }
@@ -110,7 +109,9 @@ final class TamBalkonPdf {
   void position(String customer, TamBalkon.Position p, int stock) {
    page("VERTIFLEX CLEAN TWIN · Üç panelli imalat föyü");
    y = cells(MARGIN, y, 9, true, new int[]{150, 217}, "Poz · " + p.name, "Müşteri · " + customer);
-   y = cells(MARGIN, y, 8, false, new int[]{367}, TamBalkon.COLORS[p.color] + "   |   " + TamBalkon.MOTORS[p.motor]);
+   float colorTop = y;
+   y = cells(MARGIN, y, 8, false, new int[]{19, 348}, "", TamBalkon.COLORS[p.color] + "   |   " + TamBalkon.MOTORS[p.motor]);
+   fill(MARGIN + 4, colorTop + 3, 11, 8, TamBalkon.SWATCHES[p.color]);
    y += 5;
    y = cells(MARGIN, y, 8, true, new int[]{367}, "BÖLÜM ÖLÇÜLERİ");
    int[] sizes = {87, 87, 102, 91};
@@ -128,13 +129,15 @@ final class TamBalkonPdf {
    y = cells(MARGIN, y, 7, false, new int[]{367}, "Cam en payı · Dış −141 mm  /  Orta ve iç −145 mm  |  Cam boyu · T−92 / T−83 / T−81");
    y += 5;
    y = cells(MARGIN, y, 8, true, new int[]{367}, "PROFİL KESİM ÖLÇÜLERİ");
-   int[] profileColumns = {217, 48, 32, 70};
-   y = cells(MARGIN, y, 7.5f, true, profileColumns, "Profil / Yeri", "Ölçü mm", "Adet", "Pay / Referans");
+   int[] profileColumns = {42, 180, 45, 32, 68};
+   y = cells(MARGIN, y, 7.5f, true, profileColumns, "Kesit", "Profil / Yeri", "Boy (mm)", "Adet", "Pay");
    for (int i = 0; i < TamBalkon.PROFILES.size(); i++) {
     TamBalkon.Profile row = TamBalkon.PROFILES.get(i);
     String title = row.title() + (row.section.isEmpty() ? "" : " · " + row.section);
-    y = cells(MARGIN, y, 7.2f, false, profileColumns, title, String.valueOf(p.cut(i)),
+    float top = y;
+    y = cells(17, MARGIN, y, 7.2f, false, profileColumns, "", title, String.valueOf(p.cut(i)),
      String.valueOf(row.quantity), p.adjusted.containsKey(i) ? "Elle · " + row.formula() : row.formula());
+    TamBalkonSections.draw(canvas, row.code, MARGIN + 4, top + 2, 34, y - top - 4, INK);
    }
    y += 5;
    y = cells(MARGIN, y, 8, true, new int[]{367}, "AKSESUAR, CONTA VE FIRÇA");
@@ -143,7 +146,6 @@ final class TamBalkonPdf {
    }
    y += 4;
    y = cells(MARGIN, y, 7, false, new int[]{367}, "Uygun kanal sayılı AG kumandayı siparişte belirtin. Stok 5/6 m grubu · " + stock + " mm.");
-   cells(MARGIN, y, 7, false, new int[]{367}, REVIEW);
 
    float x = 415, w = 139, h = Math.min(218, w * p.height / p.width);
    text("ÖN GÖRÜNÜŞ · " + p.name, x, 96, 8, true);
@@ -151,9 +153,10 @@ final class TamBalkonPdf {
    line(x, 108, x + w, 108);
    text(p.width + " mm", x + 45, 105, 8, false);
    text("Yükseklik " + p.height + " mm", x, 127 + h, 8, false);
-   cells(x, 140 + h, 7.5f, true, new int[]{146}, p.reference() ? "Fotoğraf örneğiyle karşılaştırıldı" : "TASLAK · Üretici payları doğrulanmalı");
+   cells(x, 140 + h, 7.5f, true, new int[]{146}, "Renk · " + TamBalkon.COLORS[p.color]);
    cells(x, 171 + h, 7.5f, false, new int[]{146}, "T = ⌊(dış yükseklik − 1) / 3⌋ = " + p.module() + " mm. Çizim şematiktir.");
    drive(x, 216 + h);
+   if (!p.reference()) cells(x, 405 + h, 7.5f, false, new int[]{146}, "Hesap kaynağı · Örnek föylerden türetilen ölçüler");
   }
 
   void drive(float x, float top) {
@@ -176,38 +179,134 @@ final class TamBalkonPdf {
    text("Zincir ve koruma borusu şeması", x, top + 173, 7, false);
   }
 
-  void optimization(Map<Integer, TemaCutBatch.Result> batches, int kerf) {
-   page("TOPLU KESİM OPTİMİZASYONU");
+  void optimization(Map<Integer, TemaCutBatch.Result> batches) {
+   optimizationPage(false);
    int bars = 0, pieces = 0;
-   for (TemaCutBatch.Result result : batches.values()) { bars += result.barCount; pieces += result.pieceCount; }
-   y = cells(MARGIN, y, 9, true, new int[]{547}, bars + " çubuk · " + pieces + " profil parçası · Testere payı " + ShopDimensions.mm(kerf) + " mm / kesim");
-   y = cells(MARGIN, y, 8, false, new int[]{547}, "Stoklar profil koduna, stok boyuna ve renge göre ayrı planlanır. Cam, zincir ve sarf malzemeleri stok planına dahil değildir.");
+   long remaining = 0, net = 0;
+   for (TemaCutBatch.Result result : batches.values()) {
+    bars += result.barCount;
+    pieces += result.pieceCount;
+    remaining += result.remaining;
+    net += result.net;
+   }
+   y = cells(MARGIN, y, 9, true, new int[]{547}, bars + " çubuk · " + pieces + " parça · 5 mm / kesim");
+   y = cells(MARGIN, y, 8, false, new int[]{547}, "Net " + ShopDimensions.mm((int) net) + " mm · Testere "
+    + ShopDimensions.mm(pieces * TamBalkon.KERF) + " mm · Kalan " + ShopDimensions.mm((int) remaining) + " mm");
    for (Map.Entry<Integer, TemaCutBatch.Result> batch : batches.entrySet()) {
     for (TemaCutBatch.Profile profile : batch.getValue().profiles.values()) {
      int index = 0;
      for (TemaCutBatch.Bar bar : profile.bars) {
-      List<String> cuts = new ArrayList<>();
-      for (TemaCutBatch.Piece piece : bar.pieces) {
-       cuts.add(piece.position + " · " + ShopDimensions.mm(piece.length));
-      }
-      index++;
-      for (int start = 0; start < cuts.size(); start += 8) {
-       if ((index == 1 && start == 0) || y > 705) {
-        if (y > 705) page("TOPLU KESİM OPTİMİZASYONU · Devam");
-        y += 5;
-        y = cells(MARGIN, y, 8, true, new int[]{547}, profile.label + " · Stok " + batch.getKey() + " mm");
-       }
-       int end = Math.min(start + 8, cuts.size());
-       y = cells(MARGIN, y, 8, false, new int[]{60, 393, 94}, "Çubuk " + index,
-        String.join("  /  ", cuts.subList(start, end)) + " mm",
-        end == cuts.size() ? "Kalan " + ShopDimensions.mm(bar.layout.remaining()) + " mm" : "Devam");
-      }
+      if (y > 705) {
+       optimizationPage(true);
+       group(profile, batch.getKey());
+      } else if (index == 0) group(profile, batch.getKey());
+      stockBar(bar, ++index, profile, batch.getKey());
      }
     }
    }
   }
 
+  void optimizationPage(boolean continuation) {
+   page(continuation ? "TOPLU KESİM OPTİMİZASYONU · Devam" : "TOPLU KESİM OPTİMİZASYONU");
+   paintLegend(MARGIN, y, CUT, "Kesilecek parça");
+   paintLegend(MARGIN + 135, y, REMAIN, "Kalan profil");
+   paintLegend(MARGIN + 270, y, KERF, "Testere payı · 5 mm");
+   y += 22;
+   machineLayout();
+  }
+
+  void paintLegend(float x, float top, int color, String label) {
+   fill(x, top, 11, 9, color);
+   text(label, x + 15, top + 8, 8, true);
+  }
+
+  void machineLayout() {
+   float x = MARGIN, top = y;
+   fill(x, top, 547, 65, 0xffeff4f5);
+   text("KESİM YERLEŞİMİ · ÜSTTEN ŞEMA", x + 10, top + 13, 8, true);
+   fill(x + 210, top + 17, 94, 23, 0xff597480);
+   text("Kesim makinesi (arka)", x + 313, top + 28, 8, false);
+   fill(x + 254, top + 20, 5, 27, KERF);
+   fill(x + 34, top + 43, 471, 10, 0xff8daca9);
+   fill(x + 254, top + 43, 5, 10, KERF);
+   fill(x + 505, top + 31, 7, 29, INK);
+   text("Sağ dayama", x + 475, top + 27, 7, true);
+   text("Profil", x + 11, top + 51, 7, false);
+   y += 76;
+  }
+
+  void group(TemaCutBatch.Profile profile, int stock) {
+   y += 5;
+   String code = TamBalkon.profileCode(profile.key);
+   String name = "";
+   for (TamBalkon.Profile row : TamBalkon.PROFILES) {
+    if (row.code.equals(code)) { name = row.name; break; }
+   }
+   float top = y;
+   y = cells(27, MARGIN, y, 8.5f, true, new int[]{60, 487}, "",
+    profile.label + " · " + name + " · Stok " + stock + " mm");
+   TamBalkonSections.draw(canvas, code, MARGIN + 6, top + 3, 48, y - top - 6, INK);
+  }
+
+  void stockBar(TemaCutBatch.Bar bar, int number, TemaCutBatch.Profile profile, int stock) {
+   int startY = Math.round(y);
+   text("Çubuk " + number + " · " + ShopDimensions.mm(bar.layout.stock) + " mm", MARGIN + 3, y + 11, 8, true);
+   text("Kalan " + ShopDimensions.mm(bar.layout.remaining()) + " mm", MARGIN + 333, y + 11, 8, true);
+   text("Testere " + ShopDimensions.mm(bar.pieces.size() * TamBalkon.KERF) + " mm", MARGIN + 448, y + 11, 8, true);
+   float cursor = MARGIN, barTop = startY + 16, scale = 547f / bar.layout.stock;
+   int cutNumber = 0;
+   for (TemaCutBatch.Piece piece : bar.pieces) {
+    float size = piece.length * scale;
+    fill(cursor, barTop, size, 12, CUT);
+    if (size > 18) {
+     textOnBar(String.valueOf(cutNumber + 1), cursor + 3, barTop + 9);
+    }
+    cursor += size;
+    fill(cursor, barTop - 2, TamBalkon.KERF * scale, 16, KERF);
+    cursor += TamBalkon.KERF * scale;
+    cutNumber++;
+   }
+   fill(cursor, barTop, bar.layout.remaining() * scale, 12, REMAIN);
+   y = barTop + 18;
+   cutNumber = 0;
+   for (int start = 0; start < bar.pieces.size(); start += 4) {
+    if (y > 765) {
+     optimizationPage(true);
+     group(profile, stock);
+     text("Çubuk " + number + " · parça listesi devamı", MARGIN, y + 10, 8, true);
+     y += 15;
+    }
+    int count = Math.min(4, bar.pieces.size() - start);
+    String[] parts = new String[count];
+    int[] sizes = new int[count];
+    for (int i = 0; i < count; i++) {
+     TemaCutBatch.Piece piece = bar.pieces.get(start + i);
+     parts[i] = (++cutNumber) + " · " + piece.position + " · " + ShopDimensions.mm(piece.length) + " mm";
+     sizes[i] = i == count - 1 ? 139 : 136;
+    }
+    y = cells(MARGIN, y, 7.5f, false, sizes, parts);
+   }
+   y += 6;
+  }
+
+  void fill(float x, float top, float width, float height, int color) {
+   if (width <= 0) return;
+   pen.setColor(color);
+   canvas.drawRect(x, top, x + width, top + height, pen);
+  }
+
+  void textOnBar(String value, float x, float baseline) {
+   pen.setColor(Color.WHITE);
+   pen.setTypeface(bold);
+   pen.setTextSize(7);
+   canvas.drawText(value, x, baseline, pen);
+  }
+
   float cells(float x, float top, float size, boolean header, int[] widths, String... contents) {
+   return cells(14, x, top, size, header, widths, contents);
+  }
+
+  float cells(float minHeight, float x, float top, float size, boolean header, int[] widths, String... contents) {
    List<List<String>> groups = new ArrayList<>();
    int count = 1, total = 0;
    pen.setTypeface(header ? bold : normal);
@@ -218,7 +317,7 @@ final class TamBalkonPdf {
     count = Math.max(count, lines.size());
     total += widths[i];
    }
-   float bottom = top + Math.max(14, count * (size + 2) + 4);
+   float bottom = top + Math.max(minHeight, count * (size + 2) + 4);
    if (header) {
     pen.setColor(FILL);
     canvas.drawRect(x, top, x + total, bottom, pen);

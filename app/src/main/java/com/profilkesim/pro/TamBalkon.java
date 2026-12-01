@@ -11,8 +11,15 @@ import java.util.regex.Pattern;
 
 final class TamBalkon {
  static final int MAX_POSITIONS = 50;
- static final String[] COLORS = {"Albert simli antrasit gri", "Natural"};
- static final int[] SWATCHES = {0xff424951, 0xffb2bdc4};
+ static final int KERF = 5 * ShopDimensions.PER_MM;
+ static final String[] COLORS = {"Albert simli antrasit gri", "Natural", "Mat antrasit", "Grafit gri",
+  "Bazalt gri", "Gümüş gri", "Açık gri", "Füme", "Mat siyah", "Sinyal beyazı",
+  "Kırık beyaz", "Krem", "Kum beji", "Bronz", "Koyu kahve", "Altın meşe", "Ceviz",
+  "Zeytin yeşili", "Petrol mavisi", "Gece mavisi", "Bordo", "Bakır"};
+ static final int[] SWATCHES = {0xff424951, 0xffb2bdc4, 0xff383e42, 0xff464949,
+  0xff575b59, 0xff989e9f, 0xffc0c5c6, 0xff68696f, 0xff202123, 0xfff2f3ee,
+  0xffeee9df, 0xffe6d7b9, 0xffc5ad8d, 0xff8a6b4c, 0xff4c352d, 0xffba854a, 0xff72503b,
+  0xff494c38, 0xff24606b, 0xff23314c, 0xff773743, 0xffac6848};
  static final String[] MOTORS = {"ALBERT GENAU MOTOR · G05001", "SOMFY MOTOR · G05002"};
  static final String[] GLASS_NAMES = {"DIŞ", "ORTA", "İÇ-SABİT"};
  static final String[] GLASS_TYPES = {"5 mm + 12 + 5 mm Isıcam", "5 mm + 12 + 5 mm Isıcam", "4.4.2 (0,76) + 9 + 5 mm Isıcam"};
@@ -112,11 +119,15 @@ final class TamBalkon {
    case 4: return meters(6 * p.width - 1104);
    case 5:
     if (p.adjusted.containsKey(BRUSH_OVERRIDE)) return meters(p.adjusted.get(BRUSH_OVERRIDE)) + " · Elle";
-    if (p.reference()) return p.width == 2400 ? meters(25386) : meters(25134);
-    return "Elle doğrulanmalı";
+    return meters(brushLength(p));
    default: throw new IllegalArgumentException("Aksesuar satırı bulunamadı.");
   }
  }
+
+ // In both sample sheets the brush total changes by 12 mm per mm of rounded height.
+ static int brushLength(Position p) { return 12 * p.roundedHeight() - 2094; }
+
+ static String profileCode(String groupKey) { return groupKey.substring(0, groupKey.lastIndexOf(':')); }
 
  static String meters(int mm) { return String.format(Locale.forLanguageTag("tr"), "%.3f m", mm / 1000d); }
 
@@ -136,7 +147,7 @@ final class TamBalkon {
   return true;
  }
 
- static Map<Integer, TemaCutBatch.Result> optimize(List<Position> positions, int sideStock, int kerfTenths) {
+ static Map<Integer, TemaCutBatch.Result> optimize(List<Position> positions, int sideStock) {
   Map<Integer, Map<String, List<TemaCutBatch.Line>>> batches = new TreeMap<>();
   for (Position p : positions) {
    for (int i = 0; i < PROFILES.size(); i++) {
@@ -151,7 +162,7 @@ final class TamBalkon {
   }
   Map<Integer, TemaCutBatch.Result> result = new LinkedHashMap<>();
   for (Map.Entry<Integer, Map<String, List<TemaCutBatch.Line>>> batch : batches.entrySet()) {
-   result.put(batch.getKey(), TemaCutBatch.pack(batch.getValue(), batch.getKey() * ShopDimensions.PER_MM, kerfTenths));
+   result.put(batch.getKey(), TemaCutBatch.pack(batch.getValue(), batch.getKey() * ShopDimensions.PER_MM, KERF));
   }
   return result;
  }

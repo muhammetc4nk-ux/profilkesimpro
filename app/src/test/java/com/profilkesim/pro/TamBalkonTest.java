@@ -38,7 +38,7 @@ public class TamBalkonTest {
    Collections.singletonMap(8, 2400));
   TamBalkon.Position natural = new TamBalkon.Position("P3", 2400, 2290, 1, 0, Collections.emptyMap());
   List<TamBalkon.Position> positions = Arrays.asList(p1, corrected, natural);
-  Map<Integer, TemaCutBatch.Result> plan = TamBalkon.optimize(positions, 6000, 50);
+  Map<Integer, TemaCutBatch.Result> plan = TamBalkon.optimize(positions, 6000);
   TemaCutBatch.Result stock = plan.get(7000);
   List<TemaCutBatch.Bar> anthracite = stock.profiles.get("B15139:0").bars;
   assertEquals(1, anthracite.size());
@@ -49,6 +49,25 @@ public class TamBalkonTest {
   assertEquals(1, stock.profiles.get("B15139:1").bars.get(0).pieces.size());
   assertFalse(stock.profiles.containsKey("ZİNCİR"));
   assertTrue(plan.get(6000).profiles.containsKey("B15118:0"));
+  for (TemaCutBatch.Result batch : plan.values()) {
+   for (TemaCutBatch.Profile profile : batch.profiles.values()) {
+    for (TemaCutBatch.Bar bar : profile.bars) {
+     int pieces = 0;
+     for (TemaCutBatch.Piece piece : bar.pieces) pieces += piece.length;
+     assertEquals(bar.layout.stock, pieces + 50 * bar.pieces.size() + bar.layout.remaining());
+    }
+   }
+  }
+ }
+
+ @Test public void calculatesBrushForNewSizeAndPreservesManualOverride() {
+  TamBalkon.Position auto = new TamBalkon.Position("P1", 2000, 2500, 21, 0, Collections.emptyMap());
+  assertEquals(27906, TamBalkon.brushLength(auto));
+  assertEquals("27,906 m", TamBalkon.accessory(auto, 5));
+  TamBalkon.Position manual = new TamBalkon.Position("P2", 2000, 2500, 21, 0,
+   Collections.singletonMap(TamBalkon.BRUSH_OVERRIDE, 28000));
+  assertEquals("28,000 m · Elle", TamBalkon.accessory(manual, 5));
+  assertEquals(TamBalkon.COLORS.length, TamBalkon.SWATCHES.length);
  }
 
  @Test public void photoMatchNeedsMeasureAndProfileEvidence() {
