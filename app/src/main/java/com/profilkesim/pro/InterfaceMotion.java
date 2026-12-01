@@ -47,11 +47,12 @@ final class InterfaceMotion {
    boolean animate = getWindowVisibility() == VISIBLE && enabled(getContext());
    float beat = animate ? WorkshopMusic.pulse() : 0;
    if (animate) phase = (phase + .75f + beat * 6f) % 360;
-   float step = getWidth() / 36f;
+   int leds = Math.max(28, Math.min(76, Math.round(getWidth() / (8 * density))));
+   float step = getWidth() / (float) leds;
    float middle = getHeight() / 2f;
-   for (int i = 0; i < 36; i++) {
+   for (int i = 0; i < leds; i++) {
     float wave = (float) (.5 + .5 * Math.sin(i * .44 - phase * Math.PI / 90));
-    float height = density * (4 + 5 * wave + beat * (4 + 11 * wave));
+    float height = Math.min(getHeight() * .83f, density * (4 + 5 * wave + beat * (6 + 14 * wave)));
     float x = step * (i + .5f);
     hsv[0] = (phase + i * 10f) % 360;
     paint.setColor(android.graphics.Color.HSVToColor(hsv));
@@ -146,11 +147,24 @@ final class InterfaceMotion {
    if (pulse > .04f && bounds.height() >= 42 * density) {
     rail(canvas, bottom, left, right, bounds.top + 10 * density, 1 - phase, .52f + .48f * pulse, pulse);
     rail(canvas, top, left, right, bounds.bottom - 10 * density, phase, .52f + .48f * pulse, pulse);
+    edge(canvas, bounds.left + 5 * density, bounds.top + 13 * density, bounds.bottom - 13 * density, pulse, phase, 0xff59f1db);
+    edge(canvas, bounds.right - 5 * density, bounds.top + 13 * density, bounds.bottom - 13 * density, pulse, 1 - phase, 0xffe482ff);
    }
    if (running && isVisible()) {
     unscheduleSelf(frame);
     scheduleSelf(frame, time + 32);
    }
+  }
+
+  private void edge(Canvas canvas, float x, float top, float bottom, float pulse, float phase, int color) {
+   paint.setShader(null);
+   paint.setColor(color);
+   paint.setAlpha(Math.round(115 * pulse));
+   paint.setStrokeCap(Paint.Cap.ROUND);
+   paint.setStrokeWidth((1.5f + 2.5f * pulse) * density);
+   float range = bottom - top;
+   float y = top + phase * range * .6f;
+   canvas.drawLine(x, y, x, y + range * .4f, paint);
   }
 
   private void rail(Canvas canvas, LinearGradient color, float left, float right, float y,

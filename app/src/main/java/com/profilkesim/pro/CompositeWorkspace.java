@@ -34,10 +34,6 @@ final class CompositeWorkspace extends WebView {
   for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-ExtraSections.js", "ProfilX-Workshop.js"}) {
    html = html.replace("<script src=\"" + script + "\"></script>", "<script>\n" + readAsset(script) + "\n</script>");
   }
-  for (String image : new String[]{"mascot-yellow.webp", "mascot-white.webp"}) {
-   String uri = "data:image/webp;base64," + android.util.Base64.encodeToString(readBytes(image), android.util.Base64.NO_WRAP);
-   html = html.replace("src=\"" + image + "\"", "src=\"" + uri + "\"");
-  }
   html = html.replace("</html>", "<script>window.openProfilXWorkspace(" + org.json.JSONObject.quote(mode) + ");</script></html>");
   getSettings().setJavaScriptEnabled(true);
   getSettings().setDomStorageEnabled(true);

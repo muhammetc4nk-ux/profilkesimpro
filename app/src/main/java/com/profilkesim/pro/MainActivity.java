@@ -25,7 +25,6 @@ public class MainActivity extends Activity {
  LinearLayout root,body;
  private FrameLayout shell;
  private BalconyBackdrop backdrop;
- private WorkshopMascots mascots;
  private LedTrace mastheadTrace;
  private boolean rgbRunning;
  private TemaWorkshop temaWorkshop;
@@ -151,15 +150,10 @@ public class MainActivity extends Activity {
   backdrop.setHome(home);
   root=new LinearLayout(this);root.setOrientation(1);
   shell.addView(root, new FrameLayout.LayoutParams(-1, -1));
-  if (mascots == null) {
-   mascots = new WorkshopMascots(this);
-   FrameLayout.LayoutParams size = new FrameLayout.LayoutParams(dp(82), dp(64), Gravity.BOTTOM | Gravity.END);
-   size.setMargins(0, 0, dp(7), dp(7));
-   shell.addView(mascots, size);
-  }
-  mascots.setVisibility(View.VISIBLE);
-  mascots.bringToFront();
-  mascots.setActive(screenResumed && InterfaceMotion.enabled(this));
+  LoginLights workspaceLights = new LoginLights(this);
+  root.getOverlay().add(workspaceLights);
+  root.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
+   workspaceLights.layout(0, 0, right - left, bottom - top));
   FrameLayout header = new FrameLayout(this);
   header.setBackground(rgbPanel(0xf9142332, 0xf9193440, 0xff58838c));
   LinearLayout masthead = new LinearLayout(this);
@@ -282,6 +276,15 @@ public class MainActivity extends Activity {
    TextView badge = planLabel(appIdentity, "Sürüm " + version, 12, 0xffffe2a7);
    badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
   } catch (android.content.pm.PackageManager.NameNotFoundException ignored) { }
+
+  Button guide = new Button(this);
+  guide.setText("Kullanım kılavuzu");
+  guide.setTextSize(12);
+  guide.setAllCaps(false);
+  WorkshopActions.style(this, guide, WorkshopActions.Tone.DOCUMENT);
+  guide.setOnClickListener(view -> openUsageGuide(""));
+  InterfaceMotion.buttonFeedback(guide);
+  appIdentity.addView(guide, new LinearLayout.LayoutParams(-1, dp(48)));
 
   LinearLayout clockPanel = new LinearLayout(this);
   clockPanel.setOrientation(LinearLayout.VERTICAL);
@@ -455,7 +458,6 @@ public class MainActivity extends Activity {
   rgbRunning = motion;
   InterfaceMotion.redraw(root);
   refreshWorkspaceBackdrop();
-  if (mascots != null) mascots.setActive(motion);
   if (mastheadTrace != null) mastheadTrace.setActive(motion);
  }
  void refreshWorkspaceBackdrop() {
@@ -467,7 +469,6 @@ public class MainActivity extends Activity {
   clockHandler.removeCallbacks(clockTick);
   rgbRunning = false;
   if (backdrop != null) backdrop.setActive(false);
-  if (mascots != null) mascots.setActive(false);
   if (mastheadTrace != null) mastheadTrace.setActive(false);
   if (savePhotoReview != null) savePhotoReview.run();
   super.onPause();
@@ -496,7 +497,6 @@ public class MainActivity extends Activity {
    compositeWorkspace = null;
   }
   if (backdrop != null) backdrop.setActive(false);
-  if (mascots != null) mascots.setActive(false);
   clockHandler.removeCallbacks(clockTick);
   super.onDestroy();
  }
@@ -558,6 +558,78 @@ public class MainActivity extends Activity {
    this::openDealerGate);
  }
 
+ private void openUsageGuide(String query) {
+  page("Uygulama kullanım kılavuzu");
+  pageBack = this::home;
+  EditText question = input("Uygulama hakkında soru sor", query);
+  question.setHint("Örnek: Fotoğraftan toplu PDF nasıl alırım?");
+  question.setSingleLine(true);
+  question.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(240)});
+  question.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+  Runnable search = () -> {
+   String q = question.getText().toString().trim();
+   if (q.isEmpty()) { question.setError("Uygulamayla ilgili bir soru yaz."); return; }
+   android.view.inputmethod.InputMethodManager keyboard =
+    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+   if (keyboard != null) keyboard.hideSoftInputFromWindow(question.getWindowToken(), 0);
+   openUsageGuide(q);
+  };
+  question.setOnEditorActionListener((field, action, event) -> {
+   if (action != android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) return false;
+   search.run();
+   return true;
+  });
+  button("Yanıtı bul", search);
+  if (!query.isEmpty()) {
+   List<UsageGuide.Topic> results = UsageGuide.find(query);
+   if (results.isEmpty()) note("Kılavuzda eşleşme bulunamadı. Özelliğin adını veya aşağıdaki klasörlerden birini seç.");
+   else for (UsageGuide.Topic topic : results) {
+    note(topic.title + "\n" + topic.answer);
+    button(topic.title + " · Ekrana git", () -> openGuideDestination(topic));
+   }
+  }
+  for (UsageGuide.Folder folder : UsageGuide.Folder.values()) {
+   homeButton(folder.title, android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.DOCUMENT, 0xffa1eae7,
+    () -> openGuideFolder(folder, query));
+  }
+  button("Ana menü", this::home);
+ }
+
+ private void openGuideFolder(UsageGuide.Folder folder, String query) {
+  page("Kılavuz · " + folder.title);
+  pageBack = () -> openUsageGuide(query);
+  for (UsageGuide.Topic topic : UsageGuide.Topic.values()) {
+   if (topic.folder != folder) continue;
+   button(topic.title, () -> {
+    page(topic.title);
+    pageBack = () -> openGuideFolder(folder, query);
+    note(topic.answer);
+    button("İlgili ekranı aç", () -> openGuideDestination(topic));
+    button("Klasöre dön", () -> openGuideFolder(folder, query));
+   });
+  }
+  button("Kılavuza dön", () -> openUsageGuide(query));
+ }
+
+ private void openGuideDestination(UsageGuide.Topic topic) {
+  switch (topic) {
+   case ALDOX: chooseBrand(TemaCatalog.Series.ALDOKS, this::openSavedWorkshop); break;
+   case C60: chooseBrand(TemaCatalog.Series.C60, this::openSavedWorkshop); break;
+   case THERMAL: openInsulatedSystems(); break;
+   case PVC: openPvcSystems(); break;
+   case BALCONY: openBalconySystems(); break;
+   case ALBERT: openDealerGate(); break;
+   case PHOTO_LIST: case GEMINI: case EXPORT: openPhotoReview(generalReview); break;
+   case STOCK: opt(); break;
+   case COMPOSITE: openCompositeWorkspace(); break;
+   case GLASS: glass(); break;
+   case MOTOR: openMotorGate(); break;
+   case HISTORY: history(); break;
+   case ACCESS: AccessGate.accountAction(this).run(); break;
+   case MUSIC: home(); break;
+  }
+ }
+
  private void openCompositeWorkspace() {
   openDrawingWorkspace("Kompozit Fire Optimizasyonu", "opt", this::home);
  }
@@ -570,7 +642,6 @@ public class MainActivity extends Activity {
    root.removeView((View) body.getParent());
    root.getChildAt(0).setVisibility(View.GONE);
    if (mastheadTrace != null) mastheadTrace.setActive(false);
-   if (mascots != null) mascots.setVisibility(View.GONE);
    root.addView(compositeWorkspace, new LinearLayout.LayoutParams(-1, 0, 1));
   } catch (java.io.IOException error) {
    note("Çizim çalışma alanı açılamadı.");

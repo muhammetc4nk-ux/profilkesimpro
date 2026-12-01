@@ -21,7 +21,7 @@ import java.io.InputStream;
 
 public final class WorkshopMusic extends Service {
  private static final String CHANNEL = "workshop_music";
- private static final String TITLE = "BEST OF DJ JOHNNY SA ft. BieBieQ Lekker Beast EDM Playlist";
+ private static final String TITLE = "Six Days War · Bass Boosted Remix";
  private static final String STOP = "com.profilkesim.pro.STOP_MUSIC";
  private static WorkshopMusic current;
  private MediaPlayer player;
@@ -73,7 +73,7 @@ public final class WorkshopMusic extends Service {
   });
   session.setMetadata(new MediaMetadata.Builder()
    .putString(MediaMetadata.METADATA_KEY_TITLE, TITLE)
-   .putString(MediaMetadata.METADATA_KEY_ARTIST, "DJ Johnny SA ft. BieBieQ").build());
+   .putString(MediaMetadata.METADATA_KEY_ARTIST, "Colonel Bagshot").build());
   session.setPlaybackState(new PlaybackState.Builder()
    .setActions(PlaybackState.ACTION_STOP | PlaybackState.ACTION_PAUSE)
    .setState(PlaybackState.STATE_PLAYING, 0, 1).build());

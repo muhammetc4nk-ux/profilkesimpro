@@ -53,13 +53,7 @@ td button{padding:4px 8px}
 .stock-line p{margin:0}
 .workshop-table{table-layout:auto}
 .workshop-table th,.workshop-table td{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.workshop-mascots{margin-inline-start:auto;display:flex;flex:0 0 auto;align-items:flex-end;gap:3px;pointer-events:none;padding-top:6px}
-.workshop-mascots img{width:clamp(19px,4vw,30px);aspect-ratio:4/5;object-fit:cover;border-radius:7px;animation:mascot-dance .72s ease-in-out infinite alternate;box-shadow:0 2px 10px #0007}
-.workshop-mascots img+img{animation-delay:-.35s}
-@keyframes mascot-dance{from{transform:translateY(0) rotate(-8deg)}to{transform:translateY(-8px) rotate(8deg)}}
-@media(prefers-reduced-motion:reduce){.workshop-mascots img{animation:none}}
 @media print{
- .workshop-mascots{display:none}
  .frame-inactive{display:block}
  .workshop-frame,.workshop-optimization{break-inside:auto!important;break-before:page}
  .workshop-frame h2,.workshop-frame h3,.workshop-optimization h3{break-after:avoid}
@@ -136,9 +130,6 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
  <header class="header">
   <div class="workspace-title">
    <h1 id="pageTitle">ProfilX</h1>
- <div class="workshop-mascots" aria-hidden="true">
-  <img src="mascot-yellow.webp" alt=""><img src="mascot-white.webp" alt="">
- </div>
    <button id="moduleHome" type="button" hidden>Modüller</button>
    <button id="nativeBack" type="button" hidden>Geri</button>
   </div>
