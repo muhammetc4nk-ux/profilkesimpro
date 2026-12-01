@@ -493,6 +493,22 @@ class Request(BaseHTTPRequestHandler):
                    cookies=[('device',device,DEVICE_SECONDS),('session',token,SESSION_SECONDS)])
 
 
+class CloudSetupPending(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        pass
+
+    def do_GET(self):
+        message = 'ProfilX giriş sunucusunun kurulumu henüz tamamlanmadı.'.encode('utf-8')
+        self.send_response(HTTPStatus.SERVICE_UNAVAILABLE)
+        self.send_header('Content-Type', 'text/plain; charset=utf-8')
+        self.send_header('Content-Length', str(len(message)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(message)
+
+    do_POST = do_GET
+
+
 def build_server(access, host='127.0.0.1', port=8787):
     instance = ThreadingHTTPServer((host,port),Request)
     instance.access = access
@@ -513,9 +529,15 @@ if __name__ == '__main__':
     if not origin:
         parser.error('PROFILX_ORIGIN değişkenine giriş sunucusunun HTTPS adresini girin.')
     database_url = os.getenv('PROFILX_DATABASE_URL')
-    if os.getenv('PROFILX_REQUIRE_CLOUD') == '1':
-        if not all((database_url, os.getenv('PROFILX_BREVO_API_KEY'), os.getenv('PROFILX_BREVO_FROM'))):
-            parser.error('Bulut kurulumu için PROFILX_DATABASE_URL, PROFILX_BREVO_API_KEY ve PROFILX_BREVO_FROM gerekli.')
+    bind = os.getenv('PROFILX_BIND', '127.0.0.1')
+    port = int(os.getenv('PROFILX_PORT') or os.getenv('PORT', '8787'))
+    cloud_configured = all((database_url, os.getenv('PROFILX_BREVO_API_KEY'), os.getenv('PROFILX_BREVO_FROM')))
+    if os.getenv('PROFILX_REQUIRE_CLOUD') == '1' and not cloud_configured:
+        if args.action != 'serve':
+            parser.error('Bulut veritabanı ve e-posta ayarları eksik.')
+        with ThreadingHTTPServer((bind, port), CloudSetupPending) as server:
+            server.serve_forever()
+        raise SystemExit
     access = Access(directory/'access.sqlite3',origin,os.environ['PROFILX_OWNER_GMAIL'],
                     database_url=database_url)
     if args.action != 'serve':
@@ -528,4 +550,4 @@ if __name__ == '__main__':
         access.change_access(email,args.action)
         print('İzin listesi güncellendi.')
         raise SystemExit
-    build_server(access,os.getenv('PROFILX_BIND','127.0.0.1'),int(os.getenv('PROFILX_PORT') or os.getenv('PORT', '8787'))).serve_forever()
+    build_server(access, bind, port).serve_forever()

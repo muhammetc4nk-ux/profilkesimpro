@@ -65,7 +65,7 @@ Yönetici adresini `PROFILX_OWNER_GMAIL` olarak ekle. Doğrulama e-postası içi
 
 ### Ücretsiz Render + Neon + Brevo
 
-Docker web servisini **Free** planla oluştur. Kalıcı veritabanı için Neon bağlantısını `PROFILX_DATABASE_URL` olarak ekle. Neon bağlantısında TLS doğrulaması için `sslmode=verify-full` kullan. Doğrulama e-postası için Brevo’da bir gönderici tanımla ve `PROFILX_BREVO_FROM` ile `PROFILX_BREVO_API_KEY` değişkenlerini Render’da ayarla. `PROFILX_OWNER_GMAIL` yönetici adresidir. `PROFILX_REQUIRE_CLOUD=1` ile servis tüm bu bağlantılar ayarlanana kadar başlamaz. Ücretsiz Render servisi uykuya geçtiğinde ilk istekte açılması zaman alabilir.
+Docker web servisini **Free** planla oluştur. Kalıcı veritabanı için Neon bağlantısını `PROFILX_DATABASE_URL` olarak ekle. Neon bağlantısında TLS doğrulaması için `sslmode=verify-full` kullan. Doğrulama e-postası için Brevo’da bir gönderici tanımla ve `PROFILX_BREVO_FROM` ile `PROFILX_BREVO_API_KEY` değişkenlerini Render’da ayarla. `PROFILX_OWNER_GMAIL` yönetici adresidir. `PROFILX_REQUIRE_CLOUD=1` ile bu bağlantılar ayarlanana kadar servis kayıt ve giriş isteklerine HTTP 503 döndürür. Ücretsiz Render servisi uykuya geçtiğinde ilk istekte açılması zaman alabilir.
 
 ## Android
 
