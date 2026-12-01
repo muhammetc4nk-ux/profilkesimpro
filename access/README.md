@@ -4,6 +4,22 @@ Kullanıcı kendi Gmail adresiyle kayıt olur, ProfilX için bir şifre oluştur
 
 Her hesap tek Android kurulumu veya tek PC tarayıcı profiline bağlanır. Aynı cihazdaki oturum korunur. Yeni cihaza geçmek için yönetici eski bağı sıfırlar. Eski çevrimdışı sürümler ve önceden indirilmiş dosyalar uzaktan kilitlenemez.
 
+## Kart ve modem ayarı gerektirmeyen HTTPS tüneli
+
+[ngrok ücretsiz hesabından](https://dashboard.ngrok.com/signup) sana atanmış HTTPS geliştirme adresini ve bağlantı belirtecini al. GitHub Actions’taki `ProfilX-PC` paketini Windows bilgisayarda aç. `.env.example` dosyasını `.env` olarak kopyala ve şunları doldur:
+
+- `PROFILX_ORIGIN` alanına ngrok HTTPS adresini, sonuna eğik çizgi eklemeden yaz. `PROFILX_DOMAIN` bu kurulumda kullanılmaz.
+- Bağlantı belirtecini `NGROK_AUTHTOKEN` alanına yaz.
+- Yönetici Gmail adresini ve aşağıdaki Gmail SMTP ayarlarını gir. Belirteci ve Gmail uygulama şifresini yalnızca PC’deki `.env` dosyasında tut.
+
+Docker çalışırken paket klasöründe aşağıdaki komutu kullan:
+
+```sh
+docker compose -f compose.ngrok.yaml up -d --build
+```
+
+Türkçe kayıt ekranını doğrulamak için, mobil veri üzerinden atanmış HTTPS adresinin `/register?app=android` sayfasını aç. Ücretsiz planda ngrok ilk ziyarette kendi bilgilendirme sayfasını gösterebilir. PC ve Docker açık kalmalıdır. Android derlemesinde de aynı HTTPS adresini kullan.
+
 ## Kendi PC’nde ücretsiz kurulum
 
 [Duck DNS](https://www.duckdns.org/) üzerinden ücretsiz bir alt alan adı al. Bu kurulum için internete açık bir IPv4 adresi ve modemde TCP 80 ile 443’ü PC’ye yönlendirme imkânı gerekir. Modem CGNAT arkasındaysa yönlendirme çalışmaz. PC internet bağlantısını kaybeder veya kapanırsa kayıt ve oturum kontrolü durur.

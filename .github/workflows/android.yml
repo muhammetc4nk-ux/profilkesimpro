@@ -63,7 +63,7 @@ jobs:
       - name: Prepare access service and desktop workspace
         run: |
           mkdir -p dist/ProfilX-PC
-          cp access/{server.py,README.md,Dockerfile,Caddyfile,compose.yaml,duckdns.py,.env.example,.dockerignore} dist/ProfilX-PC/
+          cp access/{server.py,README.md,Dockerfile,Caddyfile,compose.yaml,compose.ngrok.yaml,duckdns.py,.env.example,.dockerignore} dist/ProfilX-PC/
           python3 scripts/package-access-desktop.py dist/ProfilX-PC/app
 
       - name: Upload desktop and access service

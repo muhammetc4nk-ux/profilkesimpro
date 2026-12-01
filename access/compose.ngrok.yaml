@@ -1,0 +1,21 @@
+services:
+  profilx:
+    build: .
+    env_file: .env
+    volumes:
+      - profilx_data:/srv/profilx/data
+    restart: unless-stopped
+  ngrok:
+    image: ngrok/ngrok:3
+    depends_on:
+      - profilx
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:?Ngrok belirtecini .env dosyasina ekleyin}
+    command:
+      - http
+      - --inspect=false
+      - --url=${PROFILX_ORIGIN:?Ngrok HTTPS adresini .env dosyasina ekleyin}
+      - http://profilx:8787
+    restart: unless-stopped
+volumes:
+  profilx_data:
