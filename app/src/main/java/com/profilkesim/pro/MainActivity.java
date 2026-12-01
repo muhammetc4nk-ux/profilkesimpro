@@ -39,6 +39,7 @@ public class MainActivity extends Activity {
  private CompositeWorkspace compositeWorkspace;
  private boolean preparingTemaPdf;
  private boolean photoBatchRunning;
+ private final Set<Integer> outstandingResults = new HashSet<>();
  private boolean cutVisionRunning;
  private LinearLayout scanPanel;
  private Runnable savePhotoReview;
@@ -472,8 +473,20 @@ public class MainActivity extends Activity {
   super.onPause();
  }
  @Override protected void onStop() {
-  AccessGate.stop(this);
+  if (outstandingResults.isEmpty()) AccessGate.stop(this);
   super.onStop();
+ }
+
+ @Override public void startActivityForResult(Intent intent, int request, Bundle options) {
+  // Keep the current workspace while an Android picker or camera owns the foreground.
+  boolean track = request >= 0 && AccessGate.isUnlocked(this);
+  if (track) outstandingResults.add(request);
+  try {
+   super.startActivityForResult(intent, request, options);
+  } catch (RuntimeException error) {
+   if (track) outstandingResults.remove(request);
+   throw error;
+  }
  }
  @Override protected void onDestroy() {
   AccessGate.destroy(this);
@@ -1117,6 +1130,7 @@ public class MainActivity extends Activity {
  }
 
  @Override protected void onActivityResult(int request, int result, Intent data) {
+  outstandingResults.remove(request);
   super.onActivityResult(request, result, data);
   if(request>=ALBERT_IMPORT&&request<ALBERT_IMPORT+ALBERT_REPORTS.length){handleAlbertReport(request-ALBERT_IMPORT,true,result,data);return;}
   if(request>=ALBERT_EXPORT&&request<ALBERT_EXPORT+ALBERT_REPORTS.length){handleAlbertReport(request-ALBERT_EXPORT,false,result,data);return;}

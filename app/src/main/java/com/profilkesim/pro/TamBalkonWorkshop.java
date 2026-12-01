@@ -39,7 +39,7 @@ final class TamBalkonWorkshop {
  private final SharedPreferences storage;
  private final List<TamBalkon.Position> positions = new ArrayList<>();
  private String customer;
- private int stock, kerf;
+ private int stock;
  private Uri camera;
  private byte[] pendingReport;
  private boolean preparing;
@@ -49,7 +49,6 @@ final class TamBalkonWorkshop {
   storage = activity.getSharedPreferences("tam_balkon", Activity.MODE_PRIVATE);
   customer = storage.getString("customer", "");
   stock = storage.getInt("stock", 6000);
-  kerf = storage.getInt("kerf", MainActivity.DEFAULT_KERF * ShopDimensions.PER_MM);
   try {
    JSONArray saved = new JSONArray(storage.getString("positions", "[]"));
    for (int i = 0; i < Math.min(TamBalkon.MAX_POSITIONS, saved.length()); i++) {
@@ -197,7 +196,7 @@ final class TamBalkonWorkshop {
   height.setInputType(InputType.TYPE_CLASS_NUMBER);
   int[] color = {former == null ? 0 : former.color};
   int[] motor = {former == null ? 0 : former.motor};
-  choice("Profil rengi", TamBalkon.COLORS, color);
+  colorPalette(color);
   choice("Motor tipi", TamBalkon.MOTORS, motor);
   app.button("Çizimi oluştur ve kaydet", () -> {
    try {
@@ -247,6 +246,44 @@ final class TamBalkonWorkshop {
    }).setNegativeButton("Vazgeç", null).show());
  }
 
+ private void colorPalette(int[] selected) {
+  Button button = app.button("Renk kartelası · " + TamBalkon.COLORS[selected[0]], () -> {});
+  button.setOnClickListener(view -> {
+   LinearLayout palette = new LinearLayout(app);
+   palette.setOrientation(LinearLayout.VERTICAL);
+   palette.setPadding(app.dp(14), app.dp(3), app.dp(14), app.dp(8));
+   ScrollView scroll = new ScrollView(app);
+   scroll.addView(palette);
+   AlertDialog dialog = new AlertDialog.Builder(app).setTitle("Profil renk kartelası")
+    .setView(scroll).setNegativeButton("Kapat", null).create();
+   for (int i = 0; i < TamBalkon.COLORS.length; i++) {
+    final int index = i;
+    LinearLayout row = new LinearLayout(app);
+    row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+    row.setMinimumHeight(app.dp(48));
+    android.graphics.drawable.GradientDrawable chip = new android.graphics.drawable.GradientDrawable();
+    chip.setColor(TamBalkon.SWATCHES[i]);
+    chip.setCornerRadius(app.dp(4));
+    chip.setStroke(app.dp(1), 0xff7d9299);
+    View swatch = new View(app);
+    swatch.setBackground(chip);
+    row.addView(swatch, new LinearLayout.LayoutParams(app.dp(38), app.dp(30)));
+    TextView label = new TextView(app);
+    label.setPadding(app.dp(10), 0, 0, 0);
+    label.setText(TamBalkon.COLORS[i] + (i == selected[0] ? "  ✓" : ""));
+    row.addView(label);
+    row.setFocusable(true);
+    row.setOnClickListener(item -> {
+     selected[0] = index;
+     button.setText("Renk kartelası · " + TamBalkon.COLORS[index]);
+     dialog.dismiss();
+    });
+    palette.addView(row, new LinearLayout.LayoutParams(-1, -2));
+   }
+   dialog.show();
+  });
+ }
+
  private void detail(int index) {
   TamBalkon.Position p = positions.get(index);
   app.page("Tam Balkon · " + p.name);
@@ -261,7 +298,7 @@ final class TamBalkonWorkshop {
     TamBalkonPdf.elevation(canvas, p, (getWidth() - width) / 2, (getHeight() - height) / 2, width, height, true);
    }
   }, new LinearLayout.LayoutParams(-1, app.dp(215)));
-  app.note(p.reference() ? "Bu dış ölçüler fotoğraftaki örnek föylerden biriyle eşleşiyor." : "TASLAK · Bu ölçüler için üretici paylarını doğrulayın.");
+  if (!p.reference()) app.note("Hesap kaynağı · Örnek föylerden türetilen ölçüler");
   app.note("Yükseklik hesabı · " + p.height + " → " + p.roundedHeight() + " mm · T = " + p.module() + " mm");
   StringBuilder glass = new StringBuilder("Cam listesi (mm)");
   for (int i = 0; i < 3; i++) glass.append("\n").append(TamBalkon.GLASS_NAMES[i]).append("  ")
@@ -295,12 +332,22 @@ final class TamBalkonWorkshop {
   TamBalkon.Position p = positions.get(index);
   app.page(p.name + " · Profil kesim ölçüleri");
   app.pageBack = () -> detail(index);
-  app.note(TamBalkonPdf.REVIEW + "\nT = " + p.module() + " mm");
+  app.note("T = " + p.module() + " mm");
   for (int i = 0; i < TamBalkon.PROFILES.size(); i++) {
    TamBalkon.Profile row = TamBalkon.PROFILES.get(i);
    String title = row.title() + (row.section.isEmpty() ? "" : " · " + row.section);
-   app.note(title + "\n" + p.cut(i) + " mm × " + row.quantity + " · " + row.formula()
-    + (p.adjusted.containsKey(i) ? " · Elle girildi" : ""));
+   LinearLayout card = app.planCard(app.body, 0xff13283a, 0xff20414d, 0xff55ddd5);
+   app.planLabel(card, title, 14, 0xffe8f8ff);
+   View section = new View(app) {
+    @Override protected void onDraw(Canvas canvas) {
+     super.onDraw(canvas);
+     TamBalkonSections.draw(canvas, row.code, app.dp(8), 0, app.dp(96), getHeight(), 0xff9fecea);
+    }
+   };
+   section.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+   card.addView(section, new LinearLayout.LayoutParams(-1, app.dp(38)));
+   app.planLabel(card, p.cut(i) + " mm  ·  " + row.quantity + " adet  ·  " + row.formula()
+    + (p.adjusted.containsKey(i) ? " · Elle girildi" : ""), 14, 0xffe8f8ff);
    if (row.quantity > 0) {
     int selected = i;
     app.button("Kesim boyunu düzelt", () -> editCut(index, selected));
@@ -317,7 +364,7 @@ final class TamBalkonWorkshop {
   length.setInputType(InputType.TYPE_CLASS_NUMBER);
   length.setHint(brush ? "Toplam miktar (mm)" : "Kesim boyu (mm)");
   Integer edited = p.adjusted.get(selected);
-  length.setText(brush ? edited == null ? "" : edited.toString() : String.valueOf(p.cut(selected)));
+  length.setText(brush ? String.valueOf(edited == null ? TamBalkon.brushLength(p) : edited) : String.valueOf(p.cut(selected)));
   AlertDialog dialog = new AlertDialog.Builder(app)
    .setTitle(brush ? TamBalkon.ACCESSORIES[5] : row.title()).setView(length)
    .setMessage(brush ? "Toplamı milimetre olarak girin. Örnek olarak 25,386 m için 25386 yazın."
@@ -356,19 +403,16 @@ final class TamBalkonWorkshop {
   app.pageBack = this::open;
   app.note(positions.size() + " poz · Stoklar profil koduna ve renge göre ayrılır.");
   EditText customerName = app.input("Müşteri / iş adı", customer);
-  EditText kerfField = app.input("Testere payı (mm)", ShopDimensions.mm(kerf));
-  kerfField.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+  app.note("Standart testere payı · 5 mm / kesim");
   int[] selected = {stock == 5000 ? 0 : 1};
   choice("Yan profiller için stok boyu", new String[]{"5000 mm", "6000 mm"}, selected);
   app.button("İmalat PDF’sini önizle ve indir", () -> {
    try {
-    int nextKerf = ShopDimensions.tenths(kerfField.getText().toString(), "Testere payı");
-    if (nextKerf < 0 || nextKerf > 200) throw new IllegalArgumentException("Testere payı 0–20 mm olmalı.");
     String name = customerName.getText().toString().trim();
     if (name.length() > 80) throw new IllegalArgumentException("Müşteri adı en fazla 80 karakter olabilir.");
     int nextStock = selected[0] == 0 ? 5000 : 6000;
-    storage.edit().putString("customer", name).putInt("kerf", nextKerf).putInt("stock", nextStock).apply();
-    customer = name; kerf = nextKerf; stock = nextStock;
+    storage.edit().putString("customer", name).putInt("stock", nextStock).apply();
+    customer = name; stock = nextStock;
     report(new ArrayList<>(positions));
    } catch (IllegalArgumentException error) { message(error.getMessage()); }
   });
@@ -379,15 +423,15 @@ final class TamBalkonWorkshop {
   if (preparing || pendingReport != null) return;
   preparing = true;
   message("İmalat PDF’si hazırlanıyor…");
-  int reportStock = stock, reportKerf = kerf;
+  int reportStock = stock;
   String reportCustomer = customer;
   LinearLayout target = app.body;
   new Thread(() -> {
    File file = null;
    try {
-    Map<Integer, TemaCutBatch.Result> plan = TamBalkon.optimize(selected, reportStock, reportKerf);
+    Map<Integer, TemaCutBatch.Result> plan = TamBalkon.optimize(selected, reportStock);
     ByteArrayOutputStream output = new ByteArrayOutputStream();
-    TamBalkonPdf.write(output, reportCustomer, selected, reportStock, reportKerf, plan);
+    TamBalkonPdf.write(output, reportCustomer, selected, reportStock, plan);
     byte[] pdf = output.toByteArray();
     file = File.createTempFile("tam_balkon_", ".pdf", app.getCacheDir());
     try (OutputStream preview = new FileOutputStream(file)) { preview.write(pdf); }
