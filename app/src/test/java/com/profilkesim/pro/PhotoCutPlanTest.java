@@ -36,6 +36,16 @@ public final class PhotoCutPlanTest {
   assertEquals(Arrays.asList(22000), plans.get(2).pieces);
  }
 
+ @Test public void combinedCodeKeepsTheFirstAvailableProfileName() {
+  Map<Integer, List<MainActivity.CutRow>> photos = new LinkedHashMap<>();
+  photos.put(1, Arrays.asList(row("K100", "", "2100", "1")));
+  photos.put(2, Arrays.asList(row("K100", "Üst kasa", "2100", "1")));
+  MainActivity.ProfileCutPlan plan = plans(photos).get(0);
+  assertEquals("K100", plan.code);
+  assertEquals("Üst kasa", plan.name);
+  assertEquals(Arrays.asList(21000, 21000), plan.pieces);
+ }
+
  @Test public void rejectsMissingQuantitiesInAnyPhoto() {
   Map<Integer, List<MainActivity.CutRow>> photos = new LinkedHashMap<>();
   photos.put(1, Arrays.asList(row("K100", "Üst kasa", "2600", "1")));

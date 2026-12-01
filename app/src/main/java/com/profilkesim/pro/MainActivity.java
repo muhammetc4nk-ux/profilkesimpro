@@ -86,7 +86,7 @@ public class MainActivity extends Activity {
  static class CutRow {
   String code, name;
   final int length, qty;
-  final Bitmap icon;
+  Bitmap icon;
   String[] draft;
   String readNote = "";
   CutRow(String code, String name, int length, int qty, Bitmap icon) {
@@ -1346,18 +1346,12 @@ public class MainActivity extends Activity {
  }
 
  private void selectCutArea(int number, Bitmap image, DrawingMeasureView.Mode mode) {
-  selectCutArea(image, mode, false, selection -> retryPhoto(number, selection));
- }
-
- private void selectCutArea(Bitmap image, DrawingMeasureView.Mode mode, boolean gemini,
-                            PhotoResult<CutPhotoReader.Selection> selected) {
   if (image == null) return;
   LinearLayout content = new LinearLayout(this);
   content.setOrientation(LinearLayout.VERTICAL);
   content.setPadding(dp(15), dp(3), dp(15), dp(8));
   boolean columns = mode == DrawingMeasureView.Mode.COLUMNS;
-  String corners = gemini ? "Yalnızca kesim tablosunun iki karşı köşesini seç. Müşteri bilgilerini ve gizli alanları dışarıda bırak."
-   : columns ? "Tablonun iki karşı köşesini seçin. Sütunlar soldan sağa profil, ölçü ve adet olmalı."
+  String corners = columns ? "Tablonun iki karşı köşesini seçin. Sütunlar soldan sağa profil, ölçü ve adet olmalı."
    : "Listenin iki karşı köşesini seçin. Varsa başlığı dahil edin. İki parmakla yakınlaştırabilirsiniz.";
   TextView directions = planLabel(content, corners, 14, Color.DKGRAY);
   DrawingMeasureView[] view = new DrawingMeasureView[1];
@@ -1366,7 +1360,7 @@ public class MainActivity extends Activity {
    if (count < 2) directions.setText(corners);
    else if (columns && count == 2) directions.setText("Profil ve ölçü sütunlarının arasına dokunun.");
    else if (columns && count == 3) directions.setText("Ölçü ve adet sütunlarının arasına dokunun.");
-   else directions.setText(gemini ? "Gönderilecek alanı önizle." : "Seçimi kontrol edip taramayı başlatın.");
+   else directions.setText("Seçimi kontrol edip taramayı başlatın.");
   }, mode);
   view[0] = picker;
   content.addView(picker, new LinearLayout.LayoutParams(-1, dp(274)));
@@ -1375,12 +1369,12 @@ public class MainActivity extends Activity {
   undo.setOnClickListener(v -> picker.undo());
   content.addView(undo);
   android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this).setTitle(columns ? "Profil, ölçü ve adet sütunları" : "Kesim tablosunun alanı")
-   .setView(content).setNegativeButton("Vazgeç", null).setPositiveButton(gemini ? "Önizle" : "Alanı tara", null).create();
+   .setView(content).setNegativeButton("Vazgeç", null).setPositiveButton("Alanı tara", null).create();
   dialog.setOnShowListener(ignored -> dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
    try {
     CutPhotoReader.Selection selection = picker.tableSelection();
     dialog.dismiss();
-    selected.accept(selection);
+    retryPhoto(number, selection);
    } catch (IllegalArgumentException error) {
     Toast.makeText(this, error.getMessage(), Toast.LENGTH_SHORT).show();
    }
@@ -1448,8 +1442,7 @@ public class MainActivity extends Activity {
     runOnUiThread(() -> {
      cutVisionRunning = false;
      if (!isDestroyed() && !isFinishing() && target == body) {
-      selectCutArea(image, DrawingMeasureView.Mode.AREA, true,
-       selection -> confirmGeminiCrop(number, image, selection.area, cookies));
+      showGeminiFrame(number, image, cookies);
      } else image.recycle();
     });
    } catch (java.io.IOException | RuntimeException error) {
@@ -1460,6 +1453,23 @@ public class MainActivity extends Activity {
     });
    }
   }, "gemini-crop").start();
+ }
+
+ private void showGeminiFrame(int number, Bitmap image, String cookies) {
+  LinearLayout controls = new LinearLayout(this);
+  controls.setOrientation(LinearLayout.VERTICAL);
+  controls.setPadding(dp(12), 0, dp(12), dp(6));
+  GeminiCropView frame = new GeminiCropView(this, image);
+  int height = Math.min(dp(420), getResources().getDisplayMetrics().heightPixels / 2);
+  controls.addView(frame, new LinearLayout.LayoutParams(-1, height));
+  Button reset = new Button(this);
+  reset.setText("Çerçeveyi sıfırla");
+  reset.setOnClickListener(view -> frame.reset());
+  controls.addView(reset);
+  new AlertDialog.Builder(this).setTitle("Kesim listesini çerçevele")
+   .setMessage("Köşeleri sürükle veya çerçeveyi içinden tutup taşı. Profil resimlerini dahil et, müşteri bilgilerini dışarıda bırak.")
+   .setView(controls).setNegativeButton("Vazgeç", null)
+   .setPositiveButton("Önizle", (dialog, which) -> confirmGeminiCrop(number, image, frame.selection(), cookies)).show();
  }
 
  private void confirmGeminiCrop(int number, Bitmap image, android.graphics.RectF area, String cookies) {
@@ -1482,7 +1492,7 @@ public class MainActivity extends Activity {
   new AlertDialog.Builder(this).setTitle("Gemini’ye gönderilecek alan")
    .setMessage("Google’a yalnızca bu görüntü gönderilir. Müşteri adı, telefon veya gizli bilgiler görünüyorsa geri dön ve alanı yeniden seç.")
    .setView(preview)
-   .setNegativeButton("Yeniden seç", (dialog, which) -> prepareGeminiCrop(number))
+   .setNegativeButton("Yeniden seç", (dialog, which) -> showGeminiFrame(number, image, cookies))
    .setPositiveButton("Gemini’ye gönder", (dialog, which) -> runCutVision(number, cropped, cookies)).show();
  }
 
@@ -1517,19 +1527,34 @@ public class MainActivity extends Activity {
    return;
   }
   List<CutRow> previous = photoReview.detected.get(number);
-  StringBuilder list = new StringBuilder("Cihaz okuması: " + (previous == null ? 0 : previous.size())
-   + " satır · Yapay zekâ: " + report.rows.size() + " satır\n\n" + report.summary);
-  for (CutRow row : report.rows) {
-   list.append("\n\n").append((row.code + " " + row.name).trim())
-    .append("\n").append(row.length < 0 ? "Ölçü belirsiz" : ShopDimensions.mm(row.length) + " mm")
-    .append(" · ").append(row.qty < 0 ? "Adet belirsiz" : row.qty + " adet");
-   if (!row.readNote.isEmpty()) list.append("\n").append(row.readNote);
-  }
   ScrollView scroll = new ScrollView(this);
-  TextView details = new TextView(this);
-  details.setText(list);
-  details.setPadding(dp(18), dp(10), dp(18), dp(10));
-  scroll.addView(details);
+  LinearLayout list = new LinearLayout(this);
+  list.setOrientation(LinearLayout.VERTICAL);
+  list.setPadding(dp(12), dp(8), dp(12), dp(8));
+  scroll.addView(list);
+  TextView summary = new TextView(this);
+  summary.setText("Cihaz okuması: " + (previous == null ? 0 : previous.size())
+   + " satır · Gemini: " + report.rows.size() + " satır\n" + report.summary);
+  list.addView(summary);
+  Map<String, Bitmap> localIcons = new HashMap<>();
+  Set<String> ambiguous = new HashSet<>();
+  if (previous != null) for (CutRow row : previous) {
+   if (row.code.isEmpty() || row.icon == null) continue;
+   String code = row.code.trim().toUpperCase(Locale.ROOT);
+   Bitmap earlier = localIcons.get(code);
+   if (earlier == null) localIcons.put(code, row.icon);
+   else if (earlier != row.icon) ambiguous.add(code);
+  }
+  for (CutRow row : report.rows) {
+   String code = row.code.trim().toUpperCase(Locale.ROOT);
+   if (row.icon == null && !ambiguous.contains(code)) row.icon = localIcons.get(code);
+   LinearLayout card = planCard(list, 0xff13283a, 0xff20414d, 0xff55ddd5);
+   profileHeading(card, (row.code + " " + row.name).trim(), row.icon);
+   if (row.icon == null) planLabel(card, "Kesit görseli okunamadı.", 13, 0xffffcc8b);
+   planLabel(card, (row.length < 0 ? "Ölçü belirsiz" : ShopDimensions.mm(row.length) + " mm")
+    + " · " + (row.qty < 0 ? "Adet belirsiz" : row.qty + " adet"), 14, 0xffd2e8f4);
+   if (!row.readNote.isEmpty()) planLabel(card, row.readNote, 13, 0xffffcc8b);
+  }
   new AlertDialog.Builder(this).setTitle("Yapay zekâ önerilerini karşılaştır")
    .setView(scroll).setNegativeButton("Cihaz okumasını koru", null)
    .setPositiveButton("Önerileri düzenlemeye al", (dialog, which) -> {
@@ -1611,12 +1636,16 @@ public class MainActivity extends Activity {
  }
 
  static final class ProfileCutPlan {
-  final String name;
+  final String code;
+  String name;
   final int stock;
   final ArrayList<Integer> pieces = new ArrayList<>();
   Bitmap icon;
 
-  ProfileCutPlan(String name, int stock, Bitmap icon) {
+  ProfileCutPlan(String name, int stock, Bitmap icon) { this("", name, stock, icon); }
+
+  ProfileCutPlan(String code, String name, int stock, Bitmap icon) {
+   this.code = code;
    this.name = name;
    this.stock = stock;
    this.icon = icon;
@@ -1816,10 +1845,11 @@ public class MainActivity extends Activity {
     validateCut(size, quantity, stock, context);
     ProfileCutPlan plan = plans.get(key);
     if (plan == null) {
-     plan = new ProfileCutPlan(label, stock, row.icon);
+     plan = new ProfileCutPlan(row.code, row.name, stock, row.icon);
      plans.put(key, plan);
-    } else if (plan.icon == null) {
-     plan.icon = row.icon;
+    } else {
+     if (plan.icon == null) plan.icon = row.icon;
+     if (plan.name.isEmpty()) plan.name = row.name;
     }
     for (int i = 0; i < quantity; i++) plan.pieces.add(size);
    }
@@ -1885,13 +1915,15 @@ public class MainActivity extends Activity {
   LinearLayout cards = new LinearLayout(this);
   cards.setOrientation(LinearLayout.VERTICAL);
   int allBars = 0, allPieces = 0;
+  Map<ProfileCutPlan, List<CutPacking.Bar>> packed = new LinkedHashMap<>();
   long remaining = 0, net = 0;
   int commonLength = profiles.iterator().next().stock;
   for (ProfileCutPlan plan : profiles) {
    if (commonLength != plan.stock) commonLength = 0;
    List<CutPacking.Bar> bars = plan.pack(kerf);
    LinearLayout group = planCard(cards, 0xff172b44, 0xff254662, 0xff597d9b);
-   profileHeading(group, plan.name, plan.icon);
+   packed.put(plan, bars);
+   profileHeading(group, (plan.code + " " + plan.name).trim(), plan.icon);
    planLabel(group, "Stok " + ShopDimensions.mm(plan.stock) + " mm  ·  " + plan.pieces.size() + " parça", 14, 0xffd2e8f4);
    allPieces += plan.pieces.size();
    for (int i = 0; i < bars.size(); i++) {
@@ -1906,9 +1938,47 @@ public class MainActivity extends Activity {
   page(photoReview == albertReview ? "Albert Genau · Kesim optimizasyonu" : "Kesim optimizasyon sonucu");
   note(source);
   planSummary(commonLength, kerf, allBars, allPieces, net, remaining, ShopDimensions.PER_MM);
+  button("Toplu optimizasyon PDF’sini indir", () -> exportPhotoOptimization(source, packed, kerf));
   body.addView(cards);
   button("Fotoğrafları ve stok boylarını düzenle", () -> showDetected());
   button("Ana menü", () -> home());
+ }
+
+ private void exportPhotoOptimization(String source, Map<ProfileCutPlan, List<CutPacking.Bar>> plans, int kerf) {
+  if (preparingTemaPdf || pendingTemaPdf != null) {
+   pdfMessage("Önce açık PDF kaydetme işlemini tamamlayın.");
+   return;
+  }
+  preparingTemaPdf = true;
+  pdfMessage("Toplu optimizasyon PDF’si hazırlanıyor…");
+  new Thread(() -> {
+   java.io.File file = null;
+   try {
+    file = java.io.File.createTempFile("photo_cut_", ".pdf", getCacheDir());
+    try (java.io.OutputStream out = new java.io.FileOutputStream(file)) {
+     TamBalkonPdf.writePhotoPlan(out, source, plans, kerf);
+    }
+   } catch (java.io.IOException | RuntimeException error) {
+    if (file != null) file.delete();
+    completePdfWrite(false, "", false);
+    return;
+   }
+   java.io.File saved = file;
+   runOnUiThread(() -> {
+    preparingTemaPdf = false;
+    if (isDestroyed() || isFinishing()) { saved.delete(); return; }
+    pendingTemaPdf = saved;
+    Intent destination = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/pdf")
+     .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "ProfilX - Toplu Kesim Optimizasyonu.pdf");
+    try {
+     startActivityForResult(destination, SAVE_TEMA_PDF);
+    } catch (RuntimeException error) {
+     pendingTemaPdf = null;
+     saved.delete();
+     pdfMessage("PDF kaydetme ekranı açılamadı.");
+    }
+   });
+  }, "photo-cut-pdf").start();
  }
 
  static final int CUT_RED = 0xffef4963;

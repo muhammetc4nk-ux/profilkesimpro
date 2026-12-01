@@ -48,6 +48,8 @@ final class TamBalkonSections {
  private static float[] line(float... points) { return points; }
  private static float[][] shape(float[]... strokes) { return strokes; }
 
+ static boolean hasShape(String code) { return !code.isEmpty() && SHAPES.containsKey(code); }
+
  static void draw(Canvas canvas, String code, float x, float y, float width, float height, int color) {
   float[][] strokes = SHAPES.get(code);
   if (strokes == null) return;
