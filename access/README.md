@@ -73,4 +73,6 @@ GitHub Actions’ta `PROFILX_ACCESS_ORIGIN` depo değişkenine sunucunun tam HTT
 
 ### Kesim listesi için isteğe bağlı bulut taraması
 
-Android'de cihaz içi taramadan sonra bir kaynak için **Yapay zekâyla ayrıntılı oku** seçilebilir. Bulut taramasını açmak için yalnızca giriş sunucusunun gizli ortam değişkenlerine `PROFILX_OPENAI_API_KEY` eklenir. İsteğe bağlı `PROFILX_CUT_VISION_MODEL` değişkeni görsel girdi ve şemalı çıktı destekleyen modeli seçer. Varsayılan model `gpt-4.1-mini` olur. Anahtar ayarlanmadan cihaz içi tarama çalışmaya devam eder. Bulut çağrıları API hesabında ücret doğurabilir. Görsel sadece kullanıcı onayından sonra gönderilir ve öneriler üretim planına aktarılmadan önce elle kontrol edilir.
+Android'de cihaz içi taramadan sonra **Gemini ile ayrıntılı oku** seçilebilir. Uygulama iki köşesi seçilen tablo bölgesini önizletir ve kullanıcı onayıyla yalnızca bu bölgeyi gönderir. Kişisel, hassas veya gizli verileri içeren belgelerde cihaz içi taramayı kullanın.
+
+Bulut taraması için [Google AI Studio](https://aistudio.google.com/apikey) üzerinden ücretsiz katmandaki bir proje için anahtar oluşturup giriş sunucusuna gizli `PROFILX_GEMINI_API_KEY` değişkeni olarak ekleyin. Faturalandırmayı kapalı tutun. Sunucu `gemini-3.1-flash-lite` kullanır. Ücretsiz kota dolduğunda istek durur. Uygulama hiçbir otomatik ücretli sağlayıcı geçişi yapmaz. Anahtar yoksa cihaz içi tarama kullanılabilir.

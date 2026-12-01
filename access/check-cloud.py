@@ -4,6 +4,7 @@ import json
 import os
 import threading
 from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError
 
 from server import Access, SESSION_SECONDS, build_server, digest, scan_cut_photo, send_code, timestamp
 
@@ -89,23 +90,39 @@ with build_server(restarted, port=0) as service:
         client = http.client.HTTPConnection('127.0.0.1', service.server_port, timeout=8)
         try:
             cookie = f'__Host-px-session={token}; __Host-px-device={device}'
-            with patch.dict(os.environ, {'PROFILX_OPENAI_API_KEY': ''}):
-                client.request('GET', '/api/cut-vision', headers={'Cookie': cookie})
+            provider = {'X-ProfilX-Cut-Vision-Provider': 'gemini'}
+            with patch.dict(os.environ, {'PROFILX_GEMINI_API_KEY': ''}):
+                client.request('GET', '/api/cut-vision', headers={'Cookie': cookie, **provider})
                 disabled = client.getresponse()
                 assert disabled.status == 503
                 disabled.read()
-            with patch.dict(os.environ, {'PROFILX_OPENAI_API_KEY': 'ci-only'}):
+            with patch.dict(os.environ, {'PROFILX_GEMINI_API_KEY': 'ci-only'}):
                 client.request('GET', '/api/cut-vision')
                 unauthorized = client.getresponse()
                 assert unauthorized.status == 401
                 unauthorized.read()
+                client.request('GET', '/api/cut-vision', headers={'Cookie': cookie, **provider})
+                available = client.getresponse()
+                assert available.status == 204
+                available.read()
                 photo = b'\xff\xd8\xfftest\xff\xd9'
                 vision_headers = {'Cookie': cookie, 'Origin': settings[0], 'Content-Type': 'image/jpeg'}
                 with patch('server.scan_cut_photo', return_value={'rows': [], 'summary': 'Okunamadı'}) as scan:
                     client.request('POST', '/api/cut-vision', photo, vision_headers)
+                    old_client = client.getresponse()
+                    assert old_client.status == 409
+                    old_client.read()
+                    scan.assert_not_called()
+                    client.request('POST', '/api/cut-vision', photo, {**vision_headers, **provider})
                     scanned = client.getresponse()
                     assert scanned.status == 200 and json.loads(scanned.read())['rows'] == []
                     scan.assert_called_once_with(photo, 'ci-only')
+                with patch('server.scan_cut_photo', side_effect=HTTPError(
+                        'https://generativelanguage.googleapis.com', 429, 'Quota', {}, None)):
+                    client.request('POST', '/api/cut-vision', photo, {**vision_headers, **provider})
+                    quota = client.getresponse()
+                    assert quota.status == 429
+                    quota.read()
             headers = {'Cookie': cookie, 'Origin': settings[0],
                        'Content-Type': 'application/x-www-form-urlencoded'}
             client.request('POST', '/logout', 'app=android&logout=1', headers)
@@ -164,19 +181,27 @@ with patch.dict(os.environ, {'PROFILX_BREVO_API_KEY': 'ci-only', 'PROFILX_BREVO_
 print('PostgreSQL registration, approval, device binding, restart and email payload passed.')
 
 vision_response = MagicMock()
+result_json = json.dumps({
+    'summary': 'Kontrol edin.',
+    'rows': [{'code': 'B15117', 'name': 'Yan dikme', 'length_tenths_mm': None,
+              'quantity': 2, 'note': 'El yazısı ölçüsü belirsiz.'}],
+})
 with patch('server.json.load', return_value={
-    'status': 'completed',
-    'output': [{'type': 'message', 'content': [{'type': 'output_text', 'text': json.dumps({
-        'summary': 'Kontrol edin.',
-        'rows': [{'code': 'B15117', 'name': 'Yan dikme', 'length_tenths_mm': None,
-                  'quantity': 2, 'note': 'El yazısı ölçüsü belirsiz.'}],
-    })}]}],
+    'candidates': [{'finishReason': 'STOP', 'content': {'parts': [
+        {'thought': True, 'text': 'Ignored reasoning'}, {'text': result_json},
+    ]}}],
 }), patch('server.urlopen', return_value=vision_response) as request:
     result = scan_cut_photo(b'demo', 'ci-only')
     assert result['rows'][0]['length_tenths_mm'] is None
     assert result['rows'][0]['quantity'] == 2
-    payload = json.loads(request.call_args.args[0].data)
-    assert payload['store'] is False and payload['text']['format']['strict'] is True
-    assert payload['input'][0]['content'][0]['image_url'].startswith('data:image/jpeg;base64,')
+    sent = request.call_args.args[0]
+    payload = json.loads(sent.data)
+    assert sent.full_url == 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent'
+    assert sent.get_header('X-goog-api-key') == 'ci-only'
+    config = payload['generationConfig']
+    assert config['responseMimeType'] == 'application/json'
+    assert config['responseJsonSchema']['properties']['rows']['type'] == 'array'
+    assert payload['contents'][0]['parts'][0]['inlineData']['mimeType'] == 'image/jpeg'
+    assert payload['contents'][0]['parts'][0]['inlineData']['data'] == 'ZGVtbw=='
 
-print('Mocked vision request and unreadable values passed.')
+print('Mocked Gemini request and unreadable values passed.')

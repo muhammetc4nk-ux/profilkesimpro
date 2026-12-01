@@ -1332,12 +1332,18 @@ public class MainActivity extends Activity {
  }
 
  private void selectCutArea(int number, Bitmap image, DrawingMeasureView.Mode mode) {
+  selectCutArea(image, mode, false, selection -> retryPhoto(number, selection));
+ }
+
+ private void selectCutArea(Bitmap image, DrawingMeasureView.Mode mode, boolean gemini,
+                            PhotoResult<CutPhotoReader.Selection> selected) {
   if (image == null) return;
   LinearLayout content = new LinearLayout(this);
   content.setOrientation(LinearLayout.VERTICAL);
   content.setPadding(dp(15), dp(3), dp(15), dp(8));
   boolean columns = mode == DrawingMeasureView.Mode.COLUMNS;
-  String corners = columns ? "Tablonun iki karşı köşesini seçin. Sütunlar soldan sağa profil, ölçü ve adet olmalı."
+  String corners = gemini ? "Yalnızca kesim tablosunun iki karşı köşesini seç. Müşteri bilgilerini ve gizli alanları dışarıda bırak."
+   : columns ? "Tablonun iki karşı köşesini seçin. Sütunlar soldan sağa profil, ölçü ve adet olmalı."
    : "Listenin iki karşı köşesini seçin. Varsa başlığı dahil edin. İki parmakla yakınlaştırabilirsiniz.";
   TextView directions = planLabel(content, corners, 14, Color.DKGRAY);
   DrawingMeasureView[] view = new DrawingMeasureView[1];
@@ -1346,7 +1352,7 @@ public class MainActivity extends Activity {
    if (count < 2) directions.setText(corners);
    else if (columns && count == 2) directions.setText("Profil ve ölçü sütunlarının arasına dokunun.");
    else if (columns && count == 3) directions.setText("Ölçü ve adet sütunlarının arasına dokunun.");
-   else directions.setText("Seçimi kontrol edip taramayı başlatın.");
+   else directions.setText(gemini ? "Gönderilecek alanı önizle." : "Seçimi kontrol edip taramayı başlatın.");
   }, mode);
   view[0] = picker;
   content.addView(picker, new LinearLayout.LayoutParams(-1, dp(274)));
@@ -1355,12 +1361,12 @@ public class MainActivity extends Activity {
   undo.setOnClickListener(v -> picker.undo());
   content.addView(undo);
   android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this).setTitle(columns ? "Profil, ölçü ve adet sütunları" : "Kesim tablosunun alanı")
-   .setView(content).setNegativeButton("Vazgeç", null).setPositiveButton("Alanı tara", null).create();
+   .setView(content).setNegativeButton("Vazgeç", null).setPositiveButton(gemini ? "Önizle" : "Alanı tara", null).create();
   dialog.setOnShowListener(ignored -> dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
    try {
     CutPhotoReader.Selection selection = picker.tableSelection();
     dialog.dismiss();
-    retryPhoto(number, selection);
+    selected.accept(selection);
    } catch (IllegalArgumentException error) {
     Toast.makeText(this, error.getMessage(), Toast.LENGTH_SHORT).show();
    }
@@ -1392,7 +1398,7 @@ public class MainActivity extends Activity {
     selectCutArea(number, scan.original, DrawingMeasureView.Mode.COLUMNS));
   }
   if (photoReview.photoSources.containsKey(number))
-   photoSelectionButton(card, "Yapay zekâyla ayrıntılı oku", () -> confirmCutVision(number));
+   photoSelectionButton(card, "Gemini ile ayrıntılı oku", () -> prepareGeminiCrop(number));
   Button remove = new Button(this);
   remove.setAllCaps(false);
   remove.setText("Kaynağı plandan çıkar");
@@ -1413,38 +1419,74 @@ public class MainActivity extends Activity {
   card.addView(remove, new LinearLayout.LayoutParams(-1, dp(48)));
  }
 
- private void confirmCutVision(int number) {
-  if (cutVisionRunning) return;
-  new AlertDialog.Builder(this).setTitle("Yapay zekâyla ayrıntılı oku")
-   .setMessage("Bu sayfanın görseli analiz için OpenAI’ye gönderilir. Yalnızca paylaşabileceğin belgelerde kullan. Cihazdaki okuma, önerileri kabul edene kadar saklanır.")
-   .setNegativeButton("Vazgeç", null)
-   .setPositiveButton("Analiz et", (dialog, which) -> runCutVision(number)).show();
- }
-
- private void runCutVision(int number) {
+ private void prepareGeminiCrop(int number) {
   Uri source = photoReview.photoSources.get(number);
   if (source == null || cutVisionRunning) return;
-  if (savePhotoReview != null) savePhotoReview.run();
-  PhotoReview review = photoReview;
   LinearLayout target = body;
   String cookies = BuildConfig.ACCESS_ORIGIN.isEmpty() ? null
    : android.webkit.CookieManager.getInstance().getCookie(CutVisionClient.ENDPOINT);
   cutVisionRunning = true;
-  pdfMessage("Yapay zekâ listeyi inceliyor…");
   new Thread(() -> {
    try {
     CutVisionClient.check(cookies);
     Bitmap image = decodeSampledPhoto(source);
-    try {
-     CutVisionClient.Report report = CutVisionClient.scan(image, cookies);
-     runOnUiThread(() -> {
-      cutVisionRunning = false;
-      if (!isDestroyed() && !isFinishing() && target == body && review == photoReview)
-       showCutVision(number, report);
-     });
-    } finally {
-     if (image != null) image.recycle();
-    }
+    if (image == null) throw new java.io.IOException("Fotoğraf açılamadı.");
+    runOnUiThread(() -> {
+     cutVisionRunning = false;
+     if (!isDestroyed() && !isFinishing() && target == body) {
+      selectCutArea(image, DrawingMeasureView.Mode.AREA, true,
+       selection -> confirmGeminiCrop(number, image, selection.area, cookies));
+     } else image.recycle();
+    });
+   } catch (java.io.IOException | RuntimeException error) {
+    runOnUiThread(() -> {
+     cutVisionRunning = false;
+     if (!isDestroyed() && !isFinishing() && target == body)
+      pdfMessage(error instanceof java.io.IOException ? error.getMessage() : "Fotoğraf açılamadı.");
+    });
+   }
+  }, "gemini-crop").start();
+ }
+
+ private void confirmGeminiCrop(int number, Bitmap image, android.graphics.RectF area, String cookies) {
+  int width = image.getWidth(), height = image.getHeight();
+  int left = Math.max(0, (int) Math.ceil(area.left * width));
+  int top = Math.max(0, (int) Math.ceil(area.top * height));
+  int right = Math.min(width, (int) Math.floor(area.right * width));
+  int bottom = Math.min(height, (int) Math.floor(area.bottom * height));
+  if (right <= left || bottom <= top) {
+   pdfMessage("Seçilen alan çok küçük.");
+   return;
+  }
+  Bitmap cropped = Bitmap.createBitmap(image, left, top, right - left, bottom - top);
+  ImageView preview = new ImageView(this);
+  preview.setImageBitmap(cropped);
+  preview.setAdjustViewBounds(true);
+  preview.setMaxHeight(dp(290));
+  preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+  preview.setContentDescription("Gemini’ye gönderilecek kesim tablosu");
+  new AlertDialog.Builder(this).setTitle("Gemini’ye gönderilecek alan")
+   .setMessage("Google’a yalnızca bu görüntü gönderilir. Müşteri adı, telefon veya gizli bilgiler görünüyorsa geri dön ve alanı yeniden seç.")
+   .setView(preview)
+   .setNegativeButton("Yeniden seç", (dialog, which) -> prepareGeminiCrop(number))
+   .setPositiveButton("Gemini’ye gönder", (dialog, which) -> runCutVision(number, cropped, cookies)).show();
+ }
+
+ private void runCutVision(int number, Bitmap image, String cookies) {
+  if (!photoReview.photoSources.containsKey(number) || cutVisionRunning) return;
+  if (savePhotoReview != null) savePhotoReview.run();
+  PhotoReview review = photoReview;
+  LinearLayout target = body;
+  cutVisionRunning = true;
+  pdfMessage("Yapay zekâ listeyi inceliyor…");
+  new Thread(() -> {
+   try {
+    CutVisionClient.Report report = CutVisionClient.scan(image, cookies);
+    runOnUiThread(() -> {
+     cutVisionRunning = false;
+     if (!isDestroyed() && !isFinishing() && target == body && review == photoReview)
+      showCutVision(number, report);
+    });
    } catch (java.io.IOException | org.json.JSONException | RuntimeException error) {
     runOnUiThread(() -> {
      cutVisionRunning = false;

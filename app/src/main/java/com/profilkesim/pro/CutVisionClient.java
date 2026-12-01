@@ -90,6 +90,7 @@ final class CutVisionClient {
   connection.setConnectTimeout(8000);
   connection.setReadTimeout(65000);
   connection.setUseCaches(false);
+  connection.setRequestProperty("X-ProfilX-Cut-Vision-Provider", "gemini");
   if (cookies != null) connection.setRequestProperty("Cookie", cookies);
   return connection;
  }
@@ -97,8 +98,9 @@ final class CutVisionClient {
  private static void expect(int status, int expected) throws IOException {
   if (status == expected) return;
   if (status == 503) throw new IOException("Bulut taraması etkin değil. Cihazda okunan listeyi kullanabilirsin.");
+  if (status == 409) throw new IOException("Gemini taraması için ProfilX’i güncelle.");
   if (status == 401 || status == 403) throw new IOException("Bulut taraması için uygulamada oturum aç.");
-  if (status == 429) throw new IOException("Bulut tarama sınırına ulaşıldı veya servis meşgul. Daha sonra tekrar dene.");
+  if (status == 429) throw new IOException("Gemini kotası doldu veya servis meşgul. Cihazdaki taramayı kullanabilirsin.");
   throw new IOException("Bulut taraması tamamlanamadı. Cihazda okunan liste korunuyor.");
  }
 }
