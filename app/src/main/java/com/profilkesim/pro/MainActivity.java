@@ -28,6 +28,7 @@ public class MainActivity extends Activity {
  private LedTrace mastheadTrace;
  private boolean rgbRunning;
  private TemaWorkshop temaWorkshop;
+ private TamBalkonWorkshop tamBalkon;
  private final Map<TemaCatalog.Series, TemaWorkshop> temaWorkshops = new java.util.EnumMap<>(TemaCatalog.Series.class);
  private final PhotoReview generalReview = new PhotoReview("Fotoğraflardan kesim listesi", null, null, null);
  private final PhotoReview albertReview = new PhotoReview("Albert Genau İmalat Kesim Listesi", null, null, null);
@@ -807,6 +808,7 @@ public class MainActivity extends Activity {
 
  private static final String[] ALBERT_REPORTS = {"08 Optima Cam Balkon İmalat Raporu","Tiara Twin Cam Balkon İmalat Raporu","Sürme Sistemi İmalat Raporu","Giyotin Sistemi İmalat Raporu","Tam Balkon İmalat Raporu"};
  private static final int ALBERT_IMPORT = 100, ALBERT_EXPORT = 110;
+ private static final int TAM_BALKON_REPORT = ALBERT_REPORTS.length - 1;
  private java.io.File albertReportFile(int i) { return new java.io.File(new java.io.File(getFilesDir(),"albert_reports"),"report_"+i+".pdf"); }
  private void openAlbertReports() {
   page(albertReview.title);
@@ -815,6 +817,12 @@ public class MainActivity extends Activity {
  }
  private void openAlbertReport(int i){
   page("Albert Genau · "+ALBERT_REPORTS[i]); pageBack=this::openAlbertReports;
+  if (i == TAM_BALKON_REPORT) {
+   if (tamBalkon == null) tamBalkon = new TamBalkonWorkshop(this);
+   button("Çizim yap", tamBalkon::startDrawing);
+   button("Fotoğraftan çizim oku", tamBalkon::pickPhoto);
+   button("Pozlar ve toplu imalat PDF’si", tamBalkon::open);
+  }
   java.io.File file=albertReportFile(i);
   if(file.isFile()){
    button("PDF görüntüle",()->{try{TemaPdfPreview.show(this,file,()->exportAlbertReport(i));}catch(Exception e){pdfMessage("PDF açılamadı.");}});
@@ -824,6 +832,7 @@ public class MainActivity extends Activity {
   button(file.isFile()?"PDF değiştir":"PDF yükle",()->{Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf");pick.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(pick,ALBERT_IMPORT+i);});
   button("İmalat raporlarına dön",this::openAlbertReports);
  }
+ void openTamBalkonFolder() { openAlbertReport(TAM_BALKON_REPORT); }
  private void exportAlbertReport(int i){Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/pdf");save.addCategory(Intent.CATEGORY_OPENABLE);save.putExtra(Intent.EXTRA_TITLE,"Albert Genau "+ALBERT_REPORTS[i]+".pdf");startActivityForResult(save,ALBERT_EXPORT+i);}
  private void handleAlbertReport(int i,boolean importing,int result,Intent data){
   if(result!=RESULT_OK||data==null||data.getData()==null)return;
@@ -1093,6 +1102,7 @@ public class MainActivity extends Activity {
   super.onActivityResult(request, result, data);
   if(request>=ALBERT_IMPORT&&request<ALBERT_IMPORT+ALBERT_REPORTS.length){handleAlbertReport(request-ALBERT_IMPORT,true,result,data);return;}
   if(request>=ALBERT_EXPORT&&request<ALBERT_EXPORT+ALBERT_REPORTS.length){handleAlbertReport(request-ALBERT_EXPORT,false,result,data);return;}
+  if (tamBalkon != null && tamBalkon.result(request, result, data)) return;
   if (request == SAVE_TEMA_PDF) {
    finishTemaPdf(result, data);
    return;
@@ -1238,7 +1248,7 @@ public class MainActivity extends Activity {
   }, "photo-decoder").start();
  }
 
- private Bitmap decodeSampledPhoto(Uri uri) throws java.io.IOException {
+ Bitmap decodeSampledPhoto(Uri uri) throws java.io.IOException {
   android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
   options.inJustDecodeBounds = true;
   try (java.io.InputStream input = getContentResolver().openInputStream(uri)) {
