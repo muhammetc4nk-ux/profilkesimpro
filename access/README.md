@@ -2,7 +2,7 @@
 
 Kullanıcı kendi Gmail adresiyle kayıt olur, ProfilX için bir şifre oluşturur ve e-postayla gelen kodu girer. Yönetici **Hesabım → Erişim yönetimi** ekranından Gmail adresini onaylayınca çizim ve imalat alanları açılır. Yönetici erişimi kaldırabilir veya cihaz bağını sıfırlayabilir.
 
-Her hesap tek Android kurulumu veya tek PC tarayıcı profiline bağlanır. Aynı cihazdaki oturum korunur. Yeni cihaza geçmek için yönetici eski bağı sıfırlar. Eski çevrimdışı sürümler ve önceden indirilmiş dosyalar uzaktan kilitlenemez.
+Standart hesaplar tek Android kurulumu veya tek PC tarayıcı profiline bağlanır. Yeni cihaza geçmek için yönetici eski bağı sıfırlar. `PROFILX_OWNER_GMAIL` ile tanımlı yönetici, cihaz sınırı olmadan birden fazla cihazda aynı anda oturum açabilir. Eski çevrimdışı sürümler ve önceden indirilmiş dosyalar uzaktan kilitlenemez.
 
 ## Kart ve modem ayarı gerektirmeyen HTTPS tüneli
 
