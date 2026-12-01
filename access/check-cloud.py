@@ -252,3 +252,15 @@ with patch('server.gemini_photo', return_value={
     assert optimization['rows'][0]['length_tenths_mm'] == 19000
     assert optimization['rows'][0]['quantity'] is None
     assert 'Do not convert the overall width or height to cut pieces' in gemini.call_args.args[2]
+
+loose_result = {
+    'rows': [{'code': '', 'name': '', 'length_tenths_mm': 2245, 'quantity': None},
+             {'code': '', 'name': '', 'length_tenths_mm': 2844, 'quantity': None}],
+    'drawing_detected': False, 'standalone_list': True,
+    'width_tenths_mm': None, 'height_tenths_mm': None, 'summary': 'Adsız ölçü listesi.',
+}
+with patch('server.gemini_photo', return_value=loose_result):
+    assert [row['length_tenths_mm'] for row in scan_drawing_cuts(b'demo', 'ci-only')['rows']] == [2245, 2844]
+    assert scan_auto_photo(b'demo', 'ci-only')['rows'][0]['quantity'] is None
+with patch('server.gemini_photo', return_value={**loose_result, 'standalone_list': False}):
+    assert scan_auto_photo(b'demo', 'ci-only')['rows'] == []
