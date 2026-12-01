@@ -1550,6 +1550,7 @@ public class MainActivity extends Activity {
    if (row.icon == null && !ambiguous.contains(code)) row.icon = localIcons.get(code);
    LinearLayout card = planCard(list, 0xff13283a, 0xff20414d, 0xff55ddd5);
    profileHeading(card, (row.code + " " + row.name).trim(), row.icon);
+   if (row.icon == null) planLabel(card, "Kesit görseli okunamadı.", 13, 0xffffcc8b);
    planLabel(card, (row.length < 0 ? "Ölçü belirsiz" : ShopDimensions.mm(row.length) + " mm")
     + " · " + (row.qty < 0 ? "Adet belirsiz" : row.qty + " adet"), 14, 0xffd2e8f4);
    if (!row.readNote.isEmpty()) planLabel(card, row.readNote, 13, 0xffffcc8b);
@@ -1635,7 +1636,8 @@ public class MainActivity extends Activity {
  }
 
  static final class ProfileCutPlan {
-  final String code, name;
+  final String code;
+  String name;
   final int stock;
   final ArrayList<Integer> pieces = new ArrayList<>();
   Bitmap icon;
@@ -1845,8 +1847,9 @@ public class MainActivity extends Activity {
     if (plan == null) {
      plan = new ProfileCutPlan(row.code, row.name, stock, row.icon);
      plans.put(key, plan);
-    } else if (plan.icon == null) {
-     plan.icon = row.icon;
+    } else {
+     if (plan.icon == null) plan.icon = row.icon;
+     if (plan.name.isEmpty()) plan.name = row.name;
     }
     for (int i = 0; i < quantity; i++) plan.pieces.add(size);
    }

@@ -228,6 +228,19 @@ final class TamBalkonPdf {
   void photoOptimization(String source, Map<MainActivity.ProfileCutPlan, List<CutPacking.Bar>> plans, int kerf) {
    optimizationPage(false, kerf);
    y = cells(MARGIN, y, 8, true, new int[]{547}, source);
+   int bars = 0, pieces = 0;
+   long remaining = 0, net = 0;
+   for (List<CutPacking.Bar> group : plans.values()) {
+    bars += group.size();
+    for (CutPacking.Bar bar : group) {
+     pieces += bar.pieces.size();
+     remaining += bar.remaining();
+     net += bar.used - (long) kerf * bar.pieces.size();
+    }
+   }
+   y = cells(MARGIN, y, 8, false, new int[]{547}, bars + " çubuk · " + pieces + " parça · Net "
+    + decimalLength(net) + " mm · Testere " + decimalLength((long) pieces * kerf)
+    + " mm · Kalan " + decimalLength(remaining) + " mm");
    for (Map.Entry<MainActivity.ProfileCutPlan, List<CutPacking.Bar>> entry : plans.entrySet()) {
     MainActivity.ProfileCutPlan plan = entry.getKey();
     int index = 0;
@@ -241,6 +254,10 @@ final class TamBalkonPdf {
      stockBar(bar, pieces, ++index, kerf, () -> photoGroup(plan));
     }
    }
+  }
+
+  String decimalLength(long tenths) {
+   return java.math.BigDecimal.valueOf(tenths, 1).stripTrailingZeros().toPlainString().replace('.', ',');
   }
 
   void photoGroup(MainActivity.ProfileCutPlan plan) {
