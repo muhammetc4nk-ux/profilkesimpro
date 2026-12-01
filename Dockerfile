@@ -11,6 +11,7 @@ RUN python3 scripts/package-access-desktop.py /build/desktop
 FROM python:3.12-slim-bookworm
 WORKDIR /srv/profilx
 ENV PYTHONDONTWRITEBYTECODE=1 \
+    HOME=/srv/profilx \
     PYTHONUNBUFFERED=1 \
     PROFILX_BIND=0.0.0.0 \
     PROFILX_DATA=/var/data/profilx

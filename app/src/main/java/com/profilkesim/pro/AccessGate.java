@@ -101,7 +101,7 @@ public final class AccessGate {
                 connection = (HttpsURLConnection) new URL(SESSION).openConnection();
                 connection.setInstanceFollowRedirects(false);
                 connection.setConnectTimeout(6000);
-                connection.setReadTimeout(6000);
+                connection.setReadTimeout(75000);
                 connection.setUseCaches(false);
                 if (cookies != null) connection.setRequestProperty("Cookie", cookies);
                 code = connection.getResponseCode();
