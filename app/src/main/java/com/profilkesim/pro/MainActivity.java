@@ -1429,7 +1429,17 @@ public class MainActivity extends Activity {
   choices[series.size()] = "Albert Genau · Tam Balkon";
   String size = (drawing.width > 0 ? ShopDimensions.mm(drawing.width) + " mm" : "—")
    + " × " + (drawing.height > 0 ? ShopDimensions.mm(drawing.height) + " mm" : "—");
-  new AlertDialog.Builder(this).setTitle("Çizim bulundu · Dış ölçü " + size)
+  LinearLayout info = new LinearLayout(this);
+  info.setPadding(dp(20), dp(8), dp(20), dp(8));
+  info.setOrientation(LinearLayout.VERTICAL);
+  planLabel(info, "Çizim bulundu · Sistemi seç", 18, android.graphics.Color.DKGRAY);
+  planLabel(info, "Dış ölçü " + size, 16, android.graphics.Color.DKGRAY);
+  if (!drawing.sourceText.isEmpty()) {
+   TextView transcript = planLabel(info, drawing.sourceText, 14, android.graphics.Color.DKGRAY);
+   transcript.setMaxLines(4);
+   transcript.setEllipsize(android.text.TextUtils.TruncateAt.END);
+  }
+  new AlertDialog.Builder(this).setCustomTitle(info)
    .setItems(choices, (dialog, index) -> {
     if (index == series.size()) {
      openDealerGate(() -> tamBalkon().importDrawing(drawing, photo));
@@ -1547,7 +1557,7 @@ public class MainActivity extends Activity {
     selectCutArea(number, scan.original, DrawingMeasureView.Mode.COLUMNS));
   }
   if (photoReview.photoSources.containsKey(number))
-   photoSelectionButton(card, "Gemini ile ayrıntılı oku", () -> prepareGeminiCrop(number));
+   photoSelectionButton(card, "Gemini ile ayrıntılı oku · El yazısı ve çizim", () -> prepareGeminiCrop(number));
   Button remove = new Button(this);
   remove.setAllCaps(false);
   remove.setText("Kaynağı plandan çıkar");
@@ -1714,6 +1724,24 @@ public class MainActivity extends Activity {
     CutVisionClient.Report cloud = null;
     try { cloud = CutVisionClient.scan(image, cookies); }
     catch (CutVisionClient.Unavailable ignored) { }
+    if (cloud != null && cloud.rows.isEmpty() && cloud.drawing != null) {
+     DrawingDimensions drawing = cloud.drawing;
+     runOnUiThread(() -> {
+      cutVisionRunning = false;
+      if (isDestroyed() || isFinishing() || target != body || review != photoReview) return;
+      CutPhotoReader.Result previous = review.scans.get(number);
+      Bitmap original = previous == null || previous.original == null ? image : previous.original;
+      Bitmap preview = CutPhotoReader.thumbnail(image, 840);
+      List<CutRow> rows = review.detected.get(number);
+      review.scans.put(number, new CutPhotoReader.Result(
+       rows == null ? Collections.emptyList() : rows, original, preview, Collections.emptyList(), drawing));
+      review.failedPhotos.remove(number);
+      review.visionSummaries.put(number, drawing.sourceText);
+      showDetected();
+      chooseDrawingDestination(drawing, preview);
+     });
+     return;
+    }
     if (cloud != null && !cloud.rows.isEmpty()) {
      CutVisionClient.Report result = cloud;
      runOnUiThread(() -> {
