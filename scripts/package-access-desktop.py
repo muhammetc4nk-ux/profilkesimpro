@@ -31,6 +31,11 @@ def package(destination):
     resources = ROOT / 'app/src/main/res'
     shutil.copyfile(resources / 'drawable-nodpi/cannuryapi_access_logo.webp', destination / 'login-logo.webp')
     shutil.copyfile(ROOT / 'access/ProfilX-Login.js', destination / 'login-player.js')
+    subprocess.run([
+        'ffmpeg', '-v', 'error', '-y', '-ss', '1', '-i', str(resources / 'raw/balcony_seascape.mp4'),
+        '-frames:v', '1', '-vf', 'scale=1440:-2', '-quality', '84',
+        str(destination / 'login-balcony.webp'),
+    ], check=True)
     energy = (resources / 'raw/workshop_energy.bin').read_bytes()
     (destination / 'login-energy.bin').write_bytes(energy[:LOGIN_MUSIC_SECONDS * 20])
     subprocess.run([
