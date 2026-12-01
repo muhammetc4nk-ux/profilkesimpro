@@ -40,7 +40,15 @@ final class CutVisionClient {
  private CutVisionClient() {}
 
  static Report scan(Bitmap original, String cookies) throws IOException, JSONException {
-  JSONObject report = request(original, cookies, "auto");
+  return scan(original, cookies, "auto");
+ }
+
+ static Report scanDrawingCuts(Bitmap image, String cookies) throws IOException, JSONException {
+  return scan(image, cookies, "drawing-cuts");
+ }
+
+ private static Report scan(Bitmap original, String cookies, String mode) throws IOException, JSONException {
+  JSONObject report = request(original, cookies, mode);
   JSONArray proposals = report.getJSONArray("rows");
   List<MainActivity.CutRow> rows = new ArrayList<>();
   for (int i = 0; i < proposals.length(); ++i) {

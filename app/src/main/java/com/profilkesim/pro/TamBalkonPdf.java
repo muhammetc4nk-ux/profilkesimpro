@@ -340,6 +340,11 @@ final class TamBalkonPdf {
     cutNumber++;
    }
    fill(cursor, barTop, layout.remaining() * scale, 12, REMAIN);
+   pen.setStyle(Paint.Style.STROKE);
+   pen.setStrokeWidth(.55f);
+   pen.setColor(RULE);
+   canvas.drawRect(MARGIN, startY, PAGE_WIDTH - MARGIN, barTop + 15, pen);
+   pen.setStyle(Paint.Style.FILL);
    y = barTop + 18;
    cutNumber = 0;
    for (int start = 0; start < pieces.size(); start += 4) {

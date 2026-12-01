@@ -6,7 +6,7 @@ import threading
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
-from server import Access, SESSION_SECONDS, build_server, digest, scan_auto_photo, scan_cut_photo, send_code, timestamp, validate_drawing_output
+from server import Access, SESSION_SECONDS, build_server, digest, scan_auto_photo, scan_cut_photo, scan_drawing_cuts, send_code, timestamp, validate_drawing_output
 
 mail = {}
 settings = ('https://profilx-ci.example.invalid', 'owner@gmail.com')
@@ -240,3 +240,15 @@ with patch('server.gemini_photo', return_value={
     'height_tenths_mm': 25000, 'summary': 'Çizim bulunamadı.',
 }):
     assert 'drawing' not in scan_auto_photo(b'demo', 'ci-only')
+
+with patch('server.gemini_photo', return_value={
+    'rows': [{'code': 'B15115', 'name': 'Yatay kayıt', 'length_tenths_mm': 19000,
+              'quantity': None, 'section_box': None}],
+    'drawing_detected': True, 'width_tenths_mm': 22000,
+    'height_tenths_mm': 24000, 'summary': 'Krokideki yatay kayıt.',
+}) as gemini:
+    optimization = scan_drawing_cuts(b'demo', 'ci-only')
+    assert optimization['drawing']['width_tenths_mm'] == 22000
+    assert optimization['rows'][0]['length_tenths_mm'] == 19000
+    assert optimization['rows'][0]['quantity'] is None
+    assert 'Do not convert the overall width or height to cut pieces' in gemini.call_args.args[2]

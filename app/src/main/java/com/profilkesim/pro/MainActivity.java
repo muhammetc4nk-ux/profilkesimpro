@@ -56,6 +56,8 @@ public class MainActivity extends Activity {
   final Map<Integer, CutPhotoReader.Result> scans = new LinkedHashMap<>();
   String[] extraDraft = {"", "", "", String.valueOf(DEFAULT_PROFILE_STOCK), String.valueOf(DEFAULT_KERF)};
   Uri cameraUri;
+  DrawingDimensions optimizationDrawing;
+  Bitmap optimizationPreview;
   int photoNumber;
 
   PhotoReview(String title, TemaCatalog.Series series, PhotoResult<Map<Integer, List<CutRow>>> accept, Runnable back) {
@@ -532,7 +534,7 @@ public class MainActivity extends Activity {
   homeButton("Cam Balkon İmalatları", android.R.drawable.ic_menu_crop,
    WorkshopActions.Tone.DOCUMENT, 0xff70e7e0, this::openBalconySystems);
   homeButton("Fotoğraftan kesim listesi oku", android.R.drawable.ic_menu_camera, WorkshopActions.Tone.IMPORT, 0xff96c0ff,
-   () -> openPhotoReview(generalReview));
+   () -> showPhotoActions(generalReview, this::home));
   homeButton("Kompozit Fire Optimizasyonu", android.R.drawable.ic_menu_sort_by_size,
    WorkshopActions.Tone.PRIMARY, 0xff70eadd, this::openCompositeWorkspace);
   homeButton("Profil kesim optimizasyonu", android.R.drawable.ic_menu_sort_by_size, WorkshopActions.Tone.PRIMARY, 0xff6bedae, this::opt);
@@ -604,7 +606,7 @@ public class MainActivity extends Activity {
    case PVC: openPvcSystems(); break;
    case BALCONY: openBalconySystems(); break;
    case ALBERT: openDealerGate(); break;
-   case PHOTO_LIST: case GEMINI: case EXPORT: openPhotoReview(generalReview); break;
+   case PHOTO_LIST: case GEMINI: case EXPORT: showPhotoActions(generalReview, this::home); break;
    case STOCK: opt(); break;
    case COMPOSITE: openCompositeWorkspace(); break;
    case GLASS: glass(); break;
@@ -652,7 +654,7 @@ public class MainActivity extends Activity {
    "motor kumanda şifre", "albert bayi kesim listesi"};
   Runnable[] routes = {() -> openSearchTema(TemaCatalog.Series.ALDOKS, false),
    () -> openSearchTema(TemaCatalog.Series.C60, false), () -> openSearchTema(TemaCatalog.Series.ALDOKS, true),
-   () -> openSearchTema(TemaCatalog.Series.C60, true), () -> openPhotoReview(generalReview), this::opt,
+   () -> openSearchTema(TemaCatalog.Series.C60, true), () -> showPhotoActions(generalReview, this::home), this::opt,
    this::glass, this::history, this::openMotorGate, this::openDealerGate};
   List<Runnable> matches = new ArrayList<>();
   search.addTextChangedListener(new android.text.TextWatcher() {
@@ -897,7 +899,7 @@ public class MainActivity extends Activity {
   button("Tam Balkon · Fotoğraftan çizim oku", () -> tamBalkon().pickPhoto());
   button("Tam Balkon · Gemini ile çizim tara", () -> tamBalkon().pickGeminiPhoto());
   button("Tam Balkon · Pozlar ve toplu imalat PDF’si", () -> tamBalkon().open());
-  button("Fotoğraftan kesim listesi oku", () -> openPhotoReview(albertReview));
+  button("Fotoğraftan kesim listesi oku", () -> showPhotoActions(albertReview, this::openAlbertReports));
   for(int i=0;i<ALBERT_REPORTS.length;i++){
    final int index=i;
    button(ALBERT_REPORTS[i],()->openAlbertReport(index));
@@ -917,7 +919,7 @@ public class MainActivity extends Activity {
    button("Fotoğraftan çizim oku", tamBalkon()::pickPhoto);
    button("Gemini ile çizim tara", tamBalkon()::pickGeminiPhoto);
    button("Pozlar ve toplu imalat PDF’si", tamBalkon()::open);
-   button("Fotoğraftan kesim listesi oku", () -> openPhotoReview(albertReview));
+   button("Fotoğraftan kesim listesi oku", () -> showPhotoActions(albertReview, this::openAlbertReports));
   }
   java.io.File file=albertReportFile(i);
   if(file.isFile()){
@@ -942,6 +944,109 @@ public class MainActivity extends Activity {
   }catch(Exception e){pdfMessage(importing?"Geçerli PDF yüklenemedi.":"PDF kaydedilemedi.");}finally{if(temp!=null)temp.delete();}
  }
  private static void copyAlbertPdf(java.io.InputStream in,java.io.OutputStream out)throws java.io.IOException{if(in==null||out==null)throw new java.io.IOException();byte[] b=new byte[16384];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
+ private void showPhotoActions(PhotoReview review, Runnable back) {
+  new AlertDialog.Builder(this).setTitle("Ne yapmak istiyorsun?")
+   .setItems(new String[]{"Çizimdeki ölçüleri optimize et", "Fotoğraftan kesim listesi oku"}, (dialog, index) -> {
+    if (index == 0) pickDrawingOptimization(review, back);
+    else openPhotoReview(review);
+   }).setNegativeButton("Vazgeç", null).show();
+ }
+
+ private void pickDrawingOptimization(PhotoReview previous, Runnable back) {
+  if (savePhotoReview != null) savePhotoReview.run();
+  pickGeminiPhoto(uri -> prepareGeminiImage(uri, null,
+   (image, cookies) -> scanDrawingOptimization(image, cookies, previous, back)));
+ }
+
+ private void scanDrawingOptimization(Bitmap image, String cookies, PhotoReview previous, Runnable back) {
+  if (cutVisionRunning) return;
+  LinearLayout target = body;
+  cutVisionRunning = true;
+  pdfMessage("Çizimdeki profil ve ölçüler okunuyor…");
+  new Thread(() -> {
+   try {
+    CutVisionClient.Report report = readDrawingCuts(image, cookies);
+    Bitmap preview = CutPhotoReader.thumbnail(image, 840);
+    runOnUiThread(() -> {
+     cutVisionRunning = false;
+     if (isDestroyed() || isFinishing() || body != target) return;
+     PhotoReview draft = new PhotoReview("Çizimden kesim optimizasyonu", null, null, () -> {
+      photoReview = previous;
+      back.run();
+     });
+     draft.optimizationDrawing = report.drawing == null ? new DrawingDimensions(-1, -1) : report.drawing;
+     draft.optimizationPreview = preview;
+     draft.visionSummaries.put(1, report.summary);
+     draft.sourceNames.put(1, "Çizimden kesim taslağı");
+     if (!report.rows.isEmpty()) draft.detected.put(1, new ArrayList<>(report.rows));
+     photoReview = draft;
+     showDetected();
+    });
+   } catch (java.io.IOException | org.json.JSONException | RuntimeException error) {
+    showGeminiError(target, error);
+   }
+  }, "drawing-cut-optimization").start();
+ }
+
+ private CutVisionClient.Report readDrawingCuts(Bitmap image, String cookies)
+   throws java.io.IOException, org.json.JSONException {
+  try {
+   return CutVisionClient.scanDrawingCuts(image, cookies);
+  } catch (CutVisionClient.Unavailable error) {
+   try (com.google.mlkit.vision.text.TextRecognizer model =
+        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)) {
+    CutPhotoReader.Result local = CutPhotoReader.scan(image, null, null, model);
+    if (local.rows.isEmpty()) local = lookForDrawing(local, image, model);
+    return new CutVisionClient.Report(local.rows, "Gemini kullanılamadı. Çizim cihazda tarandı.", local.drawing);
+   } catch (InterruptedException interrupted) {
+    Thread.currentThread().interrupt();
+    throw new java.io.IOException("Cihaz taraması kesildi.", interrupted);
+   }
+  }
+ }
+
+ private void addRectangleCuts() {
+  DrawingDimensions drawing = photoReview.optimizationDrawing;
+  LinearLayout form = new LinearLayout(this);
+  form.setOrientation(LinearLayout.VERTICAL);
+  form.setPadding(dp(20), dp(8), dp(20), 0);
+  EditText profile = input(form, "Profil kodu veya adı", "");
+  EditText width = input(form, "Yatay kesim (mm)", drawing.width > 0 ? ShopDimensions.mm(drawing.width) : "");
+  EditText height = input(form, "Dikey kesim (mm)", drawing.height > 0 ? ShopDimensions.mm(drawing.height) : "");
+  int decimal = android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL;
+  width.setInputType(decimal);
+  height.setInputType(decimal);
+  AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Dört kenarı kesim taslağına ekle")
+   .setMessage("Aynı profilden iki yatay ve iki dikey parça eklenir. Dış ölçüleri ve birleşim paylarını kontrol edip gerçek kesim ölçülerini yazın.")
+   .setView(form).setNegativeButton("Vazgeç", null).setPositiveButton("Taslağa ekle", null).create();
+  dialog.setOnShowListener(event -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+   try {
+    String name = profile.getText().toString().trim();
+    if (name.isEmpty()) throw new IllegalArgumentException("Profil adını veya kodunu yazın.");
+    int w = ShopDimensions.tenths(width.getText().toString(), "Yatay kesim");
+    int h = ShopDimensions.tenths(height.getText().toString(), "Dikey kesim");
+    if (w <= 0 || h <= 0) throw new IllegalArgumentException("Kesim ölçüleri sıfırdan büyük olmalı.");
+    if (savePhotoReview != null) savePhotoReview.run();
+    appendDrawingCut(new CutRow("", name, w, 2, null));
+    appendDrawingCut(new CutRow("", name, h, 2, null));
+    dialog.dismiss();
+    showDetected();
+   } catch (IllegalArgumentException error) {
+    pdfMessage(error.getMessage());
+   }
+  }));
+  dialog.show();
+ }
+
+ private void appendDrawingCut(CutRow row) {
+  List<CutRow> rows = photoReview.detected.get(1);
+  if (rows == null) {
+   rows = new ArrayList<>();
+   photoReview.detected.put(1, rows);
+  }
+  rows.add(row);
+ }
+
  private void openPhotoReview(PhotoReview review) {
   photoReview = review;
   photo();
@@ -978,7 +1083,7 @@ public class MainActivity extends Activity {
 
  private void addPhotoBackButton() {
   Runnable back = photoReview.back;
-  button(back == null ? "Ana menü" : "Pozlara dön", () -> {
+  button(back == null ? "Ana menü" : photoReview.accept == null ? "Önceki ekrana dön" : "Pozlara dön", () -> {
    if (savePhotoReview != null) savePhotoReview.run();
    if (back != null) closeTemaCutReview();
    else home();
@@ -1935,7 +2040,19 @@ public class MainActivity extends Activity {
   Map<CutRow, EditText[]> fields = new LinkedHashMap<>();
   Map<String, List<EditText>> stocks = new HashMap<>();
   Map<Integer, CheckBox> confirmations = new LinkedHashMap<>();
-  addPhotoButtons(() -> { if (savePhotoReview != null) savePhotoReview.run(); });
+  boolean drawingOptimization = photoReview.optimizationDrawing != null;
+  if (drawingOptimization) {
+   DrawingDimensions drawing = photoReview.optimizationDrawing;
+   Bitmap preview = photoReview.optimizationPreview;
+   if (preview != null) body.addView(new PhotoScanView(this, preview, null, false), new LinearLayout.LayoutParams(-1, dp(160)));
+   String width = drawing.width > 0 ? ShopDimensions.mm(drawing.width) + " mm" : "okunamadı";
+   String height = drawing.height > 0 ? ShopDimensions.mm(drawing.height) + " mm" : "okunamadı";
+   note("Dış en: " + width + " · Dış boy: " + height);
+   if (rowCount == 0 && !photoReview.visionSummaries.get(1).isEmpty()) note(photoReview.visionSummaries.get(1));
+   button("Dört kenarı kesim taslağına ekle", this::addRectangleCuts);
+  } else {
+   addPhotoButtons(() -> { if (savePhotoReview != null) savePhotoReview.run(); });
+  }
   boolean tema = photoReview.accept != null;
   if (rowCount > 0) note("Her kaynağın satırlarını kontrol edip onaylayın.");
   if (tema) note("Onaylanan her kaynak bir poz olur. Stok boyu ve testere payı Tema ekranından alınır.");
@@ -1990,7 +2107,8 @@ public class MainActivity extends Activity {
    confirmations.put(number, confirmed);
   }
 
-  if (rowCount > 0) button(tema ? "Onayla ve pozlara ekle" : "Tüm kaynakları birlikte optimize et", () -> {
+  if (rowCount > 0) button(tema ? "Onayla ve pozlara ekle"
+   : drawingOptimization ? "Ölçüleri optimize et" : "Tüm kaynakları birlikte optimize et", () -> {
    if (!photoReview.failedPhotos.isEmpty()) {
     Toast.makeText(this, "Okunamayan listeyi yeniden tarayın veya kaynağı plandan çıkarın.", Toast.LENGTH_LONG).show();
     return;
@@ -2009,7 +2127,9 @@ public class MainActivity extends Activity {
     } else {
      int kerf = readKerf();
      Collection<ProfileCutPlan> plans = combinePhotoCuts(photoReview.detected, photoReview.stockDrafts);
-     showPhotoOptimization(plans, kerf, photoReview.detected.size() + " kaynaktan birleşik kesim planı");
+     String title = drawingOptimization ? "Çizimdeki ölçülerden kesim planı"
+      : photoReview.detected.size() + " kaynaktan birleşik kesim planı";
+     showPhotoOptimization(plans, kerf, title);
     }
    } catch (IllegalArgumentException e) {
     Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
@@ -2045,7 +2165,7 @@ public class MainActivity extends Activity {
    photoReview.extraDraft = fieldValues(extraFields);
   };
 
-  button("Elle girilen kesim için plan oluştur", () -> {
+  button(drawingOptimization ? "Kesimi taslağa ekle" : "Elle girilen kesim için plan oluştur", () -> {
    savePhotoReview.run();
    try {
     String name = photoReview.extraDraft[0].trim();
@@ -2056,6 +2176,14 @@ public class MainActivity extends Activity {
     int kerf = readKerf();
     if (quantity == 0) throw new IllegalArgumentException("Kesim adedi en az 1 olmalı.");
     validateCut(size, quantity, stock, name);
+    if (drawingOptimization) {
+     CutRow row = new CutRow("", name, size, quantity, null);
+     photoReview.stockDrafts.put(profileStockKey(row), photoReview.extraDraft[3]);
+     photoReview.extraDraft[0] = photoReview.extraDraft[1] = photoReview.extraDraft[2] = "";
+     appendDrawingCut(row);
+     showDetected();
+     return;
+    }
     ProfileCutPlan plan = new ProfileCutPlan(name, stock, null);
     for (int i = 0; i < quantity; i++) plan.pieces.add(size);
     showPhotoOptimization(Collections.singletonList(plan), kerf, "Elle girilen kesim");
@@ -2202,11 +2330,13 @@ public class MainActivity extends Activity {
    }
   }
   page(photoReview == albertReview ? "Albert Genau · Kesim optimizasyonu" : "Kesim optimizasyon sonucu");
+  boolean fromDrawing = photoReview.optimizationDrawing != null;
+  if (fromDrawing) pageBack = this::showDetected;
   note(source);
   planSummary(commonLength, kerf, allBars, allPieces, net, remaining, ShopDimensions.PER_MM);
   button("Toplu optimizasyon PDF’sini indir", () -> exportPhotoOptimization(source, packed, kerf));
   body.addView(cards);
-  button("Fotoğrafları ve stok boylarını düzenle", () -> showDetected());
+  button(fromDrawing ? "Kesimleri ve stok boylarını düzenle" : "Fotoğrafları ve stok boylarını düzenle", this::showDetected);
   button("Ana menü", () -> home());
  }
 
@@ -2503,7 +2633,7 @@ public class MainActivity extends Activity {
 
  void opt() {
   page("Profil kesim optimizasyonu");
-  button("Fotoğraflardan kesim planı oluştur", () -> photo());
+  button("Fotoğrafla tara", () -> showPhotoActions(generalReview, this::opt));
   EditText profileName = input("PROFİL İSMİ", "");
   profileName.setSingleLine(true);
   note("Her satıra ölçü × adet girin. Stok boylarını noktalı virgülle ayırabilirsiniz. Testere payı her kesimde stok boyundan düşülür.");
