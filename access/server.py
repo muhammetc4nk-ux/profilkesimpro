@@ -465,7 +465,10 @@ if __name__ == '__main__':
     os.umask(0o077)
     directory = Path(os.getenv('PROFILX_DATA',str(ROOT / 'data')))
     directory.mkdir(mode=0o700,parents=True,exist_ok=True)
-    access = Access(directory/'access.sqlite3',os.environ['PROFILX_ORIGIN'],
+    origin = os.getenv('PROFILX_ORIGIN') or os.getenv('RENDER_EXTERNAL_URL')
+    if not origin:
+        parser.error('PROFILX_ORIGIN değişkenine giriş sunucusunun HTTPS adresini girin.')
+    access = Access(directory/'access.sqlite3',origin,
                     os.environ['PROFILX_OWNER_GMAIL'])
     if args.action != 'serve':
         try:
@@ -477,4 +480,4 @@ if __name__ == '__main__':
         access.change_access(email,args.action)
         print('İzin listesi güncellendi.')
         raise SystemExit
-    build_server(access,os.getenv('PROFILX_BIND','127.0.0.1'),int(os.getenv('PROFILX_PORT','8787'))).serve_forever()
+    build_server(access,os.getenv('PROFILX_BIND','127.0.0.1'),int(os.getenv('PROFILX_PORT') or os.getenv('PORT', '8787'))).serve_forever()

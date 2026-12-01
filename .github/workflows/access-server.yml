@@ -1,0 +1,37 @@
+name: ProfilX access server
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - 'access/**'
+      - scripts/package-access-desktop.py
+      - scripts/package-desktop-ocr.py
+      - 'app/src/main/assets/**'
+      - '.github/workflows/access-server.yml'
+
+jobs:
+  check-container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build server and desktop workspace
+        run: docker build -t profilx-access .
+      - name: Check the registration page and protected routes
+        run: |
+          docker volume create profilx-test-data
+          docker run --detach --name profilx-test --publish 127.0.0.1:8787:8787 \
+            --mount source=profilx-test-data,target=/var/data \
+            --env PROFILX_OWNER_GMAIL=profilx-ci@gmail.com \
+            --env RENDER_EXTERNAL_URL=https://profilx-ci.example.invalid \
+            --env PORT=8787 profilx-access
+          curl --fail --retry 10 --retry-connrefused --retry-delay 1 \
+            'http://127.0.0.1:8787/register?app=android' | grep -q 'action="/register"'
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' 'http://127.0.0.1:8787/session/android')" = 401
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' 'http://127.0.0.1:8787/app/')" = 303
+          docker exec profilx-test test -f /var/data/profilx/access.sqlite3
+      - name: Show server logs on failure
+        if: failure()
+        run: docker logs profilx-test
