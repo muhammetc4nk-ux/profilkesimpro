@@ -8,7 +8,7 @@ import org.junit.Test;
 
 public class LooseCutLengthsTest {
  @Test public void acceptsStandaloneHandwrittenLengthsWithMixedDecimalSeparators() {
-  List<LooseCutLengths.Entry> rows = LooseCutLengths.read("224,5 mm\r\n284.4mm\n243 mm\n652.3 mm");
+  List<LooseCutLengths.Entry> rows = LooseCutLengths.read("224 , 5 m m\r\n284.4mm\n243 mm\n652.3 mm");
   assertEquals(4, rows.size());
   assertEquals(2245, rows.get(0).length);
   assertEquals(2844, rows.get(1).length);

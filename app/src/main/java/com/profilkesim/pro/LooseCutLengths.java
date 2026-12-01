@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 /** Unit-bearing standalone lengths, kept separate from overall drawing dimensions. */
 final class LooseCutLengths {
  private static final Pattern LINE = Pattern.compile(
-  "^[ \\t]*([0-9]{1,6}(?:[.,][ \\t]*[0-9]{1,3})?)[ \\t]*(mm|cm|m)"
+  "^[ \\t]*([0-9]{1,6}(?:[ \\t]*[.,][ \\t]*[0-9]{1,3})?)[ \\t]*(m[ \\t]*m|c[ \\t]*m|m)"
    + "(?:[ \\t]*(?:[x×*][ \\t]*([0-9]{1,4})(?:[ \\t]*adet)?|([0-9]{1,4})[ \\t]*adet))?[ \\t]*$",
   Pattern.CASE_INSENSITIVE);
 
@@ -30,7 +30,7 @@ final class LooseCutLengths {
    Matcher match = LINE.matcher(line);
    if (!match.matches()) continue;
    BigDecimal value = new BigDecimal(match.group(1).replace(',', '.').replace(" ", "").replace("\t", ""));
-   String unit = match.group(2);
+   String unit = match.group(2).replace(" ", "").replace("\t", "");
    int places = "mm".equalsIgnoreCase(unit) ? 1 : "cm".equalsIgnoreCase(unit) ? 2 : 4;
    String count = match.group(3) != null ? match.group(3) : match.group(4);
    try {
