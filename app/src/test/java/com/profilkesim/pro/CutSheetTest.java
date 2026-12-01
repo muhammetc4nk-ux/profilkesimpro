@@ -268,6 +268,28 @@ public final class CutSheetTest {
   assertTrue(rows.get(1).section.right < 140);
  }
 
+ @Test public void keepsBothLengthsUnderAMergedProfileCode() {
+  List<CutSheet.Word> photo = Arrays.asList(
+   word("B15117 Yan dikme tekli kanal profili", 265, 146), word("2105", 465, 146), word("2", 622, 146),
+   word("1367", 465, 193), word("2", 622, 193),
+   word("B15122 Yan dikme profili", 265, 239), word("2105", 465, 239), word("2", 622, 239));
+  int[] columns = {0, 140, 422, 510, 565, 680, 765};
+  List<Integer> bands = Arrays.asList(122, 170, 215, 260);
+  CutTableGrid.Pixels lines = (y, colors) -> {
+   Arrays.fill(colors, 0xffffffff);
+   if (y == 170) Arrays.fill(colors, 422, 765, 0xff000000);
+   if (y == 215) Arrays.fill(colors, 140, 765, 0xff000000);
+  };
+  List<CutSheet.Row> rows = CutSheet.readUnitForm(photo, columns, bands, lines, 765);
+  assertEquals(3, rows.size());
+  assertEquals("B15117", rows.get(1).code);
+  assertTrue(rows.get(1).sharedIdentity);
+  assertEquals(13670, rows.get(1).length);
+  assertEquals(2, rows.get(1).quantity);
+  assertEquals("B15122", rows.get(2).code);
+  assertFalse(rows.get(2).sharedIdentity);
+ }
+
  @Test public void locatesAnUnclearCutHeadingUsingThePrintedColumnLabels() {
   List<CutSheet.Word> words = Arrays.asList(
    word("CAM", 250, 65), word("ÖLÇÜ", 457, 64), word("MİKTAR", 612, 64), word("BİRİM", 715, 64),

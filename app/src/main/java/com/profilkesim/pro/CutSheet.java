@@ -70,7 +70,7 @@ final class CutSheet {
   final int length, quantity; // lengths are tenths of a millimetre
   final Bounds identity;
   Bounds section, lengthCell, quantityCell;
-  boolean lengthConflict, quantityConflict;
+  boolean lengthConflict, quantityConflict, sharedIdentity;
 
   Row(String name, String code, int length, int quantity, Bounds identity) {
    this.name = name;
@@ -374,6 +374,11 @@ final class CutSheet {
  }
 
  static List<Row> readUnitForm(List<Word> words, int[] x, List<Integer> bandEdges) {
+  return readUnitForm(words, x, bandEdges, null, 0);
+ }
+
+ static List<Row> readUnitForm(List<Word> words, int[] x, List<Integer> bandEdges,
+                               CutTableGrid.Pixels pixels, int width) {
   List<Row> rows = new ArrayList<>();
   List<Column> columns = new ArrayList<>();
   columns.add(selectedColumn(Field.NAME, (x[1] + x[2]) / 2, 12, "PROFIL"));
@@ -383,6 +388,15 @@ final class CutSheet {
   List<Integer> rules = new ArrayList<>();
   for (int i = 1; i < x.length - 1; i++) rules.add(x[i]);
   CutTableGrid grid = new CutTableGrid(x[0], x[6], bandEdges.get(bandEdges.size() - 1), rules);
+  boolean[] joinsPrevious = new boolean[bandEdges.size()];
+  if (pixels != null) {
+   int[] colors = new int[width];
+   for (int band = 1; band + 1 < bandEdges.size(); band++) {
+    int boundary = bandEdges.get(band);
+    joinsPrevious[band] = hasRule(pixels, colors, boundary, x[2], x[3])
+     && !hasRule(pixels, colors, boundary, x[1], x[2]);
+   }
+  }
   for (int band = 1; band < bandEdges.size(); band++) {
    int top = bandEdges.get(band - 1), bottom = bandEdges.get(band);
    List<Word> names = new ArrayList<>(), values = new ArrayList<>();
@@ -395,6 +409,30 @@ final class CutSheet {
    for (Line line : linesFrom(names)) sorted.addAll(line.words);
    sorted.addAll(values);
    Row row = header.readRow(sorted, grid);
+   if ((row == null || row.code.isEmpty()) && !values.isEmpty()) {
+    int first = band, last = band;
+    while (first > 1 && joinsPrevious[first - 1]) first--;
+    while (last + 1 < bandEdges.size() && joinsPrevious[last]) last++;
+    if (last > first && last - first <= 3) {
+     List<Word> shared = new ArrayList<>();
+     for (Word word : words) {
+      if (word.box.x() > x[1] && word.box.x() < x[2]
+        && word.box.y() > bandEdges.get(first - 1) && word.box.y() < bandEdges.get(last)) shared.add(word);
+     }
+     List<Word> combined = new ArrayList<>();
+     for (Line line : linesFrom(shared)) combined.addAll(line.words);
+     Matcher code = INLINE_CODE.matcher(join(combined));
+     if (code.find() && !code.find()) {
+      combined.addAll(values);
+      Row withIdentity = header.readRow(combined, grid);
+      if (withIdentity != null && !withIdentity.code.isEmpty()
+        && (withIdentity.length >= 0 || withIdentity.quantity >= 0)) {
+       row = withIdentity;
+       row.sharedIdentity = true;
+      }
+     }
+    }
+   }
    if (row == null) continue;
    int inset = Math.max(3, (bottom - top) / 19);
    row.section = new Bounds(x[0] + inset, top + inset, x[1] - inset, bottom - inset);
@@ -403,6 +441,22 @@ final class CutSheet {
    rows.add(row);
   }
   return rows;
+ }
+
+ private static boolean hasRule(CutTableGrid.Pixels pixels, int[] colors, int y, int left, int right) {
+  int padding = Math.max(2, (right - left) / 10);
+  left += padding;
+  right -= padding;
+  for (int shift = -3; shift <= 3; shift++) {
+   pixels.readRow(y + shift, colors);
+   int hits = 0;
+   for (int x = left; x < right; x++) {
+    int color = colors[x];
+    if (3 * ((color >> 16) & 255) + 6 * ((color >> 8) & 255) + (color & 255) < 1480) hits++;
+   }
+   if (hits * 10 >= (right - left) * 7) return true;
+  }
+  return false;
  }
 
  private static Column selectedColumn(Field field, int x, int height, String label) {

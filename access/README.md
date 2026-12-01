@@ -70,3 +70,7 @@ Docker web servisini **Free** planla oluştur. Kalıcı veritabanı için Neon b
 ## Android
 
 GitHub Actions’ta `PROFILX_ACCESS_ORIGIN` depo değişkenine sunucunun tam HTTPS adresini yaz. Ardından **Android APK** iş akışını başlat. Yeni kullanıcı **Kayıt Ol**, kayıtlı kullanıcı **Giriş Yap** seçeneğini kullanır. Android paketinde bağlantı adresi GitHub Actions derleme ayarından alınır. İş akışı debug imzalı bir APK üretir. Mevcut kullanıcı APK’sının üzerine kurulan sürümü önceki dağıtımın anahtarıyla imzala.
+
+### Kesim listesi için isteğe bağlı bulut taraması
+
+Android'de cihaz içi taramadan sonra bir kaynak için **Yapay zekâyla ayrıntılı oku** seçilebilir. Bulut taramasını açmak için yalnızca giriş sunucusunun gizli ortam değişkenlerine `PROFILX_OPENAI_API_KEY` eklenir. İsteğe bağlı `PROFILX_CUT_VISION_MODEL` değişkeni görsel girdi ve şemalı çıktı destekleyen modeli seçer. Varsayılan model `gpt-4.1-mini` olur. Anahtar ayarlanmadan cihaz içi tarama çalışmaya devam eder. Bulut çağrıları API hesabında ücret doğurabilir. Görsel sadece kullanıcı onayından sonra gönderilir ve öneriler üretim planına aktarılmadan önce elle kontrol edilir.

@@ -84,6 +84,15 @@ final class CutPhotoReader {
 
  private CutPhotoReader() {}
 
+ private static MainActivity.CutRow cutRow(CutSheet.Row row, int length, int quantity, Bitmap icon) {
+  MainActivity.CutRow cut = new MainActivity.CutRow(row.code, row.name, length, quantity, icon);
+  if (row.lengthConflict && row.quantityConflict) cut.readNote = "Ölçü ve adet taramalarda farklı çıktı. Belgeden doğrula.";
+  else if (row.lengthConflict) cut.readNote = "Kesim ölçüsü taramalarda farklı çıktı. Belgeden doğrula.";
+  else if (row.quantityConflict) cut.readNote = "Kesim adedi taramalarda farklı çıktı. Belgeden doğrula.";
+  else if (row.sharedIdentity) cut.readNote = "Kod birleşik hücreden okundu. Bu alt satırın ölçüsünü ve adedini kontrol et.";
+  return cut;
+ }
+
  static Result scan(Bitmap original, InputImage file, RectF crop, TextRecognizer recognizer) throws InterruptedException {
   Bitmap source = original == null || crop == null ? original : crop(original, crop);
   Bitmap thumb = thumbnail(original, 840);
@@ -224,7 +233,7 @@ final class CutPhotoReader {
    }
    List<CutSheet.Word> data = new ArrayList<>();
    for (int field : new int[]{1, 2, 4}) data.addAll(formColumn(cleaned, pixels, x, field, bodyTop, recognizer));
-   List<CutSheet.Row> rows = CutSheet.readUnitForm(data, x, bandEdges);
+   List<CutSheet.Row> rows = CutSheet.readUnitForm(data, x, bandEdges, pixels(form), width);
    if (rows.size() <= previousRows || rows.size() < 2) {
     form.recycle();
     return null;
@@ -239,7 +248,7 @@ final class CutPhotoReader {
     if (icon != null) highlights.add(normalized(row.section, form));
     if (valid(row.lengthCell, form)) highlights.add(normalized(row.lengthCell, form));
     if (valid(row.quantityCell, form)) highlights.add(normalized(row.quantityCell, form));
-    cuts.add(new MainActivity.CutRow(row.code, row.name, length, quantity, icon));
+    cuts.add(cutRow(row, length, quantity, icon));
    }
    Bitmap preview = thumbnail(form, 840);
    if (preview != form) form.recycle();
@@ -515,7 +524,7 @@ final class CutPhotoReader {
    int count = row.quantity < 0 && !row.quantityConflict ? retry(image, pixels, candidate.region, row.quantityCell, true, recognizer) : row.quantity;
    if (valid(row.lengthCell, image)) highlights.add(normalized(row.lengthCell, image));
    if (valid(row.quantityCell, image)) highlights.add(normalized(row.quantityCell, image));
-   rows.add(new MainActivity.CutRow(row.code, row.name, length, count, icon));
+   rows.add(cutRow(row, length, count, icon));
   }
   return new Result(rows, original, thumbnail(image, 840), highlights);
  }
