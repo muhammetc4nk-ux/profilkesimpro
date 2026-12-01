@@ -52,18 +52,7 @@ final class TamBalkonWorkshop {
   try {
    JSONArray saved = new JSONArray(storage.getString("positions", "[]"));
    for (int i = 0; i < Math.min(TamBalkon.MAX_POSITIONS, saved.length()); i++) {
-    JSONObject entry = saved.getJSONObject(i);
-    Map<Integer, Integer> adjusted = new LinkedHashMap<>();
-    JSONArray cuts = entry.getJSONArray("cuts");
-    for (int j = 0; j < cuts.length(); j++) {
-     JSONArray cut = cuts.getJSONArray(j);
-     int row = cut.getInt(0), length = cut.getInt(1);
-     int limit = row == TamBalkon.BRUSH_OVERRIDE ? 100_000 : 7000;
-     if (row >= 0 && row <= TamBalkon.BRUSH_OVERRIDE && length > 0 && length <= limit)
-      adjusted.put(row, length);
-    }
-    positions.add(new TamBalkon.Position(entry.getString("name"), entry.getInt("width"),
-     entry.getInt("height"), entry.getInt("color"), entry.optInt("motor"), adjusted));
+    positions.add(readPosition(saved.getJSONObject(i)));
    }
   } catch (JSONException | IllegalArgumentException error) {
    Toast.makeText(app, "Bazı kayıtlı Tam Balkon pozları açılamadı.", Toast.LENGTH_LONG).show();
@@ -210,7 +199,8 @@ final class TamBalkonWorkshop {
    try {
     int w = whole(width, "Dış en"), h = whole(height, "Dış yükseklik");
     boolean sameMeasures = former != null && former.width == w && former.height == h;
-    TamBalkon.Position p = new TamBalkon.Position(name.getText().toString(), w, h, color[0], motor[0],
+    TamBalkon.Position p = new TamBalkon.Position(former == null ? java.util.UUID.randomUUID().toString() : former.id,
+     name.getText().toString(), w, h, color[0], motor[0],
      sameMeasures ? former.adjusted : Collections.emptyMap());
     checkName(p.name, index);
     if (former == null && positions.size() >= TamBalkon.MAX_POSITIONS)
@@ -397,7 +387,7 @@ final class TamBalkonWorkshop {
   if (length == 0 || !brush && length == TamBalkon.PROFILES.get(selected).length(p)) edits.remove(selected);
   else edits.put(selected, length);
   List<TamBalkon.Position> updated = new ArrayList<>(positions);
-  updated.set(index, new TamBalkon.Position(p.name, p.width, p.height, p.color, p.motor, edits));
+  updated.set(index, new TamBalkon.Position(p.id, p.name, p.width, p.height, p.color, p.motor, edits));
   try {
    save(updated);
    if (brush) accessories(index); else cuts(index);
@@ -488,23 +478,86 @@ final class TamBalkonWorkshop {
   }, "tam-balkon-save").start();
  }
 
+ private static TamBalkon.Position readPosition(JSONObject entry) throws JSONException {
+  Map<Integer, Integer> adjusted = new LinkedHashMap<>();
+  JSONArray cuts = entry.getJSONArray("cuts");
+  for (int j = 0; j < cuts.length(); j++) {
+   JSONArray cut = cuts.getJSONArray(j);
+   int row = cut.getInt(0), length = cut.getInt(1);
+   int limit = row == TamBalkon.BRUSH_OVERRIDE ? 100_000 : 7000;
+   if (row >= 0 && row <= TamBalkon.BRUSH_OVERRIDE && length > 0 && length <= limit)
+    adjusted.put(row, length);
+  }
+  String name = entry.getString("name");
+  String id = entry.optString("id", java.util.UUID.nameUUIDFromBytes(
+   name.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString());
+  return new TamBalkon.Position(id, name, entry.getInt("width"), entry.getInt("height"),
+   entry.getInt("color"), entry.optInt("motor"), adjusted);
+ }
+
+ private static JSONObject writePosition(TamBalkon.Position p) throws JSONException {
+  JSONArray edits = new JSONArray();
+  for (Map.Entry<Integer, Integer> row : p.adjusted.entrySet())
+   edits.put(new JSONArray().put(row.getKey()).put(row.getValue()));
+  return new JSONObject().put("id", p.id).put("name", p.name).put("width", p.width).put("height", p.height)
+   .put("color", p.color).put("motor", p.motor).put("cuts", edits);
+ }
+
+ private void saveHistory(TamBalkon.Position position, JSONObject snapshot, boolean previous) {
+  android.os.Bundle data = new android.os.Bundle();
+  data.putString("position", snapshot.toString());
+  app.saveHistory("tam:" + position.id, MainActivity.TAM_BALCONY_HISTORY, data, previous);
+ }
+
+ void importPositionHistory() {
+  for (TamBalkon.Position position : positions) {
+   try { saveHistory(position, writePosition(position), true); }
+   catch (JSONException error) { android.util.Log.w("TamBalkonWorkshop", "Could not import saved position", error); }
+  }
+ }
+
+ void restoreHistory(android.os.Bundle data) {
+  try {
+   TamBalkon.Position snapshot = readPosition(new JSONObject(data.getString("position", "{}")));
+   for (int index = 0; index < positions.size(); index++) {
+    if (positions.get(index).id.equals(snapshot.id)) {
+     editor(index, null, null);
+     return;
+    }
+   }
+   if (positions.size() >= TamBalkon.MAX_POSITIONS)
+    throw new IllegalArgumentException("Poz sınırına ulaşıldı.");
+   if (hasName(snapshot.name, -1))
+    snapshot = new TamBalkon.Position(snapshot.id, availableName(), snapshot.width, snapshot.height,
+     snapshot.color, snapshot.motor, snapshot.adjusted);
+   List<TamBalkon.Position> updated = new ArrayList<>(positions);
+   updated.add(snapshot);
+   save(updated);
+   editor(positions.size() - 1, null, null);
+  } catch (JSONException | IllegalArgumentException | IllegalStateException error) {
+   message("Bu Tam Balkon pozu açılamadı.");
+   open();
+  }
+ }
+
  private void save(List<TamBalkon.Position> updated) {
   JSONArray saved = new JSONArray();
   try {
+   Map<String, JSONObject> changed = new LinkedHashMap<>();
    for (TamBalkon.Position p : updated) {
-    JSONArray edits = new JSONArray();
-    for (Map.Entry<Integer, Integer> row : p.adjusted.entrySet())
-     edits.put(new JSONArray().put(row.getKey()).put(row.getValue()));
-    saved.put(new JSONObject().put("name", p.name).put("width", p.width).put("height", p.height)
-     .put("color", p.color).put("motor", p.motor).put("cuts", edits));
+    JSONObject snapshot = writePosition(p);
+    saved.put(snapshot);
+    if (!positions.contains(p)) changed.put(p.id, snapshot);
    }
+   if (!storage.edit().putString("positions", saved.toString()).commit())
+    throw new IllegalStateException("Poz kaydedilemedi.");
+   positions.clear();
+   positions.addAll(updated);
+   for (TamBalkon.Position p : updated)
+    if (changed.containsKey(p.id)) saveHistory(p, changed.get(p.id), false);
   } catch (JSONException error) {
    throw new IllegalStateException("Poz kaydedilemedi.");
   }
-  if (!storage.edit().putString("positions", saved.toString()).commit())
-   throw new IllegalStateException("Poz kaydedilemedi.");
-  positions.clear();
-  positions.addAll(updated);
  }
 
  private static int whole(EditText field, String title) {

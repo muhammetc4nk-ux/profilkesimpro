@@ -78,11 +78,16 @@ final class TamBalkon {
  static final int BRUSH_OVERRIDE = PROFILES.size();
 
  static final class Position {
-  final String name;
+  final String id, name;
   final int width, height, color, motor;
   final Map<Integer, Integer> adjusted;
 
   Position(String name, int width, int height, int color, int motor, Map<Integer, Integer> adjusted) {
+   this(java.util.UUID.randomUUID().toString(), name, width, height, color, motor, adjusted);
+  }
+
+  Position(String id, String name, int width, int height, int color, int motor, Map<Integer, Integer> adjusted) {
+   this.id = id;
    if (name.trim().isEmpty() || name.trim().length() > 40)
     throw new IllegalArgumentException("Poz adını 1–40 karakterle yazın.");
    if (width < 850 || width > 4500 || height < 1200 || height > 4500)

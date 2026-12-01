@@ -1653,9 +1653,6 @@ final class TemaWorkshop {
     editingPosition.drawing = snapshotDraft();
     editingPosition.cuts = planLines(plan);
     savePositions();
-    Bundle history = new Bundle(editingPosition.drawing);
-    history.putString("temaPositionId", editingPosition.id);
-    app.saveHistory(series.label, history);
     handled[0] = true;
     saveOpenEditor = null;
     dialog.dismiss();
@@ -1872,12 +1869,46 @@ final class TemaWorkshop {
 
  private void savePositions() {
   try {
+   Map<String, String> previous = new LinkedHashMap<>();
+   try {
+    org.json.JSONArray before = new org.json.JSONArray(preferences.getString(batchKey("positions"), "[]"));
+    for (int i = 0; i < before.length(); i++) {
+     org.json.JSONObject item = before.optJSONObject(i);
+     if (item != null) previous.put(item.optString("id"), item.toString());
+    }
+   } catch (org.json.JSONException error) {
+    android.util.Log.w("TemaWorkshop", "Could not read previous positions", error);
+   }
    org.json.JSONArray saved = new org.json.JSONArray();
-   for (TemaPosition position : positions) saved.put(position.toJson());
+   List<org.json.JSONObject> changed = new ArrayList<>();
+   for (TemaPosition position : positions) {
+    org.json.JSONObject item = position.toJson();
+    saved.put(item);
+    if ((position.drawing != null || !position.cuts.isEmpty()) && !item.toString().equals(previous.get(position.id)))
+     changed.add(item);
+   }
    preferences.edit().putString(batchKey("positions"), saved.toString()).apply();
+   for (org.json.JSONObject item : changed) savePositionHistory(item, false);
   } catch (org.json.JSONException error) {
    toast("Pozlar kaydedilemedi.");
   }
+ }
+
+ void importPositionHistory() {
+  for (TemaPosition position : positions) {
+   if (position.drawing == null && position.cuts.isEmpty()) continue;
+   try { savePositionHistory(position.toJson(), true); }
+   catch (org.json.JSONException error) {
+    android.util.Log.w("TemaWorkshop", "Could not import a position into history", error);
+   }
+  }
+ }
+
+ private void savePositionHistory(org.json.JSONObject position, boolean previous) {
+  Bundle data = new Bundle();
+  data.putString("position", position.toString());
+  data.putString("historyTitle", series.displayTitle() + " · " + position.optString("name"));
+  app.saveHistory("tema:" + series.name() + ":" + position.optString("id"), series.name(), data, previous);
  }
 
  private String nextPositionName(List<TemaPosition> added) {
@@ -2182,6 +2213,28 @@ final class TemaWorkshop {
 
  void restoreHistory(Bundle in) {
   if (in == null) return;
+  String snapshot = in.getString("position");
+  if (snapshot != null) {
+   try {
+    TemaPosition restored = TemaPosition.fromJson(new org.json.JSONObject(snapshot), app.getClassLoader());
+    for (TemaPosition position : positions) {
+     if (!position.id.equals(restored.id)) continue;
+     open();
+     if (position.drawing != null) editPosition(position, null);
+     else openPositionSheet(position);
+     return;
+    }
+    if (hasPositionName(positions, restored.name, null)) restored.name = nextPositionName(java.util.Collections.emptyList());
+    positions.add(restored);
+    savePositions();
+    open();
+    if (restored.drawing != null) editPosition(restored, null);
+    else openPositionSheet(restored);
+   } catch (org.json.JSONException error) {
+    toast("Bu poz açılamadı.");
+   }
+   return;
+  }
   String id = in.getString("temaPositionId");
   for (TemaPosition position : positions) if (position.id.equals(id)) {
    open();

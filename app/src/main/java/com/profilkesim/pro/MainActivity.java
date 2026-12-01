@@ -60,6 +60,8 @@ public class MainActivity extends Activity {
   Bitmap optimizationPreview;
   Runnable retryOptimization;
   int photoNumber;
+  String historyId;
+  boolean dealerHistory;
 
   PhotoReview(String title, TemaCatalog.Series series, PhotoResult<Map<Integer, List<CutRow>>> accept, Runnable back) {
    this.title = title;
@@ -329,15 +331,17 @@ public class MainActivity extends Activity {
   t.setTextColor(0xffdff5ff);
   addTextPanel(t, 0xff14223a, 0xff243f5f, 0xff4f7b9b);
  }
- Button button(String s,Runnable r){
+ Button button(String s,Runnable r){ return button(body, s, r); }
+
+ private Button button(LinearLayout target, String s, Runnable r) {
   Button b=new Button(this);b.setText(s);b.setAllCaps(false);
   WorkshopActions.style(this, b, WorkshopActions.byLabel(s));
   b.setPadding(dp(12), 0, dp(12), 0);
   b.setElevation(dp(4));
   InterfaceMotion.buttonFeedback(b);
   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(54));
-  p.setMargins(0,dp(6),0,dp(6));body.addView(b,p);
-  if (body.getChildCount() < 10) reveal(b, body.getChildCount() * 24);
+  p.setMargins(0,dp(6),0,dp(6));target.addView(b,p);
+  if (target.getChildCount() < 10) reveal(b, target.getChildCount() * 24);
   b.setOnClickListener(v -> r.run());
   return b;
  }
@@ -498,31 +502,148 @@ public class MainActivity extends Activity {
   if (pageBack != null) pageBack.run();
   else home();
  }
- private String historyId;
- private android.os.Bundle historyRestore;
- void saveHistory(String kind, android.os.Bundle data) {
-  if(historyId==null)historyId=java.util.UUID.randomUUID().toString();
-  android.os.Parcel parcel=android.os.Parcel.obtain();
-  try {parcel.writeBundle(data);getSharedPreferences("operation_history",MODE_PRIVATE).edit().putString(historyId,kind+"|"+System.currentTimeMillis()+"|"+android.util.Base64.encodeToString(parcel.marshall(),android.util.Base64.NO_WRAP)).apply();}finally{parcel.recycle();}
+ static final String TAM_BALCONY_HISTORY = "Tam Balkon";
+ private static final String PHOTO_HISTORY = "Fotoğraftan kesim optimizasyonu";
+ private static final String WORKSPACE_HISTORY = "Çizim çalışma alanı";
+
+ private android.content.SharedPreferences historyStorage() {
+  return getSharedPreferences("operation_history", MODE_PRIVATE);
  }
- private void saveFields(String kind, EditText... fields){android.os.Bundle b=new android.os.Bundle();for(int i=0;i<fields.length;i++)b.putString("f"+i,fields[i].getText().toString());saveHistory(kind,b);}
- private void restoreFields(EditText... fields){if(historyRestore==null)return;for(int i=0;i<fields.length;i++)if(historyRestore.containsKey("f"+i))fields[i].setText(historyRestore.getString("f"+i));historyRestore=null;}
- private void history(){
-  page("İşlem geçmişi");
-  android.content.SharedPreferences prefs=getSharedPreferences("operation_history",MODE_PRIVATE);
-  java.util.List<java.util.Map.Entry<String,?>> entries=new java.util.ArrayList<>(prefs.getAll().entrySet());
-  entries.sort((a,b)->Long.compare(Long.parseLong(b.getValue().toString().split("\\|",3)[1]),Long.parseLong(a.getValue().toString().split("\\|",3)[1])));
-  if(entries.isEmpty())note("Henüz kayıt yok.");
-  for(java.util.Map.Entry<String,?> entry:entries){
-   String[] parts=entry.getValue().toString().split("\\|",3);
-   String label=parts[0]+" · "+new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm",java.util.Locale.getDefault()).format(new java.util.Date(Long.parseLong(parts[1])));
-   button(label+" — Düzenle",()->{android.os.Parcel parcel=android.os.Parcel.obtain();try{byte[] bytes=android.util.Base64.decode(parts[2],android.util.Base64.DEFAULT);parcel.unmarshall(bytes,0,bytes.length);parcel.setDataPosition(0);historyRestore=parcel.readBundle(getClassLoader());historyId=entry.getKey();switch(parts[0]){case "Optimizasyon":opt();break;case "Kanat bölme":panels();break;case "Cam m²":glass();break;default:for(TemaCatalog.Series series:TemaCatalog.Series.values())if(parts[0].equals(series.label)){temaWorkshop=temaWorkshops.get(series);android.os.Bundle state=historyRestore;historyRestore=null;temaWorkshop.restoreHistory(state);break;}}}finally{parcel.recycle();}});
-   button("Sil — "+label,()->new android.app.AlertDialog.Builder(this).setMessage("Bu işlem silinsin mi?").setNegativeButton("Vazgeç",null).setPositiveButton("Sil",(d,w)->{prefs.edit().remove(entry.getKey()).apply();history();}).show());
+
+ void saveHistory(String id, String kind, Bundle data, boolean previous) {
+  android.content.SharedPreferences prefs = historyStorage();
+  if (previous && prefs.contains(id)) return;
+  android.os.Parcel parcel = android.os.Parcel.obtain();
+  try {
+   parcel.writeBundle(data);
+   long time = previous ? 0 : System.currentTimeMillis();
+   String payload = android.util.Base64.encodeToString(parcel.marshall(), android.util.Base64.NO_WRAP);
+   prefs.edit().putString(id, kind + "|" + time + "|" + payload).apply();
+  } finally {
+   parcel.recycle();
   }
-  button("Ana menü",()->home());
  }
+
+ private void saveFields(String id, String kind, EditText... fields) {
+  Bundle data = new Bundle();
+  for (int i = 0; i < fields.length; i++) data.putString("f" + i, fields[i].getText().toString());
+  saveHistory(id, kind, data, false);
+ }
+
+ private void restoreFields(Bundle data, EditText... fields) {
+  if (data == null) return;
+  for (int i = 0; i < fields.length; i++) {
+   if (data.containsKey("f" + i)) fields[i].setText(data.getString("f" + i));
+  }
+ }
+
+ private static final class HistoryEntry {
+  final String id, kind, payload;
+  final long time;
+
+  HistoryEntry(String id, Object raw) {
+   if (!(raw instanceof String)) throw new IllegalArgumentException("Invalid history entry");
+   String[] fields = ((String) raw).split("\\|", 3);
+   if (fields.length != 3) throw new IllegalArgumentException("Invalid history entry");
+   this.id = id;
+   kind = fields[0];
+   time = Long.parseLong(fields[1]);
+   payload = fields[2];
+  }
+
+  Bundle read(ClassLoader loader) {
+   android.os.Parcel parcel = android.os.Parcel.obtain();
+   try {
+    byte[] bytes = android.util.Base64.decode(payload, android.util.Base64.DEFAULT);
+    parcel.unmarshall(bytes, 0, bytes.length);
+    parcel.setDataPosition(0);
+    return parcel.readBundle(loader);
+   } finally {
+    parcel.recycle();
+   }
+  }
+ }
+
+ private void history() {
+  page("İşlem geçmişi");
+  android.content.SharedPreferences prefs = historyStorage();
+  if (!prefs.getBoolean("positions_imported", false)) {
+   for (TemaWorkshop workshop : temaWorkshops.values()) workshop.importPositionHistory();
+   tamBalkon().importPositionHistory();
+   prefs.edit().putBoolean("positions_imported", true).apply();
+  }
+  List<HistoryEntry> entries = new ArrayList<>();
+  Set<String> currentPositionKeys = new HashSet<>();
+  for (Map.Entry<String, ?> item : prefs.getAll().entrySet()) {
+   if (item.getKey().equals("positions_imported")) continue;
+   if (item.getKey().startsWith("tema:")) currentPositionKeys.add(item.getKey());
+   try { entries.add(new HistoryEntry(item.getKey(), item.getValue())); }
+   catch (IllegalArgumentException ignored) { }
+  }
+  entries.sort(Comparator.comparingLong((HistoryEntry item) -> item.time).reversed());
+  java.text.SimpleDateFormat date = new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault());
+  int visible = 0;
+  for (HistoryEntry entry : entries) {
+   Bundle data;
+   try { data = entry.read(getClassLoader()); }
+   catch (RuntimeException error) { continue; }
+   if (data == null) continue;
+   String oldPosition = data.getString("temaPositionId");
+   if (oldPosition != null) {
+    boolean duplicate = false;
+    for (TemaCatalog.Series series : TemaCatalog.Series.values()) {
+     if (series.label.equals(entry.kind) && currentPositionKeys.contains("tema:" + series.name() + ":" + oldPosition)) {
+      duplicate = true;
+      prefs.edit().remove(entry.id).apply();
+      break;
+     }
+    }
+    if (duplicate) continue;
+   }
+   visible++;
+   String title = data.getString("historyTitle", entry.kind);
+   String stamp = entry.time == 0 ? "Önceki kayıt" : date.format(new Date(entry.time));
+   LinearLayout card = planCard(body, 0xff172b44, 0xff254662, 0xff597d9b);
+   planLabel(card, title + " · " + stamp, 16, Color.WHITE);
+   button(card, "Düzenle", () -> {
+    try { openHistory(entry, data); }
+    catch (RuntimeException error) {
+     Toast.makeText(this, "Bu işlem açılamadı.", Toast.LENGTH_LONG).show();
+    }
+   });
+   button(card, "Sil", () -> new AlertDialog.Builder(this).setMessage("Bu işlem geçmişten silinsin mi?")
+    .setNegativeButton("Vazgeç", null).setPositiveButton("Sil", (dialog, which) -> {
+     prefs.edit().remove(entry.id).apply();
+     history();
+    }).show());
+  }
+  if (visible == 0) note("Henüz kayıt yok.");
+  button("Ana menü", this::home);
+ }
+
+ private void openHistory(HistoryEntry entry, Bundle data) {
+  switch (entry.kind) {
+   case "Optimizasyon": opt(entry.id, data); return;
+   case "Kanat bölme": panels(entry.id, data); return;
+   case "Cam m²": glass(entry.id, data); return;
+   case PHOTO_HISTORY:
+    if (data.getBoolean("albert")) openDealerGate(() -> restorePhotoHistory(entry.id, data));
+    else restorePhotoHistory(entry.id, data);
+    return;
+   case TAM_BALCONY_HISTORY: openDealerGate(() -> tamBalkon().restoreHistory(data)); return;
+   case WORKSPACE_HISTORY: openWorkspaceHistory(entry.id, data); return;
+   default:
+    for (TemaCatalog.Series series : TemaCatalog.Series.values()) {
+     if (series.name().equals(entry.kind) || series.label.equals(entry.kind)) {
+      temaWorkshop = temaWorkshops.get(series);
+      temaWorkshop.restoreHistory(data);
+      return;
+     }
+    }
+  }
+ }
+
  void home(){
-  historyId=null;historyRestore=null;
   page(getApplicationInfo().loadLabel(getPackageManager()).toString(), true);
   body.addView(new InterfaceMotion.BeatStrip(this), new LinearLayout.LayoutParams(-1, dp(22)));
   homeSearch();
@@ -624,10 +745,14 @@ public class MainActivity extends Activity {
  }
 
  private void openDrawingWorkspace(String title, String mode, Runnable back) {
+  openDrawingWorkspace(title, mode, back, null, null);
+ }
+
+ private void openDrawingWorkspace(String title, String mode, Runnable back, String entryId, String state) {
   page(title);
   pageBack = back;
   try {
-   compositeWorkspace = new CompositeWorkspace(this, mode);
+   compositeWorkspace = new CompositeWorkspace(this, mode, entryId, state);
    root.removeView((View) body.getParent());
    root.getChildAt(0).setVisibility(View.GONE);
    if (mastheadTrace != null) mastheadTrace.setActive(false);
@@ -635,6 +760,31 @@ public class MainActivity extends Activity {
   } catch (java.io.IOException error) {
    note("Çizim çalışma alanı açılamadı.");
    button("Geri", back);
+  }
+ }
+
+ void saveWorkspaceHistory(String id, String mode, String state) {
+  Bundle data = new Bundle();
+  data.putString("mode", mode);
+  data.putString("state", state);
+  data.putString("historyTitle", workspaceHistoryTitle(mode));
+  saveHistory("web:" + id, WORKSPACE_HISTORY, data, false);
+ }
+
+ private void openWorkspaceHistory(String id, Bundle data) {
+  String mode = data.getString("mode");
+  openDrawingWorkspace(workspaceHistoryTitle(mode), mode, this::history,
+   id.substring("web:".length()), data.getString("state"));
+ }
+
+ private static String workspaceHistoryTitle(String mode) {
+  switch (mode) {
+   case "draw": return "Kompozit çizimi";
+   case "opt": return "Kompozit kesim planı";
+   case "balcony": return "Cam Balkon çizimi";
+   case "pvc": return "PVC Doğrama çizimi";
+   case "thermal": return "Isı Yalıtımlı Doğrama çizimi";
+   default: throw new IllegalArgumentException("Çalışma alanı bulunamadı.");
   }
  }
 
@@ -2252,6 +2402,7 @@ public class MainActivity extends Activity {
     }
     ProfileCutPlan plan = new ProfileCutPlan(name, stock, null);
     for (int i = 0; i < quantity; i++) plan.pieces.add(size);
+    if (photoReview == generalReview || photoReview == albertReview) photoReview.historyId = null;
     showPhotoOptimization(Collections.singletonList(plan), kerf, "Elle girilen kesim");
    } catch (IllegalArgumentException e) {
     Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
@@ -2268,6 +2419,7 @@ public class MainActivity extends Activity {
     photoReview.photoNumber = 0;
     photoReview.failedPhotos.clear();
     for (Uri source : photoReview.photoSources.values()) CutDocumentPages.deleteRendered(this, source);
+    photoReview.historyId = null;
     photoReview.photoSources.clear();
     photoReview.scans.clear();
     photoReview.sourceNames.clear();
@@ -2371,6 +2523,54 @@ public class MainActivity extends Activity {
   }
  }
 
+ private void savePhotoHistory(Collection<ProfileCutPlan> profiles, int kerf, String source) {
+  if (photoReview.historyId == null) photoReview.historyId = UUID.randomUUID().toString();
+  Bundle data = new Bundle();
+  data.putInt("kerf", kerf);
+  boolean dealer = photoReview == albertReview || photoReview.dealerHistory;
+  data.putString("historyTitle", dealer ? "Albert Genau · Kesim optimizasyonu" : source);
+  data.putBoolean("albert", dealer);
+  ArrayList<Bundle> stored = new ArrayList<>();
+  for (ProfileCutPlan plan : profiles) {
+   Bundle profile = new Bundle();
+   profile.putString("code", plan.code);
+   profile.putString("name", plan.name);
+   profile.putInt("stock", plan.stock);
+   profile.putIntegerArrayList("pieces", plan.pieces);
+   stored.add(profile);
+  }
+  data.putParcelableArrayList("profiles", stored);
+  saveHistory(photoReview.historyId, PHOTO_HISTORY, data, false);
+ }
+
+ private void restorePhotoHistory(String id, Bundle data) {
+  PhotoReview review = new PhotoReview(PHOTO_HISTORY, null, null, this::history);
+  review.historyId = id;
+  review.dealerHistory = data.getBoolean("albert");
+  review.extraDraft[4] = ShopDimensions.mm(data.getInt("kerf"));
+  List<CutRow> rows = new ArrayList<>();
+  ArrayList<Bundle> profiles = data.getParcelableArrayList("profiles");
+  if (profiles == null || profiles.isEmpty()) throw new IllegalArgumentException("Kesim bulunamadı.");
+  for (Bundle profile : profiles) {
+   Map<Integer, Integer> counts = new LinkedHashMap<>();
+   for (int length : profile.getIntegerArrayList("pieces")) counts.merge(length, 1, Integer::sum);
+   for (Map.Entry<Integer, Integer> cut : counts.entrySet()) {
+    for (int remaining = cut.getValue(); remaining > 0; remaining -= 1000) {
+     int quantity = Math.min(1000, remaining);
+     CutRow row = new CutRow(profile.getString("code", ""), profile.getString("name", ""), cut.getKey(), quantity, null);
+     row.draft = new String[]{ShopDimensions.mm(row.length), String.valueOf(row.qty)};
+     review.stockDrafts.put(profileStockKey(row), ShopDimensions.mm(profile.getInt("stock")));
+     rows.add(row);
+    }
+   }
+  }
+  review.detected.put(1, rows);
+  review.sourceNames.put(1, data.getString("historyTitle", PHOTO_HISTORY));
+  review.photoNumber = 1;
+  photoReview = review;
+  showDetected();
+ }
+
  void showPhotoOptimization(Collection<ProfileCutPlan> profiles, int kerf, String source) {
   LinearLayout cards = new LinearLayout(this);
   cards.setOrientation(LinearLayout.VERTICAL);
@@ -2395,6 +2595,7 @@ public class MainActivity extends Activity {
     allBars++;
    }
   }
+  savePhotoHistory(profiles, kerf, source);
   page(photoReview == albertReview ? "Albert Genau · Kesim optimizasyonu" : "Kesim optimizasyon sonucu");
   boolean fromDrawing = photoReview.optimizationDrawing != null;
   if (fromDrawing) pageBack = this::showDetected;
@@ -2697,7 +2898,9 @@ public class MainActivity extends Activity {
   });
  }
 
- void opt() {
+ void opt() { opt(UUID.randomUUID().toString(), null); }
+
+ private void opt(String historyId, Bundle restored) {
   page("Profil kesim optimizasyonu");
   button("Fotoğrafla tara", () -> showPhotoActions(generalReview, this::opt));
   EditText profileName = input("PROFİL İSMİ", "");
@@ -2707,7 +2910,7 @@ public class MainActivity extends Activity {
   EditText kerf = input("TESTERE PAYI (mm / kesim)", String.valueOf(DEFAULT_KERF));
   kerf.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
   EditText cuts = new EditText(this);
-  restoreFields(profileName, stock, kerf, cuts);
+  restoreFields(restored, profileName, stock, kerf, cuts);
   List<EditText[]> rows = new ArrayList<>();
   LinearLayout fieldsPanel = planCard(body, 0xff172b44, 0xff254662, 0xff597d9b);
   for (String saved : cuts.getText().toString().split("[\\n;]+")) {
@@ -2750,7 +2953,7 @@ public class MainActivity extends Activity {
      remaining += bar.remaining();
      if (common != bar.stock) common = 0;
     }
-    saveFields("Optimizasyon",profileName,stock,kerf,cuts);
+    saveFields(historyId, "Optimizasyon", profileName, stock, kerf, cuts);
     page(photoReview == albertReview ? "Albert Genau · Kesim optimizasyonu" : "Kesim optimizasyon sonucu");
     planSummary(common, saw, bars.size(), pieces.size(), net, remaining, ShopDimensions.PER_MM);
     String name = profileName.getText().toString().trim();
@@ -2760,7 +2963,7 @@ public class MainActivity extends Activity {
      CutPacking.Bar bar = bars.get(i);
      planBar(profile, i + 1, bar.pieces, bar.stock, saw, bar.remaining(), i < 12, ShopDimensions.PER_MM);
     }
-    button("Yeni kesim planı", () -> {historyId=null;opt();});
+    button("Yeni kesim planı", this::opt);
     button("Ana menü", () -> home());
    } catch (IllegalArgumentException error) {
     Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
@@ -2781,7 +2984,9 @@ public class MainActivity extends Activity {
   }
  }
 
- void glass() {
+ void glass() { glass(UUID.randomUUID().toString(), null); }
+
+ private void glass(String historyId, Bundle restored) {
   page("Cam m² Hesaplama");
   LinearLayout cards = new LinearLayout(this);
   cards.setOrientation(LinearLayout.VERTICAL);
@@ -2794,12 +2999,33 @@ public class MainActivity extends Activity {
    for (GlassRow row : rows) row.result.setVisibility(android.view.View.GONE);
   };
   addGlassRow(cards, rows, clearResults);
-  if(historyRestore!=null){int count=historyRestore.getInt("count",1);while(rows.size()<count)addGlassRow(cards,rows,clearResults);for(int i=0;i<rows.size();i++){GlassRow r=rows.get(i);r.width.setText(historyRestore.getString("w"+i,""));r.height.setText(historyRestore.getString("h"+i,""));r.quantity.setText(historyRestore.getString("q"+i,"1"));}historyRestore=null;}
+  if (restored != null) {
+   int count = restored.getInt("count", 1);
+   while (rows.size() < count) addGlassRow(cards, rows, clearResults);
+   for (int i = 0; i < rows.size(); i++) {
+    GlassRow row = rows.get(i);
+    row.width.setText(restored.getString("w" + i, ""));
+    row.height.setText(restored.getString("h" + i, ""));
+    row.quantity.setText(restored.getString("q" + i, "1"));
+   }
+  }
   button("Cam ekle", () -> {
    clearResults.run();
    addGlassRow(cards, rows, clearResults);
   });
-  button("Toplam m² hesapla", () -> {calculateGlass(rows,total);if(total.getVisibility()==View.VISIBLE){android.os.Bundle b=new android.os.Bundle();b.putInt("count",rows.size());for(int i=0;i<rows.size();i++){GlassRow r=rows.get(i);b.putString("w"+i,r.width.getText().toString());b.putString("h"+i,r.height.getText().toString());b.putString("q"+i,r.quantity.getText().toString());}saveHistory("Cam m²",b);}});
+  button("Toplam m² hesapla", () -> {
+   calculateGlass(rows, total);
+   if (total.getVisibility() != View.VISIBLE) return;
+   Bundle data = new Bundle();
+   data.putInt("count", rows.size());
+   for (int i = 0; i < rows.size(); i++) {
+    GlassRow row = rows.get(i);
+    data.putString("w" + i, row.width.getText().toString());
+    data.putString("h" + i, row.height.getText().toString());
+    data.putString("q" + i, row.quantity.getText().toString());
+   }
+   saveHistory(historyId, "Cam m²", data, false);
+  });
   total.setTypeface(null, Typeface.BOLD);
   total.setTextColor(0xffa7ffdd);
   addTextPanel(total, 0xff122a42, 0xff17525a, 0xff4cf0c2);
@@ -2895,7 +3121,9 @@ public class MainActivity extends Activity {
   return 0;
  }
 
- void panels(){
+ void panels(){ panels(UUID.randomUUID().toString(), null); }
+
+ private void panels(String historyId, Bundle restored) {
   page("Kanat bölme hesabı");
   note("Net açıklığı seçilen kanat adedine böler. Profil ve montaj paylarını toplam düşüm alanına girin.");
   EditText w=input("AÇIKLIK ENİ (mm)","");
@@ -2905,7 +3133,7 @@ public class MainActivity extends Activity {
   w.setInputType(decimal);
   ded.setInputType(decimal);
   n.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-  restoreFields(w,n,ded);
+  restoreFields(restored, w, n, ded);
   TextView answer = text("", 16);
   answer.setTextColor(0xffeffaff);
   answer.setVisibility(View.GONE);
@@ -2922,7 +3150,7 @@ public class MainActivity extends Activity {
     int base = net / count, extra = net % count;
     String widths = extra == 0 ? count + " × " + ShopDimensions.mm(base) + " mm"
      : extra + " × " + ShopDimensions.mm(base + 1) + " mm  ·  " + (count - extra) + " × " + ShopDimensions.mm(base) + " mm";
-    saveFields("Kanat bölme",w,n,ded);
+    saveFields(historyId, "Kanat bölme", w, n, ded);
     answer.setText("Net açıklık " + ShopDimensions.mm(net) + " mm\n" + widths);
     answer.setVisibility(View.VISIBLE);
    } catch (IllegalArgumentException e) {
