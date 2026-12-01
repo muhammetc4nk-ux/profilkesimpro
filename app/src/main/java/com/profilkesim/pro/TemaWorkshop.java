@@ -183,6 +183,7 @@ final class TemaWorkshop {
 
   LinearLayout jobs = section("Doğrama pozları");
   chooseButton(jobs, series.insulated || series.balcony != null ? "Kendin Çiz" : "+ Yeni poz çiz", () -> newPosition(null));
+  chooseButton(jobs, "Gemini ile çizim tara", this::pickGeminiDrawing);
   if (series.balcony != null) {
    chooseButton(jobs, "Fotoğraftan çizim oku", this::pickDrawingPhoto);
    chooseButton(jobs, "Üretici teknik dokümanı", () -> openUrl(series.url));
@@ -3223,6 +3224,16 @@ final class TemaWorkshop {
   pickDrawingPhoto();
  }
 
+ void pickGeminiDrawing() {
+  app.pickGeminiPhoto(uri -> app.scanGeminiDrawing(uri, null, this::reviewGeminiDimensions));
+ }
+
+ private void reviewGeminiDimensions(DrawingDimensions result) {
+  if (!result.sourceText.isEmpty()) toast(result.sourceText);
+  recognized = result;
+  reviewDrawingImport();
+ }
+
  void openNewDrawing() {
   open();
   newPosition(null);
@@ -3245,6 +3256,10 @@ final class TemaWorkshop {
  private void showPhotoCard() {
   while (photoCard.getChildCount() > 1) photoCard.removeViewAt(1);
   chooseButton(photoCard, "Çizim fotoğrafı veya PDF ekle", this::pickDrawingPhoto);
+  chooseButton(photoCard, "Gemini ile çizim tara", () -> {
+   if (drawing == null) pickGeminiDrawing();
+   else app.scanGeminiDrawing(null, drawing, this::reviewGeminiDimensions);
+  });
   if (drawingReading) {
    app.planLabel(photoCard, "Çizim taranıyor…", 14, series.accent);
    photoCard.addView(new PhotoScanView(app, CutPhotoReader.thumbnail(drawing, 840), null, true),

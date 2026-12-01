@@ -76,6 +76,7 @@ final class TamBalkonWorkshop {
   app.note("Vertiflex Clean Twin · 3 panel");
   app.button("Yeni poz çiz", () -> editor(-1, null, null));
   app.button("Fotoğraftan çizim oku", this::pickPhoto);
+  app.button("Gemini ile çizim tara", this::pickGeminiPhoto);
   for (int i = 0; i < positions.size(); i++) {
    int index = i;
    TamBalkon.Position p = positions.get(i);
@@ -88,6 +89,10 @@ final class TamBalkonWorkshop {
  }
 
  void startDrawing() { editor(-1, null, null); }
+
+ void pickGeminiPhoto() {
+  app.pickGeminiPhoto(uri -> app.scanGeminiDrawing(uri, null, result -> editor(-1, result, null)));
+ }
 
  void pickPhoto() {
   new AlertDialog.Builder(app).setTitle("Fotoğraftan çizim oku")
@@ -179,6 +184,7 @@ final class TamBalkonWorkshop {
   app.pageBack = this::open;
   if (scanned != null) {
    app.note("Fotoğraftan gelen dış ölçüleri kontrol edin. Eksik veya hatalı değerleri düzeltip çizimi kaydedin.");
+   if (source == null && !scanned.sourceText.isEmpty()) app.note(scanned.sourceText);
    if (source != null) {
     ImageView image = new ImageView(app);
     image.setContentDescription("Taranan balkon çizimi");

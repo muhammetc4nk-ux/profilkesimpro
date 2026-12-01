@@ -6,7 +6,7 @@ import threading
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
-from server import Access, SESSION_SECONDS, build_server, digest, scan_cut_photo, send_code, timestamp
+from server import Access, SESSION_SECONDS, build_server, digest, scan_cut_photo, send_code, timestamp, validate_drawing_output
 
 mail = {}
 settings = ('https://profilx-ci.example.invalid', 'owner@gmail.com')
@@ -117,6 +117,14 @@ with build_server(restarted, port=0) as service:
                     scanned = client.getresponse()
                     assert scanned.status == 200 and json.loads(scanned.read())['rows'] == []
                     scan.assert_called_once_with(photo, 'ci-only')
+                with patch('server.scan_drawing_photo', return_value={
+                        'width_tenths_mm': 24000, 'height_tenths_mm': None, 'summary': 'Boy okunamadı.'}) as drawing:
+                    client.request('POST', '/api/cut-vision', photo, {
+                        **vision_headers, **provider, 'X-ProfilX-Vision-Mode': 'drawing'})
+                    scanned = client.getresponse()
+                    assert scanned.status == 200
+                    assert json.loads(scanned.read())['width_tenths_mm'] == 24000
+                    drawing.assert_called_once_with(photo, 'ci-only')
                 with patch('server.scan_cut_photo', side_effect=HTTPError(
                         'https://generativelanguage.googleapis.com', 429, 'Quota', {}, None)):
                     client.request('POST', '/api/cut-vision', photo, {**vision_headers, **provider})
@@ -210,3 +218,6 @@ with patch('server.json.load', return_value={
     assert payload['contents'][0]['parts'][0]['inlineData']['data'] == 'ZGVtbw=='
 
 print('Mocked Gemini request and unreadable values passed.')
+assert validate_drawing_output({
+    'width_tenths_mm': 24000, 'height_tenths_mm': True, 'summary': 'Boy okunamadı.',
+}) == {'width_tenths_mm': 24000, 'height_tenths_mm': None, 'summary': 'Boy okunamadı.'}

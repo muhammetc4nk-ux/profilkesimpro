@@ -36,6 +36,27 @@ final class CutVisionClient {
  }
 
  static Report scan(Bitmap original, String cookies) throws IOException, JSONException {
+  JSONObject report = request(original, cookies, "cut");
+  JSONArray proposals = report.getJSONArray("rows");
+  List<MainActivity.CutRow> rows = new ArrayList<>();
+  for (int i = 0; i < proposals.length(); ++i) {
+   JSONObject proposal = proposals.getJSONObject(i);
+   MainActivity.CutRow row = new MainActivity.CutRow(proposal.getString("code"), proposal.getString("name"),
+    proposal.optInt("length_tenths_mm", -1), proposal.optInt("quantity", -1),
+    sectionIcon(original, proposal.optJSONArray("section_box")));
+   row.readNote = proposal.getString("note");
+   rows.add(row);
+  }
+  return new Report(rows, report.getString("summary"));
+ }
+
+ static DrawingDimensions scanDrawing(Bitmap image, String cookies) throws IOException, JSONException {
+  JSONObject report = request(image, cookies, "drawing");
+  return new DrawingDimensions(report.optInt("width_tenths_mm", -1), report.optInt("height_tenths_mm", -1))
+   .withSource(report.optString("summary"), java.util.Collections.emptyList(), java.util.Collections.emptyList());
+ }
+
+ private static JSONObject request(Bitmap original, String cookies, String mode) throws IOException, JSONException {
   if (original == null) throw new IOException("Fotoğraf açılamadı.");
   byte[] image;
   Bitmap bitmap = CutPhotoReader.thumbnail(original, 2400);
@@ -55,6 +76,7 @@ final class CutVisionClient {
   try {
    connection.setRequestMethod("POST");
    connection.setRequestProperty("Origin", BuildConfig.ACCESS_ORIGIN);
+   connection.setRequestProperty("X-ProfilX-Vision-Mode", mode);
    connection.setRequestProperty("Content-Type", "image/jpeg");
    connection.setDoOutput(true);
    connection.setFixedLengthStreamingMode(image.length);
@@ -69,18 +91,7 @@ final class CutVisionClient {
      json.write(buffer, 0, count);
     }
    }
-   JSONObject report = new JSONObject(json.toString("UTF-8"));
-   JSONArray proposals = report.getJSONArray("rows");
-   List<MainActivity.CutRow> rows = new ArrayList<>();
-   for (int i = 0; i < proposals.length(); ++i) {
-    JSONObject proposal = proposals.getJSONObject(i);
-    MainActivity.CutRow row = new MainActivity.CutRow(proposal.getString("code"), proposal.getString("name"),
-     proposal.optInt("length_tenths_mm", -1), proposal.optInt("quantity", -1),
-     sectionIcon(original, proposal.optJSONArray("section_box")));
-    row.readNote = proposal.getString("note");
-    rows.add(row);
-   }
-   return new Report(rows, report.getString("summary"));
+   return new JSONObject(json.toString("UTF-8"));
   } finally { connection.disconnect(); }
  }
 
