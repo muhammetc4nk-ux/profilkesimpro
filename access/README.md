@@ -4,6 +4,25 @@ Kullanıcı kendi Gmail adresiyle kayıt olur, ProfilX için bir şifre oluştur
 
 Her hesap tek Android kurulumu veya tek PC tarayıcı profiline bağlanır. Aynı cihazdaki oturum korunur. Yeni cihaza geçmek için yönetici eski bağı sıfırlar. Eski çevrimdışı sürümler ve önceden indirilmiş dosyalar uzaktan kilitlenemez.
 
+## Kendi PC’nde ücretsiz kurulum
+
+[Duck DNS](https://www.duckdns.org/) üzerinden ücretsiz bir alt alan adı al. Bu kurulum için internete açık bir IPv4 adresi ve modemde TCP 80 ile 443’ü PC’ye yönlendirme imkânı gerekir. Modem CGNAT arkasındaysa yönlendirme çalışmaz. PC internet bağlantısını kaybeder veya kapanırsa kayıt ve oturum kontrolü durur.
+
+GitHub Actions’tan `ProfilX-PC` paketini indir ve aç. `.env.example` dosyasını `.env` adıyla kopyala:
+
+- `PROFILX_DOMAIN` alanına Duck DNS adresini, `PROFILX_ORIGIN` alanına aynı adresi `https://` ile yaz.
+- Duck DNS belirtecini `PROFILX_DUCKDNS_TOKEN` alanına yaz.
+- `PROFILX_OWNER_GMAIL` alanına yönetici Gmail adresini yaz.
+- Gmail doğrulaması için `PROFILX_SMTP_HOST=smtp.gmail.com` ve `PROFILX_SMTP_PORT=465` kullan. `PROFILX_SMTP_FROM` ve `PROFILX_SMTP_USER` alanlarına gönderici Gmail adresini, `PROFILX_SMTP_PASSWORD` alanına o hesabın [Google uygulama şifresini](https://support.google.com/accounts/answer/185833) yaz. Kimlik bilgilerini yalnızca PC’deki `.env` dosyasına gir.
+
+Paketi açtığın klasörde Docker Compose ile başlat:
+
+```sh
+docker compose --profile duckdns up -d --build
+```
+
+Duck DNS, değişen IP adresini otomatik günceller. Caddy HTTPS sertifikasını alır ve yeniler. Modemden yalnızca TCP 80 ile 443’ü yönlendir. Mobil veriyle `https://<duckdns-adresin>/register?app=android` adresini açarak dış bağlantıyı kontrol et. Ardından [Android](#android) adımındaki derleme ayarına HTTPS adresini ekle.
+
 ## Sunucu ve PC
 
 GitHub Actions çıktılarından `ProfilX-PC` paketini al. Giriş için ayrılmış bir HTTPS alan adını sunucuya yönlendir. `.env.example` dosyasını `.env` adıyla kopyalayıp alan adını, yönetici Gmail adresini ve SMTP gönderici ayarlarını gir. `.env` dosyasını özel tut.

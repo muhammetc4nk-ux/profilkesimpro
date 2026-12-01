@@ -18,6 +18,18 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
     restart: unless-stopped
+  duckdns:
+    image: python:3.12-slim-bookworm
+    profiles: [duckdns]
+    user: "10001:10001"
+    read_only: true
+    environment:
+      PROFILX_DOMAIN: ${PROFILX_DOMAIN}
+      PROFILX_DUCKDNS_TOKEN: ${PROFILX_DUCKDNS_TOKEN:-}
+    volumes:
+      - ./duckdns.py:/duckdns.py:ro
+    command: ["python3", "/duckdns.py"]
+    restart: unless-stopped
 volumes:
   profilx_data:
   caddy_data:
