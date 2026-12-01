@@ -196,6 +196,18 @@ Cut list:
 """ + CUT_VISION_PROMPT
 
 
+DRAWING_CUTS_PROMPT = AUTO_VISION_PROMPT + """
+
+The user wants a cutting optimization from the drawing. Include explicitly specified straight
+profile pieces even when listed beside a sketch rather than in a formal table. A marked length
+is a cut only when tied to an identified profile, member, or piece. Preserve the visible profile
+code or member name, and return the length and quantity only when explicitly given. Allow missing
+quantities (null) for user review. Do not convert the overall width or height to cut pieces or
+assume deductions, count pieces from geometry, use glass dimensions, or infer an unspecified
+material. In the drawing result, keep overall dimensions separate from any rows.
+"""
+
+
 def validate_drawing_output(value):
     if not isinstance(value, dict) or not isinstance(value.get('summary'), str):
         raise ValueError('Invalid drawing result.')
@@ -214,12 +226,16 @@ def scan_cut_photo(photo, api_key):
     return validate_cut_output(gemini_photo(photo, api_key, CUT_VISION_PROMPT, CUT_VISION_SCHEMA))
 
 
-def scan_auto_photo(photo, api_key):
-    value = gemini_photo(photo, api_key, AUTO_VISION_PROMPT, AUTO_VISION_SCHEMA)
+def scan_auto_photo(photo, api_key, prompt=AUTO_VISION_PROMPT):
+    value = gemini_photo(photo, api_key, prompt, AUTO_VISION_SCHEMA)
     result = validate_cut_output(value)
     if value.get('drawing_detected') is True:
         result['drawing'] = validate_drawing_output(value)
     return result
+
+
+def scan_drawing_cuts(photo, api_key):
+    return scan_auto_photo(photo, api_key, DRAWING_CUTS_PROMPT)
 
 
 def gemini_photo(photo, api_key, prompt, schema):
@@ -771,7 +787,8 @@ class Request(BaseHTTPRequestHandler):
             self.reply(503)
             return
         mode = self.headers.get('X-ProfilX-Vision-Mode', 'cut')
-        scans = {'cut': scan_cut_photo, 'drawing': scan_drawing_photo, 'auto': scan_auto_photo}
+        scans = {'cut': scan_cut_photo, 'drawing': scan_drawing_photo, 'auto': scan_auto_photo,
+                 'drawing-cuts': scan_drawing_cuts}
         if mode not in scans:
             self.reply(400)
             return
