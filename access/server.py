@@ -139,6 +139,9 @@ class Access:
                 '''CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY,
                    email TEXT NOT NULL UNIQUE REFERENCES accounts(email),
                    device TEXT NOT NULL, expires BIGINT NOT NULL)''',
+                '''CREATE TABLE IF NOT EXISTS owner_sessions (token TEXT PRIMARY KEY,
+                   email TEXT NOT NULL REFERENCES accounts(email),
+                   device TEXT NOT NULL, expires BIGINT NOT NULL, UNIQUE (email, device))''',
                 '''CREATE TABLE IF NOT EXISTS challenges (id TEXT PRIMARY KEY, email TEXT NOT NULL,
                    salt BYTEA NOT NULL, password BYTEA NOT NULL, code TEXT NOT NULL,
                    expires BIGINT NOT NULL, remaining INTEGER NOT NULL)''',
@@ -234,29 +237,51 @@ class Access:
             approved = db.execute('SELECT 1 FROM approvals WHERE email=?', (email,)).fetchone()
             if not approved:
                 return None, 'Adresin doğrulandı. Yönetici onayı bekleniyor.'
-            changed = db.execute('UPDATE accounts SET device=? WHERE email=? AND (device IS NULL OR device=?)',
-                                 (key,email,key)).rowcount
-            if not changed:
-                return None, 'Hesap başka bir cihaza bağlı. Cihaz değişikliği için yöneticiye başvur.'
-            db.execute('''INSERT INTO sessions VALUES (?,?,?,?) ON CONFLICT (email)
-                       DO UPDATE SET token=excluded.token, device=excluded.device, expires=excluded.expires''',
-                       (digest(token),email,key,timestamp()+SESSION_SECONDS))
+            now = timestamp()
+            session = (digest(token), email, key, now + SESSION_SECONDS)
+            if email == self.owner:
+                db.execute('DELETE FROM owner_sessions WHERE expires<=?', (now,))
+                db.execute('DELETE FROM sessions WHERE email=? AND device=?', (email, key))
+                db.execute('''INSERT INTO owner_sessions VALUES (?,?,?,?) ON CONFLICT (email,device)
+                           DO UPDATE SET token=excluded.token, expires=excluded.expires''', session)
+            else:
+                changed = db.execute('UPDATE accounts SET device=? WHERE email=? AND (device IS NULL OR device=?)',
+                                     (key,email,key)).rowcount
+                if not changed:
+                    return None, 'Hesap başka bir cihaza bağlı. Cihaz değişikliği için yöneticiye başvur.'
+                db.execute('''INSERT INTO sessions VALUES (?,?,?,?) ON CONFLICT (email)
+                           DO UPDATE SET token=excluded.token, device=excluded.device, expires=excluded.expires''',
+                           session)
         return token, ''
 
     def session(self, token, device):
         if not token or not device:
             return None, False
         key = digest(token)
+        device_key = digest(device)
+        now = timestamp()
         with self.db() as db:
-            row = db.execute('''SELECT s.email,s.expires FROM sessions s JOIN accounts a ON a.email=s.email
-              JOIN approvals g ON g.email=s.email WHERE s.token=? AND s.device=? AND a.device=s.device AND s.expires>?''',
-                             (key,digest(device),timestamp())).fetchone()
+            row = db.execute('''SELECT s.email,s.expires,0 AS owner_session FROM sessions s
+              JOIN accounts a ON a.email=s.email JOIN approvals g ON g.email=s.email
+              WHERE s.token=? AND s.device=? AND a.device=s.device AND s.expires>?
+              UNION ALL
+              SELECT s.email,s.expires,1 AS owner_session FROM owner_sessions s
+              JOIN approvals g ON g.email=s.email
+              WHERE s.token=? AND s.device=? AND s.expires>? AND s.email=?''',
+                             (key,device_key,now,key,device_key,now,self.owner)).fetchone()
             if not row:
                 return None, False
-            renew = row['expires'] < timestamp()+SESSION_SECONDS-86400
+            renew = row['expires'] < now+SESSION_SECONDS-86400
             if renew:
-                db.execute('UPDATE sessions SET expires=? WHERE token=?', (timestamp()+SESSION_SECONDS,key))
+                table = 'owner_sessions' if row['owner_session'] else 'sessions'
+                db.execute(f'UPDATE {table} SET expires=? WHERE token=?', (now+SESSION_SECONDS,key))
             return row['email'],renew
+
+    def logout(self, token):
+        key = digest(token)
+        with self.db() as db:
+            db.execute('DELETE FROM sessions WHERE token=?', (key,))
+            db.execute('DELETE FROM owner_sessions WHERE token=?', (key,))
 
     def change_access(self, email, action):
         with self.db(serialize=True) as db:
@@ -266,6 +291,7 @@ class Access:
                 if action == 'revoke':
                     db.execute('DELETE FROM approvals WHERE email=?',(email,))
                 db.execute('DELETE FROM sessions WHERE email=?',(email,))
+                db.execute('DELETE FROM owner_sessions WHERE email=?',(email,))
                 db.execute('UPDATE accounts SET device=NULL WHERE email=?',(email,))
 
 
@@ -400,11 +426,13 @@ class Request(BaseHTTPRequestHandler):
             email = esc(row['email'])
             joined = 'Kayıt doğrulandı' if row['created'] else 'Kayıt bekleniyor'
             approved = 'Onaylı' if row['added'] else 'Onay bekliyor'
-            device = 'Cihaz bağlı' if row['device'] else 'Cihaz bağlı değil'
-            actions = '' if row['email']==self.app.owner else '<button name="action" value="revoke">Erişimi kaldır</button>'
+            is_owner = row['email'] == self.app.owner
+            device = 'Cihaz sınırı yok' if is_owner else ('Cihaz bağlı' if row['device'] else 'Cihaz bağlı değil')
+            reset = 'Tüm oturumları kapat' if is_owner else 'Cihaz bağını sıfırla'
+            actions = '' if is_owner else '<button name="action" value="revoke">Erişimi kaldır</button>'
             blocks.append(f'<section class="account"><strong>{email}</strong><p class="subtle">{joined} · {approved} · {device}</p>'
                 f'<form action="/admin" method="post">{platform}<input type="hidden" name="email" value="{email}">'
-                f'<button name="action" value="approve">Onayla</button><button name="action" value="reset">Cihaz bağını sıfırla</button>{actions}</form></section>')
+                f'<button name="action" value="approve">Onayla</button><button name="action" value="reset">{reset}</button>{actions}</form></section>')
         self.html('Erişim yönetimi',''.join(blocks),message,cookies=cookies)
 
     def do_GET(self):
@@ -496,8 +524,7 @@ class Request(BaseHTTPRequestHandler):
             return
         mobile = form.get('app') == 'android'
         if path == '/logout':
-            with self.app.db() as db:
-                db.execute('DELETE FROM sessions WHERE token=?',(digest(self.cookie('session')),))
+            self.app.logout(self.cookie('session'))
             self.reply(303,where='/login?app=android' if mobile else '/login',cookies=[('session','',0)])
             return
         if path == '/verify':
