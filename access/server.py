@@ -21,6 +21,7 @@ from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, unquote, urlsplit
 from urllib.request import Request as HttpRequest, urlopen
 
@@ -82,6 +83,8 @@ def digest_password(value, salt):
 
 
 
+CUT_VISION_MODEL = 'gemini-3.1-flash-lite'
+CUT_VISION_PROVIDER_HEADER = 'X-ProfilX-Cut-Vision-Provider'
 CUT_IMAGE_LIMIT = 4 * 1024 * 1024
 CUT_VISION_SLOTS = threading.BoundedSemaphore(2)
 CUT_ROW_FIELDS = {
@@ -133,31 +136,25 @@ def validate_cut_output(value):
 
 def scan_cut_photo(photo, api_key):
     data = {
-        'model': os.getenv('PROFILX_CUT_VISION_MODEL', 'gpt-4.1-mini'),
-        'store': False,
-        'instructions': CUT_VISION_PROMPT,
-        'input': [{'role': 'user', 'content': [
-            {'type': 'input_image', 'detail': 'high',
-             'image_url': 'data:image/jpeg;base64,' + base64.b64encode(photo).decode('ascii')},
+        'systemInstruction': {'parts': [{'text': CUT_VISION_PROMPT}]},
+        'contents': [{'role': 'user', 'parts': [
+            {'inlineData': {'mimeType': 'image/jpeg', 'data': base64.b64encode(photo).decode('ascii')}},
         ]}],
-        'max_output_tokens': 6000,
-        'text': {'format': {'type': 'json_schema', 'name': 'profilx_cut_list',
-                            'strict': True, 'schema': CUT_VISION_SCHEMA}},
+        'generationConfig': {'responseMimeType': 'application/json', 'responseJsonSchema': CUT_VISION_SCHEMA,
+                             'maxOutputTokens': 8192},
     }
-    request = HttpRequest('https://api.openai.com/v1/responses', data=json.dumps(data).encode(),
-                          headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + api_key},
-                          method='POST')
+    endpoint = ('https://generativelanguage.googleapis.com/v1beta/models/'
+                + CUT_VISION_MODEL + ':generateContent')
+    request = HttpRequest(endpoint, data=json.dumps(data).encode(),
+                          headers={'Content-Type': 'application/json', 'x-goog-api-key': api_key}, method='POST')
     with urlopen(request, timeout=50) as response:
         reply = json.load(response)
-    if reply.get('status') != 'completed':
+    candidates = reply.get('candidates', [])
+    if not candidates or candidates[0].get('finishReason') != 'STOP':
         raise ValueError('Incomplete vision result.')
-    for item in reply.get('output', []):
-        if item.get('type') != 'message':
-            continue
-        for part in item.get('content', []):
-            if part.get('type') == 'output_text':
-                return validate_cut_output(json.loads(part['text']))
-    raise ValueError('No vision result.')
+    parts = candidates[0].get('content', {}).get('parts', [])
+    answer = ''.join(part.get('text', '') for part in parts if not part.get('thought'))
+    return validate_cut_output(json.loads(answer))
 
 
 def send_code(email, code):
@@ -591,7 +588,12 @@ class Request(BaseHTTPRequestHandler):
             return
         email,cookies = self.authenticated()
         if path == '/api/cut-vision':
-            self.reply(401 if not email else (204 if os.getenv('PROFILX_OPENAI_API_KEY') else 503))
+            if not email:
+                self.reply(401)
+            elif self.headers.get(CUT_VISION_PROVIDER_HEADER) != 'gemini':
+                self.reply(409)
+            else:
+                self.reply(204 if os.getenv('PROFILX_GEMINI_API_KEY') else 503)
         elif path == '/session/android':
             self.reply(204 if email else 401,cookies=cookies,account=email)
         elif path in ('/','/login','/register','/verify'):
@@ -673,7 +675,10 @@ class Request(BaseHTTPRequestHandler):
         if not email:
             self.reply(401)
             return
-        api_key = os.getenv('PROFILX_OPENAI_API_KEY')
+        if self.headers.get(CUT_VISION_PROVIDER_HEADER) != 'gemini':
+            self.reply(409)
+            return
+        api_key = os.getenv('PROFILX_GEMINI_API_KEY')
         if not api_key:
             self.reply(503)
             return
@@ -700,7 +705,10 @@ class Request(BaseHTTPRequestHandler):
                 return
             result = scan_cut_photo(photo, api_key)
             self.reply(200, json.dumps(result, ensure_ascii=False).encode(), 'application/json; charset=utf-8')
-        except (OSError, TypeError, ValueError, KeyError):
+        except HTTPError as error:
+            self.reply(429 if error.code == 429 else 502)
+            error.close()
+        except (OSError, TypeError, ValueError, KeyError, AttributeError):
             self.reply(502)
         finally:
             CUT_VISION_SLOTS.release()
