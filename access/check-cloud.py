@@ -184,7 +184,10 @@ vision_response = MagicMock()
 result_json = json.dumps({
     'summary': 'Kontrol edin.',
     'rows': [{'code': 'B15117', 'name': 'Yan dikme', 'length_tenths_mm': None,
-              'quantity': 2, 'note': 'El yazısı ölçüsü belirsiz.'}],
+              'quantity': 2, 'note': 'El yazısı ölçüsü belirsiz.',
+              'section_box': [100, 30, 160, 140]},
+             {'code': 'B15118', 'name': 'Yan dikme', 'length_tenths_mm': 15000,
+              'quantity': 2, 'note': '', 'section_box': [0, 0, 1000, 1000]}],
 })
 with patch('server.json.load', return_value={
     'candidates': [{'finishReason': 'STOP', 'content': {'parts': [
@@ -194,6 +197,8 @@ with patch('server.json.load', return_value={
     result = scan_cut_photo(b'demo', 'ci-only')
     assert result['rows'][0]['length_tenths_mm'] is None
     assert result['rows'][0]['quantity'] == 2
+    assert result['rows'][0]['section_box'] == [100, 30, 160, 140]
+    assert result['rows'][1]['section_box'] is None
     sent = request.call_args.args[0]
     payload = json.loads(sent.data)
     assert sent.full_url == 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent'

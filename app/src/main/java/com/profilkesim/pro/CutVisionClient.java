@@ -75,12 +75,28 @@ final class CutVisionClient {
    for (int i = 0; i < proposals.length(); ++i) {
     JSONObject proposal = proposals.getJSONObject(i);
     MainActivity.CutRow row = new MainActivity.CutRow(proposal.getString("code"), proposal.getString("name"),
-     proposal.optInt("length_tenths_mm", -1), proposal.optInt("quantity", -1), null);
+     proposal.optInt("length_tenths_mm", -1), proposal.optInt("quantity", -1),
+     sectionIcon(original, proposal.optJSONArray("section_box")));
     row.readNote = proposal.getString("note");
     rows.add(row);
    }
    return new Report(rows, report.getString("summary"));
   } finally { connection.disconnect(); }
+ }
+
+ private static Bitmap sectionIcon(Bitmap image, JSONArray bounds) {
+  if (bounds == null || bounds.length() != 4) return null;
+  int top = bounds.optInt(0, -1), left = bounds.optInt(1, -1);
+  int bottom = bounds.optInt(2, -1), right = bounds.optInt(3, -1);
+  if (top < 0 || left < 0 || bottom > 1000 || right > 1000 || bottom - top < 8
+    || right - left < 8 || (bottom - top) * (right - left) > 160_000) return null;
+  int x = left * image.getWidth() / 1000, y = top * image.getHeight() / 1000;
+  int w = right * image.getWidth() / 1000 - x, h = bottom * image.getHeight() / 1000 - y;
+  if (w < 4 || h < 4) return null;
+  Bitmap section = Bitmap.createBitmap(image, x, y, w, h);
+  Bitmap thumbnail = CutPhotoReader.thumbnail(section, 260);
+  if (section != thumbnail) section.recycle();
+  return thumbnail;
  }
 
  private static HttpsURLConnection connect(String cookies) throws IOException {
