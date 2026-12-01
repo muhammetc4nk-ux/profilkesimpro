@@ -1,0 +1,480 @@
+"""ProfilX access service. Run behind an HTTPS reverse proxy."""
+import argparse
+import contextlib
+import hashlib
+import hmac
+import html
+import ipaddress
+import mimetypes
+import os
+import re
+import secrets
+import smtplib
+import sqlite3
+import ssl
+import threading
+import time
+from email.message import EmailMessage
+from http import HTTPStatus
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+
+ROOT = Path(__file__).resolve().parent
+SESSION_SECONDS = 90 * 24 * 3600
+DEVICE_SECONDS = 10 * 365 * 24 * 3600
+CHALLENGE_SECONDS = 15 * 60
+COOKIE_NAMES = ('session', 'device', 'verify')
+PASSWORD_SLOTS = threading.BoundedSemaphore(2)
+STYLE = """*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;background:#0b1724;color:#eef6fa;font:16px system-ui;line-height:1.5}
+main{max-width:50rem;margin:5vh auto;padding:1rem}header{border-bottom:1px solid #365366;margin-bottom:1.4rem}section{background:#132739;border:1px solid #39596d;border-radius:.65rem;padding:1.25rem;margin:.8rem 0}
+h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;margin:.8rem 0}input{display:block;color:inherit;background:#0b1b29;width:100%;border:1px solid #55778b;border-radius:.4rem;padding:.7rem;margin:.35rem 0;font:inherit}button,.button{font:inherit;background:#58d1be;color:#062c28;border:0;border-radius:.4rem;padding:.65rem .9rem;margin:.25rem .45rem .25rem 0;cursor:pointer;text-decoration:none;display:inline-block}a{color:#8fe8d7}.subtle{color:#b5c9d4}.alert{border-color:#9b7042}nav{display:flex;gap:1.2rem;flex-wrap:wrap;margin:.75rem 0}.account{overflow-wrap:anywhere}.account form{display:inline-block}@media(max-width:600px){main{margin:0 auto}}"""
+
+
+def timestamp():
+    return int(time.time())
+
+
+def canonical_gmail(email):
+    value = email.strip().lower()
+    if len(value) > 254 or not re.fullmatch(r'[a-z0-9.]+(?:\+[a-z0-9._-]+)?@(?:gmail|googlemail)\.com', value):
+        raise ValueError('Geçerli bir Gmail adresi gir.')
+    local = value.split('@', 1)[0].split('+', 1)[0].replace('.', '')
+    if not local:
+        raise ValueError('Geçerli bir Gmail adresi gir.')
+    return local + '@gmail.com'
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def digest_password(value, salt):
+    with PASSWORD_SLOTS:
+        return hashlib.scrypt(value.encode(), salt=salt, n=2**17, r=8, p=1, maxmem=192 * 1024**2)
+
+
+def send_code(email, code):
+    host = os.environ['PROFILX_SMTP_HOST']
+    sender = os.environ['PROFILX_SMTP_FROM']
+    port = int(os.getenv('PROFILX_SMTP_PORT', '465'))
+    account = os.getenv('PROFILX_SMTP_USER', sender)
+    password = os.environ['PROFILX_SMTP_PASSWORD']
+    message = EmailMessage()
+    message['From'] = sender
+    message['To'] = email
+    message['Subject'] = 'ProfilX kayıt doğrulama kodu'
+    message.set_content(f'ProfilX doğrulama kodun: {code}\nBu kod 15 dakika geçerlidir.')
+    tls = ssl.create_default_context()
+    if port == 465:
+        with smtplib.SMTP_SSL(host, port, context=tls, timeout=12) as smtp:
+            smtp.login(account, password)
+            smtp.send_message(message)
+    else:
+        with smtplib.SMTP(host, port, timeout=12) as smtp:
+            smtp.ehlo()
+            smtp.starttls(context=tls)
+            smtp.ehlo()
+            smtp.login(account, password)
+            smtp.send_message(message)
+
+
+class Access:
+    def __init__(self, database, origin, owner, *, mailer=send_code, dev=False):
+        self.database = database
+        self.origin = origin.rstrip('/')
+        url = urlsplit(self.origin)
+        if (url.scheme != 'https' and not (dev and url.scheme == 'http' and url.hostname in ('localhost','127.0.0.1'))) or not url.hostname or url.path or url.query or url.fragment or url.username or url.password:
+            raise ValueError('PROFILX_ORIGIN geçerli bir HTTPS adresi olmalı.')
+        self.secure = url.scheme == 'https'
+        self.owner = canonical_gmail(owner)
+        self.mailer = mailer
+        self.behind_proxy = os.getenv('PROFILX_PROXY_CLIENT_IP') == '1'
+        with self.db() as db:
+            db.executescript("""
+                PRAGMA journal_mode=WAL;
+                CREATE TABLE IF NOT EXISTS approvals (email TEXT PRIMARY KEY, added INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS accounts(email TEXT PRIMARY KEY,salt BLOB NOT NULL,password BLOB NOT NULL,
+                  created INTEGER NOT NULL,device TEXT);
+                CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE REFERENCES accounts(email),
+                  device TEXT NOT NULL,expires INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS challenges(id TEXT PRIMARY KEY,email TEXT NOT NULL,salt BLOB NOT NULL,
+                  password BLOB NOT NULL,code TEXT NOT NULL,expires INTEGER NOT NULL,remaining INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS limits(key TEXT PRIMARY KEY, time INTEGER NOT NULL, count INTEGER NOT NULL);
+            """)
+            db.execute("INSERT OR IGNORE INTO approvals VALUES (?,?)", (self.owner, timestamp()))
+
+    @contextlib.contextmanager
+    def db(self):
+        db = sqlite3.connect(self.database, timeout=12)
+        db.row_factory = sqlite3.Row
+        db.execute('PRAGMA foreign_keys=ON')
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    def rate(self, key, maximum, window):
+        now = timestamp()
+        with self.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            db.execute('DELETE FROM limits WHERE time<?', (now - 86400,))
+            row = db.execute('SELECT * FROM limits WHERE key=?', (key,)).fetchone()
+            count = 1 if not row or row['time'] <= now - window else row['count'] + 1
+            start = now if count == 1 else row['time']
+            if count <= maximum:
+                db.execute('INSERT OR REPLACE INTO limits VALUES (?,?,?)', (key,start,count))
+            return count <= maximum
+
+    def register(self, email, password):
+        if not 12 <= len(password) <= 128 or len(password.encode()) > 512:
+            return None, '12–128 karakter uzunluğunda bir şifre oluştur.'
+        with self.db() as db:
+            exists = db.execute('SELECT 1 FROM accounts WHERE email=?', (email,)).fetchone()
+        if exists:
+            return None, 'Bu adres kayıtlı. Giriş yap seçeneğini kullan.'
+        secret = secrets.token_urlsafe(32)
+        code = f'{secrets.randbelow(10**8):08d}'
+        salt = secrets.token_bytes(16)
+        hashed = digest_password(password, salt)
+        with self.db() as db:
+            db.execute('DELETE FROM challenges WHERE expires<?', (timestamp(),))
+            db.execute('INSERT INTO challenges VALUES (?,?,?,?,?,?,5)',
+                       (digest(secret), email, salt, hashed, digest(secret + code), timestamp() + CHALLENGE_SECONDS))
+        try:
+            self.mailer(email, code)
+        except (OSError, smtplib.SMTPException, KeyError, ValueError):
+            with self.db() as db:
+                db.execute('DELETE FROM challenges WHERE id=?', (digest(secret),))
+            return None, 'Doğrulama e-postası gönderilemedi. Daha sonra tekrar dene.'
+        return secret, ''
+
+    def verify(self, secret, code):
+        key = digest(secret)
+        with self.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('SELECT * FROM challenges WHERE id=?', (key,)).fetchone()
+            if not row or row['expires'] <= timestamp() or row['remaining'] <= 0:
+                return False
+            if not hmac.compare_digest(row['code'],digest(secret + code)):
+                db.execute('UPDATE challenges SET remaining=remaining-1 WHERE id=?', (key,))
+                return False
+            db.execute('INSERT OR IGNORE INTO accounts VALUES (?,?,?,?,NULL)',
+                       (row['email'],row['salt'],row['password'],timestamp()))
+            db.execute('DELETE FROM challenges WHERE email=?', (row['email'],))
+            return True
+
+    def login(self, email, password, device):
+        if not 12 <= len(password) <= 128 or len(password.encode()) > 512:
+            return None, 'Gmail adresi veya şifre hatalı.'
+        with self.db() as db:
+            row = db.execute('SELECT * FROM accounts WHERE email=?', (email,)).fetchone()
+        calculated = digest_password(password, row['salt'] if row else b'profilx-missing!')
+        if not row or not hmac.compare_digest(row['password'],calculated):
+            return None, 'Gmail adresi veya şifre hatalı.'
+        key = digest(device)
+        token = secrets.token_urlsafe(32)
+        with self.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            approved = db.execute('SELECT 1 FROM approvals WHERE email=?', (email,)).fetchone()
+            if not approved:
+                return None, 'Adresin doğrulandı. Yönetici onayı bekleniyor.'
+            changed = db.execute('UPDATE accounts SET device=? WHERE email=? AND (device IS NULL OR device=?)',
+                                 (key,email,key)).rowcount
+            if not changed:
+                return None, 'Hesap başka bir cihaza bağlı. Cihaz değişikliği için yöneticiye başvur.'
+            db.execute('INSERT OR REPLACE INTO sessions VALUES (?,?,?,?)',
+                       (digest(token),email,key,timestamp()+SESSION_SECONDS))
+        return token, ''
+
+    def session(self, token, device):
+        if not token or not device:
+            return None, False
+        key = digest(token)
+        with self.db() as db:
+            row = db.execute('''SELECT s.email,s.expires FROM sessions s JOIN accounts a ON a.email=s.email
+              JOIN approvals g ON g.email=s.email WHERE s.token=? AND s.device=? AND a.device=s.device AND s.expires>?''',
+                             (key,digest(device),timestamp())).fetchone()
+            if not row:
+                return None, False
+            renew = row['expires'] < timestamp()+SESSION_SECONDS-86400
+            if renew:
+                db.execute('UPDATE sessions SET expires=? WHERE token=?', (timestamp()+SESSION_SECONDS,key))
+            return row['email'],renew
+
+    def change_access(self, email, action):
+        with self.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if action == 'approve':
+                db.execute('INSERT OR IGNORE INTO approvals VALUES (?,?)',(email,timestamp()))
+            elif action in ('revoke','reset') and (action == 'reset' or email != self.owner):
+                if action == 'revoke':
+                    db.execute('DELETE FROM approvals WHERE email=?',(email,))
+                db.execute('DELETE FROM sessions WHERE email=?',(email,))
+                db.execute('UPDATE accounts SET device=NULL WHERE email=?',(email,))
+
+
+def esc(value):
+    return html.escape(str(value), quote=True)
+
+
+class Request(BaseHTTPRequestHandler):
+    timeout = 20
+
+    def log_message(self, format, *args):
+        pass
+
+    @property
+    def app(self):
+        return self.server.access
+
+    def cookie(self, kind):
+        name = ('__Host-' if self.app.secure else '') + 'px-' + kind
+        jar = SimpleCookie()
+        try:
+            jar.load(self.headers.get('Cookie',''))
+            item = jar.get(name)
+            return item.value if item and re.fullmatch(r'[A-Za-z0-9_-]{40,50}',item.value) else ''
+        except Exception:
+            return ''
+
+    def emit_cookie(self, kind, value, age):
+        assert kind in COOKIE_NAMES
+        name = ('__Host-' if self.app.secure else '') + 'px-' + kind
+        secure = '; Secure' if self.app.secure else ''
+        self.send_header('Set-Cookie', f'{name}={value}; Path=/; Max-Age={age}; HttpOnly; SameSite=Lax{secure}')
+
+    def reply(self, status, body=b'', content='text/html; charset=utf-8', *, where=None, cookies=()):
+        self.send_response(status)
+        self.send_header('Content-Type',content)
+        self.send_header('Content-Length',str(len(body)))
+        self.send_header('Cache-Control','no-store')
+        self.send_header('X-Content-Type-Options','nosniff')
+        self.send_header('X-Frame-Options','DENY')
+        self.send_header('Referrer-Policy','same-origin')
+        if self.app.secure:
+            self.send_header('Strict-Transport-Security','max-age=31536000')
+        for cookie in cookies:
+            self.emit_cookie(*cookie)
+        if where:
+            self.send_header('Location',where)
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+
+    def authenticated(self):
+        token = self.cookie('session')
+        email,renew = self.app.session(token,self.cookie('device'))
+        return email, [('session',token,SESSION_SECONDS)] if renew else []
+
+    def html(self, title, content, message='', *, cookies=(), status=200):
+        notice = '<section class="alert" role="status">'+esc(message)+'</section>' if message else ''
+        body = f'''<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{esc(title)} · ProfilX</title><style>{STYLE}</style><main><header><strong>ProfilX</strong><h1>{esc(title)}</h1></header>{notice}{content}</main></html>'''
+        self.reply(status,body.encode(),cookies=cookies)
+
+    def form(self, mode, mobile, message='', *, cookies=()):
+        tail = '?app=android' if mobile else ''
+        platform = '<input type="hidden" name="app" value="android">' if mobile else ''
+        tabs = f'<nav><a href="/login{tail}">Giriş yap</a><a href="/register{tail}">Kayıt ol</a></nav>'
+        if mode == 'verify':
+            fields = '<label>Gmail doğrulama kodu<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required></label>'
+            title = 'E-postanı doğrula'
+        else:
+            new = mode == 'register'
+            title = 'Kayıt ol' if new else 'Giriş yap'
+            complete = 'new-password' if new else 'current-password'
+            hint = '<p class="subtle">Şifren 12–128 karakter olmalı.</p>' if new else ''
+            fields = hint + f'<label>Gmail adresi<input type="email" name="email" autocomplete="username" maxlength="254" required></label><label>Şifre<input type="password" name="password" autocomplete="{complete}" minlength="12" maxlength="128" required></label>'
+        self.html(title,tabs+f'<section><form method="post" action="/{mode}">{platform}{fields}<button>{title}</button></form></section>',message,cookies=cookies)
+
+    def account(self, email, mobile, cookies):
+        tail = '?app=android' if mobile else ''
+        destination = '/mobile/ready' if mobile else '/app/'
+        platform = '<input type="hidden" name="app" value="android">' if mobile else ''
+        admin = f'<a class="button" href="/admin{tail}">Erişim yönetimi</a>' if email == self.app.owner else ''
+        self.html('Hesabım', f'<section><p>{esc(email)}</p><a class="button" href="{destination}">Uygulamaya dön</a>'
+                  f'{admin}<form method="post" action="/logout">{platform}<button>Çıkış yap</button></form></section>', cookies=cookies)
+
+    def admin(self, mobile, cookies=(), message=''):
+        tail = '?app=android' if mobile else ''
+        platform = '<input type="hidden" name="app" value="android">' if mobile else ''
+        with self.app.db() as db:
+            rows = db.execute('''SELECT e.email,a.created,a.device,g.added
+               FROM (SELECT email FROM accounts UNION SELECT email FROM approvals) e
+               LEFT JOIN accounts a ON a.email=e.email LEFT JOIN approvals g ON g.email=e.email ORDER BY e.email''').fetchall()
+        blocks = [f'<nav><a href="/account{tail}">Hesabım</a></nav><section><form action="/admin" method="post">{platform}'
+                  '<label>İzin verilecek Gmail adresi<input type="email" name="email" required></label>'
+                  '<button name="action" value="approve">Adres ekle ve onayla</button></form></section>']
+        for row in rows:
+            email = esc(row['email'])
+            joined = 'Kayıt doğrulandı' if row['created'] else 'Kayıt bekleniyor'
+            approved = 'Onaylı' if row['added'] else 'Onay bekliyor'
+            device = 'Cihaz bağlı' if row['device'] else 'Cihaz bağlı değil'
+            actions = '' if row['email']==self.app.owner else '<button name="action" value="revoke">Erişimi kaldır</button>'
+            blocks.append(f'<section class="account"><strong>{email}</strong><p class="subtle">{joined} · {approved} · {device}</p>'
+                f'<form action="/admin" method="post">{platform}<input type="hidden" name="email" value="{email}">'
+                f'<button name="action" value="approve">Onayla</button><button name="action" value="reset">Cihaz bağını sıfırla</button>{actions}</form></section>')
+        self.html('Erişim yönetimi',''.join(blocks),message,cookies=cookies)
+
+    def do_GET(self):
+        parsed = urlsplit(self.path)
+        path = unquote(parsed.path)
+        mobile = parse_qs(parsed.query).get('app') == ['android']
+        email,cookies = self.authenticated()
+        if path == '/session/android':
+            self.reply(204 if email else 401,cookies=cookies)
+        elif path in ('/','/login','/register','/verify'):
+            if email and path in ('/','/login'):
+                self.reply(303,where='/mobile/ready' if mobile else '/app/',cookies=cookies)
+            else:
+                self.form(path[1:] or 'login',mobile)
+        elif path == '/mobile/ready':
+            if not email:
+                self.reply(303,where='/login?app=android')
+            else:
+                self.html('Oturum açık','<section><p>ProfilX çalışma alanı açılıyor.</p></section>',cookies=cookies)
+        elif path == '/account':
+            if not email:
+                self.reply(303, where='/login?app=android' if mobile else '/login')
+            else:
+                self.account(email, mobile, cookies)
+        elif path == '/admin':
+            if email != self.app.owner:
+                self.reply(403)
+            else:
+                self.admin(mobile, cookies)
+        elif path.startswith('/app/'):
+            if not email:
+                self.reply(303,where='/login')
+                return
+            files = ROOT / 'app'
+            relative = path[5:] or 'ProfilX-PC.html'
+            target = (files / relative).resolve()
+            if target.parent != files or not target.is_file():
+                self.reply(404)
+                return
+            kind = mimetypes.guess_type(target.name)[0] or 'application/octet-stream'
+            self.reply(200,target.read_bytes(),kind,cookies=cookies)
+        else:
+            self.reply(404)
+
+    def read_form(self):
+        origin = self.headers.get('Origin')
+        if origin != self.app.origin:
+            return None
+        if self.headers.get_content_type() != 'application/x-www-form-urlencoded':
+            return None
+        try:
+            length = int(self.headers.get('Content-Length','0'))
+            if not 1 <= length <= 4096:
+                return None
+            values = parse_qs(self.rfile.read(length).decode(), max_num_fields=10)
+            if any(len(items) != 1 for items in values.values()):
+                return None
+            return {key:items[0] for key,items in values.items()}
+        except (ValueError, UnicodeError):
+            return None
+
+    def client_ip(self):
+        if self.app.behind_proxy:
+            try:
+                return str(ipaddress.ip_address(self.headers.get('X-ProfilX-Client-IP','')))
+            except ValueError:
+                pass
+        return self.client_address[0]
+
+    def do_POST(self):
+        path = urlsplit(self.path).path
+        form = self.read_form()
+        if form is None:
+            self.reply(403)
+            return
+        mobile = form.get('app') == 'android'
+        if path == '/logout':
+            with self.app.db() as db:
+                db.execute('DELETE FROM sessions WHERE token=?',(digest(self.cookie('session')),))
+            self.reply(303,where='/login?app=android' if mobile else '/login',cookies=[('session','',0)])
+            return
+        if path == '/verify':
+            code = form.get('code','')
+            if re.fullmatch(r'[0-9]{8}',code) and self.app.verify(self.cookie('verify'),code):
+                self.form('login',mobile,'Gmail doğrulandı. Yönetici adresine izin verince giriş yapabilirsin.',cookies=[('verify','',0)])
+            else:
+                self.form('verify',mobile,'Kod hatalı veya süresi dolmuş. Gerekirse yeniden kayıt ol.')
+            return
+        if path not in ('/login','/register','/admin'):
+            self.reply(404)
+            return
+        user,_ = self.authenticated() if path == '/admin' else (None,[])
+        if path == '/admin' and user != self.app.owner:
+            self.reply(403)
+            return
+        try:
+            email = canonical_gmail(form.get('email',''))
+        except ValueError as error:
+            if path == '/admin':
+                self.admin(mobile, message=str(error))
+            else:
+                self.form(path[1:],mobile,str(error))
+            return
+        if path == '/admin':
+            action = form.get('action','')
+            if action in ('approve','revoke','reset'):
+                self.app.change_access(email,action)
+            self.reply(303,where='/admin?app=android' if mobile else '/admin')
+            return
+        mode = path[1:]
+        maximum,window = (4,1800) if mode=='register' else (8,900)
+        if not self.app.rate(mode+':ip:'+self.client_ip(),60,900) or not self.app.rate(mode+':email:'+email,maximum,window):
+            self.form(mode,mobile,'Çok fazla deneme. Bir süre sonra tekrar dene.')
+            return
+        password = form.get('password','')
+        if mode == 'register':
+            token,message = self.app.register(email,password)
+            if token:
+                self.form('verify',mobile,'Gmail adresine doğrulama kodu gönderildi.',cookies=[('verify',token,CHALLENGE_SECONDS)])
+            else:
+                self.form(mode,mobile,message)
+            return
+        existing = self.cookie('device')
+        device = existing or secrets.token_urlsafe(32)
+        token,message = self.app.login(email,password,device)
+        if not token:
+            self.form(mode,mobile,message)
+            return
+        self.reply(303,where='/mobile/ready' if mobile else '/app/',
+                   cookies=[('device',device,DEVICE_SECONDS),('session',token,SESSION_SECONDS)])
+
+
+def build_server(access, host='127.0.0.1', port=8787):
+    instance = ThreadingHTTPServer((host,port),Request)
+    instance.access = access
+    return instance
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description='ProfilX erişim sunucusu')
+    parser.add_argument('action', nargs='?', choices=('serve','approve','revoke','reset'), default='serve')
+    parser.add_argument('email', nargs='?')
+    args = parser.parse_args()
+    if (args.action == 'serve') == (args.email is not None):
+        parser.error('İzin güncellemek için işlem ve Gmail adresi girin.')
+    os.umask(0o077)
+    directory = Path(os.getenv('PROFILX_DATA',str(ROOT / 'data')))
+    directory.mkdir(mode=0o700,parents=True,exist_ok=True)
+    access = Access(directory/'access.sqlite3',os.environ['PROFILX_ORIGIN'],
+                    os.environ['PROFILX_OWNER_GMAIL'])
+    if args.action != 'serve':
+        try:
+            email = canonical_gmail(args.email)
+        except ValueError as error:
+            parser.error(str(error))
+        if args.action == 'revoke' and email == access.owner:
+            parser.error('Yönetici hesabının erişimi kaldırılamaz.')
+        access.change_access(email,args.action)
+        print('İzin listesi güncellendi.')
+        raise SystemExit
+    build_server(access,os.getenv('PROFILX_BIND','127.0.0.1'),int(os.getenv('PROFILX_PORT','8787'))).serve_forever()

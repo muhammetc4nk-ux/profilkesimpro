@@ -1,0 +1,23 @@
+services:
+  profilx:
+    build: .
+    env_file: .env
+    environment:
+      PROFILX_PROXY_CLIENT_IP: "1"
+    volumes:
+      - profilx_data:/srv/profilx/data
+    restart: unless-stopped
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      PROFILX_DOMAIN: ${PROFILX_DOMAIN:?HTTPS alan adını .env dosyasına girin}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    restart: unless-stopped
+volumes:
+  profilx_data:
+  caddy_data:

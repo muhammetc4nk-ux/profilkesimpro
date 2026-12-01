@@ -411,6 +411,7 @@ public class MainActivity extends Activity {
  }
  @Override protected void onResume() {
   super.onResume();
+  AccessGate.resume(this);
   if (!musicStarted && WorkshopMusic.enabled(this)) {
    musicStarted = true;
    WorkshopMusic.setEnabled(this, true);
@@ -427,6 +428,7 @@ public class MainActivity extends Activity {
   if (mastheadTrace != null) mastheadTrace.setActive(motion);
  }
  @Override protected void onPause() {
+  AccessGate.pause(this);
   screenResumed = false;
   clockHandler.removeCallbacks(clockTick);
   rgbRunning = false;
@@ -437,6 +439,7 @@ public class MainActivity extends Activity {
   super.onPause();
  }
  @Override protected void onDestroy() {
+  AccessGate.destroy(this);
   if (compositeWorkspace != null) {
    root.removeView(compositeWorkspace);
    compositeWorkspace.destroy();
@@ -484,6 +487,8 @@ public class MainActivity extends Activity {
   page(getApplicationInfo().loadLabel(getPackageManager()).toString(), true);
   body.addView(new InterfaceMotion.BeatStrip(this), new LinearLayout.LayoutParams(-1, dp(22)));
   homeSearch();
+  homeButton("Hesabım", android.R.drawable.ic_menu_manage,
+   WorkshopActions.Tone.DOCUMENT, 0xff88e0e0, AccessGate.accountAction(this));
   homeButton("İşlem geçmişi", android.R.drawable.ic_menu_recent_history, WorkshopActions.Tone.NAVIGATION, 0xffa9c4e1, this::history);
   temaMenu(TemaCatalog.Series.ALDOKS);
   temaMenu(TemaCatalog.Series.C60);

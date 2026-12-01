@@ -1,0 +1,8 @@
+{$PROFILX_DOMAIN} {
+    request_body {
+        max_size 16KB
+    }
+    reverse_proxy profilx:8787 {
+        header_up X-ProfilX-Client-IP {http.request.remote.host}
+    }
+}

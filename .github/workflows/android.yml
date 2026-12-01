@@ -38,6 +38,7 @@ jobs:
 
       - name: Test and build debug APK
         env:
+          PROFILX_ACCESS_ORIGIN: ${{ vars.PROFILX_ACCESS_ORIGIN }}
           PROFILX_MOTOR_GATE_SHA256: ${{ secrets.PROFILX_MOTOR_GATE_SHA256 }}
           PROFILX_DEALER_GATE_SHA256: ${{ secrets.PROFILX_DEALER_GATE_SHA256 }}
         run: gradle testDebugUnitTest assembleDebug --stacktrace
@@ -53,15 +54,15 @@ jobs:
           name: ProfilX
           path: dist/ProfilX.apk
 
-      - name: Prepare desktop drawing workspace and offline OCR
+      - name: Prepare access service and desktop workspace
         run: |
           mkdir -p dist/ProfilX-PC
-          cp app/src/main/assets/ProfilX-Kompozit.html dist/ProfilX-PC/ProfilX-PC.html
-          cp app/src/main/assets/ProfilX-{Sections,ExtraSections,Workshop}.js app/src/main/assets/mascot-*.webp dist/ProfilX-PC/
-          python3 scripts/package-desktop-ocr.py dist/ProfilX-PC
+          cp access/{server.py,README.md,Dockerfile,Caddyfile,compose.yaml,.env.example,.dockerignore} dist/ProfilX-PC/
+          python3 scripts/package-access-desktop.py dist/ProfilX-PC/app
 
-      - name: Upload desktop drawing workspace
+      - name: Upload desktop and access service
         uses: actions/upload-artifact@v4
         with:
           name: ProfilX-PC
           path: dist/ProfilX-PC
+          include-hidden-files: true
