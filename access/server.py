@@ -772,36 +772,137 @@ LOGIN_BRAND = '''
 <script src="/login-assets/player.js" defer></script>
 '''
 LOGIN_INTRO = """
-<button class="balcony-login-intro" type="button" aria-label="Cam balkon açılış animasyonunu geç" hidden>
-  <svg viewBox="0 0 320 220" aria-hidden="true">
-    <defs><linearGradient id="intro-glass" x2=".85" y2="1">
-      <stop stop-color="#274f68"/><stop offset=".51" stop-color="#39758a"/><stop offset="1" stop-color="#183449"/>
-    </linearGradient>
-    <g id="intro-pane">
-      <rect width="70" height="109" rx="2" fill="url(#intro-glass)" stroke="#8bcbd5" stroke-width="1.5"/>
-      <path d="M9 34 32 11M12 47 44 15" stroke="#a5dce8" opacity=".55"/>
-      <path d="M61 53v13" stroke="#bfeced" stroke-width="2"/>
-    </g></defs>
-    <rect x="49" y="51" width="222" height="119" rx="3" fill="none" stroke="#79e6e9" stroke-width="2.6"/>
-    <path d="M43 174h227M53 181h207" stroke="#29465a"/>
-    <g transform="translate(196 57)"><use class="intro-third" href="#intro-pane"/></g>
-    <g transform="translate(124 57)"><use class="intro-second" href="#intro-pane"/></g>
-    <use href="#intro-pane" x="52" y="57"/>
+<div class="balcony-login-intro" role="dialog" aria-modal="true" aria-label="ProfilX açılışı" hidden>
+  <button class="intro-skip" type="button" aria-label="Açılış animasyonunu geç">Geç</button>
+  <svg class="intro-scene" viewBox="0 0 400 408" aria-hidden="true">
+    <defs>
+      <pattern id="intro-grid" width="16" height="16" patternUnits="userSpaceOnUse">
+        <path d="M8 0V16M0 5H16" fill="none" stroke="#38677a" stroke-width=".5"/>
+      </pattern>
+      <linearGradient id="intro-glass" x1="0%" y1="0%" x2="65%" y2="100%">
+        <stop stop-color="#30576f" stop-opacity=".91"/>
+        <stop offset=".52" stop-color="#244759" stop-opacity=".73"/>
+        <stop offset="1" stop-color="#112539" stop-opacity=".95"/>
+      </linearGradient>
+      <linearGradient id="intro-reflection">
+        <stop stop-color="#ccf8ff" stop-opacity="0"/>
+        <stop offset=".5" stop-color="#ccf8ff" stop-opacity=".6"/>
+        <stop offset="1" stop-color="#ccf8ff" stop-opacity="0"/>
+      </linearGradient>
+      <clipPath id="intro-glass-clip"><rect x="1" y="1" width="96" height="188" rx="2"/></clipPath>
+      <g id="intro-pane-outline" fill="none" stroke-linecap="round">
+        <rect width="98" height="190" rx="2" stroke="#a4dce5" stroke-width="1.2"/>
+        <path d="M12 49 37 19M18 63 54 20" stroke="#c0eef5" stroke-width=".8" opacity=".44"/>
+        <path d="M87 86v20" stroke="#cceff1" stroke-width="2.4"/>
+      </g>
+    </defs>
+
+    <rect class="intro-grid" x="24" y="61" width="352" height="258" fill="url(#intro-grid)"/>
+    <path class="intro-dimensions" d="M46 82v19m308-19v19M46 87h308M31 100v199m-4-199h9m-9 199h9"
+          fill="none" stroke="#83c8d2" stroke-width=".8"/>
+    <g fill="none" stroke-linecap="round">
+      <path class="intro-rails" d="M46 100h308M37 299h326" stroke="#8ed7e1" stroke-width="2.6"/>
+      <path class="intro-rails" d="M46 307h308" stroke="#548695"/>
+      <path class="intro-posts" d="M46 100v199m308-199v199" stroke="#8ed7e1" stroke-width="2"/>
+    </g>
+
+    <g transform="translate(251 105)">
+      <g class="intro-slide intro-slide-third"><g class="intro-pane intro-pane-third">
+        <rect width="98" height="190" rx="2" fill="url(#intro-glass)"/>
+        <g clip-path="url(#intro-glass-clip)"><g transform="skewX(-23)">
+          <rect class="intro-beam" width="100" height="190" fill="url(#intro-reflection)"/>
+        </g></g>
+        <use href="#intro-pane-outline"/>
+      </g></g>
+    </g>
+    <g transform="translate(151 105)">
+      <g class="intro-slide intro-slide-second"><g class="intro-pane intro-pane-second">
+        <rect width="98" height="190" rx="2" fill="url(#intro-glass)"/>
+        <g clip-path="url(#intro-glass-clip)"><g transform="skewX(-23)">
+          <rect class="intro-beam" width="100" height="190" fill="url(#intro-reflection)"/>
+        </g></g>
+        <use href="#intro-pane-outline"/>
+      </g></g>
+    </g>
+    <g transform="translate(51 105)">
+      <g class="intro-pane">
+        <rect width="98" height="190" rx="2" fill="url(#intro-glass)"/>
+        <g clip-path="url(#intro-glass-clip)"><g transform="skewX(-23)">
+          <rect class="intro-beam" width="100" height="190" fill="url(#intro-reflection)"/>
+        </g></g>
+        <use href="#intro-pane-outline"/>
+      </g>
+    </g>
+
+    <g class="intro-identity" text-anchor="middle">
+      <text x="200" y="354" fill="#f0faff" font-size="42" font-weight="300">ProfilX</text>
+      <text x="200" y="375" fill="#a7d4df" font-size="11" font-weight="600">CANNUR YAPI CAM SİSTEMLERİ</text>
+    </g>
+    <path d="M145 399h110" fill="none" stroke="#294452" stroke-width="1.3" stroke-linecap="round"/>
+    <path class="intro-progress" d="M145 399h110" pathLength="1" fill="none"
+          stroke="#9eece9" stroke-width="1.3" stroke-linecap="round"/>
   </svg>
-  <span class="intro-identity"><strong>ProfilX</strong><span>CANNUR YAPI CAM SİSTEMLERİ</span></span>
-</button>
+</div>
 <style>
-.balcony-login-intro{position:fixed;inset:0;z-index:100;width:100%;height:100%;margin:0;border:0;border-radius:0;display:grid;align-content:center;justify-items:center;background:#081421;color:#f2fbff;animation:intro-cover 2.45s linear both}
-.balcony-login-intro[hidden]{display:none}
-.balcony-login-intro svg{display:block;width:min(78vw,320px);height:auto}
-.intro-second{--pane-shift:-42px;--pane-rise:-2px;animation:intro-slide 2.1s .05s both}
-.intro-third{--pane-shift:-84px;--pane-rise:-4px;animation:intro-slide 2.1s .14s both}
-.intro-identity{display:grid;gap:6px;animation:intro-title 2.45s both}
-.intro-identity strong{font-size:2rem}.intro-identity span{font-size:.72rem;color:#9ed6e2}
-@keyframes intro-slide{0%,12%,100%{transform:translate(0,0)}57%,69%{transform:translate(var(--pane-shift),var(--pane-rise))}}
-@keyframes intro-title{0%,38%{opacity:0}64%,100%{opacity:1}}
-@keyframes intro-cover{0%,86%{opacity:1}100%{opacity:0;visibility:hidden}}
-@media(prefers-reduced-motion:reduce){.balcony-login-intro{display:none}}
+.balcony-login-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 42%, #193b4e 0%, #0a1b2d 58%, #050c17 100%);
+  animation: intro-cover var(--intro-duration) linear both;
+}
+.balcony-login-intro[hidden] { display: none; }
+.intro-scene { display: block; width: min(102vw, 93vh, 660px); height: auto; pointer-events: none; }
+.balcony-login-intro .intro-skip {
+  position: absolute;
+  z-index: 1;
+  top: max(16px, env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
+  width: auto;
+  min-height: 44px;
+  padding: 0 1rem;
+  border: 1px solid #548695;
+  border-radius: 24px;
+  background: #0a1b2d;
+  color: #daf5fb;
+  font: inherit;
+  cursor: pointer;
+}
+.intro-skip:focus-visible { outline: 2px solid #9eece9; outline-offset: 3px; }
+.intro-grid { animation: intro-grid var(--intro-duration) ease-in-out both; }
+.intro-dimensions { animation: intro-dimensions var(--intro-duration) ease-in-out both; }
+.intro-rails { transform-origin: 200px 0; animation: intro-rails var(--intro-duration) ease-in-out both; }
+.intro-posts { transform-origin: 0 100px; animation: intro-posts var(--intro-duration) ease-in-out both; }
+.intro-pane { animation: intro-pane 3.3s calc(5s + var(--pane-delay, 0s)) ease-in-out both; }
+.intro-pane-second { --pane-delay: .85s; --beam-delay: .35s; }
+.intro-pane-third { --pane-delay: 1.7s; --beam-delay: .7s; }
+.intro-slide { animation: intro-slide var(--intro-duration) ease-in-out both; }
+.intro-slide-second { --pane-shift: -76px; }
+.intro-slide-third { --pane-shift: -152px; }
+.intro-beam { animation: intro-beam var(--intro-duration) var(--beam-delay, 0s) ease-in-out both; }
+.intro-identity { animation: intro-identity var(--intro-duration) ease-in-out both; }
+.intro-progress { stroke-dasharray: 1; animation: intro-progress var(--intro-duration) linear both; }
+
+@keyframes intro-grid { from { opacity: 0; } 10%, 66.7% { opacity: .39; } 83.3%, to { opacity: .08; } }
+@keyframes intro-dimensions { 0%, 3.3% { opacity: 0; } 16.7%, 26.7% { opacity: 1; } 40%, to { opacity: 0; } }
+@keyframes intro-rails { 0%, 5% { opacity: 0; transform: scaleX(0); } 16.7%, to { opacity: 1; transform: scaleX(1); } }
+@keyframes intro-posts { 0%, 11.7% { opacity: 0; transform: scaleY(0); } 20%, to { opacity: 1; transform: scaleY(1); } }
+@keyframes intro-pane { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes intro-slide { 0%, 33.3%, 73.3%, to { transform: translateX(0); } 50%, 55% { transform: translateX(var(--pane-shift)); } }
+@keyframes intro-beam {
+  0%, 26.7%, 72.3% { transform: translateX(-180px); }
+  40%, 83.3%, to { transform: translateX(240px); }
+  72.2% { transform: translateX(240px); animation-timing-function: step-end; }
+}
+@keyframes intro-identity { 0%, 73.3% { opacity: 0; transform: translateY(9px); } 85%, to { opacity: 1; transform: translateY(0); } }
+@keyframes intro-progress { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes intro-cover { 0%, 96% { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .balcony-login-intro, .balcony-login-intro * { animation: none; }
+}
 </style>
 """
 LOGIN_NOTICE = '''<footer class="login-notice">
