@@ -5,7 +5,6 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-LOGIN_MUSIC_SECONDS = 24
 
 
 def package(destination):
@@ -30,19 +29,16 @@ def package(destination):
     shutil.copyfile(ROOT / 'access/ProfilX-Access.js', destination / 'ProfilX-Access.js')
     resources = ROOT / 'app/src/main/res'
     shutil.copyfile(resources / 'drawable-nodpi/cannuryapi_access_logo.webp', destination / 'login-logo.webp')
+    for shot in ('rail', 'glass', 'terrace'):
+        shutil.copyfile(resources / f'drawable-nodpi/intro_{shot}.webp', destination / f'intro-{shot}.webp')
     shutil.copyfile(ROOT / 'access/ProfilX-Login.js', destination / 'login-player.js')
     subprocess.run([
         'ffmpeg', '-v', 'error', '-y', '-ss', '1', '-i', str(resources / 'raw/balcony_seascape.mp4'),
         '-frames:v', '1', '-vf', 'scale=1440:-2', '-quality', '84',
         str(destination / 'login-balcony.webp'),
     ], check=True)
-    energy = (resources / 'raw/workshop_energy.bin').read_bytes()
-    (destination / 'login-energy.bin').write_bytes(energy[:LOGIN_MUSIC_SECONDS * 20])
-    subprocess.run([
-        'ffmpeg', '-v', 'error', '-y', '-i', str(resources / 'raw/workshop_track.mp3'),
-        '-t', str(LOGIN_MUSIC_SECONDS), '-vn', '-map_metadata', '-1', '-b:a', '96k',
-        str(destination / 'login-track.mp3'),
-    ], check=True)
+    shutil.copyfile(resources / 'raw/workshop_energy.bin', destination / 'login-energy.bin')
+    shutil.copyfile(resources / 'raw/workshop_track.mp3', destination / 'login-track.mp3')
     subprocess.run([sys.executable, str(ROOT / 'scripts/package-desktop-ocr.py'), str(destination)], check=True)
 
 

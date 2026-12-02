@@ -50,7 +50,7 @@
   function updateBeat() {
     const position = Math.floor(track.currentTime * 20);
     const bass = (energy?.[position] ?? 0) / 255;
-    document.body.style.setProperty('--bass', Math.pow(bass, 0.65));
+    document.body.style.setProperty('--bass', Math.pow(bass, 0.73));
     frame = requestAnimationFrame(updateBeat);
   }
 

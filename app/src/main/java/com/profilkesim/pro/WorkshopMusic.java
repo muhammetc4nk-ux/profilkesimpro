@@ -21,7 +21,8 @@ import java.io.InputStream;
 
 public final class WorkshopMusic extends Service {
  private static final String CHANNEL = "workshop_music";
- private static final String TITLE = "METAMORPHOSIS";
+ private static final String TITLE = "This Beat";
+ private static final String ARTIST = "Robbero ft. Donnie Ozone";
  private static final String STOP = "com.profilkesim.pro.STOP_MUSIC";
  private static WorkshopMusic current;
  private MediaPlayer player;
@@ -50,7 +51,8 @@ public final class WorkshopMusic extends Service {
   long now = SystemClock.uptimeMillis();
   if (now >= music.nextRead) {
    int position = music.player.getCurrentPosition() / 50;
-   music.strength = position >= music.energy.length ? 0 : (music.energy[position] & 255) / 255f;
+   float bass = position >= music.energy.length ? 0 : (music.energy[position] & 255) / 255f;
+   music.strength = (float) Math.pow(bass, .73);
    music.nextRead = now + 32;
   }
   return music.strength;
@@ -73,7 +75,7 @@ public final class WorkshopMusic extends Service {
   });
   session.setMetadata(new MediaMetadata.Builder()
    .putString(MediaMetadata.METADATA_KEY_TITLE, TITLE)
-   .putString(MediaMetadata.METADATA_KEY_ARTIST, "INTERWORLD").build());
+   .putString(MediaMetadata.METADATA_KEY_ARTIST, ARTIST).build());
   session.setPlaybackState(new PlaybackState.Builder()
    .setActions(PlaybackState.ACTION_STOP | PlaybackState.ACTION_PAUSE)
    .setState(PlaybackState.STATE_PLAYING, 0, 1).build());
@@ -86,7 +88,7 @@ public final class WorkshopMusic extends Service {
   Notification.Builder notification = Build.VERSION.SDK_INT >= 26
    ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
   startForeground(1702, notification.setSmallIcon(android.R.drawable.ic_media_play)
-   .setContentTitle(TITLE).setContentText("ProfilX müzik").setContentIntent(open)
+   .setContentTitle(TITLE).setContentText(ARTIST).setContentIntent(open)
    .setVisibility(Notification.VISIBILITY_PUBLIC).setOngoing(true)
    .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause, "Şarkıyı kapat", stop).build())
    .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0))

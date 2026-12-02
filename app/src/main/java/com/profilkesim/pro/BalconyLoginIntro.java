@@ -5,10 +5,13 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.RadialGradient;
+import android.graphics.Matrix;
+import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -36,14 +39,14 @@ final class BalconyLoginIntro extends FrameLayout {
         Button skip = new Button(context);
         skip.setAllCaps(false);
         skip.setText("Geç");
-        skip.setTextColor(0xffdaf5fb);
+        skip.setTextColor(0xfff7f9fa);
         skip.setContentDescription("Açılış animasyonunu geç");
         float density = getResources().getDisplayMetrics().density;
         int inset = Math.round(16 * density);
         GradientDrawable pill = new GradientDrawable();
-        pill.setColor(0xff0a1b2d);
+        pill.setColor(0xa8101923);
         pill.setCornerRadius(24 * density);
-        pill.setStroke(Math.max(1, Math.round(density)), 0xff548695);
+        pill.setStroke(Math.max(1, Math.round(density)), 0x99d8e5ee);
         skip.setBackground(new RippleDrawable(ColorStateList.valueOf(0x479eece9), pill, null));
         skip.setMinHeight(Math.round(48 * density));
         skip.setMinimumHeight(Math.round(48 * density));
@@ -62,7 +65,7 @@ final class BalconyLoginIntro extends FrameLayout {
         timeline.setInterpolator(new LinearInterpolator());
         timeline.addUpdateListener(animation -> {
             scene.seconds = (float) animation.getAnimatedValue();
-            setAlpha(1f - ease(scene.seconds, DURATION_SECONDS - 1.2f, DURATION_SECONDS));
+            setAlpha(1f - ease(scene.seconds, 28.05f, 29.75f));
             scene.invalidate();
         });
         timeline.addListener(new AnimatorListenerAdapter() {
@@ -90,138 +93,133 @@ final class BalconyLoginIntro extends FrameLayout {
     }
 
     private static float ease(float seconds, float start, float end) {
-        float t = Math.max(0f, Math.min(1f, (seconds - start) / (end - start)));
+        float t = progress(seconds, start, end);
         return t * t * (3f - 2f * t);
     }
 
+    private static float progress(float seconds, float start, float end) {
+        return Math.max(0f, Math.min(1f, (seconds - start) / (end - start)));
+    }
+
     private static final class Scene extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Typeface title = Typeface.create("sans-serif-light", Typeface.NORMAL);
-        private final Typeface caption = Typeface.create("sans-serif-medium", Typeface.NORMAL);
-        private final Shader glass = new LinearGradient(0, 108, 97, 300,
-                new int[]{0xe72f566d, 0xba244759, 0xf1112539}, null, Shader.TileMode.CLAMP);
-        private final Shader reflection = new LinearGradient(0, 0, 100, 0,
-                new int[]{0x00ccf8ff, 0x9accf8ff, 0x00ccf8ff}, null, Shader.TileMode.CLAMP);
-        private Shader background;
+        private static final int GOLD = 0xffffc58c;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Typeface title = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+        private final Typeface copy = Typeface.create("sans-serif-light", Typeface.NORMAL);
+        private final Bitmap rail;
+        private final Bitmap glass;
+        private final Bitmap terrace;
+        private final RectF destination = new RectF();
+        private final Shader reflection = new LinearGradient(0, 0, 1, .25f,
+                new int[]{0x00ffdda9, 0x96ffdda9, 0x00e0efff}, null, Shader.TileMode.CLAMP);
+        private final Matrix reflectionMatrix = new Matrix();
+        private Shader shade;
+        private Shader brandShade;
         private float seconds;
 
         Scene(Context context) {
             super(context);
+            rail = BitmapFactory.decodeResource(getResources(), R.drawable.intro_rail);
+            glass = BitmapFactory.decodeResource(getResources(), R.drawable.intro_glass);
+            terrace = BitmapFactory.decodeResource(getResources(), R.drawable.intro_terrace);
             setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            paint.setTextAlign(Paint.Align.CENTER);
         }
 
         @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
-            if (width > 0 && height > 0) {
-                background = new RadialGradient(width * .5f, height * .42f, Math.max(width, height) * .67f,
-                        new int[]{0xff193b4e, 0xff0a1b2d, 0xff050c17},
-                        new float[]{0f, .58f, 1f}, Shader.TileMode.CLAMP);
-            }
+            if (height == 0) return;
+            shade = new LinearGradient(0, 0, 0, height,
+                    new int[]{0x6b050c13, 0x00050c13, 0x00050b12, 0xcc050b12},
+                    new float[]{0, .27f, .57f, 1}, Shader.TileMode.CLAMP);
+            brandShade = new LinearGradient(0, height * .28f, 0, height,
+                    new int[]{0x00071019, 0xc2071019, 0xff071019},
+                    new float[]{0, .6f, 1}, Shader.TileMode.CLAMP);
         }
 
         @Override protected void onDraw(Canvas canvas) {
-            paint.setColor(0xffffffff);
-            paint.setShader(background);
+            float width = getWidth();
+            float height = getHeight();
+            float opening = progress(seconds, 0, 8.3f);
+            float detail = progress(seconds, 7.2f, 16);
+            float coast = progress(seconds, 14.7f, 28.7f);
+            canvas.drawColor(0xff080e15);
+            shot(canvas, rail, .86f + .14f * ease(seconds, 0, .65f), 1.2f - .055f * opening,
+                    -.04f + .06f * opening, .02f - .03f * opening);
+            shot(canvas, glass, ease(seconds, 7.1f, 8.45f), 1.13f + .08f * detail,
+                    .03f - .06f * detail, -.01f + .04f * detail);
+            shot(canvas, terrace, ease(seconds, 14.5f, 16.1f), 1.12f - .11f * coast,
+                    .02f * (1 - coast), -.03f * (1 - coast));
+
+            fill(canvas, shade, 1);
+            fill(canvas, brandShade, ease(seconds, 20, 23.2f));
+            float sweep = seconds < 12 ? progress(seconds, 6.85f, 8.55f)
+                    : progress(seconds, 14.25f, 16.35f);
+            reflectionMatrix.setScale(width * .76f, height);
+            reflectionMatrix.postTranslate(width * (1.65f * sweep - .7f), 0);
+            reflection.setLocalMatrix(reflectionMatrix);
+            fill(canvas, reflection, (float) (.82f * Math.sin(Math.PI * sweep)));
+
+            float unit = Math.min(width / 560f, height / 700f);
+            float left = width * .08f;
+            float baseline = height * .85f - 5 * unit;
+            caption(canvas, "Her milimetre", "hesapta.", left, baseline, unit,
+                    ease(seconds, 1.65f, 2.7f) * (1 - ease(seconds, 6, 7.15f)));
+            caption(canvas, "Her kesim", "planda.", left, baseline, unit,
+                    ease(seconds, 9.15f, 10.25f) * (1 - ease(seconds, 13.6f, 14.75f)));
+
+            float reveal = ease(seconds, 21.15f, 23.6f);
+            float brandBaseline = height * .83f + 15 * unit * (1 - reveal);
+            paint.setTypeface(title);
+            paint.setTextSize(72 * unit);
+            paint.setColor(opacity(0xfffffaf1, reveal));
+            canvas.drawText("Profil", left, brandBaseline, paint);
+            float wordWidth = paint.measureText("Profil");
+            paint.setColor(opacity(GOLD, reveal));
+            canvas.drawText("X", left + wordWidth, brandBaseline, paint);
+            paint.setTextSize(12 * unit);
+            paint.setColor(opacity(0xfffee1bd, reveal));
+            canvas.drawText("CANNUR YAPI CAM SİSTEMLERİ", left, brandBaseline + 32 * unit, paint);
+
+            float right = width * .92f;
+            float bar = height * .9475f;
+            paint.setStrokeWidth(Math.max(1, 2 * unit));
+            paint.setColor(0x50ffe0bf);
+            canvas.drawLine(left, bar, right, bar, paint);
+            paint.setColor(GOLD);
+            canvas.drawLine(left, bar, left + (right - left) * progress(seconds, 0, 29.65f), bar, paint);
+        }
+
+        private void shot(Canvas canvas, Bitmap bitmap, float alpha, float zoom, float x, float y) {
+            if (alpha <= 0 || bitmap == null) return;
+            float width = getWidth(), height = getHeight();
+            float scale = Math.max(width / bitmap.getWidth(), height / bitmap.getHeight()) * zoom;
+            float halfWidth = bitmap.getWidth() * scale / 2;
+            float halfHeight = bitmap.getHeight() * scale / 2;
+            float cx = width * (.5f + x), cy = height * (.5f + y);
+            destination.set(cx - halfWidth, cy - halfHeight, cx + halfWidth, cy + halfHeight);
+            paint.setColor(opacity(0xffffffff, alpha));
+            canvas.drawBitmap(bitmap, null, destination, paint);
+        }
+
+        private void fill(Canvas canvas, Shader shader, float alpha) {
+            if (alpha <= 0 || shader == null) return;
+            paint.setColor(opacity(0xffffffff, alpha));
+            paint.setShader(shader);
             canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
             paint.setShader(null);
-
-            float scale = Math.min(1.65f * getResources().getDisplayMetrics().density,
-                    Math.min(getWidth() / 392f, getHeight() / 430f));
-            canvas.save();
-            canvas.translate((getWidth() - 400f * scale) / 2f, (getHeight() - 408f * scale) / 2f);
-            canvas.scale(scale, scale);
-            drawBlueprint(canvas);
-            drawBalcony(canvas);
-            drawBrand(canvas);
-            line(canvas, 145, 399, 255, 399, 1.3f, 0xff294452);
-            line(canvas, 145, 399, 145 + 110 * seconds / DURATION_SECONDS, 399, 1.3f, 0xff9eece9);
-            canvas.restore();
         }
 
-        private void drawBlueprint(Canvas canvas) {
-            float grid = ease(seconds, 0, 3) * (1 - .8f * ease(seconds, 20, 25));
-            int gridColor = opacity(0xff38677a, grid * .39f);
-            for (int x = 24; x <= 376; x += 16) line(canvas, x, 61, x, 319, .5f, gridColor);
-            for (int y = 69; y <= 309; y += 16) line(canvas, 24, y, 376, y, .5f, gridColor);
-
-            float dimensions = ease(seconds, 1, 5) * (1 - ease(seconds, 8, 12));
-            int dimensionColor = opacity(0xff83c8d2, dimensions);
-            line(canvas, 46, 82, 46, 101, .8f, dimensionColor);
-            line(canvas, 354, 82, 354, 101, .8f, dimensionColor);
-            line(canvas, 46, 87, 354, 87, .8f, dimensionColor);
-            line(canvas, 31, 100, 31, 299, .8f, dimensionColor);
-            line(canvas, 27, 100, 36, 100, .8f, dimensionColor);
-            line(canvas, 27, 299, 36, 299, .8f, dimensionColor);
-        }
-
-        private void drawBalcony(Canvas canvas) {
-            float rail = ease(seconds, 1.5f, 5);
-            float upright = ease(seconds, 3.5f, 6);
-            int frame = opacity(0xff8ed7e1, rail);
-            line(canvas, 200 - 154 * rail, 100, 200 + 154 * rail, 100, 2.6f, frame);
-            line(canvas, 200 - 163 * rail, 299, 200 + 163 * rail, 299, 2.6f, frame);
-            line(canvas, 200 - 154 * rail, 307, 200 + 154 * rail, 307, 1, opacity(0xff548695, rail));
-            line(canvas, 46, 100, 46, 100 + 199 * upright, 2, frame);
-            line(canvas, 354, 100, 354, 100 + 199 * upright, 2, frame);
-
-            float open = ease(seconds, 10, 15) * (1 - ease(seconds, 16.5f, 22));
-            for (int index = 2; index >= 0; index--) {
-                float arrive = ease(seconds, 5 + index * .85f, 8.3f + index * .85f);
-                if (arrive > 0f) {
-                    canvas.save();
-                    canvas.translate(51 + index * 100 - index * 76 * open, 105 - 14 * (1 - arrive));
-                    drawPane(canvas, arrive, index);
-                    canvas.restore();
-                }
-            }
-        }
-
-        private void drawPane(Canvas canvas, float arrive, int index) {
-            paint.setColor(opacity(0xffffffff, arrive));
-            paint.setShader(glass);
-            canvas.drawRoundRect(0, 0, 98, 190, 2, 2, paint);
-            paint.setShader(null);
-
-            float sweep = ease(seconds, 8 + index * .35f, 12 + index * .35f)
-                    + ease(seconds, 21.7f + index * .28f, 25 + index * .28f);
-            float beam = -180 + 420 * (sweep % 1f);
-            canvas.save();
-            canvas.clipRect(1, 1, 97, 189);
-            canvas.skew(-.42f, 0);
-            canvas.translate(beam, 0);
-            paint.setShader(reflection);
-            canvas.drawRect(0, 0, 100, 190, paint);
-            paint.setShader(null);
-            canvas.restore();
-
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(1.2f);
-            paint.setColor(opacity(0xffa4dce5, arrive));
-            canvas.drawRoundRect(0, 0, 98, 190, 2, 2, paint);
-            paint.setStyle(Paint.Style.FILL);
-            line(canvas, 12, 49, 37, 19, .8f, opacity(0xffc0eef5, arrive * .47f));
-            line(canvas, 18, 63, 54, 20, .8f, opacity(0xffc0eef5, arrive * .32f));
-            line(canvas, 87, 86, 87, 106, 2.4f, opacity(0xffcceff1, arrive));
-        }
-
-        private void drawBrand(Canvas canvas) {
-            float reveal = ease(seconds, 22, 25.5f);
-            float offset = 9 * (1 - reveal);
-            paint.setTypeface(title);
-            paint.setTextSize(42);
-            paint.setColor(opacity(0xfff0faff, reveal));
-            canvas.drawText("ProfilX", 200, 354 + offset, paint);
-            paint.setTypeface(caption);
-            paint.setTextSize(11);
-            paint.setColor(opacity(0xffa7d4df, reveal));
-            canvas.drawText("CANNUR YAPI CAM SİSTEMLERİ", 200, 375 + offset, paint);
-        }
-
-        private void line(Canvas canvas, float x1, float y1, float x2, float y2, float width, int color) {
-            paint.setStrokeWidth(width);
-            paint.setColor(color);
-            canvas.drawLine(x1, y1, x2, y2, paint);
+        private void caption(Canvas canvas, String first, String second, float left,
+                             float baseline, float unit, float alpha) {
+            if (alpha <= 0) return;
+            baseline += 15 * unit * (1 - alpha);
+            paint.setColor(opacity(GOLD, alpha));
+            paint.setStrokeWidth(Math.max(1, 2 * unit));
+            canvas.drawLine(left, baseline - 90 * unit, left + 30 * unit, baseline - 90 * unit, paint);
+            paint.setTypeface(copy);
+            paint.setTextSize(36 * unit);
+            paint.setColor(opacity(0xfffcf9f4, alpha));
+            canvas.drawText(first, left, baseline - 40 * unit, paint);
+            canvas.drawText(second, left, baseline, paint);
         }
 
         private static int opacity(int color, float alpha) {
