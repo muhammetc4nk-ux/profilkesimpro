@@ -52,22 +52,45 @@ final class TamBalkonWorkshop {
   try {
    JSONArray saved = new JSONArray(storage.getString("positions", "[]"));
    for (int i = 0; i < Math.min(TamBalkon.MAX_POSITIONS, saved.length()); i++) {
-    JSONObject entry = saved.getJSONObject(i);
-    Map<Integer, Integer> adjusted = new LinkedHashMap<>();
-    JSONArray cuts = entry.getJSONArray("cuts");
-    for (int j = 0; j < cuts.length(); j++) {
-     JSONArray cut = cuts.getJSONArray(j);
-     int row = cut.getInt(0), length = cut.getInt(1);
-     int limit = row == TamBalkon.BRUSH_OVERRIDE ? 100_000 : 7000;
-     if (row >= 0 && row <= TamBalkon.BRUSH_OVERRIDE && length > 0 && length <= limit)
-      adjusted.put(row, length);
-    }
-    positions.add(new TamBalkon.Position(entry.getString("name"), entry.getInt("width"),
-     entry.getInt("height"), entry.getInt("color"), entry.optInt("motor"), adjusted));
+    positions.add(readPosition(saved.getJSONObject(i)));
    }
   } catch (JSONException | IllegalArgumentException error) {
    Toast.makeText(app, "Bazı kayıtlı Tam Balkon pozları açılamadı.", Toast.LENGTH_LONG).show();
   }
+ }
+
+ JSONArray portablePositions() throws JSONException {
+  JSONArray data = new JSONArray();
+  for (TamBalkon.Position position : positions) data.put(writePosition(position));
+  return data;
+ }
+
+ void mergePortable(JSONArray incoming) throws JSONException {
+  if (incoming.length() > TamBalkon.MAX_POSITIONS) throw new JSONException("Tam Balkon poz sınırı aşıldı.");
+  List<TamBalkon.Position> merged = new ArrayList<>(positions);
+  for (int row = 0; row < incoming.length(); row++) {
+   JSONObject data = incoming.getJSONObject(row);
+   TamBalkon.Position candidate = readPosition(data);
+   String id = java.util.UUID.fromString(candidate.id).toString();
+   TamBalkon.Position same = null;
+   for (TamBalkon.Position position : merged) if (position.id.equals(id)) { same = position; break; }
+   if (same != null) {
+    if (writePosition(same).toString().equals(writePosition(candidate).toString())) continue;
+    String copy = java.util.UUID.nameUUIDFromBytes(writePosition(candidate).toString()
+     .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+    if (merged.stream().anyMatch(position -> position.id.equals(copy))) continue;
+    id = copy;
+   }
+   String label = candidate.name;
+   int number = 1;
+   java.util.Set<String> names = new java.util.HashSet<>();
+   for (TamBalkon.Position position : merged) names.add(position.name.toLowerCase(java.util.Locale.ROOT));
+   while (names.contains(label.toLowerCase(java.util.Locale.ROOT))) label = "Aktarılan P" + number++;
+   if (merged.size() == TamBalkon.MAX_POSITIONS) throw new JSONException("Tam Balkon poz sınırı aşıldı.");
+   merged.add(new TamBalkon.Position(id, label, candidate.width, candidate.height, candidate.color,
+    candidate.motor, candidate.adjusted, candidate.catalogue, candidate.catalogueCorrections, candidate.catalogueNames));
+  }
+  if (merged.size() != positions.size()) save(merged);
  }
 
  void open() {
@@ -210,8 +233,11 @@ final class TamBalkonWorkshop {
    try {
     int w = whole(width, "Dış en"), h = whole(height, "Dış yükseklik");
     boolean sameMeasures = former != null && former.width == w && former.height == h;
-    TamBalkon.Position p = new TamBalkon.Position(name.getText().toString(), w, h, color[0], motor[0],
-     sameMeasures ? former.adjusted : Collections.emptyMap());
+    JSONObject catalogue = former == null ? app.extras().catalog().current("ALBERT_TAM") : WorkshopCatalog.snapshot(former.catalogue);
+    TamBalkon.Position p = new TamBalkon.Position(former == null ? java.util.UUID.randomUUID().toString() : former.id,
+     name.getText().toString(), w, h, color[0], motor[0],
+     sameMeasures ? former.adjusted : Collections.emptyMap(),
+     catalogue.toString(), WorkshopCatalog.corrections(catalogue, 10), WorkshopCatalog.aliases(catalogue));
     checkName(p.name, index);
     if (former == null && positions.size() >= TamBalkon.MAX_POSITIONS)
      throw new IllegalArgumentException("Bir raporda en fazla " + TamBalkon.MAX_POSITIONS + " poz tutulabilir.");
@@ -255,47 +281,35 @@ final class TamBalkonWorkshop {
  }
 
  private void colorPalette(int[] selected) {
-  Button button = app.button("Renk kartelası · " + TamBalkon.COLORS[selected[0]], () -> {});
-  button.setOnClickListener(view -> {
-   LinearLayout palette = new LinearLayout(app);
-   palette.setOrientation(LinearLayout.VERTICAL);
-   palette.setPadding(app.dp(14), app.dp(3), app.dp(14), app.dp(8));
-   ScrollView scroll = new ScrollView(app);
-   scroll.addView(palette);
-   AlertDialog dialog = new AlertDialog.Builder(app).setTitle("Profil renk kartelası")
-    .setView(scroll).setNegativeButton("Kapat", null).create();
-   for (int i = 0; i < TamBalkon.COLORS.length; i++) {
-    final int index = i;
-    LinearLayout row = new LinearLayout(app);
-    row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-    row.setMinimumHeight(app.dp(48));
-    android.graphics.drawable.GradientDrawable chip = new android.graphics.drawable.GradientDrawable();
-    chip.setColor(TamBalkon.SWATCHES[i]);
-    chip.setCornerRadius(app.dp(4));
-    chip.setStroke(app.dp(1), 0xff7d9299);
-    View swatch = new View(app);
-    swatch.setBackground(chip);
-    row.addView(swatch, new LinearLayout.LayoutParams(app.dp(38), app.dp(30)));
-    TextView label = new TextView(app);
-    label.setPadding(app.dp(10), 0, 0, 0);
-    label.setText(TamBalkon.COLORS[i] + (i == selected[0] ? "  ✓" : ""));
-    row.addView(label);
-    row.setFocusable(true);
-    row.setOnClickListener(item -> {
-     selected[0] = index;
-     button.setText("Renk kartelası · " + TamBalkon.COLORS[index]);
-     dialog.dismiss();
-    });
-    palette.addView(row, new LinearLayout.LayoutParams(-1, -2));
-   }
-   dialog.show();
-  });
+  ProfileColorPalette.add(app, TamBalkon.COLORS, TamBalkon.SWATCHES, selected);
+ }
+
+ void duplicateProductionPosition(String id, String job) {
+  for (TamBalkon.Position source : positions) if (source.id.equals(id)) {
+   if (positions.size() >= TamBalkon.MAX_POSITIONS) { app.pdfMessage("Tam Balkon poz sınırı aşıldı."); return; }
+   TamBalkon.Position copy = new TamBalkon.Position(java.util.UUID.randomUUID().toString(), availableName(),
+    source.width, source.height, source.color, source.motor, java.util.Collections.emptyMap(),
+    source.catalogue, source.catalogueCorrections, source.catalogueNames);
+   List<TamBalkon.Position> updated = new ArrayList<>(positions);
+   updated.add(copy);
+   save(updated);
+   app.production().attach(job, "TAM:" + copy.id, copy.name);
+   editor(positions.size() - 1, null, null);
+   return;
+  }
+  app.pdfMessage("Kaynak poz bulunamadı.");
+ }
+
+ void openProductionPosition(String id) {
+  for (int i = 0; i < positions.size(); i++) if (positions.get(i).id.equals(id)) { detail(i); return; }
+  message("Tam Balkon pozu bulunamadı.");
  }
 
  private void detail(int index) {
   TamBalkon.Position p = positions.get(index);
   app.page("Tam Balkon · " + p.name);
   app.pageBack = this::open;
+  app.production().controls(ProductionSheets.tam(p, stock), () -> detail(index));
   app.note("Dış ölçü " + p.width + " × " + p.height + " mm · " + TamBalkon.COLORS[p.color]);
   app.body.addView(new View(app) {
    @Override protected void onDraw(Canvas canvas) {
@@ -314,6 +328,22 @@ final class TamBalkonWorkshop {
   app.note(glass.toString());
   app.button("Profil kesim ölçüleri ve paylar", () -> cuts(index));
   app.button("Aksesuar ve sarf listesi", () -> accessories(index));
+  app.button("Atölye kesim modu ve artık stok", () -> {
+   String color = TamBalkon.COLORS[p.color];
+   try {
+    TemaCutBatch.Result combined = combineWorkshop(TamBalkon.optimize(Collections.singletonList(p), stock, color, app.extras().remnants()));
+    app.extras().cutMode("Tam Balkon · " + p.name, combined, TamBalkon.KERF, color, () -> detail(index));
+   } catch (IllegalArgumentException error) { message(error.getMessage()); }
+  });
+  app.button("Teklif ve maliyet", () -> {
+   try {
+    TemaCutBatch.Result combined = combineWorkshop(TamBalkon.optimize(Collections.singletonList(p), stock));
+    java.math.BigDecimal glassArea = java.math.BigDecimal.ZERO;
+    for (int i = 0; i < 3; i++) glassArea = glassArea.add(ShopDimensions.area(p.glassWidth(i) * 10, p.glassHeight(i) * 10, 1));
+    app.extras().quote(p.name, combined.net, combined.remaining + (long) TamBalkon.KERF * combined.pieceCount,
+     glassArea, () -> detail(index));
+   } catch (IllegalArgumentException error) { message(error.getMessage()); }
+  });
   app.button("Bu pozun PDF’sini önizle", () -> report(Collections.singletonList(p)));
   app.button("Pozu düzenle", () -> editor(index, null, null));
   app.button("Pozu sil", () -> new AlertDialog.Builder(app).setTitle(p.name + " silinsin mi?")
@@ -324,6 +354,21 @@ final class TamBalkonWorkshop {
     catch (IllegalStateException error) { message(error.getMessage()); }
    }).show());
   app.button("Pozlara dön", this::open);
+ }
+
+ private static TemaCutBatch.Result combineWorkshop(Map<Integer, TemaCutBatch.Result> plans) {
+  TemaCutBatch.Result combined = new TemaCutBatch.Result();
+  for (TemaCutBatch.Result result : plans.values()) {
+   for (TemaCutBatch.Profile profile : result.profiles.values()) {
+    TemaCutBatch.Profile group = combined.profiles.computeIfAbsent(profile.key, key -> new TemaCutBatch.Profile(key, profile.label));
+    group.bars.addAll(profile.bars);
+   }
+   combined.barCount += result.barCount;
+   combined.pieceCount += result.pieceCount;
+   combined.net += result.net;
+   combined.remaining += result.remaining;
+  }
+  return combined;
  }
 
  private void accessories(int index) {
@@ -343,7 +388,7 @@ final class TamBalkonWorkshop {
   app.note("T = " + p.module() + " mm");
   for (int i = 0; i < TamBalkon.PROFILES.size(); i++) {
    TamBalkon.Profile row = TamBalkon.PROFILES.get(i);
-   String title = row.title() + (row.section.isEmpty() ? "" : " · " + row.section);
+   String title = p.profileTitle(row) + (row.section.isEmpty() ? "" : " · " + row.section);
    LinearLayout card = app.planCard(app.body, 0xff13283a, 0xff20414d, 0xff55ddd5);
    app.planLabel(card, title, 14, 0xffe8f8ff);
    View section = new View(app) {
@@ -354,7 +399,7 @@ final class TamBalkonWorkshop {
    };
    section.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
    card.addView(section, new LinearLayout.LayoutParams(-1, app.dp(38)));
-   app.planLabel(card, p.cut(i) + " mm  ·  " + row.quantity + " adet  ·  " + row.formula()
+   app.planLabel(card, p.cut(i) + " mm  ·  " + row.quantity + " adet  ·  " + p.profileFormula(row)
     + (p.adjusted.containsKey(i) ? " · Elle girildi" : ""), 14, 0xffe8f8ff);
    if (row.quantity > 0) {
     int selected = i;
@@ -374,9 +419,9 @@ final class TamBalkonWorkshop {
   Integer edited = p.adjusted.get(selected);
   length.setText(brush ? String.valueOf(edited == null ? TamBalkon.brushLength(p) : edited) : String.valueOf(p.cut(selected)));
   AlertDialog dialog = new AlertDialog.Builder(app)
-   .setTitle(brush ? TamBalkon.ACCESSORIES[5] : row.title()).setView(length)
+   .setTitle(brush ? TamBalkon.ACCESSORIES[5] : p.profileTitle(row)).setView(length)
    .setMessage(brush ? "Toplamı milimetre olarak girin. Örnek olarak 25,386 m için 25386 yazın."
-    : "Hesaplanan boy " + row.length(p) + " mm. Düzeltme satırdaki tüm parçalara uygulanır.")
+    : "Hesaplanan boy " + p.baseCut(row) + " mm. Düzeltme satırdaki tüm parçalara uygulanır.")
    .setNegativeButton("Vazgeç", null).setNeutralButton("Hesaplananı kullan", (d, which) -> replaceCut(index, selected, 0))
    .setPositiveButton("Uygula", null).create();
   dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
@@ -394,10 +439,10 @@ final class TamBalkonWorkshop {
   TamBalkon.Position p = positions.get(index);
   Map<Integer, Integer> edits = new LinkedHashMap<>(p.adjusted);
   boolean brush = selected == TamBalkon.BRUSH_OVERRIDE;
-  if (length == 0 || !brush && length == TamBalkon.PROFILES.get(selected).length(p)) edits.remove(selected);
+  if (length == 0 || !brush && length == p.baseCut(TamBalkon.PROFILES.get(selected))) edits.remove(selected);
   else edits.put(selected, length);
   List<TamBalkon.Position> updated = new ArrayList<>(positions);
-  updated.set(index, new TamBalkon.Position(p.name, p.width, p.height, p.color, p.motor, edits));
+  updated.set(index, new TamBalkon.Position(p.id, p.name, p.width, p.height, p.color, p.motor, edits, p.catalogue, p.catalogueCorrections, p.catalogueNames));
   try {
    save(updated);
    if (brush) accessories(index); else cuts(index);
@@ -429,6 +474,13 @@ final class TamBalkonWorkshop {
 
  private void report(List<TamBalkon.Position> selected) {
   if (preparing || pendingReport != null) return;
+  List<ProductionSheet> sheets = new ArrayList<>();
+  for (TamBalkon.Position position : selected) sheets.add(ProductionSheets.tam(position, stock));
+  app.production().verifyBeforePdf(sheets, Collections.emptyList(), () -> prepareReport(selected));
+ }
+
+ private void prepareReport(List<TamBalkon.Position> selected) {
+  if (preparing || pendingReport != null) return;
   preparing = true;
   message("İmalat PDF’si hazırlanıyor…");
   int reportStock = stock;
@@ -451,6 +503,7 @@ final class TamBalkonWorkshop {
      catch (IOException | RuntimeException error) { prepared.delete(); message("PDF önizlemesi açılamadı."); }
     });
    } catch (IOException | RuntimeException error) {
+    if (!(error instanceof IllegalArgumentException)) WorkshopDiagnostics.send("production-pdf");
     if (file != null) file.delete();
     app.runOnUiThread(() -> {
      preparing = false;
@@ -488,23 +541,88 @@ final class TamBalkonWorkshop {
   }, "tam-balkon-save").start();
  }
 
+ private static TamBalkon.Position readPosition(JSONObject entry) throws JSONException {
+  Map<Integer, Integer> adjusted = new LinkedHashMap<>();
+  JSONArray cuts = entry.getJSONArray("cuts");
+  for (int j = 0; j < cuts.length(); j++) {
+   JSONArray cut = cuts.getJSONArray(j);
+   int row = cut.getInt(0), length = cut.getInt(1);
+   int limit = row == TamBalkon.BRUSH_OVERRIDE ? 100_000 : 7000;
+   if (row >= 0 && row <= TamBalkon.BRUSH_OVERRIDE && length > 0 && length <= limit)
+    adjusted.put(row, length);
+  }
+  String name = entry.getString("name");
+  String id = entry.optString("id", java.util.UUID.nameUUIDFromBytes(
+   name.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString());
+  JSONObject catalogue = WorkshopCatalog.snapshot(entry.optString("workshopCatalogue", "{}"));
+  return new TamBalkon.Position(id, name, entry.getInt("width"), entry.getInt("height"),
+   entry.getInt("color"), entry.optInt("motor"), adjusted, catalogue.toString(),
+   WorkshopCatalog.corrections(catalogue, 10), WorkshopCatalog.aliases(catalogue));
+ }
+
+ private static JSONObject writePosition(TamBalkon.Position p) throws JSONException {
+  JSONArray edits = new JSONArray();
+  for (Map.Entry<Integer, Integer> row : p.adjusted.entrySet())
+   edits.put(new JSONArray().put(row.getKey()).put(row.getValue()));
+  return new JSONObject().put("id", p.id).put("name", p.name).put("width", p.width).put("height", p.height)
+   .put("color", p.color).put("motor", p.motor).put("cuts", edits).put("workshopCatalogue", p.catalogue);
+ }
+
+ private void saveHistory(TamBalkon.Position position, JSONObject snapshot, boolean previous) {
+  android.os.Bundle data = new android.os.Bundle();
+  data.putString("position", snapshot.toString());
+  app.saveHistory("tam:" + position.id, MainActivity.TAM_BALCONY_HISTORY, data, previous);
+ }
+
+ void importPositionHistory() {
+  for (TamBalkon.Position position : positions) {
+   try { saveHistory(position, writePosition(position), true); }
+   catch (JSONException error) { android.util.Log.w("TamBalkonWorkshop", "Could not import saved position", error); }
+  }
+ }
+
+ void restoreHistory(android.os.Bundle data) {
+  try {
+   TamBalkon.Position snapshot = readPosition(new JSONObject(data.getString("position", "{}")));
+   for (int index = 0; index < positions.size(); index++) {
+    if (positions.get(index).id.equals(snapshot.id)) {
+     editor(index, null, null);
+     return;
+    }
+   }
+   if (positions.size() >= TamBalkon.MAX_POSITIONS)
+    throw new IllegalArgumentException("Poz sınırına ulaşıldı.");
+   if (hasName(snapshot.name, -1))
+    snapshot = new TamBalkon.Position(snapshot.id, availableName(), snapshot.width, snapshot.height,
+     snapshot.color, snapshot.motor, snapshot.adjusted, snapshot.catalogue, snapshot.catalogueCorrections, snapshot.catalogueNames);
+   List<TamBalkon.Position> updated = new ArrayList<>(positions);
+   updated.add(snapshot);
+   save(updated);
+   editor(positions.size() - 1, null, null);
+  } catch (JSONException | IllegalArgumentException | IllegalStateException error) {
+   message("Bu Tam Balkon pozu açılamadı.");
+   open();
+  }
+ }
+
  private void save(List<TamBalkon.Position> updated) {
   JSONArray saved = new JSONArray();
   try {
+   Map<String, JSONObject> changed = new LinkedHashMap<>();
    for (TamBalkon.Position p : updated) {
-    JSONArray edits = new JSONArray();
-    for (Map.Entry<Integer, Integer> row : p.adjusted.entrySet())
-     edits.put(new JSONArray().put(row.getKey()).put(row.getValue()));
-    saved.put(new JSONObject().put("name", p.name).put("width", p.width).put("height", p.height)
-     .put("color", p.color).put("motor", p.motor).put("cuts", edits));
+    JSONObject snapshot = writePosition(p);
+    saved.put(snapshot);
+    if (!positions.contains(p)) changed.put(p.id, snapshot);
    }
+   if (!storage.edit().putString("positions", saved.toString()).commit())
+    throw new IllegalStateException("Poz kaydedilemedi.");
+   positions.clear();
+   positions.addAll(updated);
+   for (TamBalkon.Position p : updated)
+    if (changed.containsKey(p.id)) saveHistory(p, changed.get(p.id), false);
   } catch (JSONException error) {
    throw new IllegalStateException("Poz kaydedilemedi.");
   }
-  if (!storage.edit().putString("positions", saved.toString()).commit())
-   throw new IllegalStateException("Poz kaydedilemedi.");
-  positions.clear();
-  positions.addAll(updated);
  }
 
  private static int whole(EditText field, String title) {

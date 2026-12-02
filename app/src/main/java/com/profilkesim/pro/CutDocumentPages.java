@@ -28,6 +28,10 @@ final class CutDocumentPages {
  }
 
  static List<Page> read(Context context, Uri source) throws IOException {
+  return read(context, source, Integer.MAX_VALUE);
+ }
+
+ static List<Page> read(Context context, Uri source, int maxPages) throws IOException {
   ContentResolver resolver = context.getContentResolver();
   String label = documentName(resolver, source);
   if (!"application/pdf".equalsIgnoreCase(resolver.getType(source)) && !label.toLowerCase(Locale.ROOT).endsWith(".pdf")) {
@@ -43,6 +47,7 @@ final class CutDocumentPages {
    }
    try (ParcelFileDescriptor descriptor = ParcelFileDescriptor.open(document, ParcelFileDescriptor.MODE_READ_ONLY);
         PdfRenderer pdf = new PdfRenderer(descriptor)) {
+    if (pdf.getPageCount() > maxPages) throw new IOException("PDF sayfa sınırı aşıldı.");
     for (int i = 0; i < pdf.getPageCount(); i++) {
      try (PdfRenderer.Page page = pdf.openPage(i)) {
       pages.add(new Page(render(context, page), label + " · Sayfa " + (i + 1)));

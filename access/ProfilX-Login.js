@@ -4,8 +4,34 @@
 
   const track = brand.querySelector('audio');
   const toggle = brand.querySelector('button');
+  const film = document.querySelector('.login-film');
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let energy;
   let frame = 0;
+
+  function updateFilm() {
+    if (!film) return;
+    if (document.hidden || reduceMotion.matches) {
+      film.pause();
+      return;
+    }
+    if (!film.src) film.src = film.dataset.src;
+    film.play().catch(() => {});
+  }
+
+  function updateMotion() {
+    updateFilm();
+    cancelAnimationFrame(frame);
+    if (track.paused || document.hidden || reduceMotion.matches) {
+      document.body.style.setProperty('--bass', 0);
+    } else {
+      updateBeat();
+    }
+  }
+
+  document.addEventListener('visibilitychange', updateMotion);
+  reduceMotion.addEventListener('change', updateMotion);
+  updateFilm();
 
   function updateBeat() {
     const position = Math.floor(track.currentTime * 20);
@@ -22,8 +48,7 @@
         .then(buffer => { if (buffer) energy = new Uint8Array(buffer); })
         .catch(() => {});
     }
-    cancelAnimationFrame(frame);
-    updateBeat();
+    updateMotion();
   });
 
   track.addEventListener('pause', () => {

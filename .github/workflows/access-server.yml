@@ -11,6 +11,7 @@ on:
       - 'access/**'
       - scripts/package-access-desktop.py
       - scripts/package-desktop-ocr.py
+      - app/build.gradle
       - 'app/src/main/assets/**'
       - 'app/src/main/res/raw/workshop_*'
       - app/src/main/res/raw/balcony_seascape.mp4
@@ -46,6 +47,7 @@ jobs:
             curl --fail --silent --show-error "http://127.0.0.1:8787/login-assets/$asset" --output /dev/null
           done
           docker exec profilx-test grep -q 'profilx-account-bar' /srv/profilx/app/ProfilX-PC.html
+          docker exec profilx-test grep -Eq '/app/ProfilX-Access[.]js" data-release="[0-9]+[.][0-9]+[.][0-9]+"' /srv/profilx/app/ProfilX-PC.html
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' 'http://127.0.0.1:8787/session/android')" = 401
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' 'http://127.0.0.1:8787/app/')" = 303
           docker exec profilx-test test -f /var/data/profilx/access.sqlite3

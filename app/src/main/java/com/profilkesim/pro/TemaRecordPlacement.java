@@ -47,21 +47,34 @@ final class TemaRecordPlacement {
  }
 
  static List<int[]> orderScannedSegments(List<int[]> records, int scale, int profile) {
-  List<int[]> pending = new ArrayList<>();
-  for (int[] record : records) pending.add(new int[]{record[0], record[1], record[2], record[3], profile});
-  List<int[]> ordered = new ArrayList<>();
   SortedSet<Integer> noGrid = java.util.Collections.emptySortedSet();
-  int cellCount = 1;
+  return orderScannedSegments(records, scale, profile, noGrid, noGrid);
+ }
+
+ static List<int[]> orderScannedSegments(List<int[]> records, int scale, int profile,
+                                         SortedSet<Integer> xs, SortedSet<Integer> ys) {
+  List<int[]> pending = new ArrayList<>(records);
+  List<int[]> ordered = new ArrayList<>();
+  int tolerance = scale / 25;
   boolean changed;
   do {
    changed = false;
    java.util.Iterator<int[]> remaining = pending.iterator();
    while (remaining.hasNext()) {
-    int[] candidate = remaining.next();
+    int[] record = remaining.next();
+    ArrayList<int[]> current = bays(xs, ys, ordered, scale);
+    boolean vertical = record[0] == record[2];
+    int axis = record[vertical ? 0 : 1];
+    int along = vertical ? 1 : 0;
+    int from = record[along], to = record[along + 2];
+    Start start = start(current, vertical, record[0], record[1], tolerance);
+    Start end = start(current, vertical, record[2], record[3], tolerance);
+    if (start != null) from = start.support;
+    if (end != null) to = end.support;
+    if (from >= to) continue;
+    int[] candidate = vertical ? new int[]{axis, from, axis, to, profile} : new int[]{from, axis, to, axis, profile};
     ordered.add(candidate);
-    int count = bays(noGrid, noGrid, ordered, scale).size();
-    if (count > cellCount) {
-     cellCount = count;
+    if (bays(xs, ys, ordered, scale).size() > current.size()) {
      remaining.remove();
      changed = true;
     } else {

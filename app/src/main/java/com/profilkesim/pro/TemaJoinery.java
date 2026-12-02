@@ -116,6 +116,7 @@ final class TemaJoinery {
   final int face, length, axis, start, end;
   final boolean vertical;
   final ProfileRole role;
+  Cut cut;
 
   ProfileMark(TemaLayout.Section section, int length, int axis, int start, int end, boolean vertical, ProfileRole role) {
    this.code = section.code;
@@ -151,13 +152,14 @@ final class TemaJoinery {
    this.layout = layout;
   }
 
-  void addAngledCut(String code, String role, int length, double first, double last, int quantity,
+  Cut addAngledCut(String code, String role, int length, double first, double last, int quantity,
                      int outer, int inner, String location, boolean bead) {
    Cut cut = new Cut(code, role, length, first, last, quantity, outer, inner);
    cut.locations.put(location, quantity);
    cut.angledBead = bead;
    cut.developed = true;
    cuts.add(cut);
+   return cut;
   }
 
   Map<String, List<Cut>> cutsByProfile() {
@@ -256,11 +258,12 @@ final class TemaJoinery {
    int inner = member.edgeLength(false, frameJoint, mullionJoint);
    if (outer <= 0 || inner <= 0) throw new IllegalArgumentException("Orta kayıt uç payları profil boyuna sığmıyor.");
    int length = Math.max(outer, inner);
-   plan.addCut(member.section.code, member.vertical ? "Dikey orta kayıt" : "Yatay orta kayıt",
+   Cut recordCut = plan.addCut(member.section.code, member.vertical ? "Dikey orta kayıt" : "Yatay orta kayıt",
     length, member.startAngle, member.endAngle, o.quantity,
     outer, inner);
-   plan.profileMarks.add(new ProfileMark(member.section, length, member.axis, member.start,
-    member.end, member.vertical, ProfileRole.MULLION));
+   ProfileMark mark=new ProfileMark(member.section,length,member.axis,member.start,member.end,member.vertical,ProfileRole.MULLION);
+   mark.cut=recordCut;
+   plan.profileMarks.add(mark);
    plan.mullionEnds += (member.floorEnd ? 1 : 2) * o.quantity;
   }
   for (int index = 0; index < plan.layout.bays.size(); index++) {
@@ -556,9 +559,10 @@ final class TemaJoinery {
     ? "Kasa alt yatay" : "Kasa yatay";
    String location = piece.side == 1 && layout.rails.size() > 1 ? "Alt kasa " + (++rail)
     : sideLocation("kasa", piece.side);
-   addFrameCut(plan, piece, role, o.quantity, location);
-   plan.profileMarks.add(new ProfileMark(piece.section, piece.length(), piece.axis(layout),
-    Math.min(piece.outerStart, piece.innerStart), Math.max(piece.outerEnd, piece.innerEnd), vertical, ProfileRole.FRAME));
+   ProfileMark mark=new ProfileMark(piece.section,piece.length(),piece.axis(layout),
+    Math.min(piece.outerStart,piece.innerStart),Math.max(piece.outerEnd,piece.innerEnd),vertical,ProfileRole.FRAME);
+   mark.cut=addFrameCut(plan,piece,role,o.quantity,location);
+   plan.profileMarks.add(mark);
   }
  }
 
@@ -713,6 +717,7 @@ final class TemaJoinery {
     }
    }
    beadAngles = sashAngles;
+   Cut[] sashCuts=new Cut[4];
    if (hasAngles(sashAngles)) {
     for (FramePiece piece : sashPieces(number, sash, skirt, o.sashCorner, cutWidth, cutHeight, plan.sashAngles)) {
      if (piece.side == 1 && skirt != null && o.aldoksDrawing) {
@@ -720,22 +725,25 @@ final class TemaJoinery {
      }
      String role = piece.side == 1 && skirt != null ? "Kanat alt etek profili"
       : piece.side < 2 ? "Kanat yatay" : "Kanat dikey";
-     addFrameCut(plan, piece, role, o.quantity, number + ". bölme · " + sideLocation("kanat", piece.side));
+     sashCuts[piece.side]=addFrameCut(plan,piece,role,o.quantity,number+". bölme · "+sideLocation("kanat",piece.side));
     }
     if (skirt != null) skirtCut = sashInsideWidth(bay.width(), sash);
    } else if (skirt == null) {
-    addRectangle(plan, sash.code, "Kanat", cutWidth, cutHeight, sash.face, o.sashCorner, o.quantity);
+   int angle=o.sashCorner==Corner.MITER?45:90;
+    sashCuts[0]=sashCuts[1]=plan.addCut(sash.code,"Kanat yatay",horizontalLength(cutWidth,sash.face,o.sashCorner),angle,angle,2*o.quantity,-1,-1);
+    sashCuts[2]=sashCuts[3]=plan.addCut(sash.code,"Kanat dikey",verticalLength(cutHeight,sash.face,o.sashCorner),angle,angle,2*o.quantity,-1,-1);
    } else {
     skirtCut = sashInsideWidth(bay.width(), sash);
-    plan.addCut(sash.code, "Kanat yatay", cutWidth, 45, o.quantity);
-    plan.addCut(sash.code, "Kanat dikey", cutHeight, 45, 90, 2 * o.quantity);
-    plan.addCut(skirt.code, "Kanat alt etek profili", skirtCut, 90, o.quantity);
+    sashCuts[0]=plan.addCut(sash.code,"Kanat yatay",cutWidth,45,45,o.quantity,-1,-1);
+    sashCuts[2]=sashCuts[3]=plan.addCut(sash.code,"Kanat dikey",cutHeight,45,90,2*o.quantity,-1,-1);
+    sashCuts[1]=plan.addCut(skirt.code,"Kanat alt etek profili",skirtCut,90,90,o.quantity,-1,-1);
    }
    int left = bay.left + SASH_GAP, top = bay.top + SASH_GAP;
    int halfFace = sash.face / 2;
    Corner topJoint = skirt == null ? o.sashCorner : Corner.MITER;
    int horizontal = horizontalLength(width, sash.face, topJoint);
    int vertical = verticalLength(height, sash.face, topJoint);
+   int markIndex=plan.profileMarks.size();
    plan.profileMarks.add(new ProfileMark(sash, horizontal, top + halfFace, left, left + width,
     false, ProfileRole.SASH));
    plan.profileMarks.add(new ProfileMark(skirt == null ? sash : skirt, skirt == null ? horizontal : skirtCut, top + height - bottomFace / 2, left, left + width,
@@ -744,6 +752,7 @@ final class TemaJoinery {
     true, ProfileRole.SASH));
    plan.profileMarks.add(new ProfileMark(sash, vertical, left + width - halfFace, top, top + height,
     true, ProfileRole.SASH));
+   for(int side=0;side<4;side++)plan.profileMarks.get(markIndex+side).cut=sashCuts[side];
    width -= 2 * sash.face;
    height -= sash.face + bottomFace;
   }

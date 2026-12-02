@@ -16,15 +16,17 @@ final class AccessBranding extends LinearLayout {
         super(context);
         setOrientation(VERTICAL);
         setGravity(Gravity.CENTER_HORIZONTAL);
-        setBackgroundColor(0x9c091424);
+        setBackgroundColor(0x8c07151e);
         setPadding(dp(14), dp(compact ? 6 : 12), dp(14), dp(compact ? 3 : 12));
-        addView(new InterfaceMotion.BeatStrip(context), new LayoutParams(-1, dp(23)));
+        addView(new InterfaceMotion.BeatStrip(context,true), new LayoutParams(-1, dp(23)));
 
         ImageView logo = new ImageView(context);
         logo.setImageResource(R.drawable.cannuryapi_access_logo);
         logo.setContentDescription("Can Nur Yapı logosu");
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        int size = dp(compact ? 66 : 144);
+        logo.setPadding(dp(4),dp(4),dp(4),dp(4));
+        logo.setBackground(ProfilXVisuals.panel(context,0xc9142731,0xbd08151c,0xff618087,24));
+        int size = dp(compact ? 66 : 132);
         LayoutParams logoMargins = new LayoutParams(size, size);
         logoMargins.setMargins(0, dp(5), 0, dp(7));
         addView(logo, logoMargins);
@@ -60,12 +62,12 @@ final class AccessBranding extends LinearLayout {
         slogan.setShadowLayer(dp(7), 0, 0, 0xff31c8f8);
         slogan.setPadding(dp(10), dp(6), dp(10), dp(6));
         GradientDrawable banner = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xe01b2146, 0xe0153b50, 0xe0392450});
+                new int[]{0xe0152b36,0xe01c3a40});
         banner.setCornerRadius(dp(12));
-        banner.setStroke(dp(1), 0xff79e3ef);
+        banner.setStroke(dp(1),0xff508a91);
         slogan.setBackground(banner);
         addView(slogan, new LayoutParams(-1, -2));
-        addView(new InterfaceMotion.BeatStrip(context), new LayoutParams(-1, dp(22)));
+        addView(new InterfaceMotion.BeatStrip(context,true), new LayoutParams(-1, dp(22)));
     }
 
     static LinearLayout authorizationNotice(Context context) {
@@ -75,7 +77,7 @@ final class AccessBranding extends LinearLayout {
         float density = context.getResources().getDisplayMetrics().density;
         int pad = Math.round(13 * density);
         footer.setPadding(pad, Math.round(3 * density), pad, Math.round(8 * density));
-        footer.addView(new InterfaceMotion.BeatStrip(context), new LayoutParams(-1, Math.round(14 * density)));
+        footer.addView(new InterfaceMotion.BeatStrip(context,true), new LayoutParams(-1, Math.round(14 * density)));
 
         TextView notice = new TextView(context);
         notice.setText("Kayıt olduktan sonra 05302668452 numaralı yönetim hattımızla iletişime geçerek uygulamaya giriş yetkisi isteyebilirsiniz. (Ücretli abonelik içerir)");

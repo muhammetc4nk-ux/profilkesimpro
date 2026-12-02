@@ -38,6 +38,15 @@ final class DrawingDimensions {
 
  final int width, height, vertical, horizontal, fixed;
  final String sourceText;
+ final ReadingDifference widthDifference, heightDifference;
+
+ static final class ReadingDifference {
+  final int local, cloud;
+  ReadingDifference(int local, int cloud) {
+   this.local = local;
+   this.cloud = cloud;
+  }
+ }
  final boolean outlineDetected;
  final Sketch sketch;
 
@@ -45,13 +54,46 @@ final class DrawingDimensions {
   final int frames;
   final List<int[]> records;
   final List<Panel> panels;
+  final List<Position> positions;
 
   Sketch(int frames, List<int[]> records, List<Panel> panels) {
+   this(frames, records, panels, Collections.emptyList());
+  }
+
+  Sketch(int frames, List<int[]> records, List<Panel> panels, List<Position> positions) {
+   this.positions = Collections.unmodifiableList(new java.util.ArrayList<>(positions));
    this.frames = frames;
    this.records = records;
    this.panels = panels;
   }
  }
+
+ static final class Position {
+  final String label;
+  final DrawingDimensions drawing;
+  final CutSheet.Bounds bounds;
+  final boolean clipped, crossedOut;
+
+  Position(String label, DrawingDimensions drawing) {
+   this(label, drawing, null, false);
+  }
+
+  Position(String label, DrawingDimensions drawing, CutSheet.Bounds bounds, boolean clipped) {
+   this(label, drawing, bounds, clipped, false);
+  }
+
+  Position(String label, DrawingDimensions drawing, CutSheet.Bounds bounds, boolean clipped, boolean crossedOut) {
+   this.label = label;
+   this.drawing = drawing;
+   this.bounds = bounds;
+   this.clipped = clipped;
+   this.crossedOut = crossedOut;
+  }
+
+  Position withDrawing(DrawingDimensions value) { return new Position(label, value, bounds, clipped, crossedOut); }
+ }
+
+ List<Position> positions() { return sketch == null ? Collections.emptyList() : sketch.positions; }
 
  static final class Panel {
   final int x, y;
@@ -75,12 +117,13 @@ final class DrawingDimensions {
  private DrawingDimensions(int width, int height, int vertical, int horizontal, int fixed,
                            boolean widthConflict, boolean heightConflict) {
   this(width, height, vertical, horizontal, fixed, widthConflict, heightConflict,
-   "", Collections.emptyList(), Collections.emptyList(), false, null);
+   "", Collections.emptyList(), Collections.emptyList(), false, null, null, null);
  }
 
  private DrawingDimensions(int width, int height, int vertical, int horizontal, int fixed,
                            boolean widthConflict, boolean heightConflict, String sourceText,
-                           List<Integer> xRecords, List<Integer> yRecords, boolean outlineDetected, Sketch sketch) {
+                           List<Integer> xRecords, List<Integer> yRecords, boolean outlineDetected, Sketch sketch,
+                           ReadingDifference widthDifference, ReadingDifference heightDifference) {
   this.width = width;
   this.height = height;
   this.vertical = vertical;
@@ -89,6 +132,8 @@ final class DrawingDimensions {
   this.widthConflict = widthConflict;
   this.heightConflict = heightConflict;
   this.sourceText = sourceText;
+  this.widthDifference = widthDifference;
+  this.heightDifference = heightDifference;
   this.outlineDetected = outlineDetected;
   this.sketch = sketch;
   this.xRecords = xRecords;
@@ -100,16 +145,51 @@ final class DrawingDimensions {
  }
 
  DrawingDimensions withSource(String text, List<Integer> xs, List<Integer> ys, boolean outline) {
-  return new DrawingDimensions(width, height, vertical, horizontal, fixed, widthConflict, heightConflict, text, xs, ys, outline, sketch);
+  return new DrawingDimensions(width, height, vertical, horizontal, fixed, widthConflict, heightConflict, text, xs, ys, outline, sketch, widthDifference, heightDifference);
  }
 
  DrawingDimensions withOuterSize(int width, int height) {
-  return new DrawingDimensions(width, height, vertical, horizontal, fixed, false, false, sourceText, xRecords, yRecords, outlineDetected, sketch);
+  return new DrawingDimensions(width, height, vertical, horizontal, fixed, false, false, sourceText, xRecords, yRecords, outlineDetected, sketch, widthDifference, heightDifference);
  }
 
  DrawingDimensions withSketch(Sketch layout) {
   return new DrawingDimensions(width, height, vertical, horizontal, fixed, widthConflict, heightConflict,
-   sourceText, xRecords, yRecords, outlineDetected, layout);
+   sourceText, xRecords, yRecords, outlineDetected, layout, widthDifference, heightDifference);
+ }
+
+ DrawingDimensions withDifferences(ReadingDifference width, ReadingDifference height) {
+  return new DrawingDimensions(this.width, this.height, vertical, horizontal, fixed, widthConflict, heightConflict,
+   sourceText, xRecords, yRecords, outlineDetected, sketch, width, height);
+ }
+
+ static DrawingDimensions batch(List<Position> positions, String source) {
+  return new DrawingDimensions(-1, -1)
+   .withSource(source, Collections.emptyList(), Collections.emptyList(), true)
+   .withSketch(new Sketch(positions.size(), Collections.emptyList(), Collections.emptyList(), positions));
+ }
+
+ boolean hasGeometry() {
+  return !xRecords.isEmpty() || !yRecords.isEmpty()
+   || sketch != null && sketch.frames == 1 && (!sketch.records.isEmpty() || !sketch.panels.isEmpty());
+ }
+
+ DrawingDimensions enrichPosition(DrawingDimensions candidate) {
+  if (candidate == null || !candidate.positions().isEmpty() || candidate.sketch != null && candidate.sketch.frames > 1)
+   return this;
+  DrawingDimensions dimensions = withFallback(candidate);
+  Sketch previous = sketch, next = candidate.sketch;
+  boolean cloudRecords = next != null && !next.records.isEmpty()
+   && next.records.size() >= (previous == null ? 0 : previous.records.size()) + xRecords.size() + yRecords.size()
+   && (previous == null || next.records.size() > previous.records.size());
+  List<int[]> records = cloudRecords ? next.records : previous == null ? Collections.emptyList() : previous.records;
+  List<Panel> oldPanels = previous == null ? Collections.emptyList() : previous.panels;
+  List<Panel> newPanels = next == null ? Collections.emptyList() : next.panels;
+  List<Panel> panels = newPanels.size() > oldPanels.size() ? newPanels : oldPanels;
+  String notes = sourceText.isEmpty() ? candidate.sourceText
+   : candidate.sourceText.isEmpty() || sourceText.contains(candidate.sourceText) ? sourceText : sourceText + "\n" + candidate.sourceText;
+  return dimensions.withSource(notes, cloudRecords ? Collections.emptyList() : xRecords,
+   cloudRecords ? Collections.emptyList() : yRecords, outlineDetected || candidate.outlineDetected || !records.isEmpty())
+   .withSketch(new Sketch(1, records, panels));
  }
 
  boolean hasValues() { return width > 0 || height > 0 || vertical >= 0 || horizontal >= 0 || fixed >= 0; }
@@ -160,7 +240,9 @@ final class DrawingDimensions {
    heightConflict || fallback.heightConflict ? -1 : reconcile(height, fallback.height),
    reconcile(vertical, fallback.vertical), reconcile(horizontal, fallback.horizontal), reconcile(fixed, fallback.fixed),
    widthConflict || fallback.widthConflict || width > 0 && fallback.width > 0 && width != fallback.width,
-   heightConflict || fallback.heightConflict || height > 0 && fallback.height > 0 && height != fallback.height);
+   heightConflict || fallback.heightConflict || height > 0 && fallback.height > 0 && height != fallback.height)
+   .withDifferences(widthDifference == null ? fallback.widthDifference : widthDifference,
+    heightDifference == null ? fallback.heightDifference : heightDifference);
  }
 
  private static int reconcile(int a, int b) {

@@ -122,6 +122,56 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
  #joinery:not([hidden]) #manufacturingPane[hidden]{display:block!important}
  .table-scroll{overflow:visible}
 }
+
+@media screen {
+ :root{--ink:#eff8fc;--muted:#b4c9d1;--edge:#42616c;--teal:#81e6d2}
+ body{background:radial-gradient(ellipse at top right,#1b353e 0,transparent 44%),#0a1720}
+ body[data-route=modules]{background:linear-gradient(145deg,#09171feb,#122c35b8),url('ProfilX-Atolye.webp') right center/cover fixed no-repeat,#0a1720;min-height:100vh}
+ .header{padding-block:10px 14px}
+ .workspace-title{flex-wrap:wrap;align-items:center}
+ h1,h2,h3{line-height:1.2}
+ .rail{height:3px;background:linear-gradient(90deg,#79e6d3 0 20%,#34545d 20%);background-size:100%;animation:none;filter:none;transform:none;box-shadow:none}
+ button{min-height:44px;max-width:100%;border-radius:12px;padding:.56rem .85rem;
+  background:linear-gradient(145deg,#20343e,#273f46);color:var(--ink);overflow-wrap:anywhere;
+  transition:background-color .14s,border-color .14s,transform .1s}
+ button:active:not(:disabled){transform:scale(.985)}
+ button:focus-visible,a:focus-visible{outline:2px solid #9debdc;outline-offset:2px}
+ button.primary,button[aria-selected=true],button[aria-pressed=true]{background:#22605a;color:#f1fffc;border-color:#80dbc9;font-weight:700}
+ :is(#workshopPdf,#drawPdf,#combinedPdf,#optPdf){background:linear-gradient(145deg,#392d56,#504169);color:#f3e5ff;border-color:#b994d5}
+ :is(#caseRemove,#drawingRedo:disabled,#drawingUndo:disabled){color:#d9b7bf}
+ #caseRemove{background:#442d38;border-color:#8a5661}
+ section,.sheet{background:#142730;border-color:#385763;border-radius:17px}
+ input:not([type=checkbox]),select{min-height:42px;background:#0c202b;border-color:#486675;border-radius:10px}
+ .editor-nav,.drawing-tools,.drawing-toolbar{flex-wrap:wrap}
+ .editor-nav button{flex:1 1 92px;line-height:1.2}
+ .drawing-tools button,.drawing-toolbar button,.drawing-cases button{min-height:42px;border-radius:9px}
+ .drawing-stage{background-color:#f5fafb;border-color:#94adba;border-radius:12px}
+ .drawing-stage.stage-grid{background-image:linear-gradient(#d7e5ea 1px,transparent 1px),linear-gradient(90deg,#d7e5ea 1px,transparent 1px)}
+ .module-picker button{text-align:start;min-height:83px;padding:15px 17px;border-color:#557985;
+  background:linear-gradient(130deg,#1d3a44,#254753);box-shadow:inset 0 1px #a4dcdb1a}
+ .module-picker button:not(#compositeTab){background:linear-gradient(145deg,#3e2e23,#644321);border-color:#aa7d43;color:#fff0d4}
+ .module-picker button:hover,.module-picker button:focus-visible{filter:brightness(1.16);border-color:#c4efe6}
+ .drawing-tools button:enabled:hover,.drawing-toolbar button:enabled:hover{border-color:#80dbc9;background-color:#285a58}
+ .module-picker button:disabled{filter:none;opacity:.65}
+ .case-strip button{overflow-wrap:normal}
+ @supports (mask-composite:exclude){
+  html:is([data-motion=live],:not([data-motion])) button:not(:disabled){position:relative}
+  html:is([data-motion=live],:not([data-motion])) :is(.module-picker,.actions,.editor-nav,.drawing-tools,.drawing-toolbar,.case-strip) button:not(:disabled)::after{
+   content:"";position:absolute;inset:1px;border-radius:inherit;pointer-events:none;padding:calc(1px + var(--beat,0)*1.2px);
+   background:linear-gradient(110deg,#fb78c4,#b49cfa,#79e1f5,#6aeaac,#ffd16f,#fb78c4);
+   background-size:260% 100%;opacity:calc(.42 + var(--beat,0)*.5);animation:profilx-button-rgb 4.8s linear infinite;
+   mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude
+  }
+  @media(prefers-reduced-motion:reduce){
+   html:is([data-motion=live],:not([data-motion])) button::after{animation:none!important;opacity:.45!important}
+  }
+ }
+ @keyframes profilx-button-rgb{from{background-position:0% 0}to{background-position:100% 0}}
+ td button{min-height:38px}
+ html[data-motion=still] button{transition:none}
+ html[data-motion=still] button:active{transform:none}
+ @media(prefers-reduced-motion:reduce){button{transition:none}button:active{transform:none}}
+}
 </style>
 <script src="ProfilX-Sections.js"></script>
 <script src="ProfilX-ExtraSections.js"></script>
@@ -130,6 +180,8 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
  <header class="header">
   <div class="workspace-title">
    <h1 id="pageTitle">ProfilX</h1>
+   <button id="desktopHistory" type="button" hidden>İşlem geçmişi</button>
+   <button id="saveDrawingHistory" type="button" hidden>Çizimi geçmişe kaydet</button>
    <button id="moduleHome" type="button" hidden>Modüller</button>
    <button id="nativeBack" type="button" hidden>Geri</button>
   </div>
@@ -145,6 +197,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
   <button id="pvcTab" type="button">PVC Doğrama</button>
   <button id="thermalTab" type="button">Isı Yalıtımlı Doğrama</button>
  </nav>
+ <section id="historyPanel" class="controls" hidden><div id="historyEntries"></div></section>
  <div id="opt" hidden>
   <section class="controls">
    <div class="grid">
@@ -250,6 +303,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
   </section>
   <div id="manufacturingPane" hidden>
    <div class="actions controls">
+    <button id="workshopCheck" type="button">İmalata Göndermeden Kontrol Et</button>
     <button id="workshopPdf" class="primary" type="button">Çizim ve kesim PDF’i</button>
    </div>
    <div id="workshopResult"></div>
@@ -579,7 +633,7 @@ $('gridApply').onclick=()=>{
 };
 const nativeWorkspace=Boolean(window.ProfilX);
 const routeTitles={modules:'ProfilX · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
- draw:'Kompozit Çizimi',balcony:'Cam Balkon Çizimi',pvc:'PVC Doğrama Çizimi',thermal:'Isı Yalıtımlı Doğrama'};
+ draw:'Kompozit Çizimi',history:'İşlem geçmişi',balcony:'Cam Balkon Çizimi',pvc:'PVC Doğrama Çizimi',thermal:'Isı Yalıtımlı Doğrama'};
 function showRoute(route) {
  const composite=route==='opt'||route==='draw';
  document.body.classList.remove('print-combined','drawing-expanded');
@@ -587,10 +641,13 @@ function showRoute(route) {
  $('modulePicker').hidden=route!=='modules'||nativeWorkspace;
  $('moduleHome').hidden=route==='modules'||nativeWorkspace;
  $('nativeBack').hidden=!nativeWorkspace;
+ $('desktopHistory').hidden=nativeWorkspace||route==='history';
+ $('historyPanel').hidden=route!=='history';
+ $('saveDrawingHistory').hidden=!['draw','balcony','pvc','thermal'].includes(route);
  $('compositeNav').hidden=!composite;
  $('pageTitle').textContent=routeTitles[route];
  $('opt').hidden=route!=='opt';$('draw').hidden=route!=='draw';
- $('joinery').hidden=composite||route==='modules';
+ $('joinery').hidden=!['balcony','pvc','thermal'].includes(route);
  $('optTab').setAttribute('aria-selected',String(route==='opt'));
  $('drawTab').setAttribute('aria-selected',String(route==='draw'));
  window.scrollTo(0,0);
@@ -602,10 +659,13 @@ function tab(toDraw){
 }
 $('optTab').onclick=()=>tab(false);$('drawTab').onclick=()=>tab(true);
 $('compositeTab').onclick=()=>tab(false);
-$('moduleHome').onclick=()=>{activeWorkshop=null;showRoute('modules');};
+$('moduleHome').onclick=()=>{activeWorkshop=null;activeHistory=null;showRoute('modules');};
 $('nativeBack').onclick=()=>window.ProfilX?.back();
 $('addItem').onclick=()=>{addItem();invalidatePlan();save();};
-$('calculate').onclick=()=>renderSheets();
+$('calculate').onclick=()=>{
+ renderSheets();
+ if(!$('optPdf').disabled)saveOperation('opt');
+};
 $('items').oninput=()=>{invalidatePlan();save();};
 for(const id of ['stockW','stockH','kerf','rotate'])$(id).oninput=()=>{invalidatePlan();save();};
 $('stockBrand').onchange=()=>{
@@ -643,11 +703,15 @@ for(const button of document.querySelectorAll('.catalog')){
 }
 function printReport(name){if(window.ProfilX)ProfilX.print(name);else window.print();}
 $('optPdf').onclick=()=>printReport('ProfilX Kompozit Kesim Planı');
-$('drawPdf').onclick=()=>printReport('ProfilX Kompozit Derz Çizimi');
+$('drawPdf').onclick=()=>{
+ if(draft)saveOperation('draw');
+ printReport('ProfilX Kompozit Derz Çizimi');
+};
 $('combinedPdf').onclick=()=>{
  if(!draft)return;
  renderSheets(draft.parts,getBrand('drawBrand'));
  if($('optPdf').disabled){$('drawStatus').textContent=$('optStatus').textContent;return;}
+ saveOperation('draw');
  document.body.classList.add('print-combined');
  printReport('ProfilX Kompozit İmalat Raporu');
 };
@@ -658,24 +722,104 @@ function resetCombinedPrint() {
 window.addEventListener('afterprint',resetCombinedPrint);
 window.clearProfilXPrint=resetCombinedPrint;
 const savedFields=['stockBrand','stockW','stockH','kerf','drawBrand','drawW','drawH','finish','color'];
+function compositeState(){
+ const fields=Object.fromEntries(savedFields.map(id=>[id,$(id).value]));
+ return {fields,seams,items:optRows(),rotate:$('rotate').checked};
+}
 function save(){
- try{
-  const fields=Object.fromEntries(savedFields.map(id=>[id,$(id).value]));
-  localStorage.setItem('profilx.composite',JSON.stringify({fields,seams,items:optRows(),rotate:$('rotate').checked}));
- }catch(error){/* The editor also runs with local storage off. */}
+ try{localStorage.setItem('profilx.composite',JSON.stringify(compositeState()));}catch(error){}
+}
+function restoreComposite(saved){
+ for(const id of savedFields.slice(0,7))if(saved.fields[id]!=null)$(id).value=saved.fields[id];
+ updateColors();
+ $('finish').value=saved.fields.finish;
+ $('color').value=saved.fields.color;
+ if($('finish').selectedIndex<0)$('finish').selectedIndex=0;
+ $('rotate').checked=saved.rotate;
+ seams=saved.seams;
+ drawSeamRows();
+ $('items').replaceChildren();
+ saved.items.forEach(addItem);
+ if(!$('items').rows.length)addItem();
+ invalidatePlan();
 }
 try{
  const saved=JSON.parse(localStorage.getItem('profilx.composite')||'null');
- if(saved){
-  for(const id of savedFields.slice(0,7))if(saved.fields[id]!=null)$(id).value=saved.fields[id];
-  updateColors();$('finish').value=saved.fields.finish;$('color').value=saved.fields.color;
-  if($('finish').selectedIndex<0)$('finish').selectedIndex=0;
-  $('rotate').checked=saved.rotate;
-  seams=saved.seams;drawSeamRows();
-  saved.items.forEach(addItem);
- }
+ if(saved)restoreComposite(saved);
 }catch(error){seams=[];}
 if(!$('items').rows.length)addItem();
+const historyStorageKey='profilx.operations.v1';
+let activeHistory=null;
+function readOperations(){
+ try{
+  const items=JSON.parse(localStorage.getItem(historyStorageKey)||'[]');
+  return Array.isArray(items)?items.filter(item=>item&&routeTitles[item.mode]&&item.state):[];
+ }catch(error){return [];}
+}
+function saveOperation(mode){
+ const state=JSON.stringify(mode==='draw'||mode==='opt'?compositeState():Workshop.state());
+ const id=activeHistory?.mode===mode&&(activeHistory.editing||activeHistory.state===state)
+  ?activeHistory.id
+  :Array.from(crypto.getRandomValues(new Uint8Array(16)),value=>value.toString(16).padStart(2,'0')).join('');
+ if(window.ProfilX?.saveHistory)window.ProfilX.saveHistory(id,mode,state);
+ else {
+  try{
+   const items=readOperations().filter(item=>item.id!==id);
+   items.unshift({id,mode,state,time:Date.now()});
+   localStorage.setItem(historyStorageKey,JSON.stringify(items));
+  }catch(error){window.alert('İşlem geçmişe kaydedilemedi.');return false;}
+ }
+ activeHistory={id,mode,state,editing:activeHistory?.id===id&&activeHistory.editing};
+ return true;
+}
+function restoreOperation(id,mode,state){
+ const data=JSON.parse(state);
+ if(mode==='opt'||mode==='draw'){
+  restoreComposite(data);
+  tab(mode==='draw');
+  if(mode==='opt')renderSheets();
+ }else{
+  openJoinery(mode);
+  Workshop.restore(data);
+ }
+ activeHistory={id,mode,state,editing:true};
+}
+function showOperations(){
+ activeWorkshop=null;
+ activeHistory=null;
+ showRoute('history');
+ const list=$('historyEntries');
+ list.replaceChildren();
+ const items=readOperations();
+ if(!items.length)text('p','Henüz kayıt yok.',list);
+ for(const item of items){
+  const row=text('article','',list);
+  row.className='controls';
+  text('h2',item.mode==='opt'?'Kompozit kesim planı':routeTitles[item.mode],row);
+  text('p',new Date(item.time).toLocaleString('tr-TR'),row);
+  text('button','Düzenle',row).onclick=()=>{
+   try{restoreOperation(item.id,item.mode,item.state);}
+   catch(error){window.alert('Bu işlem açılamadı.');}
+  };
+  text('button','Sil',row).onclick=()=>{
+   if(!window.confirm('Bu işlem geçmişten silinsin mi?'))return;
+   try{
+    localStorage.setItem(historyStorageKey,JSON.stringify(readOperations().filter(other=>other.id!==item.id)));
+    showOperations();
+   }catch(error){window.alert('İşlem silinemedi.');}
+  };
+ }
+}
+$('desktopHistory').onclick=showOperations;
+$('saveDrawingHistory').onclick=()=>{
+ const mode=document.body.dataset.route;
+ if(mode==='draw'&&!draft)return;
+ if(saveOperation(mode)){
+  const button=$('saveDrawingHistory');
+  button.textContent='Geçmişe kaydedildi';
+  setTimeout(()=>{button.textContent='Çizimi geçmişe kaydet';},2000);
+ }
+};
 function setBass(value){document.documentElement.style.setProperty('--beat',Math.max(0,Math.min(1,value)));}
 window.setBass=setBass;
 if(window.ProfilX) {
@@ -788,6 +932,7 @@ async function readJoinPhotoLocally(file,active,target,read,afterGemini=false){
    $('joinPhotoNote').textContent='Okunan dış ölçüleri ve bölme adedini kontrol edin.';
   }else $('joinPhotoNote').textContent='Tek bir en × boy çifti bulunamadı. Ölçüleri fotoğraftan kontrol edip girin.';
  }catch(error){
+  window.profilxReportError?.('photo-scan');
   if(active===photoUrl&&target===activeWorkshop&&read===photoReadGeneration)$('joinPhotoNote').textContent='Otomatik okuma kullanılamadı. PC paketindeki OCR dosyasını HTML ile aynı klasörde tutun veya ölçüleri elle girin.';
  }finally{
   if(worker)await worker.terminate();
@@ -881,7 +1026,9 @@ Workshop.init((type,models,choose)=>showModels(
  type==='balcony'?'Cam balkon modelleri':'Doğrama modelleri',
  models.map(model=>({...model,parts:panelGrid(model.w,model.h,model.c,model.r,model.mask)})),choose,()=>{}));
 if(!nativeWorkspace)showRoute('modules');
-window.openProfilXWorkspace = type=>{
+window.saveProfilXOperation=saveOperation;
+window.openProfilXWorkspace = (type,id,state)=>{
+ if(id&&state){restoreOperation(id,type,state);return;}
  if(type==='opt'||type==='draw')tab(type==='draw');
  else if(type==='balcony'||type==='pvc'||type==='thermal')openJoinery(type);
 };

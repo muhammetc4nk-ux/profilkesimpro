@@ -72,6 +72,36 @@ final class CutVisionClient {
    .withSource(report.optString("summary"), java.util.Collections.emptyList(), java.util.Collections.emptyList());
   JSONObject layout = report.optJSONObject("layout");
   if (layout == null) return result;
+  List<DrawingDimensions.Position> positions = new ArrayList<>();
+  JSONArray items = layout.optJSONArray("positions");
+  if (items != null) for (int i = 0; i < Math.min(12, items.length()); i++) {
+   JSONObject item = items.optJSONObject(i);
+   if (item == null) continue;
+   int width = item.optInt("width_tenths_mm", -1), height = item.optInt("height_tenths_mm", -1);
+   DrawingDimensions.Sketch geometry = sketch(item, 1, java.util.Collections.emptyList());
+   CutSheet.Bounds bounds = positionBounds(item.optJSONArray("bounds"));
+   String label = item.optString("label");
+   if ((width <= 0 || height <= 0) && geometry.records.isEmpty() && geometry.panels.isEmpty()
+       && (bounds == null || !label.matches("(?i).*(?:P[ .-]*[0-9]+|poz[ .-]*[0-9]+).*"))
+       && !item.optBoolean("clipped") && !item.optBoolean("crossed_out")) continue;
+   DrawingDimensions dimensions = new DrawingDimensions(width, height).withSketch(geometry)
+    .withSource(item.optString("notes"), java.util.Collections.emptyList(), java.util.Collections.emptyList());
+   positions.add(new DrawingDimensions.Position(label, dimensions, bounds,
+    item.optBoolean("clipped"), item.optBoolean("crossed_out")));
+  }
+  return result.withSketch(sketch(layout, layout.optInt("frame_count"), positions));
+ }
+
+ private static CutSheet.Bounds positionBounds(JSONArray bounds) {
+  if (bounds == null || bounds.length() != 4) return null;
+  int left = bounds.optInt(0, -1), top = bounds.optInt(1, -1);
+  int right = bounds.optInt(2, -1), bottom = bounds.optInt(3, -1);
+  return left >= 0 && top >= 0 && right <= 1000 && bottom <= 1000 && right > left && bottom > top
+   ? new CutSheet.Bounds(left, top, right, bottom) : null;
+ }
+
+ private static DrawingDimensions.Sketch sketch(JSONObject layout, int count,
+                                                 List<DrawingDimensions.Position> positions) {
   List<int[]> records = new ArrayList<>();
   List<DrawingDimensions.Panel> panels = new ArrayList<>();
   JSONArray lines = layout.optJSONArray("records");
@@ -79,10 +109,17 @@ final class CutVisionClient {
    JSONArray line = lines.optJSONArray(i);
    if (line == null || line.length() != 4) continue;
    int x1 = line.optInt(0, -1), y1 = line.optInt(1, -1), x2 = line.optInt(2, -1), y2 = line.optInt(3, -1);
-   if (x1 < 0 || y1 < 0 || x2 > 1000 || y2 > 1000) continue;
-   if (x1 == x2 && x1 > 0 && x1 < 1000 && y1 < y2
-    || y1 == y2 && y1 > 0 && y1 < 1000 && x1 < x2)
-    records.add(new int[]{x1 * 1000, y1 * 1000, x2 * 1000, y2 * 1000});
+   if (Math.min(Math.min(x1, x2), Math.min(y1, y2)) < 0
+    || Math.max(Math.max(x1, x2), Math.max(y1, y2)) > 1000) continue;
+   // Slight hand/camera skew is straightened without changing which bay an endpoint belongs to.
+   int dx = Math.abs(x2 - x1), dy = Math.abs(y2 - y1);
+   if (dy >= 20 && dx <= Math.min(38, dy / 6)) {
+    int x = (x1 + x2) * 500;
+    if (x > 0 && x < 1_000_000) records.add(new int[]{x, Math.min(y1, y2) * 1000, x, Math.max(y1, y2) * 1000});
+   } else if (dx >= 20 && dy <= Math.min(38, dx / 6)) {
+    int y = (y1 + y2) * 500;
+    if (y > 0 && y < 1_000_000) records.add(new int[]{Math.min(x1, x2) * 1000, y, Math.max(x1, x2) * 1000, y});
+   }
   }
   JSONArray bays = layout.optJSONArray("panels");
   if (bays != null) for (int i = 0; i < Math.min(48, bays.length()); i++) {
@@ -93,13 +130,13 @@ final class CutVisionClient {
    if (x > 0 && x < 1000 && y > 0 && y < 1000)
     panels.add(new DrawingDimensions.Panel(x * 1000, y * 1000, kind));
   }
-  return result.withSketch(new DrawingDimensions.Sketch(layout.optInt("frame_count"), records, panels));
+  return new DrawingDimensions.Sketch(count, records, panels, positions);
  }
 
  private static JSONObject request(Bitmap original, String cookies, String mode) throws IOException, JSONException {
   if (original == null) throw new IOException("Fotoğraf açılamadı.");
   byte[] image;
-  Bitmap bitmap = CutPhotoReader.thumbnail(original, 2400);
+  Bitmap bitmap = CutPhotoReader.thumbnail(original, 3000);
   try {
    ByteArrayOutputStream jpg = new ByteArrayOutputStream();
    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 86, jpg)) throw new IOException("Fotoğraf hazırlanamadı.");

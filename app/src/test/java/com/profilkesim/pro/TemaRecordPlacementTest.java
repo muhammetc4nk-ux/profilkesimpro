@@ -63,6 +63,17 @@ public final class TemaRecordPlacementTest {
   assertSame(right, TemaRecordPlacement.nearest(Collections.singletonList(right), 620, 473, 15, 15));
  }
 
+ @Test public void scannedEndpointsSnapToNearSupportsWithoutExtendingUnattachedStrokes() {
+  int[] partial = {16, 410, 522, 410};
+  int[] disconnected = {125, 690, 385, 690};
+  TreeSet<Integer> xs = new TreeSet<>(Collections.singleton(500)), ys = new TreeSet<>();
+  List<int[]> placements = TemaRecordPlacement.orderScannedSegments(Arrays.asList(partial, disconnected),
+   1000, 2, xs, ys);
+  assertEquals(1, placements.size());
+  assertArrayEquals(new int[]{0, 410, 500, 410, 2}, placements.get(0));
+  assertEquals(3, TemaRecordPlacement.bays(xs, ys, placements, 1000).size());
+ }
+
  @Test public void movingLocalRecordLeavesAnotherRecordOnSameAxisInPlace() {
   int[] selected = {500, 0, 500, 500, 0};
   int[] other = {500, 500, 500, 1000, 1};

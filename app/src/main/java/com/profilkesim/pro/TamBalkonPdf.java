@@ -49,6 +49,19 @@ final class TamBalkonPdf {
   } finally { document.close(); }
  }
 
+ static void writeSlideMaster(OutputStream stream, String name, SlideMasterPlan plan,
+                              Map<MainActivity.ProfileCutPlan, List<CutPacking.Bar>> packed) throws IOException {
+  PdfDocument document = new PdfDocument();
+  try {
+   Writer writer = new Writer(document, "ALBERT GENAU · SÜRME İMALAT");
+   try {
+    writer.slideMaster(name, plan);
+    writer.slideOptimization(name, plan, packed);
+   } finally { writer.finish(); }
+   document.writeTo(stream);
+  } finally { document.close(); }
+ }
+
  static void elevation(Canvas canvas, TamBalkon.Position p, float x, float y, float w, float h, boolean labels) {
   Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
   pen.setColor(0xffd9eef3);
@@ -148,10 +161,10 @@ final class TamBalkonPdf {
    y = cells(MARGIN, y, 7.5f, true, profileColumns, "Kesit", "Profil / Yeri", "Boy (mm)", "Adet", "Pay");
    for (int i = 0; i < TamBalkon.PROFILES.size(); i++) {
     TamBalkon.Profile row = TamBalkon.PROFILES.get(i);
-    String title = row.title() + (row.section.isEmpty() ? "" : " · " + row.section);
+    String title = p.profileTitle(row) + (row.section.isEmpty() ? "" : " · " + row.section);
     float top = y;
     y = cells(17, MARGIN, y, 7.2f, false, profileColumns, "", title, String.valueOf(p.cut(i)),
-     String.valueOf(row.quantity), p.adjusted.containsKey(i) ? "Elle · " + row.formula() : row.formula());
+     String.valueOf(row.quantity), p.adjusted.containsKey(i) ? "Elle · " + p.profileFormula(row) : p.profileFormula(row));
     TamBalkonSections.draw(canvas, row.code, MARGIN + 4, top + 2, 34, y - top - 4, INK);
    }
 
@@ -176,6 +189,175 @@ final class TamBalkonPdf {
    }
    y += 4;
    y = cells(MARGIN, y, 7, false, new int[]{367}, "Uygun kanal sayılı AG kumandayı siparişte belirtin. Stok 5/6 m grubu · " + stock + " mm.");
+  }
+
+  void slideMaster(String name, SlideMasterPlan plan) {
+   SlideMasterPlan.Order order = plan.order;
+   page(SlideMasterPlan.SYSTEM + " · İmalat föyü");
+   y = cells(MARGIN, y, 10, true, new int[]{547}, "Poz · " + name + "   |   " + order.configuration());
+   y = cells(MARGIN, y, 9, false, new int[]{274, 273},
+    "Dış ölçü · " + SlideMasterWorkshop.size(order.width, order.height),
+    "İç ölçü · " + SlideMasterWorkshop.size(order.innerWidth, order.innerHeight));
+   y = cells(MARGIN, y, 8.5f, false, new int[]{274, 273},
+    "İç en: " + (order.customInnerWidth ? "ölçülen" : "hesaplanan")
+      + "  /  İç boy: " + (order.customInnerHeight ? "ölçülen" : "hesaplanan"),
+    "Toplam yatay kanat payı · " + ShopDimensions.mm(order.jointDeduction) + " mm");
+   float swatch = y;
+   y = cells(16, MARGIN, y, 9, false, new int[]{24, 523}, "", "Profil rengi · " + SlideMasterWorkshop.COLORS[plan.color]);
+   fill(MARGIN + 5, swatch + 4, 14, 8, TamBalkon.SWATCHES[plan.color]);
+   if (!order.referenceConfiguration()) {
+    y = cells(MARGIN, y, 8, true, new int[]{547}, "Kesim payları ve profil adetleri 3 camlı örnekten uyarlanmıştır.");
+   }
+   y += 8;
+   SlideMasterDrawing.draw(canvas, plan, MARGIN, y, SlideMasterDrawing.WIDTH);
+   y += SlideMasterDrawing.HEIGHT + 8;
+   y = cells(MARGIN, y, 9, true, new int[]{547}, "CAM LİSTESİ · 4+12+4 mm Isıcam · Toplam " + order.panels + " adet");
+   int[] glassColumns = {104, 125, 124, 99, 95};
+   y = cells(MARGIN, y, 8, true, glassColumns, "Cam (soldan)", "En (mm)", "Boy (mm)", "Ray (içten)", "Adet");
+   for (int panel = 0; panel < order.panels; panel++) {
+    y = cells(MARGIN, y, 8.4f, false, glassColumns, "C" + (panel + 1), ShopDimensions.mm(plan.glassWidth),
+     ShopDimensions.mm(plan.glassHeight), String.valueOf(order.stackSide.railForPanel(panel, order.panels)), "1");
+   }
+   y = cells(MARGIN, y, 8, false, new int[]{547}, "Cam eni = kanat eni − 3 mm  /  Cam boyu = iç net boy − 136 mm");
+   y += 7;
+   y = cells(MARGIN, y, 9, true, new int[]{547}, "PROFİL KESİM LİSTESİ · Kesitler şematiktir");
+   int[] columns = {46, 212, 57, 35, 197};
+   y = cells(MARGIN, y, 8.5f, true, columns, "Kesit", "Kod / Profil / Konum", "Boy (mm)", "Adet", "Boy hesabı / Uç açıları");
+   for (SlideMasterPlan.Cut row : plan.cuts) {
+    if (y + 27 > 787) {
+     page("PROFİL KESİM LİSTESİ · " + name + " · Devam");
+     y = cells(MARGIN, y, 8.5f, true, columns, "Kesit", "Kod / Profil / Konum", "Boy (mm)", "Adet", "Boy hesabı / Uç açıları");
+    }
+    float top = y;
+    y = cells(23, MARGIN, y, 8.1f, false, columns, "", plan.profileTitle(row.profile), ShopDimensions.mm(row.length),
+     String.valueOf(row.quantity), row.basis + (row.profile.miter ? " · 45°/45°" : " · 90°/90°"));
+    TamBalkonSections.draw(canvas, row.profile.code, MARGIN + 4, top + 3, 38, y - top - 6, INK);
+   }
+  }
+
+  void slideOptimization(String name, SlideMasterPlan plan, Map<MainActivity.ProfileCutPlan, List<CutPacking.Bar>> packed) {
+   slideOptimizationPage(name, plan, false);
+   long stock = 0, remainder = 0;
+   int pieces = 0, bars = 0;
+   for (List<CutPacking.Bar> group : packed.values()) {
+    bars += group.size();
+    for (CutPacking.Bar bar : group) {
+     pieces += bar.pieces.size();
+     stock += bar.stock;
+     remainder += bar.remaining();
+    }
+   }
+   y = cells(MARGIN, y, 8.7f, true, new int[]{547}, bars + " stok çubuğu · " + pieces + " kesim parçası");
+   stockTotals(stock, remainder, pieces);
+   for (Map.Entry<MainActivity.ProfileCutPlan, List<CutPacking.Bar>> entry : packed.entrySet()) {
+    MainActivity.ProfileCutPlan profile = entry.getKey();
+    List<CutPacking.Bar> group = entry.getValue();
+    int groupStock = 0, groupRemainder = 0, groupPieces = 0;
+    for (CutPacking.Bar bar : group) {
+     groupStock += bar.stock;
+     groupRemainder += bar.remaining();
+     groupPieces += bar.pieces.size();
+    }
+    if (y > 620) slideOptimizationPage(name, plan, true);
+    photoGroup(profile);
+    stockTotals(groupStock, groupRemainder, groupPieces);
+    int number = 0;
+    for (CutPacking.Bar bar : group) {
+     if (y > 690) {
+      slideOptimizationPage(name, plan, true);
+      photoGroup(profile);
+     }
+     boolean miter = profile.name.endsWith("45°/45°");
+     slideStockBar(bar, ++number, miter, () -> {
+      slideOptimizationPage(name, plan, true);
+      photoGroup(profile);
+     });
+    }
+   }
+  }
+
+  private void slideOptimizationPage(String name, SlideMasterPlan plan, boolean continuation) {
+   page(continuation ? "PROFİL KESİM OPTİMİZASYONU · Devam" : "PROFİL KESİM OPTİMİZASYONU");
+   y = cells(MARGIN, y, 9, true, new int[]{547}, "Poz · " + name + "   |   " + SlideMasterWorkshop.COLORS[plan.color]);
+   paintLegend(MARGIN, y + 4, CUT, "Kesilecek parça");
+   paintLegend(MARGIN + 143, y + 4, REMAIN, "Kalan stok");
+   paintLegend(MARGIN + 273, y + 4, KERF, "Testere payı · 5 mm / kesim");
+   y += 22;
+   slideMachineLayout();
+   y = cells(MARGIN, y, 8, false, new int[]{547}, "Sağdan sola kesim sırası. Testere konumu çubuğun sağ ucundan ölçülür.");
+  }
+
+  private void slideMachineLayout() {
+   float x = MARGIN, top = y;
+   fill(x, top, 547, 83, 0xffeff4f5);
+   text("TESTERE VE SAĞ DAYAMA · ÜSTTEN ŞEMA", x + 10, top + 14, 8, true);
+   fill(x + 203, top + 20, 102, 27, 0xff597480);
+   text("Makine arkada", x + 314, top + 30, 8, false);
+   pen.setStyle(Paint.Style.FILL);
+   pen.setColor(KERF);
+   canvas.drawCircle(x + 254, top + 38, 11, pen);
+   fill(x + 30, top + 53, 223, 11, REMAIN);
+   fill(x + 253, top + 47, 4, 21, KERF);
+   fill(x + 257, top + 53, 250, 11, CUT);
+   fill(x + 507, top + 45, 6, 25, INK);
+   text("Sağ dayama", x + 481, top + 41, 8, true);
+   text("Testere hattı", x + 214, top + 76, 7.5f, true);
+   text("Net parça boyu", x + 346, top + 76, 7.5f, true);
+   y += 89;
+  }
+
+  private void stockTotals(long stock, long remaining, int pieces) {
+   long lost = (long) SlideMasterPlan.KERF * pieces;
+   y = cells(MARGIN, y, 8, false, new int[]{170, 112, 130, 135},
+    "Stok " + decimalLength(stock) + " / Net " + decimalLength(stock - remaining - lost) + " mm",
+    "Testere " + decimalLength(lost) + " mm",
+    "Kalan " + decimalLength(remaining) + " mm",
+    "Toplam fire " + decimalLength(remaining + lost) + " mm · " + percent(remaining + lost, stock));
+  }
+
+  private void slideStockBar(CutPacking.Bar layout, int number, boolean miter, Runnable continuePage) {
+   final int kerf = SlideMasterPlan.KERF;
+   y += 6;
+   y = cells(MARGIN, y, 8, true, new int[]{168, 146, 113, 120},
+    "Çubuk " + number + " · " + ShopDimensions.mm(layout.stock) + " mm",
+    "Kalan " + ShopDimensions.mm(layout.remaining()) + " mm",
+    "Kalan oranı " + percent(layout.remaining(), layout.stock),
+    "Testere " + ShopDimensions.mm(kerf * layout.pieces.size()) + " mm");
+   float scale = 547f / layout.stock, cursor = PAGE_WIDTH - MARGIN, top = y + 3;
+   for (int i = 0; i < layout.pieces.size(); i++) {
+    float width = layout.pieces.get(i) * scale;
+    cursor -= width;
+    fill(cursor, top, width, 16, CUT);
+    if (width > 15) textOnBar(String.valueOf(i + 1), cursor + 3, top + 11);
+    cursor -= kerf * scale;
+    fill(cursor, top - 2, kerf * scale, 20, KERF);
+   }
+   fill(MARGIN, top, layout.remaining() * scale, 16, REMAIN);
+   text("SAĞ DAYAMA", PAGE_WIDTH - MARGIN - 54, top + 26, 7, true);
+   y = top + 29;
+   int offset = 0;
+   for (int start = 0; start < layout.pieces.size(); start += 3) {
+    if (y + 28 > 787) {
+     continuePage.run();
+     y = cells(MARGIN, y, 8, true, new int[]{547}, "Çubuk " + number + " · Kesim sırası devamı");
+    }
+    int count = Math.min(3, layout.pieces.size() - start);
+    for (int lane = 0; lane < count; lane++) {
+     int step = start + lane;
+     int length = layout.pieces.get(step);
+     int bladeAt = offset + length;
+     float x = MARGIN + 182 * lane;
+     String angles = miter ? "45° / 45°" : "90° / 90°";
+     cells(28, x, y, 8, false, new int[]{182}, (step + 1) + " · Dayama " + ShopDimensions.mm(length) + " mm");
+     text("Testere " + ShopDimensions.mm(bladeAt) + " mm · " + angles, x + 4, y + 23, 7, false);
+     offset = bladeAt + kerf;
+    }
+    y += 28;
+   }
+  }
+
+  private String percent(long length, long stock) {
+   return String.format(java.util.Locale.forLanguageTag("tr-TR"), "%.1f%%", stock == 0 ? 0 : 100.0 * length / stock);
   }
 
   void drive(float x, float top) {

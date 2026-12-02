@@ -30,6 +30,11 @@ final class GeminiCropView extends View {
   invalidate();
  }
 
+ void selectWholePhoto() {
+  frame.set(0f, 0f, 1f, 1f);
+  invalidate();
+ }
+
  RectF selection() { return new RectF(frame); }
 
  @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {

@@ -25,9 +25,8 @@ public class MainActivity extends Activity {
  LinearLayout root,body;
  private FrameLayout shell;
  private BalconyBackdrop backdrop;
- private LedTrace mastheadTrace;
- private boolean rgbRunning;
  private TemaWorkshop temaWorkshop;
+ private SlideMasterWorkshop slideMaster;
  private TamBalkonWorkshop tamBalkon;
  private final Map<TemaCatalog.Series, TemaWorkshop> temaWorkshops = new java.util.EnumMap<>(TemaCatalog.Series.class);
  private final PhotoReview generalReview = new PhotoReview("Fotoğraflardan kesim listesi", null, null, null);
@@ -39,6 +38,7 @@ public class MainActivity extends Activity {
  private boolean preparingTemaPdf;
  private boolean photoBatchRunning;
  private boolean cutVisionRunning;
+ private AlertDialog geminiProgress;
  private LinearLayout scanPanel;
  private Runnable savePhotoReview;
  Runnable pageBack;
@@ -60,6 +60,8 @@ public class MainActivity extends Activity {
   Bitmap optimizationPreview;
   Runnable retryOptimization;
   int photoNumber;
+  String historyId;
+  boolean dealerHistory;
 
   PhotoReview(String title, TemaCatalog.Series series, PhotoResult<Map<Integer, List<CutRow>>> accept, Runnable back) {
    this.title = title;
@@ -89,6 +91,7 @@ public class MainActivity extends Activity {
   String code, name;
   final int length, qty;
   Bitmap icon;
+  PhotoEvidence evidence;
   String[] draft;
   String readNote = "";
   CutRow(String code, String name, int length, int qty, Bitmap icon) {
@@ -127,11 +130,36 @@ public class MainActivity extends Activity {
   if (screenResumed) clockHandler.postDelayed(clockTick, 1000L - reading.millis % 1000L);
  }
 
+ private UiAudit uiAudit;
+ UiAudit audit() {
+  if(uiAudit==null)uiAudit=new UiAudit(this);
+  return uiAudit;
+ }
+
+ void auditPage(String title,String route){page(title,false,route);}
+
+ Button auditButton(String id,String label,Runnable action) {
+  Button control=button(label,()->{});
+  audit().bind(id,control,action);
+  return control;
+ }
+
+ private void auditTile(String id,String label,int icon,WorkshopActions.Tone tone,int color,Runnable action) {
+  audit().bind(id,homeButton(label,icon,tone,color,()->{}),action);
+ }
+
+ boolean isAuditFixture(){return false;}
+
  void page(String title) {
   page(title, false);
  }
 
  void page(String title, boolean home) {
+  page(title,home,home?UiAuditRules.HOME:UiAuditRules.OTHER);
+ }
+
+ private void page(String title,boolean home,String route) {
+  audit().page(route);
   if (compositeWorkspace != null) {
    root.removeView(compositeWorkspace);
    compositeWorkspace.destroy();
@@ -149,18 +177,14 @@ public class MainActivity extends Activity {
    shell.addView(backdrop, new FrameLayout.LayoutParams(-1, -1));
    setContentView(shell);
   } else {
-   if (mastheadTrace != null) mastheadTrace.setActive(false);
    shell.removeView(root);
   }
-  backdrop.setHome(home);
+  backdrop.setScene(home?BalconyBackdrop.Scene.HOME:BalconyBackdrop.Scene.WORK);
+  homeTileRow=null; homeColumns=0; homeTileCount=0;
   root=new LinearLayout(this);root.setOrientation(1);
   shell.addView(root, new FrameLayout.LayoutParams(-1, -1));
-  LoginLights workspaceLights = new LoginLights(this);
-  root.getOverlay().add(workspaceLights);
-  root.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
-   workspaceLights.layout(0, 0, right - left, bottom - top));
   FrameLayout header = new FrameLayout(this);
-  header.setBackground(rgbPanel(0xf9142332, 0xf9193440, 0xff58838c));
+  header.setBackground(ProfilXVisuals.panel(this,0xf2172931,0xf00e1d26,0xff42616b,16));
   LinearLayout masthead = new LinearLayout(this);
   masthead.setGravity(Gravity.CENTER_VERTICAL);
   masthead.setMinimumHeight(dp(73));
@@ -188,15 +212,15 @@ public class MainActivity extends Activity {
   brand.setPadding(0, 0, 0, 0);
   identity.addView(brand);
 
-  TextView tagline = new InterfaceMotion.Tagline(this, this::rgbRunning);
+  TextView tagline=new TextView(this);
   tagline.setText("CANNUR YAPI CAM SİSTEMLERİ");
   tagline.setTextSize(13);
   tagline.setTypeface(null, Typeface.BOLD);
   tagline.setTextColor(0xffc7f9ef);
-  tagline.setShadowLayer(dp(3), 0, 0, 0x8a995dff);
+  tagline.setLetterSpacing(.035f);
   tagline.setPadding(0, dp(2), 0, 0);
   identity.addView(tagline);
-  TextView website = text("https://cannuryapii.cloud.run/", 12);
+  TextView website=text("CANNUR YAPI web sitesi",11);
   website.setPadding(0, dp(3), 0, 0);
   website.setTextColor(0xff8cdedb);
   website.setPaintFlags(website.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
@@ -215,6 +239,9 @@ public class MainActivity extends Activity {
   LinearLayout accountActions = new LinearLayout(this);
   accountActions.setOrientation(LinearLayout.VERTICAL);
   masthead.addView(accountActions, new LinearLayout.LayoutParams(-2, -2));
+  android.content.res.Configuration display=getResources().getConfiguration();
+  boolean compact=display.screenHeightDp<495||display.screenWidthDp<370||display.fontScale>=1.25f;
+  if(compact){tagline.setVisibility(View.GONE);website.setVisibility(View.GONE);light.setVisibility(View.GONE);}
   Button account = new Button(this);
   account.setText("Hesabım");
   account.setAllCaps(false);
@@ -224,7 +251,7 @@ public class MainActivity extends Activity {
   account.setPadding(dp(9), 0, dp(9), 0);
   Runnable openAccount = AccessGate.accountAction(this);
   account.setOnClickListener(view -> openAccount.run());
-  accountActions.addView(account, new LinearLayout.LayoutParams(-1, dp(44)));
+  accountActions.addView(account, new LinearLayout.LayoutParams(-1,dp(44)));
   InterfaceMotion.buttonFeedback(account);
   Button logout = new Button(this);
   logout.setText("Hesaptan çık");
@@ -234,19 +261,28 @@ public class MainActivity extends Activity {
   logout.setPadding(dp(9), 0, dp(9), 0);
   Runnable exitAccount = AccessGate.logoutAction(this);
   logout.setOnClickListener(view -> exitAccount.run());
-  accountActions.addView(logout, new LinearLayout.LayoutParams(-1, dp(44)));
+  if(compact) {
+   account.setText("Hesap");
+   account.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("ProfilX")
+    .setItems(new String[]{"Hesabım","Hesaptan çık"},(d,i)->{if(i==0)openAccount.run();else exitAccount.run();}).show());
+  } else accountActions.addView(logout,new LinearLayout.LayoutParams(-1,dp(44)));
   InterfaceMotion.buttonFeedback(logout);
 
   header.addView(masthead, new FrameLayout.LayoutParams(-1, -2));
-  LedTrace trace = new LedTrace(this);
-  mastheadTrace = trace;
-  header.getOverlay().add(trace);
-  header.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
-   trace.layout(0, 0, right - left, bottom - top));
   LinearLayout.LayoutParams headerSize = new LinearLayout.LayoutParams(-1, -2);
   headerSize.setMargins(dp(10), dp(7), dp(10), dp(4));
   root.addView(header, headerSize);
-  mastheadTrace.setActive(screenResumed && InterfaceMotion.enabled(this));
+  android.widget.ImageButton report=new android.widget.ImageButton(this);
+  report.setImageResource(android.R.drawable.ic_menu_help);
+  report.setContentDescription("Ekran sorunu bildir");
+  report.setBackground(WorkshopActions.surface(this,WorkshopActions.Tone.DOCUMENT,0xff80d9f5));
+  report.setColorFilter(0xffe5f7ff);
+  InterfaceMotion.buttonFeedback(report);
+  FrameLayout.LayoutParams reportSize=new FrameLayout.LayoutParams(dp(44),dp(44),Gravity.END|Gravity.CENTER_VERTICAL);
+  reportSize.setMarginEnd(dp(4));
+  masthead.setPaddingRelative(dp(12),dp(8),dp(51),dp(8));
+  header.addView(report,reportSize);
+  audit().bind("audit.report",report,()->audit().report());
 
   ScrollView scroll=new ScrollView(this);
   scroll.setFillViewport(true);
@@ -255,6 +291,7 @@ public class MainActivity extends Activity {
   body.setPadding(dp(14),dp(8),dp(14),dp(22));scroll.addView(body);
   if (home) {
    buildHomeIdentity(title);
+   homeColumns=display.screenWidthDp>=760*Math.max(1f,display.fontScale)?2:1;
   } else {
    TextView h = text(title, 24);
    h.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -264,8 +301,7 @@ public class MainActivity extends Activity {
   if (!home) reveal(body, 0);
  }
  private void buildHomeIdentity(String title) {
-  LinearLayout card = planCard(body, 0xf5102440, 0xfa145562, 0xff8bd9d1);
-  lightPanel(card);
+  LinearLayout card=planCard(body,0xed172b34,0xf01b4045,0xff568e8d);
   LinearLayout row = new LinearLayout(this);
   row.setGravity(Gravity.CENTER_VERTICAL);
   card.addView(row, new LinearLayout.LayoutParams(-1, -2));
@@ -275,7 +311,8 @@ public class MainActivity extends Activity {
   identitySize.setMarginEnd(dp(9));
   row.addView(appIdentity, identitySize);
   TextView name = planLabel(appIdentity, title, 26, 0xfff2fcff);
-  name.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+  name.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));
+  name.setLetterSpacing(-.02f);
   try {
    String version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
    TextView badge = planLabel(appIdentity, "Sürüm " + version, 12, 0xffffe2a7);
@@ -289,14 +326,19 @@ public class MainActivity extends Activity {
   WorkshopActions.style(this, guide, WorkshopActions.Tone.DOCUMENT);
   guide.setOnClickListener(view -> openUsageGuide(""));
   InterfaceMotion.buttonFeedback(guide);
-  appIdentity.addView(guide, new LinearLayout.LayoutParams(-1, dp(48)));
+  guide.setMinHeight(dp(48));
+  appIdentity.addView(guide,new LinearLayout.LayoutParams(-1,-2));
 
   LinearLayout clockPanel = new LinearLayout(this);
   clockPanel.setOrientation(LinearLayout.VERTICAL);
   clockPanel.setGravity(Gravity.CENTER);
   clockPanel.setPadding(dp(6), dp(8), dp(6), dp(8));
   clockPanel.setBackground(rgbPanel(0xff122b3d, 0xff244858, 0xff7bc8ca));
-  row.addView(clockPanel, new LinearLayout.LayoutParams(dp(110), -2));
+  if(getResources().getConfiguration().screenWidthDp<365||getResources().getConfiguration().fontScale>=1.25f) {
+   row.setOrientation(LinearLayout.VERTICAL);
+   appIdentity.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
+   card.addView(clockPanel,new LinearLayout.LayoutParams(-1,-2));
+  }else row.addView(clockPanel,new LinearLayout.LayoutParams(dp(112),-2));
   homeTime = planLabel(clockPanel, "", 17, 0xffb9fff1);
   homeTime.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
   homeDate = planLabel(clockPanel, "", 12, 0xfff7e0b6);
@@ -329,30 +371,40 @@ public class MainActivity extends Activity {
   t.setTextColor(0xffdff5ff);
   addTextPanel(t, 0xff14223a, 0xff243f5f, 0xff4f7b9b);
  }
- Button button(String s,Runnable r){
+ Button button(String s,Runnable r){ return button(body, s, r); }
+
+ private Button button(LinearLayout target, String s, Runnable r) {
   Button b=new Button(this);b.setText(s);b.setAllCaps(false);
-  WorkshopActions.style(this, b, WorkshopActions.byLabel(s));
-  b.setPadding(dp(12), 0, dp(12), 0);
-  b.setElevation(dp(4));
+  WorkshopActions.Tone tone=WorkshopActions.byLabel(s);
+  WorkshopActions.style(this,b,tone);
+  WorkshopActions.labelIcon(b,tone);
+  b.setElevation(dp(1));
   InterfaceMotion.buttonFeedback(b);
-  LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(54));
-  p.setMargins(0,dp(6),0,dp(6));body.addView(b,p);
-  if (body.getChildCount() < 10) reveal(b, body.getChildCount() * 24);
+  b.setMinHeight(dp(54));
+  b.setPadding(dp(12),dp(9),dp(12),dp(9));
+  LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);
+  p.setMargins(0,dp(6),0,dp(6));target.addView(b,p);
+  if (target.getChildCount() < 10) reveal(b, target.getChildCount() * 24);
   b.setOnClickListener(v -> r.run());
   return b;
  }
 
- void homeButton(String label, int iconResource, WorkshopActions.Tone tone, int accent, Runnable action) {
+ View homeButton(String label, int iconResource, WorkshopActions.Tone tone, int accent, Runnable action) {
   LinearLayout tile = new LinearLayout(this);
   tile.setGravity(Gravity.CENTER_VERTICAL);
-  tile.setMinimumHeight(dp(59));
+  tile.setMinimumHeight(dp(66));
   tile.setPaddingRelative(dp(15), dp(9), dp(15), dp(9));
-  tile.setBackground(WorkshopActions.surface(this, tone, accent));
+  tile.setBackground(WorkshopActions.surface(this, tone,
+   tone == WorkshopActions.Tone.PRODUCTION ? tone.accent : accent));
   ImageView icon = new ImageView(this);
   icon.setImageResource(iconResource);
-  icon.setColorFilter(accent);
+  int iconAccent = tone == WorkshopActions.Tone.PRODUCTION ? tone.accent : accent;
+  icon.setColorFilter(iconAccent);
   icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-  tile.addView(icon, new LinearLayout.LayoutParams(dp(24), dp(24)));
+  icon.setPadding(dp(9),dp(9),dp(9),dp(9));
+  icon.setBackground(ProfilXVisuals.panel(this,ProfilXVisuals.translucent(iconAccent,58),0xd90b1921,
+   ProfilXVisuals.translucent(iconAccent,146),10));
+  tile.addView(icon,new LinearLayout.LayoutParams(dp(38),dp(38)));
   TextView caption = text(label, 16);
   caption.setTextColor(0xfff5fbff);
   caption.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -360,7 +412,7 @@ public class MainActivity extends Activity {
   caption.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
   tile.addView(caption, new LinearLayout.LayoutParams(0, -2, 1f));
   TextView arrow = text("›", 25);
-  arrow.setTextColor(accent);
+  arrow.setTextColor(iconAccent);
   arrow.setPadding(0, 0, 0, 0);
   arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
   tile.addView(arrow, new LinearLayout.LayoutParams(-2, -2));
@@ -374,11 +426,40 @@ public class MainActivity extends Activity {
   });
   tile.setOnClickListener(view -> action.run());
   InterfaceMotion.buttonFeedback(tile);
-  LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, -2);
-  size.setMargins(0, dp(5), 0, dp(5));
-  body.addView(tile, size);
-  reveal(tile, body.getChildCount() * 26);
+  addHomeTile(tile);
+  reveal(tile,Math.min(105,body.getChildCount()*14));
+  return tile;
  }
+ private LinearLayout homeTileRow;
+ private int homeColumns,homeTileCount;
+
+ private void homeSection(String title) {
+  homeTileRow=null;
+  homeTileCount=0;
+  TextView caption=planLabel(body,title,14,0xffa9c5ca);
+  caption.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+  caption.setPadding(dp(2),dp(15),dp(2),dp(4));
+  androidx.core.view.ViewCompat.setAccessibilityHeading(caption,true);
+ }
+
+ private void addHomeTile(View tile) {
+  if(homeColumns<2) {
+   LinearLayout.LayoutParams full=new LinearLayout.LayoutParams(-1,-2);
+   full.setMargins(0,dp(5),0,dp(5));
+   body.addView(tile,full);
+   return;
+  }
+  if(homeTileCount%homeColumns==0) {
+   homeTileRow=new LinearLayout(this);
+   homeTileRow.setWeightSum(homeColumns);
+   body.addView(homeTileRow,new LinearLayout.LayoutParams(-1,-2));
+  }
+  LinearLayout.LayoutParams col=new LinearLayout.LayoutParams(0,-1,1f);
+  col.setMargins(dp(4),dp(5),dp(4),dp(5));
+  homeTileRow.addView(tile,col);
+  homeTileCount++;
+ }
+
  EditText input(String hint,String val){
   return input(body, hint, val);
  }
@@ -415,9 +496,12 @@ public class MainActivity extends Activity {
  void bad(){Toast.makeText(this,"Ölçü veya adet hatalı",Toast.LENGTH_LONG).show();}
  @Override public void onCreate(Bundle state) {
   super.onCreate(state);
-  if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 91);
+  WorkshopDiagnostics.install();
+  if (!isAuditFixture()&&android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 91);
   getWindow().setStatusBarColor(0xff0b1925);
   getWindow().setNavigationBarColor(0xff081620);
+  getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+  rememberSlideNotification(getIntent());
   clock = new WorkshopClock(this);
   clock.refresh();
   if (state != null) {
@@ -437,7 +521,13 @@ public class MainActivity extends Activity {
    }
    if (workshop.restoreState(saved)) temaWorkshop = workshop;
   }
-  if (temaWorkshop == null) home();
+  if(temaWorkshop==null) {
+   home();
+   if(state==null&&getPreferences(MODE_PRIVATE).getBoolean("drawing.resume",false)) {
+    getPreferences(MODE_PRIVATE).edit().remove("drawing.resume").apply();
+    continueDrawing();
+   }
+  }
  }
  @Override protected void onSaveInstanceState(Bundle out) {
   super.onSaveInstanceState(out);
@@ -450,8 +540,8 @@ public class MainActivity extends Activity {
  }
  @Override protected void onResume() {
   super.onResume();
-  AccessGate.resume(this);
-  if (!musicStarted && WorkshopMusic.enabled(this)) {
+  if(!isAuditFixture())AccessGate.resume(this);
+  if (!isAuditFixture()&&!musicStarted && WorkshopMusic.enabled(this)) {
    musicStarted = true;
    WorkshopMusic.setEnabled(this, true);
   }
@@ -459,26 +549,24 @@ public class MainActivity extends Activity {
   screenResumed = true;
   clock.refresh();
   updateHomeClock();
-  boolean motion = InterfaceMotion.enabled(this);
-  rgbRunning = motion;
   InterfaceMotion.redraw(root);
   refreshWorkspaceBackdrop();
-  if (mastheadTrace != null) mastheadTrace.setActive(motion);
  }
  void refreshWorkspaceBackdrop() {
-  if (backdrop != null) backdrop.setActive(screenResumed && InterfaceMotion.enabled(this) && AccessGate.isUnlocked(this));
+  if(backdrop!=null)backdrop.setActive(false);
+  if(screenResumed)openPendingSlideNotification();
  }
  @Override protected void onPause() {
   AccessGate.pause(this);
   screenResumed = false;
   clockHandler.removeCallbacks(clockTick);
-  rgbRunning = false;
   if (backdrop != null) backdrop.setActive(false);
-  if (mastheadTrace != null) mastheadTrace.setActive(false);
   if (savePhotoReview != null) savePhotoReview.run();
+  if (temaWorkshop != null) temaWorkshop.flushDrawing();
   super.onPause();
  }
  @Override protected void onDestroy() {
+  finishGeminiScan();
   AccessGate.destroy(this);
   if (compositeWorkspace != null) {
    root.removeView(compositeWorkspace);
@@ -490,6 +578,7 @@ public class MainActivity extends Activity {
   super.onDestroy();
  }
  @Override public void onBackPressed(){
+  audit().event("back","");
   if (photoBatchRunning) {
    Toast.makeText(this, "Fotoğraflar okunuyor, lütfen bekleyin.", Toast.LENGTH_SHORT).show();
    return;
@@ -498,53 +587,493 @@ public class MainActivity extends Activity {
   if (pageBack != null) pageBack.run();
   else home();
  }
- private String historyId;
- private android.os.Bundle historyRestore;
- void saveHistory(String kind, android.os.Bundle data) {
-  if(historyId==null)historyId=java.util.UUID.randomUUID().toString();
-  android.os.Parcel parcel=android.os.Parcel.obtain();
-  try {parcel.writeBundle(data);getSharedPreferences("operation_history",MODE_PRIVATE).edit().putString(historyId,kind+"|"+System.currentTimeMillis()+"|"+android.util.Base64.encodeToString(parcel.marshall(),android.util.Base64.NO_WRAP)).apply();}finally{parcel.recycle();}
+ static final String TAM_BALCONY_HISTORY = "Tam Balkon";
+ private static final String SLIDE_MASTER_HISTORY = "Sürme İmalat · Slidemaster Twin";
+ private static final String PHOTO_HISTORY = "Fotoğraftan kesim optimizasyonu";
+ private static final String WORKSPACE_HISTORY = "Çizim çalışma alanı";
+
+ private android.content.SharedPreferences historyStorage() {
+  return getSharedPreferences("operation_history", MODE_PRIVATE);
  }
- private void saveFields(String kind, EditText... fields){android.os.Bundle b=new android.os.Bundle();for(int i=0;i<fields.length;i++)b.putString("f"+i,fields[i].getText().toString());saveHistory(kind,b);}
- private void restoreFields(EditText... fields){if(historyRestore==null)return;for(int i=0;i<fields.length;i++)if(historyRestore.containsKey("f"+i))fields[i].setText(historyRestore.getString("f"+i));historyRestore=null;}
- private void history(){
-  page("İşlem geçmişi");
-  android.content.SharedPreferences prefs=getSharedPreferences("operation_history",MODE_PRIVATE);
-  java.util.List<java.util.Map.Entry<String,?>> entries=new java.util.ArrayList<>(prefs.getAll().entrySet());
-  entries.sort((a,b)->Long.compare(Long.parseLong(b.getValue().toString().split("\\|",3)[1]),Long.parseLong(a.getValue().toString().split("\\|",3)[1])));
-  if(entries.isEmpty())note("Henüz kayıt yok.");
-  for(java.util.Map.Entry<String,?> entry:entries){
-   String[] parts=entry.getValue().toString().split("\\|",3);
-   String label=parts[0]+" · "+new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm",java.util.Locale.getDefault()).format(new java.util.Date(Long.parseLong(parts[1])));
-   button(label+" — Düzenle",()->{android.os.Parcel parcel=android.os.Parcel.obtain();try{byte[] bytes=android.util.Base64.decode(parts[2],android.util.Base64.DEFAULT);parcel.unmarshall(bytes,0,bytes.length);parcel.setDataPosition(0);historyRestore=parcel.readBundle(getClassLoader());historyId=entry.getKey();switch(parts[0]){case "Optimizasyon":opt();break;case "Kanat bölme":panels();break;case "Cam m²":glass();break;default:for(TemaCatalog.Series series:TemaCatalog.Series.values())if(parts[0].equals(series.label)){temaWorkshop=temaWorkshops.get(series);android.os.Bundle state=historyRestore;historyRestore=null;temaWorkshop.restoreHistory(state);break;}}}finally{parcel.recycle();}});
-   button("Sil — "+label,()->new android.app.AlertDialog.Builder(this).setMessage("Bu işlem silinsin mi?").setNegativeButton("Vazgeç",null).setPositiveButton("Sil",(d,w)->{prefs.edit().remove(entry.getKey()).apply();history();}).show());
+
+ void saveHistory(String id, String kind, Bundle data, boolean previous) {
+  android.content.SharedPreferences prefs = historyStorage();
+  if (previous && prefs.contains(id)) return;
+  android.os.Parcel parcel = android.os.Parcel.obtain();
+  try {
+   parcel.writeBundle(data);
+   long time = previous ? 0 : System.currentTimeMillis();
+   String payload = android.util.Base64.encodeToString(parcel.marshall(), android.util.Base64.NO_WRAP);
+   prefs.edit().putString(id, kind + "|" + time + "|" + payload).apply();
+  } finally {
+   parcel.recycle();
   }
-  button("Ana menü",()->home());
  }
+
+ private void saveFields(String id, String kind, EditText... fields) {
+  Bundle data = new Bundle();
+  for (int i = 0; i < fields.length; i++) data.putString("f" + i, fields[i].getText().toString());
+  saveHistory(id, kind, data, false);
+ }
+
+ private void restoreFields(Bundle data, EditText... fields) {
+  if (data == null) return;
+  for (int i = 0; i < fields.length; i++) {
+   if (data.containsKey("f" + i)) fields[i].setText(data.getString("f" + i));
+  }
+ }
+
+ private static final class HistoryEntry {
+  final String id, kind, payload;
+  final long time;
+
+  HistoryEntry(String id, Object raw) {
+   if (!(raw instanceof String)) throw new IllegalArgumentException("Invalid history entry");
+   String[] fields = ((String) raw).split("\\|", 3);
+   if (fields.length != 3) throw new IllegalArgumentException("Invalid history entry");
+   this.id = id;
+   kind = fields[0];
+   time = Long.parseLong(fields[1]);
+   payload = fields[2];
+  }
+
+  Bundle read(ClassLoader loader) {
+   android.os.Parcel parcel = android.os.Parcel.obtain();
+   try {
+    byte[] bytes = android.util.Base64.decode(payload, android.util.Base64.DEFAULT);
+    parcel.unmarshall(bytes, 0, bytes.length);
+    parcel.setDataPosition(0);
+    return parcel.readBundle(loader);
+   } finally {
+    parcel.recycle();
+   }
+  }
+ }
+
+ private void history() {
+  page("İşlem geçmişi");
+  android.content.SharedPreferences prefs = historyStorage();
+  if (!prefs.getBoolean("positions_imported", false)) {
+   for (TemaWorkshop workshop : temaWorkshops.values()) workshop.importPositionHistory();
+   tamBalkon().importPositionHistory();
+   prefs.edit().putBoolean("positions_imported", true).apply();
+  }
+  List<HistoryEntry> entries = new ArrayList<>();
+  Set<String> currentPositionKeys = new HashSet<>();
+  for (Map.Entry<String, ?> item : prefs.getAll().entrySet()) {
+   if (item.getKey().equals("positions_imported")) continue;
+   if (item.getKey().startsWith("tema:")) currentPositionKeys.add(item.getKey());
+   try { entries.add(new HistoryEntry(item.getKey(), item.getValue())); }
+   catch (IllegalArgumentException ignored) { }
+  }
+  entries.sort(Comparator.comparingLong((HistoryEntry item) -> item.time).reversed());
+  java.text.SimpleDateFormat date = new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault());
+  int visible = 0;
+  for (HistoryEntry entry : entries) {
+   Bundle data;
+   try { data = entry.read(getClassLoader()); }
+   catch (RuntimeException error) { continue; }
+   if (data == null) continue;
+   String oldPosition = data.getString("temaPositionId");
+   if (oldPosition != null) {
+    boolean duplicate = false;
+    for (TemaCatalog.Series series : TemaCatalog.Series.values()) {
+     if (series.label.equals(entry.kind) && currentPositionKeys.contains("tema:" + series.name() + ":" + oldPosition)) {
+      duplicate = true;
+      prefs.edit().remove(entry.id).apply();
+      break;
+     }
+    }
+    if (duplicate) continue;
+   }
+   visible++;
+   String title = data.getString("historyTitle", entry.kind);
+   String stamp = entry.time == 0 ? "Önceki kayıt" : date.format(new Date(entry.time));
+   LinearLayout card = planCard(body, 0xff172b44, 0xff254662, 0xff597d9b);
+   planLabel(card, title + " · " + stamp, 16, Color.WHITE);
+   button(card, "Düzenle", () -> {
+    try { openHistory(entry, data); }
+    catch (RuntimeException error) {
+     Toast.makeText(this, "Bu işlem açılamadı.", Toast.LENGTH_LONG).show();
+    }
+   });
+   button(card, "Sil", () -> new AlertDialog.Builder(this).setMessage("Bu işlem geçmişten silinsin mi?")
+    .setNegativeButton("Vazgeç", null).setPositiveButton("Sil", (dialog, which) -> {
+     prefs.edit().remove(entry.id).apply();
+     history();
+    }).show());
+  }
+  if (visible == 0) note("Henüz kayıt yok.");
+  button("Ana menü", this::home);
+ }
+
+ private void openHistory(HistoryEntry entry, Bundle data) {
+  switch (entry.kind) {
+   case "Optimizasyon": opt(entry.id, data); return;
+   case "Kanat bölme": panels(entry.id, data); return;
+   case "Cam m²": glass(entry.id, data); return;
+   case PHOTO_HISTORY:
+    if (data.getBoolean("albert")) openDealerGate(() -> restorePhotoHistory(entry.id, data));
+    else restorePhotoHistory(entry.id, data);
+    return;
+   case SLIDE_MASTER_HISTORY: openDealerGate(() -> slideMaster().restore(entry.id, data)); return;
+   case TAM_BALCONY_HISTORY: openDealerGate(() -> tamBalkon().restoreHistory(data)); return;
+   case WORKSPACE_HISTORY: openWorkspaceHistory(entry.id, data); return;
+   default:
+    for (TemaCatalog.Series series : TemaCatalog.Series.values()) {
+     if (series.name().equals(entry.kind) || series.label.equals(entry.kind)) {
+      temaWorkshop = temaWorkshops.get(series);
+      temaWorkshop.restoreHistory(data);
+      return;
+     }
+    }
+  }
+ }
+
+ private ProductionBoard productionBoard;
+
+ ProductionBoard production() {
+  if (productionBoard == null) productionBoard = new ProductionBoard(this);
+  return productionBoard;
+ }
+
+ void createFromSurvey(String job, Bitmap bitmap, int width, int height, String notes) {
+  TemaCatalog.Series[] systems = TemaCatalog.Series.values();
+  String[] names = new String[systems.length];
+  for (int i = 0; i < names.length; i++) names[i] = systems[i].displayTitle();
+  new AlertDialog.Builder(this).setTitle("Çizim sistemi seç").setItems(names, (dialog, i) -> {
+   temaWorkshop = temaWorkshops.get(systems[i]);
+   if (temaWorkshop != null) temaWorkshop.createFromSurvey(job, bitmap, width, height, notes);
+  }).setNegativeButton("Vazgeç", null).show();
+ }
+
+ boolean duplicateProductionPosition(String key, String job) {
+  int split = key.indexOf(':');
+  if (split < 1 || split == key.length() - 1) return false;
+  String module = key.substring(0, split), id = key.substring(split + 1);
+  if ("TAM".equals(module)) {
+   openDealerGate(() -> tamBalkon().duplicateProductionPosition(id, job));
+   return true;
+  }
+  if ("SLIDE".equals(module)) {
+   try {
+    HistoryEntry saved = new HistoryEntry(id, historyStorage().getAll().get(id));
+    if (!SLIDE_MASTER_HISTORY.equals(saved.kind)) return false;
+    Bundle copy = saved.read(getClassLoader());
+    String newId = UUID.randomUUID().toString();
+    copy.putString("name", copy.getString("name", "Poz") + " (kopya)");
+    openDealerGate(() -> {
+     production().attach(job, "SLIDE:" + newId, copy.getString("name"));
+     saveHistory(newId, SLIDE_MASTER_HISTORY, copy, false);
+     slideMaster().restore(newId, copy);
+    });
+    return true;
+   } catch (RuntimeException error) { return false; }
+  }
+  try {
+   TemaWorkshop found = temaWorkshops.get(TemaCatalog.Series.valueOf(module));
+   if (found == null) return false;
+   return found.duplicateProductionPosition(id, job);
+  } catch (IllegalArgumentException error) { return false; }
+ }
+
+ boolean openProductionPosition(String key) {
+  int split = key.indexOf(':');
+  if (split < 1 || split == key.length() - 1) return false;
+  String module = key.substring(0, split), id = key.substring(split + 1);
+  if (module.equals("TAM")) { openDealerGate(() -> tamBalkon().openProductionPosition(id)); return true; }
+  if (module.equals("SLIDE")) {
+   try {
+    HistoryEntry slide = new HistoryEntry(id, historyStorage().getAll().get(id));
+    if (!SLIDE_MASTER_HISTORY.equals(slide.kind)) return false;
+    openDealerGate(() -> slideMaster().restore(id, slide.read(getClassLoader())));
+    return true;
+   } catch (RuntimeException error) { return false; }
+  }
+  try {
+   TemaWorkshop found = temaWorkshops.get(TemaCatalog.Series.valueOf(module));
+   if (found == null || !found.openProductionPosition(id)) return false;
+   temaWorkshop = found;
+   return true;
+  } catch (IllegalArgumentException error) { return false; }
+ }
+
+ private WorkshopExtras workshopExtras;
+ WorkshopExtras extras() {
+  if (workshopExtras == null) workshopExtras = new WorkshopExtras(this);
+  return workshopExtras;
+ }
+
+ org.json.JSONObject workshopPositions() throws org.json.JSONException {
+  org.json.JSONObject groups = new org.json.JSONObject();
+  for (Map.Entry<TemaCatalog.Series, TemaWorkshop> entry : temaWorkshops.entrySet()) {
+   org.json.JSONArray rows = entry.getValue().portablePositions();
+   if (rows.length() > 0) groups.put(entry.getKey().name(), rows);
+  }
+  return new org.json.JSONObject().put("positions", groups).put("tamBalkon", tamBalkon().portablePositions())
+   .put("slideMaster", portableSlides());
+ }
+
+ private static final String[] SLIDE_PROJECT_TEXT = {"name", "width", "height", "innerWidth",
+  "innerHeight", "jointDeduction", "workshopCatalogue"};
+
+ private org.json.JSONArray portableSlides() throws org.json.JSONException {
+  org.json.JSONArray rows = new org.json.JSONArray();
+  for (Map.Entry<String,?> item : historyStorage().getAll().entrySet()) {
+   if (!(item.getValue() instanceof String) || !((String) item.getValue()).startsWith(SLIDE_MASTER_HISTORY + "|")) continue;
+   try {
+    HistoryEntry entry = new HistoryEntry(item.getKey(), item.getValue());
+    Bundle data = entry.read(getClassLoader());
+    org.json.JSONObject row = new org.json.JSONObject().put("id", entry.id);
+    for (String key : SLIDE_PROJECT_TEXT) row.put(key, data.getString(key, ""));
+    rows.put(row.put("panelCount", data.getInt("panelCount", 3)).put("color", data.getInt("color"))
+     .put("stackLeft", data.getBoolean("stackLeft")));
+   } catch (RuntimeException error) { android.util.Log.w("ProfilX", "Sürme pozu aktarımda okunamadı.", error); }
+  }
+  return rows;
+ }
+
+ private void mergeSlides(org.json.JSONArray rows) throws org.json.JSONException {
+  if (rows == null) return;
+  if (rows.length() > 2000) throw new org.json.JSONException("Sürme poz sınırı aşıldı.");
+  Map<String, String> existing = new HashMap<>();
+  org.json.JSONArray saved = portableSlides();
+  for (int i = 0; i < saved.length(); i++) {
+   org.json.JSONObject row = saved.getJSONObject(i);
+   existing.put(row.getString("id"), row.toString());
+  }
+  for (int i = 0; i < rows.length(); i++) {
+   org.json.JSONObject row = rows.getJSONObject(i);
+   String id = UUID.fromString(row.getString("id")).toString();
+   Bundle data = new Bundle();
+   org.json.JSONObject canonical = new org.json.JSONObject().put("id", id);
+   for (String key : SLIDE_PROJECT_TEXT) {
+    String value = row.optString(key);
+    if (value.length() > (key.equals("workshopCatalogue") ? 15000 : 64)) throw new org.json.JSONException("Sürme poz verisi geçersiz.");
+    data.putString(key, value);
+    canonical.put(key, value);
+   }
+   int panelCount = Math.max(2, Math.min(4, row.optInt("panelCount", 3)));
+   int color = Math.max(0, Math.min(SlideMasterWorkshop.COLORS.length - 1, row.optInt("color")));
+   boolean stackLeft = row.optBoolean("stackLeft");
+   canonical.put("panelCount", panelCount).put("color", color).put("stackLeft", stackLeft);
+   if (canonical.toString().equals(existing.get(id))) continue;
+   if (existing.containsKey(id)) {
+    id = UUID.nameUUIDFromBytes(canonical.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+    if (existing.containsKey(id)) continue;
+   }
+   data.putInt("panelCount", panelCount);
+   data.putInt("color", color);
+   data.putBoolean("stackLeft", stackLeft);
+   saveSlideMasterHistory(id, data);
+   existing.put(id, canonical.toString());
+  }
+ }
+
+ void mergeWorkshopPositions(org.json.JSONObject payload) throws org.json.JSONException, java.io.IOException {
+  org.json.JSONObject groups = payload.getJSONObject("positions");
+  Map<TemaWorkshop, List<TemaPosition>> imports = new LinkedHashMap<>();
+  for (Map.Entry<TemaCatalog.Series, TemaWorkshop> entry : temaWorkshops.entrySet()) {
+   org.json.JSONArray rows = groups.optJSONArray(entry.getKey().name());
+   if (rows == null) continue;
+   if (rows.length() > 3000) throw new org.json.JSONException("Projedeki poz sayısı çok yüksek.");
+   List<TemaPosition> positions = new ArrayList<>();
+   for (int i = 0; i < rows.length(); i++) positions.add(TemaPosition.fromPortable(rows.getJSONObject(i), entry.getKey()));
+   imports.put(entry.getValue(), positions);
+  }
+  org.json.JSONArray balcony = payload.optJSONArray("tamBalkon");
+  if (balcony != null) tamBalkon().mergePortable(balcony);
+  mergeSlides(payload.optJSONArray("slideMaster"));
+  for (Map.Entry<TemaWorkshop, List<TemaPosition>> item : imports.entrySet())
+   item.getKey().mergePortable(item.getValue(), groups.getJSONArray(item.getKey().seriesName()));
+ }
+
+ void markWorkshopSynced(org.json.JSONObject payload) throws org.json.JSONException {
+  org.json.JSONObject groups = payload.getJSONObject("positions");
+  for (Map.Entry<TemaCatalog.Series, TemaWorkshop> entry : temaWorkshops.entrySet()) {
+   org.json.JSONArray rows = groups.optJSONArray(entry.getKey().name());
+   if (rows != null) entry.getValue().markSynced(rows);
+  }
+ }
+
+ interface WorkshopPdf { void write(java.io.OutputStream out) throws java.io.IOException; }
+
+ void exportWorkshopPdf(String name, WorkshopPdf writer) {
+  if (preparingTemaPdf || pendingTemaPdf != null) {
+   pdfMessage("Önce açık PDF işlemini tamamlayın.");
+   return;
+  }
+  preparingTemaPdf = true;
+  new Thread(() -> {
+   java.io.File file = null;
+   try {
+    file = java.io.File.createTempFile("tema_pdf_", ".pdf", getCacheDir());
+    try (java.io.OutputStream out = new java.io.FileOutputStream(file)) { writer.write(out); }
+   } catch (java.io.IOException | RuntimeException failure) {
+    if (file != null) file.delete();
+    completePdfWrite(false, name, false);
+    return;
+   }
+   java.io.File prepared = file;
+   runOnUiThread(() -> {
+    preparingTemaPdf = false;
+    if (isFinishing() || isDestroyed()) { prepared.delete(); return; }
+    pendingTemaPdf = prepared;
+    try {
+     startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/pdf")
+      .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, name), SAVE_TEMA_PDF);
+    } catch (RuntimeException failure) {
+     pendingTemaPdf = null;
+     prepared.delete();
+     pdfMessage("PDF kaydetme ekranı açılamadı.");
+    }
+   });
+  }, "atolye-pdf").start();
+ }
+
+ void workshopCutSource(String name, List<TemaCutBatch.Line> lines, int stock, int kerf, String color, Runnable back) {
+  try {
+   TemaCutBatch.Result packed = TemaCutBatch.pack(Collections.singletonMap(name, lines), stock, kerf, color, extras().remnants());
+   extras().cutMode(name, packed, kerf, color, back);
+  } catch (IllegalArgumentException error) { pdfMessage(error.getMessage()); }
+ }
+
+ private TemaCutBatch.Result workshopPhotoPlan(String name, Map<ProfileCutPlan,List<CutPacking.Bar>> packed,
+                                                int kerf, String color) {
+  TemaCutBatch.Result combined = new TemaCutBatch.Result();
+  List<WorkshopStock.Remnant> available = extras().remnants();
+  for (Map.Entry<ProfileCutPlan,List<CutPacking.Bar>> entry : packed.entrySet()) {
+   ProfileCutPlan group = entry.getKey();
+   String code = group.code.isEmpty() ? group.name : group.code;
+   List<TemaCutBatch.Line> lines = new ArrayList<>();
+   for (int piece : group.pieces) lines.add(new TemaCutBatch.Line(code, group.name, piece, 1, ""));
+   TemaCutBatch.Result result = TemaCutBatch.pack(Collections.singletonMap(name, lines), group.stock, kerf,
+    color, available);
+   for (TemaCutBatch.Profile profile : result.profiles.values()) {
+    for (TemaCutBatch.Bar bar : profile.bars) if (bar.remnant != null)
+     available.removeIf(remnant -> remnant.id.equals(bar.remnant.id));
+    TemaCutBatch.Profile target = combined.profiles.computeIfAbsent(profile.key, key -> new TemaCutBatch.Profile(key, profile.label));
+    target.bars.addAll(profile.bars);
+   }
+   combined.pieceCount += result.pieceCount;
+   combined.barCount += result.barCount;
+   combined.net += result.net;
+   combined.remaining += result.remaining;
+  }
+  return combined;
+ }
+
+ private void pickWorkshopColor(String title, java.util.function.Consumer<String> selected) {
+  EditText color = new EditText(this);
+  color.setHint("Renk");
+  new AlertDialog.Builder(this).setTitle(title).setView(color).setNegativeButton("Vazgeç", null)
+   .setPositiveButton("Aç", (d, i) -> selected.accept(color.getText().toString().trim())).show();
+ }
+
+ List<Runnable> workshopDrawings(String name, List<String> labels) {
+  List<Runnable> found = new ArrayList<>();
+  for (TemaWorkshop workshop : temaWorkshops.values()) if (workshop.hasWorkshopDrawing(name)) {
+   labels.add(workshop.seriesLabel());
+   found.add(() -> workshop.openWorkshopDrawing(name));
+  }
+  return found;
+ }
+
+ boolean fieldDrawingMode() { return getPreferences(MODE_PRIVATE).getBoolean("drawing.fieldMode",false); }
+
+ void toggleFieldDrawingMode() {
+  getPreferences(MODE_PRIVATE).edit().putBoolean("drawing.fieldMode",!fieldDrawingMode()).apply();
+ }
+
+ void rememberActiveDrawing(String series,String id) {
+  getPreferences(MODE_PRIVATE).edit().putString("drawing.lastSeries",series).putString("drawing.lastId",id)
+   .putBoolean("drawing.resume",true).apply();
+ }
+
+ void finishActiveDrawing(String series,String id) {
+  android.content.SharedPreferences prefs=getPreferences(MODE_PRIVATE);
+  if(!isChangingConfigurations()&&!isFinishing()&&series.equals(prefs.getString("drawing.lastSeries",""))
+   &&id.equals(prefs.getString("drawing.lastId","")))prefs.edit().remove("drawing.resume").apply();
+ }
+
+ private void continueDrawing() {
+  String series=getPreferences(MODE_PRIVATE).getString("drawing.lastSeries","");
+  String id=getPreferences(MODE_PRIVATE).getString("drawing.lastId","");
+  if (!openProductionPosition(series+":"+id)) pdfMessage("Son çizim taslağı bulunamadı.");
+ }
+
+ TemaWorkshop drawingWorkshop(TemaCatalog.Series series) { return temaWorkshops.get(series); }
+
+ void openReviewedDrawing(TemaCatalog.Series series,String id) {
+  temaWorkshop=temaWorkshops.get(series);
+  if(temaWorkshop!=null)temaWorkshop.openProductionPosition(id);
+ }
+
  void home(){
-  historyId=null;historyRestore=null;
   page(getApplicationInfo().loadLabel(getPackageManager()).toString(), true);
-  body.addView(new InterfaceMotion.BeatStrip(this), new LinearLayout.LayoutParams(-1, dp(22)));
+  body.addView(new InterfaceMotion.BeatStrip(this),new LinearLayout.LayoutParams(-1,dp(14)));
   homeSearch();
+  homeSection("Atölye");
+  if (!getPreferences(MODE_PRIVATE).getString("drawing.lastId","").isEmpty())
+   homeButton("Son çizim taslağına devam et",android.R.drawable.ic_menu_edit,WorkshopActions.Tone.EDIT,0xff70eadd,this::continueDrawing);
+  homeButton("İmalat iş panosu", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.PRODUCTION, 0xffffd48f, () -> production().board());
+  homeButton("Atölye araçları", android.R.drawable.ic_menu_manage, WorkshopActions.Tone.PRIMARY, 0xff70eadd, () -> extras().home());
   homeButton("İşlem geçmişi", android.R.drawable.ic_menu_recent_history, WorkshopActions.Tone.NAVIGATION, 0xffa9c4e1, this::history);
+  homeSection("İmalat sistemleri");
   temaMenu(TemaCatalog.Series.ALDOKS);
   temaMenu(TemaCatalog.Series.C60);
-  homeButton("Isı Yalıtım Sistemleri İmalat", android.R.drawable.ic_menu_agenda,
-   WorkshopActions.Tone.DOCUMENT, 0xff70e7e0, this::openInsulatedSystems);
-  homeButton("PVC Doğrama İmalat", android.R.drawable.ic_menu_crop,
-   WorkshopActions.Tone.DOCUMENT, 0xff74d7ff, this::openPvcSystems);
-  homeButton("Cam Balkon İmalatları", android.R.drawable.ic_menu_crop,
-   WorkshopActions.Tone.DOCUMENT, 0xff70e7e0, this::openBalconySystems);
+  auditTile("home.thermal","Isı Yalıtım Sistemleri İmalat", android.R.drawable.ic_menu_agenda,
+   WorkshopActions.Tone.PRODUCTION, 0xff70e7e0, this::openInsulatedSystems);
+  auditTile("home.pvc","PVC Doğrama İmalat", android.R.drawable.ic_menu_crop,
+   WorkshopActions.Tone.PRODUCTION, 0xff74d7ff, this::openPvcSystems);
+  auditTile("home.balcony","Cam Balkon İmalatları", android.R.drawable.ic_menu_crop,
+   WorkshopActions.Tone.PRODUCTION, 0xff70e7e0, this::openBalconySystems);
+  homeButton("Albert Genau İmalat Kesim Listesi",android.R.drawable.ic_lock_lock,WorkshopActions.Tone.PRODUCTION,0xffffd192,this::openDealerGate);
+  homeSection("Çizim ve hesap araçları");
   homeButton("Fotoğraftan kesim listesi oku", android.R.drawable.ic_menu_camera, WorkshopActions.Tone.IMPORT, 0xff96c0ff,
    () -> showPhotoActions(generalReview, this::home));
-  homeButton("Kompozit Fire Optimizasyonu", android.R.drawable.ic_menu_sort_by_size,
+  auditTile("home.composite","Kompozit Fire Optimizasyonu", android.R.drawable.ic_menu_sort_by_size,
    WorkshopActions.Tone.PRIMARY, 0xff70eadd, this::openCompositeWorkspace);
   homeButton("Profil kesim optimizasyonu", android.R.drawable.ic_menu_sort_by_size, WorkshopActions.Tone.PRIMARY, 0xff6bedae, this::opt);
   homeButton("Motor kumanda tanıtımları", android.R.drawable.ic_lock_lock,
    WorkshopActions.Tone.DOCUMENT, 0xffffd192, this::openMotorGate);
-  homeButton("Cam m² hesaplama", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.EDIT, 0xffd7b7ff, this::glass);
-  homeButton("Albert Genau İmalat Kesim Listesi", android.R.drawable.ic_lock_lock, WorkshopActions.Tone.DOCUMENT, 0xffffd192,
-   this::openDealerGate);
+  homeButton("Cam m² hesaplama",android.R.drawable.ic_menu_crop,WorkshopActions.Tone.EDIT,0xffd7b7ff,this::glass);
+  homeButton("Görünüm ve efektler",android.R.drawable.ic_menu_preferences,WorkshopActions.Tone.NAVIGATION,0xffa9d8d5,this::appearance);
+
+ }
+
+ private void appearance() {
+  page("Görünüm ve efektler");
+  pageBack=this::home;
+  note("Ana menü arka planı");
+  BalconyBackdrop.HomeStyle background = BalconyBackdrop.HomeStyle.saved(this);
+  for (BalconyBackdrop.HomeStyle style : BalconyBackdrop.HomeStyle.values()) {
+   appearanceOption(style.label, style == background, () -> {
+    style.save(this);
+    appearance();
+   });
+  }
+  note("Hareket efektleri");
+  InterfaceMotion.Mode motion = InterfaceMotion.mode(this);
+  appearanceOption("Canlı · Hareketli giriş ve müziğe uyumlu RGB", motion == InterfaceMotion.Mode.LIVE,
+   () -> changeMotion(InterfaceMotion.Mode.LIVE));
+  appearanceOption("Yumuşak · Kısa buton ve ekran animasyonları", motion == InterfaceMotion.Mode.SOFT,
+   () -> changeMotion(InterfaceMotion.Mode.SOFT));
+  appearanceOption("Kapalı · Sabit görünüm", motion == InterfaceMotion.Mode.STILL,
+   () -> changeMotion(InterfaceMotion.Mode.STILL));
+  button("Ana menüye dön",this::home);
+ }
+
+ private void appearanceOption(String label, boolean selected, Runnable change) {
+  Button option = button(selected ? "✓  " + label : label, change);
+  WorkshopActions.style(this, option, selected ? WorkshopActions.Tone.ACTIVE : WorkshopActions.Tone.NAVIGATION);
+  option.setSelected(selected);
+  if (selected) option.setContentDescription(label);
+ }
+
+ private void changeMotion(InterfaceMotion.Mode mode) {
+  InterfaceMotion.setMode(this,mode);
+  appearance();
  }
 
  private void openUsageGuide(String query) {
@@ -624,17 +1153,60 @@ public class MainActivity extends Activity {
  }
 
  private void openDrawingWorkspace(String title, String mode, Runnable back) {
-  page(title);
-  pageBack = back;
+  openDrawingWorkspace(title, mode, back, null, null);
+ }
+
+ private void openDrawingWorkspace(String title, String mode, Runnable back, String entryId, String state) {
+  auditPage(title,UiAuditRules.WORKSPACE);
+  pageBack=back;
   try {
-   compositeWorkspace = new CompositeWorkspace(this, mode);
+   compositeWorkspace = new CompositeWorkspace(this, mode, entryId, state);
    root.removeView((View) body.getParent());
    root.getChildAt(0).setVisibility(View.GONE);
-   if (mastheadTrace != null) mastheadTrace.setActive(false);
-   root.addView(compositeWorkspace, new LinearLayout.LayoutParams(-1, 0, 1));
+   LinearLayout tools=new LinearLayout(this);
+   tools.setGravity(Gravity.CENTER_VERTICAL);
+   root.addView(tools,new LinearLayout.LayoutParams(-1,-2));
+   Button backControl=new Button(this);
+   backControl.setText("Geri");backControl.setAllCaps(false);
+   WorkshopActions.style(this,backControl,WorkshopActions.Tone.NAVIGATION);
+   tools.addView(backControl,new LinearLayout.LayoutParams(-2,dp(48)));
+   audit().bind("workspace.back",backControl,this::onBackPressed);
+   TextView heading=text(title,16);heading.setTextColor(Color.WHITE);
+   tools.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+   Button report=new Button(this);
+   report.setText("?");report.setContentDescription("Ekran sorunu bildir");
+   WorkshopActions.style(this,report,WorkshopActions.Tone.DOCUMENT);
+   tools.addView(report,new LinearLayout.LayoutParams(-2,dp(48)));
+   audit().bind("audit.report",report,()->audit().report());
+   root.addView(compositeWorkspace,new LinearLayout.LayoutParams(-1,0,1));
   } catch (java.io.IOException error) {
    note("Çizim çalışma alanı açılamadı.");
-   button("Geri", back);
+   auditButton("workspace.back","Geri",back);
+  }
+ }
+
+ void saveWorkspaceHistory(String id, String mode, String state) {
+  Bundle data = new Bundle();
+  data.putString("mode", mode);
+  data.putString("state", state);
+  data.putString("historyTitle", workspaceHistoryTitle(mode));
+  saveHistory("web:" + id, WORKSPACE_HISTORY, data, false);
+ }
+
+ private void openWorkspaceHistory(String id, Bundle data) {
+  String mode = data.getString("mode");
+  openDrawingWorkspace(workspaceHistoryTitle(mode), mode, this::history,
+   id.substring("web:".length()), data.getString("state"));
+ }
+
+ private static String workspaceHistoryTitle(String mode) {
+  switch (mode) {
+   case "draw": return "Kompozit çizimi";
+   case "opt": return "Kompozit kesim planı";
+   case "balcony": return "Cam Balkon çizimi";
+   case "pvc": return "PVC Doğrama çizimi";
+   case "thermal": return "Isı Yalıtımlı Doğrama çizimi";
+   default: throw new IllegalArgumentException("Çalışma alanı bulunamadı.");
   }
  }
 
@@ -781,40 +1353,44 @@ public class MainActivity extends Activity {
  }
 
  void openInsulatedSystems() {
-  page("Isı Yalıtım Sistemleri İmalat");
+  auditPage("Isı Yalıtım Sistemleri İmalat",UiAuditRules.THERMAL);
   pageBack = this::home;
-  homeButton("Çizim ve İmalat", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.PRIMARY,
+  auditTile("thermal.drawing","Çizim ve İmalat", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.PRIMARY,
    0xff70e7e0, () -> openDrawingWorkspace("Isı Yalıtımlı Doğrama", "thermal", this::openInsulatedSystems));
   savedWorkshopButton(TemaCatalog.Series.ASAS_RST116, TemaCatalog.Series.ASAS_RWT55, TemaCatalog.Series.ASAS_RWT64);
-  button("Ana menü", this::home);
+  auditButton("nav.home","Ana menü",this::home);
  }
 
  void openPvcSystems() {
-  page("PVC Doğrama İmalat");
+  auditPage("PVC Doğrama İmalat",UiAuditRules.PVC);
   pageBack = this::home;
-  homeButton("Çizim ve İmalat", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.PRIMARY,
+  auditTile("pvc.drawing","Çizim ve İmalat",android.R.drawable.ic_menu_crop,WorkshopActions.Tone.PRIMARY,
    0xff70e7e0, () -> openDrawingWorkspace("PVC Doğrama", "pvc", this::openPvcSystems));
-  homeButton("Fotoğraftan Çizim Oku · Zendow", android.R.drawable.ic_menu_camera, WorkshopActions.Tone.IMPORT,
+  auditTile("pvc.photo","Fotoğraftan Çizim Oku · Zendow", android.R.drawable.ic_menu_camera, WorkshopActions.Tone.IMPORT,
    0xff96c0ff, () -> {
     temaWorkshop = temaWorkshops.get(TemaCatalog.Series.ZENDOW70);
     temaWorkshop.openDrawingScan();
    });
-  button("Gemini ile çizim tara · Zendow", () -> {
+  auditButton("pvc.scan","Gemini ile çizim tara · Zendow", () -> {
    temaWorkshop = temaWorkshops.get(TemaCatalog.Series.ZENDOW70);
    temaWorkshop.open();
    temaWorkshop.pickGeminiDrawing();
   });
   savedWorkshopButton(TemaCatalog.Series.ZENDOW70);
-  button("Ana menü", this::home);
+  auditButton("nav.home","Ana menü",this::home);
  }
 
  void openBalconySystems() {
-  page("Cam Balkon İmalatları");
+  auditPage("Cam Balkon İmalatları",UiAuditRules.BALCONY);
   pageBack = this::home;
-  homeButton("Çizim ve İmalat", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.PRIMARY,
+  auditTile("balcony.drawing","Çizim ve İmalat",android.R.drawable.ic_menu_crop,WorkshopActions.Tone.PRIMARY,
    0xff70e7e0, () -> openDrawingWorkspace("Cam Balkon Çizimi", "balcony", this::openBalconySystems));
+  auditButton("balcony.albert","Albert Genau imalatları",()->{
+   albertBack=this::openBalconySystems;
+   openDealerGate(this::openAlbertReports);
+  });
   savedWorkshopButton(TemaCatalog.Series.AB40, TemaCatalog.Series.AB40T, TemaCatalog.Series.RFG46_PLUS);
-  button("Ana menü", this::home);
+  auditButton("nav.home","Ana menü",this::home);
  }
 
  private void savedWorkshopButton(TemaCatalog.Series... choices) {
@@ -837,18 +1413,22 @@ public class MainActivity extends Activity {
  }
 
  private void temaMenu(TemaCatalog.Series series) {
-  WorkshopActions.Tone tone = series == TemaCatalog.Series.C60 ? WorkshopActions.Tone.PRIMARY : WorkshopActions.Tone.DOCUMENT;
-  homeButton(series.label + " imalat", android.R.drawable.ic_menu_manage, tone, series.accent, () -> {
+  auditTile(series==TemaCatalog.Series.C60?"home.c60":"home.aldox",series.label+" imalat",android.R.drawable.ic_menu_manage,
+   WorkshopActions.Tone.PRODUCTION,WorkshopActions.Tone.PRODUCTION.accent,()->{
    if (series == TemaCatalog.Series.C60 || series == TemaCatalog.Series.ALDOKS) { chooseBrand(series, selected -> { temaWorkshop = temaWorkshops.get(selected); temaWorkshop.open(); }); return; }
    temaWorkshop = temaWorkshops.get(series);
    temaWorkshop.open();
   });
  }
 
- private void openDealerGate() { openDealerGate(this::openAlbertReports); }
+ private Runnable albertBack=this::home;
+
+ private void openDealerGate() { albertBack=this::home;openDealerGate(this::openAlbertReports); }
 
  private void openDealerGate(Runnable destination) {
-  page(albertReview.title);
+  if(isAuditFixture()){destination.run();return;}
+  auditPage(albertReview.title,UiAuditRules.ALBERT_LOCK);
+  pageBack=albertBack;
   LinearLayout card = planCard(body, 0xff162b40, 0xff24445b, 0xff93daea);
   lightPanel(card);
   planLabel(card, "Bayilere özel", 23, 0xffe5faff).setTypeface(null, Typeface.BOLD);
@@ -881,7 +1461,7 @@ public class MainActivity extends Activity {
    password.setText("");
    destination.run();
   };
-  button("Giriş yap", enter);
+  auditButton("albert.enter","Giriş yap",enter);
   password.setOnEditorActionListener((view, action, event) -> {
    if (action != android.view.inputmethod.EditorInfo.IME_ACTION_DONE) return false;
    enter.run();
@@ -892,10 +1472,12 @@ public class MainActivity extends Activity {
 
  private static final String[] ALBERT_REPORTS = {"08 Optima Cam Balkon İmalat Raporu","Tiara Twin Cam Balkon İmalat Raporu","Sürme Sistemi İmalat Raporu","Giyotin Sistemi İmalat Raporu","Tam Balkon İmalat Raporu"};
  private static final int ALBERT_IMPORT = 100, ALBERT_EXPORT = 110;
+ private static final int SLIDE_MASTER_REPORT = 2;
  private static final int TAM_BALKON_REPORT = ALBERT_REPORTS.length - 1;
  private java.io.File albertReportFile(int i) { return new java.io.File(new java.io.File(getFilesDir(),"albert_reports"),"report_"+i+".pdf"); }
  private void openAlbertReports() {
-  page(albertReview.title);
+  auditPage(albertReview.title,UiAuditRules.ALBERT);
+  pageBack=albertBack;
   note("ProfilX " + BuildConfig.VERSION_NAME + " · Tam Balkon Çizim ve İmalat");
   button("Tam Balkon · Çizim yap", () -> tamBalkon().startDrawing());
   button("Tam Balkon · Fotoğraftan çizim oku", () -> tamBalkon().pickPhoto());
@@ -904,18 +1486,38 @@ public class MainActivity extends Activity {
   button("Fotoğraftan kesim listesi oku", () -> showPhotoActions(albertReview, this::openAlbertReports));
   for(int i=0;i<ALBERT_REPORTS.length;i++){
    final int index=i;
-   button(ALBERT_REPORTS[i],()->openAlbertReport(index));
+   if(i==SLIDE_MASTER_REPORT)auditButton("albert.slide",ALBERT_REPORTS[i],()->openAlbertReport(index));
+   else button(ALBERT_REPORTS[i],()->openAlbertReport(index));
    if(albertReportFile(i).isFile()) note("PDF hazır · Çevrimdışı erişim");
-   else if(i != TAM_BALKON_REPORT) note("PDF henüz yüklenmedi");
+   else if(i != TAM_BALKON_REPORT && i != SLIDE_MASTER_REPORT) note("PDF henüz yüklenmedi");
   }
-  button("Ana menü",this::home);
+  auditButton("nav.home","Ana menü",this::home);
  }
  private TamBalkonWorkshop tamBalkon() {
   if (tamBalkon == null) tamBalkon = new TamBalkonWorkshop(this);
   return tamBalkon;
  }
+ SlideMasterWorkshop slideMaster() {
+  if (slideMaster == null) slideMaster = new SlideMasterWorkshop(this);
+  return slideMaster;
+ }
+
+ void openSlideMasterFolder() { openAlbertReport(SLIDE_MASTER_REPORT); }
+
+ void saveSlideMasterHistory(String id, Bundle state) {
+  saveHistory(id, SLIDE_MASTER_HISTORY, state, false);
+ }
+
  private void openAlbertReport(int i){
-  page("Albert Genau · "+ALBERT_REPORTS[i]); pageBack=this::openAlbertReports;
+  auditPage("Albert Genau · "+ALBERT_REPORTS[i],i==SLIDE_MASTER_REPORT?UiAuditRules.SLIDE_FOLDER:UiAuditRules.OTHER);
+  pageBack=this::openAlbertReports;
+  if (i == SLIDE_MASTER_REPORT) {
+   note(SlideMasterPlan.SYSTEM);
+   auditButton("slide.new","Yeni sürme pozu çiz",()->slideMaster().open(false));
+   if(slideMaster().hasDraft())auditButton("slide.resume","Son sürme taslağına dön",()->slideMaster().resume());
+   auditButton("slide.scan.new","Gemini ile fotoğraftan ölçü tara",()->slideMaster().open(true));
+   button("Gemini ile kesim listesi tara", () -> showPhotoActions(albertReview, this::openSlideMasterFolder));
+  }
   if (i == TAM_BALKON_REPORT) {
    button("Çizim yap", tamBalkon()::startDrawing);
    button("Fotoğraftan çizim oku", tamBalkon()::pickPhoto);
@@ -925,12 +1527,13 @@ public class MainActivity extends Activity {
   }
   java.io.File file=albertReportFile(i);
   if(file.isFile()){
-   button("PDF görüntüle",()->{try{TemaPdfPreview.show(this,file,()->exportAlbertReport(i));}catch(Exception e){pdfMessage("PDF açılamadı.");}});
+   button("PDF görüntüle",()->{try{TemaPdfPreview.showSavedReport(this,file,()->exportAlbertReport(i));}catch(Exception e){pdfMessage("PDF açılamadı.");}});
    button("PDF indir",()->exportAlbertReport(i));
    button("PDF paylaş",()->{Uri uri=androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".photos",file); Intent share=new Intent(Intent.ACTION_SEND).setType("application/pdf");share.putExtra(Intent.EXTRA_STREAM,uri);share.setClipData(android.content.ClipData.newRawUri("PDF",uri));share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(Intent.createChooser(share,"İmalat raporunu paylaş"));});
-  }else if(i != TAM_BALKON_REPORT) note("İmalat dosyası henüz yüklenmedi.");
-  button(file.isFile()?"PDF değiştir":i == TAM_BALKON_REPORT?"Hazır PDF yükle (isteğe bağlı)":"PDF yükle",()->{Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf");pick.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(pick,ALBERT_IMPORT+i);});
-  button("İmalat raporlarına dön",this::openAlbertReports);
+  }else if(i != TAM_BALKON_REPORT && i != SLIDE_MASTER_REPORT) note("İmalat dosyası henüz yüklenmedi.");
+  button(file.isFile()?"PDF değiştir":(i == TAM_BALKON_REPORT || i == SLIDE_MASTER_REPORT)?"Hazır PDF yükle (isteğe bağlı)":"PDF yükle",()->{Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf");pick.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(pick,ALBERT_IMPORT+i);});
+  if(i==SLIDE_MASTER_REPORT)auditButton("slide.folder.back","İmalat raporlarına dön",this::openAlbertReports);
+  else button("İmalat raporlarına dön",this::openAlbertReports);
  }
  void openTamBalkonFolder() { openAlbertReport(TAM_BALKON_REPORT); }
  private void exportAlbertReport(int i){Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/pdf");save.addCategory(Intent.CATEGORY_OPENABLE);save.putExtra(Intent.EXTRA_TITLE,"Albert Genau "+ALBERT_REPORTS[i]+".pdf");startActivityForResult(save,ALBERT_EXPORT+i);}
@@ -963,16 +1566,18 @@ public class MainActivity extends Activity {
  private void scanDrawingOptimization(Uri uri, Bitmap image, String cookies, PhotoReview previous, Runnable back) {
   if (cutVisionRunning) return;
   LinearLayout target = body;
-  cutVisionRunning = true;
-  pdfMessage("Çizimdeki profil ve ölçüler okunuyor…");
+  beginGeminiScan();
   new Thread(() -> {
    try {
     CutVisionClient.Report report = readDrawingCuts(image, cookies);
-    Bitmap preview = CutPhotoReader.thumbnail(image, 840);
+    PhotoEvidence.locate(image, report.rows);
+    Bitmap preview = CutPhotoReader.thumbnail(image, 1040);
     runOnUiThread(() -> {
-     cutVisionRunning = false;
+     finishGeminiScan();
      if (isDestroyed() || isFinishing() || body != target) return;
-     PhotoReview draft = new PhotoReview("Çizimden kesim optimizasyonu", null, null, () -> {
+     String title = report.drawing == null && !report.rows.isEmpty()
+      ? "Fotoğraftan ölçü listesi" : "Çizimden kesim optimizasyonu";
+     PhotoReview draft = new PhotoReview(title, null, null, () -> {
       photoReview = previous;
       back.run();
      });
@@ -981,7 +1586,7 @@ public class MainActivity extends Activity {
      draft.retryOptimization = () -> prepareGeminiImage(uri, null,
       (crop, retryCookies) -> scanDrawingOptimization(uri, crop, retryCookies, previous, back));
      draft.visionSummaries.put(1, report.summary);
-     draft.sourceNames.put(1, "Çizimden kesim taslağı");
+     draft.sourceNames.put(1, report.drawing == null ? "Okunan ölçü listesi" : "Çizimden kesim taslağı");
      if (!report.rows.isEmpty()) draft.detected.put(1, new ArrayList<>(report.rows));
      photoReview = draft;
      showDetected();
@@ -995,27 +1600,90 @@ public class MainActivity extends Activity {
  private CutVisionClient.Report readDrawingCuts(Bitmap image, String cookies)
    throws java.io.IOException, org.json.JSONException {
   CutVisionClient.Report cloud = null;
-  String reason = "Gemini kesim satırı bulamadı.";
+  String reason = "";
   try {
    cloud = CutVisionClient.scanDrawingCuts(image, cookies);
-   if (!cloud.rows.isEmpty()) return cloud;
-  } catch (CutVisionClient.Unavailable | java.net.SocketTimeoutException unavailable) {
-   reason = unavailable.getMessage() == null ? "Gemini zamanında yanıt vermedi." : unavailable.getMessage();
+   if (cloud.drawing == null && cloud.rows.stream().anyMatch(row -> row.length > 0)
+       && cloud.rows.stream().noneMatch(row -> row.qty < 0)) return cloud;
+  } catch (java.io.IOException | org.json.JSONException error) {
+   reason = error instanceof CutVisionClient.Unavailable ? error.getMessage() : "Bulut taraması tamamlanamadı.";
   }
   try (com.google.mlkit.vision.text.TextRecognizer model =
        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)) {
+   List<CutRow> rows = cloud == null ? Collections.emptyList() : cloud.rows;
+   DrawingDimensions cloudDrawing = cloud == null ? null : cloud.drawing;
    CutPhotoReader.Result local = readCutsOnDevice(image, model);
-   DrawingDimensions dimensions = cloud == null ? null : cloud.drawing;
-   if (dimensions == null) dimensions = local.drawing;
-   if (local.rows.isEmpty() && cloud != null && dimensions == cloud.drawing) return cloud;
-   String detail = local.rows.isEmpty() && dimensions == null
-    ? " Cihaz taramasında da bir ölçü okunamadı. Alanı kırpıp yeniden tara veya ölçüleri elle ekle."
-    : " Ölçüler cihazda arandı. Okunan değerleri kontrol et.";
-   return new CutVisionClient.Report(local.rows, reason + detail, dimensions);
+   if (!local.rows.isEmpty() && local.rows.stream().allMatch(row -> row.code.isEmpty() && row.name.isEmpty())
+       && !rows.stream().anyMatch(row -> row.length > 0) && !usableSketch(local.drawing)) {
+    return new CutVisionClient.Report(local.rows,
+     "Fotoğrafta ölçü listesi bulundu. Okunmayan adetleri yazıp profilleri seçin.", null);
+   }
+   if (cloud != null && !rows.stream().anyMatch(row -> row.length > 0)
+       && !usableSketch(local.drawing) && !credibleCloudOutline(cloudDrawing)) {
+    Bitmap contrast = CutPhotoReader.localContrast(image);
+    try {
+     CutVisionClient.Report second = CutVisionClient.scan(contrast, cookies);
+     if (second.rows.stream().anyMatch(row -> row.length > 0)) {
+      rows = second.rows;
+      cloudDrawing = second.drawing;
+     } else if (credibleCloudOutline(second.drawing)) cloudDrawing = second.drawing;
+    } catch (java.io.IOException | org.json.JSONException ignored) {
+     // Keep the original proposal and on-device evidence when the alternate view is unavailable.
+    } finally {
+     if (contrast != image) contrast.recycle();
+    }
+   }
+   if (rows.isEmpty() || rows.stream().noneMatch(row -> row.length > 0) && !local.rows.isEmpty()) rows = local.rows;
+   else if (!local.rows.isEmpty()) rows = fillMatchingQuantities(rows, local.rows);
+   boolean onlyList = !rows.isEmpty() && rows.stream().allMatch(row -> row.code.isEmpty() && row.name.isEmpty());
+   DrawingDimensions drawing = onlyList && !usableSketch(local.drawing) ? null
+     : credibleCloudOutline(cloudDrawing) ? expandDrawingPositions(cloudDrawing,image,cookies) : local.drawing;
+   if (!usableSketch(drawing)) drawing = null;
+   String summary = drawing != null ? "Çizimi, pozları ve okunabilen adetleri kaynakla karşılaştırın."
+    : !rows.isEmpty() ? "Her kesim ölçüsünü, birimi ve adedi fotoğrafla karşılaştırın."
+    : (reason.isEmpty() ? "" : reason + " ") + "Ölçü veya çizim doğrulanamadı. Alanı döndürüp yeniden tarayın.";
+   return new CutVisionClient.Report(rows, summary, drawing);
   } catch (InterruptedException interrupted) {
    Thread.currentThread().interrupt();
    throw new java.io.IOException("Cihaz taraması kesildi.", interrupted);
   }
+ }
+
+ private static List<CutRow> fillMatchingQuantities(List<CutRow> cloud, List<CutRow> local) {
+  Map<Integer,Integer> counts = new HashMap<>();
+  Map<Integer,Integer> cloudMatches = new HashMap<>();
+  for (CutRow row : cloud) cloudMatches.merge(row.length, 1, Integer::sum);
+  for (CutRow row : local) {
+   if (row.length <= 0) continue;
+   if (counts.containsKey(row.length)) counts.put(row.length,-1);
+   else counts.put(row.length,row.qty);
+  }
+  List<CutRow> merged = new ArrayList<>(cloud.size());
+  for (CutRow row : cloud) {
+   int quantity = counts.getOrDefault(row.length,-1);
+   boolean exactMatch = local.stream().anyMatch(item -> item.length == row.length
+    && (item.code.isEmpty() && item.name.isEmpty()
+     || CutSheet.identity(item.code + " " + item.name).equals(CutSheet.identity(row.code + " " + row.name))));
+   if (row.qty >= 0 || quantity < 0 || cloudMatches.get(row.length) != 1 || !exactMatch) {
+    merged.add(row);
+    continue;
+   }
+   CutRow confirmed = new CutRow(row.code,row.name,row.length,quantity,row.icon);
+   confirmed.readNote = row.readNote + " Adet cihazda okundu. Fotoğrafla doğrulayın.";
+   confirmed.evidence = row.evidence;
+   merged.add(confirmed);
+  }
+  return merged;
+ }
+
+ private static boolean credibleCloudOutline(DrawingDimensions drawing) {
+  return drawing != null && (drawing.width > 0 && drawing.height > 0 || drawing.hasGeometry()
+   || drawing.positions().stream().anyMatch(position -> position.drawing.hasGeometry()
+    || position.drawing.width > 0 && position.drawing.height > 0));
+ }
+
+ private static boolean usableSketch(DrawingDimensions drawing) {
+  return drawing != null && (!drawing.positions().isEmpty() || drawing.hasGeometry() || drawing.outlineDetected);
  }
 
  private CutPhotoReader.Result readCutsOnDevice(Bitmap image, com.google.mlkit.vision.text.TextRecognizer model)
@@ -1025,15 +1693,31 @@ public class MainActivity extends Activity {
   List<CutRow> rows = new ArrayList<>();
   for (LooseCutLengths.Entry entry : LooseCutPhotoReader.scan(image, model)) {
    CutRow row = new CutRow("", "", entry.length, entry.quantity, null);
-   row.readNote = "Cihazda okunan el yazısı. Ölçüyü fotoğrafla karşılaştır.";
+   row.readNote = "Cihazda okunan el yazısı. Ölçüyü ve adedi fotoğrafla karşılaştır.";
    rows.add(row);
   }
   if (!rows.isEmpty()) return new CutPhotoReader.Result(rows, local.original, local.preview, Collections.emptyList());
   return lookForDrawing(local, image, model);
  }
 
- private void addRectangleCuts() {
-  DrawingDimensions drawing = photoReview.optimizationDrawing;
+ private void chooseRectangleCuts(DrawingDimensions drawing) {
+  List<DrawingDimensions.Position> positions = drawing.positions();
+  if (positions.isEmpty()) {
+   addRectangleCuts(drawing);
+   return;
+  }
+  String[] names = new String[positions.size()];
+  for (int i = 0; i < names.length; i++) {
+   DrawingDimensions.Position item = positions.get(i);
+   names[i] = (item.label.isEmpty() ? "Poz " + (i + 1) : item.label)
+    + " · " + SlideMasterWorkshop.size(item.drawing.width, item.drawing.height);
+  }
+  new AlertDialog.Builder(this).setTitle("Kesime eklenecek poz")
+   .setItems(names, (dialog, index) -> addRectangleCuts(positions.get(index).drawing))
+   .setNegativeButton("Vazgeç", null).show();
+ }
+
+ private void addRectangleCuts(DrawingDimensions drawing) {
   LinearLayout form = new LinearLayout(this);
   form.setOrientation(LinearLayout.VERTICAL);
   form.setPadding(dp(20), dp(8), dp(20), 0);
@@ -1166,6 +1850,61 @@ public class MainActivity extends Activity {
   startActivityForResult(camera, request);
  }
 
+ void previewSlideMasterPdf(String name, SlideMasterPlan plan, Map<ProfileCutPlan, List<CutPacking.Bar>> packed) {
+  prepareSlideMasterPdf(name, plan, packed, true);
+ }
+
+ private void prepareSlideMasterPdf(String name, SlideMasterPlan plan,
+                                    Map<ProfileCutPlan, List<CutPacking.Bar>> packed, boolean preview) {
+  if (preparingTemaPdf || pendingTemaPdf != null) {
+   pdfMessage("Önce açık PDF işlemini tamamlayın.");
+   return;
+  }
+  preparingTemaPdf = true;
+  LinearLayout target = body;
+  pdfMessage("Sürme imalat PDF’si hazırlanıyor…");
+  new Thread(() -> {
+   java.io.File file = null;
+   try {
+    file = java.io.File.createTempFile("tema_pdf_", ".pdf", getCacheDir());
+    try (java.io.OutputStream stream = new java.io.FileOutputStream(file)) {
+     TamBalkonPdf.writeSlideMaster(stream, name, plan, packed);
+    }
+   } catch (java.io.IOException | RuntimeException error) {
+    WorkshopDiagnostics.send("production-pdf");
+    if (file != null) file.delete();
+    runOnUiThread(() -> {
+     preparingTemaPdf = false;
+     if (!isDestroyed()) pdfMessage("Sürme imalat PDF’si hazırlanamadı.");
+    });
+    return;
+   }
+   java.io.File prepared = file;
+   runOnUiThread(() -> {
+    preparingTemaPdf = false;
+    if (isDestroyed() || isFinishing() || body != target) {
+     prepared.delete();
+     return;
+    }
+    try {
+     if (preview) {
+      TemaPdfPreview.show(this, prepared, () -> prepareSlideMasterPdf(name, plan, packed, false));
+     } else {
+      String safeName = name.replaceAll("[^\\p{L}\\p{N} ._()-]", "_");
+      Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/pdf")
+       .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "Slidemaster Twin - " + safeName + ".pdf");
+      pendingTemaPdf = prepared;
+      startActivityForResult(save, SAVE_TEMA_PDF);
+     }
+    } catch (java.io.IOException | RuntimeException error) {
+     pendingTemaPdf = null;
+     prepared.delete();
+     pdfMessage(preview ? "PDF önizleme açılamadı." : "PDF kaydetme ekranı açılamadı.");
+    }
+   });
+  }, "slidemaster-report").start();
+ }
+
  void previewTemaPdf(String name, TemaCatalog.Series series, TemaJoinery.Order order,
                      TemaJoinery.Plan plan, Set<Integer> leftHinges, int stock, int kerf) {
   if (preparingTemaPdf || pendingTemaPdf != null) {
@@ -1183,6 +1922,7 @@ public class MainActivity extends Activity {
      TemaPdfExport.write(output, getResources(), name, series, order, plan, leftHinges, clock.forDocument(), stock, kerf);
     }
    } catch (java.io.IOException | RuntimeException error) {
+    WorkshopDiagnostics.send("production-pdf");
     if (file != null) file.delete();
     runOnUiThread(() -> {
      preparingTemaPdf = false;
@@ -1321,6 +2061,50 @@ public class MainActivity extends Activity {
   });
  }
 
+ private static final String SLIDE_SCAN_NOTICE="com.profilkesim.pro.OPEN_SLIDE_SCAN";
+ private String pendingSlideNotification;
+
+ @Override protected void onNewIntent(Intent intent) {
+  super.onNewIntent(intent);
+  setIntent(intent);
+  rememberSlideNotification(intent);
+  openPendingSlideNotification();
+ }
+
+ private void rememberSlideNotification(Intent intent) {
+  if(intent==null||!SLIDE_SCAN_NOTICE.equals(intent.getAction()))return;
+  String id=intent.getStringExtra("slideDraft");
+  if(id!=null&&id.matches("[0-9a-f-]{36}"))pendingSlideNotification=id;
+  intent.removeExtra("slideDraft");
+ }
+
+ private void openPendingSlideNotification() {
+  if(pendingSlideNotification==null||!AccessGate.isUnlocked(this))return;
+  String id=pendingSlideNotification;
+  pendingSlideNotification=null;
+  if(slideMaster().hasScan(id))openDealerGate(()->slideMaster().resume(id));
+ }
+
+ void slideScanNotification(String id) {
+  if(isAuditFixture())return;
+  try {
+   android.app.NotificationManager manager=getSystemService(android.app.NotificationManager.class);
+   if(manager==null)return;
+   String channel="slide_scan";
+   if(android.os.Build.VERSION.SDK_INT>=26)manager.createNotificationChannel(new android.app.NotificationChannel(
+    channel,"Sürme ölçü taraması",android.app.NotificationManager.IMPORTANCE_DEFAULT));
+   Intent open=new Intent(this,MainActivity.class).setAction(SLIDE_SCAN_NOTICE).putExtra("slideDraft",id)
+    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+   android.app.PendingIntent tap=android.app.PendingIntent.getActivity(this,id.hashCode(),open,
+    android.app.PendingIntent.FLAG_UPDATE_CURRENT|android.app.PendingIntent.FLAG_IMMUTABLE);
+   android.app.Notification.Builder notice=android.os.Build.VERSION.SDK_INT>=26?
+    new android.app.Notification.Builder(this,channel):new android.app.Notification.Builder(this);
+   manager.notify(id.hashCode(),notice.setSmallIcon(android.R.drawable.ic_menu_camera).setAutoCancel(true)
+    .setContentTitle("Sürme ölçü taraması hazır").setContentText("Önerilen ölçüleri ilgili pozda kontrol et.")
+    .setVisibility(android.app.Notification.VISIBILITY_PRIVATE).setContentIntent(tap).build());
+  }catch(RuntimeException ignored){}
+ }
+
  private void pdfNotification(String title, String fileName, boolean running, Uri uri) {
   try {
    android.app.NotificationManager manager = (android.app.NotificationManager)getSystemService(NOTIFICATION_SERVICE);
@@ -1334,12 +2118,16 @@ public class MainActivity extends Activity {
    manager.notify(48, b.build());
   } catch (RuntimeException ignored) { }
  }
- private void pdfMessage(String text) {
+ void pdfMessage(String text) {
   Toast.makeText(getApplicationContext(), text, Toast.LENGTH_LONG).show();
  }
 
  @Override protected void onActivityResult(int request, int result, Intent data) {
   super.onActivityResult(request, result, data);
+  if(request==UiAudit.EXPORT){audit().result(result,data);return;}
+  if (request >= 141 && request <= 146 && extras().result(request, result, data)) return;
+  if (request >= 147 && request <= 150 && production().result(request, result, data)) return;
+  if ((request == CatalogComparison.OLD || request == CatalogComparison.NEW) && extras().comparison().result(request, result, data)) return;
   if (request == PICK_GEMINI_IMAGE) {
    PhotoResult<Uri> selected = pendingGeminiImage;
    pendingGeminiImage = null;
@@ -1525,6 +2313,7 @@ public class MainActivity extends Activity {
   photoReview.scans.put(number, result);
   photoReview.visionSummaries.remove(number);
   if (result.drawing != null) {
+   photoReview.detected.remove(number);
    photoReview.failedPhotos.remove(number);
   } else if (result.rows.isEmpty()) {
    photoReview.failedPhotos.put(number, "Kesim satırı bulunamadı. Liste alanını seçip yeniden tarayabilirsiniz.");
@@ -1556,16 +2345,17 @@ public class MainActivity extends Activity {
    String name = CutSheet.identity(entry.displayTitle());
    return words.contains(name) || words.contains(entry.name()) ? 0 : 1;
   }));
-  String[] choices = new String[series.size() + 1];
+  String[] choices = new String[series.size() + (drawing.positions().isEmpty() ? 1 : 0)];
   for (int i = 0; i < series.size(); i++) choices[i] = series.get(i).displayTitle();
-  choices[series.size()] = "Albert Genau · Tam Balkon";
+  if (choices.length > series.size()) choices[series.size()] = "Albert Genau · Tam Balkon";
   String size = (drawing.width > 0 ? ShopDimensions.mm(drawing.width) + " mm" : "—")
    + " × " + (drawing.height > 0 ? ShopDimensions.mm(drawing.height) + " mm" : "—");
   LinearLayout info = new LinearLayout(this);
   info.setPadding(dp(20), dp(8), dp(20), dp(8));
   info.setOrientation(LinearLayout.VERTICAL);
-  planLabel(info, "Çizim bulundu · Sistemi seç", 18, android.graphics.Color.DKGRAY);
-  planLabel(info, "Dış ölçü " + size, 16, android.graphics.Color.DKGRAY);
+  int count = drawing.positions().size();
+  planLabel(info, (count > 1 ? count + " ayrı poz bulundu" : "Çizim bulundu") + " · Sistemi seç", 18, android.graphics.Color.DKGRAY);
+  if (count == 0) planLabel(info, "Dış ölçü " + size, 16, android.graphics.Color.DKGRAY);
   if (!drawing.sourceText.isEmpty()) {
    TextView transcript = planLabel(info, drawing.sourceText, 14, android.graphics.Color.DKGRAY);
    transcript.setMaxLines(4);
@@ -1679,7 +2469,8 @@ public class MainActivity extends Activity {
   }
   CutPhotoReader.Result scan = photoReview.scans.get(number);
   if (scan != null && scan.drawing != null) {
-   planLabel(card, "Bu kaynak çizim olarak okundu.", 14, 0xff9fecea);
+   int count = scan.drawing.positions().size();
+   planLabel(card, count > 1 ? count + " ayrı çizim pozu bulundu." : "Bu kaynak çizim olarak okundu.", 14, 0xff9fecea);
    photoSelectionButton(card, "Sistem ve profilleri seç · Çizime aktar",
     () -> chooseDrawingDestination(scan.drawing, scan.preview));
   }
@@ -1751,6 +2542,7 @@ public class MainActivity extends Activity {
    startActivityForResult(picker, PICK_GEMINI_IMAGE);
   } catch (RuntimeException error) {
    pendingGeminiImage = null;
+   WorkshopDiagnostics.send("photo-picker");
    pdfMessage("Fotoğraf seçici açılamadı.");
   }
  }
@@ -1764,14 +2556,13 @@ public class MainActivity extends Activity {
  void scanGeminiDrawingWithPhoto(Uri uri, Bitmap image, java.util.function.BiConsumer<DrawingDimensions, Bitmap> onResult) {
   prepareGeminiImage(uri, image, (crop, cookies) -> {
    if (cutVisionRunning) return;
-   cutVisionRunning = true;
    LinearLayout target = body;
-   pdfMessage("Çizim, kayıtlar ve ölçüler okunuyor…");
+   beginGeminiScan();
    new Thread(() -> {
     try {
      DrawingDimensions result = readGeminiDrawing(crop, cookies);
      runOnUiThread(() -> {
-      cutVisionRunning = false;
+      finishGeminiScan();
       if (!isDestroyed() && !isFinishing() && body == target) onResult.accept(result, crop);
      });
     } catch (java.io.IOException | org.json.JSONException | RuntimeException error) {
@@ -1781,10 +2572,68 @@ public class MainActivity extends Activity {
   });
  }
 
+ void requestSlideMasterScan(Runnable started,PhotoResult<DrawingDimensions> onResult,Runnable failed) {
+  pickGeminiPhoto(uri->scanSlideMasterPhoto(uri,started,onResult,failed));
+ }
+
+ private void scanSlideMasterPhoto(Uri uri,Runnable started,PhotoResult<DrawingDimensions> onResult,Runnable failed) {
+  prepareGeminiImage(uri, null, (image, cookies) -> {
+   if (cutVisionRunning) return;
+   cutVisionRunning=true;
+   started.run();
+   pdfMessage("Yapay zekâ fotoğrafı tarıyor. Bu sırada başka bir ekranı açabilirsiniz.");
+   new Thread(() -> {
+    try {
+     DrawingDimensions found = null;
+     try {
+      CutVisionClient.Report cloud = CutVisionClient.scan(image, cookies);
+      found = slideSheetDimensions(cloud.rows);
+      if (found == null) found = cloud.drawing;
+     } catch (CutVisionClient.Unavailable | java.net.SocketTimeoutException ignored) { }
+     if (found == null || found.width <= 0 || found.height <= 0) {
+      try (com.google.mlkit.vision.text.TextRecognizer model =
+           TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)) {
+       CutPhotoReader.Result local = readCutsOnDevice(image, model);
+       DrawingDimensions measured = slideSheetDimensions(local.rows);
+       if (measured == null) measured = local.drawing;
+       if (measured == null) measured = DrawingPhotoReader.scan(image, model);
+       found = found == null ? measured : found.withFallback(measured);
+      }
+     }
+     DrawingDimensions result = found;
+     runOnUiThread(() -> {
+      finishGeminiScan();
+      if (!isDestroyed()&&!isFinishing())onResult.accept(result);
+     });
+    } catch (InterruptedException interrupted) {
+     Thread.currentThread().interrupt();
+     runOnUiThread(()->{finishGeminiScan();if(!isDestroyed()&&!isFinishing())failed.run();});
+    } catch (java.io.IOException | org.json.JSONException | java.util.concurrent.ExecutionException | RuntimeException error) {
+     runOnUiThread(()->{finishGeminiScan();if(!isDestroyed()&&!isFinishing())failed.run();});
+    }
+   }, "slidemaster-scan").start();
+  });
+ }
+
+ private static DrawingDimensions slideSheetDimensions(List<CutRow> rows) {
+  Map<String, int[]> values = new HashMap<>();
+  for (CutRow row : rows) {
+   String code = TemaCatalog.normalizeCode(row.code);
+   if (code.isEmpty() || row.length < 0 || row.qty < 0) continue;
+   int[] previous = values.put(code, new int[]{row.length, row.qty});
+   if (previous != null && (previous[0] != row.length || previous[1] != row.qty)) return null;
+  }
+  int[] size = SlideMasterPlan.dimensionsFromReferenceRows(values);
+  if (size == null) return null;
+  return new DrawingDimensions(size[0], size[1]).withSource(
+   "Kesim satırlarıyla eşleşen imalat eni önerildi. Dış eni fotoğrafla karşılaştırın.",
+   Collections.emptyList(), Collections.emptyList());
+ }
+
  private DrawingDimensions readGeminiDrawing(Bitmap photo, String cookies) throws java.io.IOException, org.json.JSONException {
   try {
-   return CutVisionClient.scanDrawing(photo, cookies);
-  } catch (CutVisionClient.Unavailable error) {
+   return expandDrawingPositions(CutVisionClient.scanDrawing(photo, cookies), photo, cookies);
+  } catch (CutVisionClient.Unavailable | java.net.SocketTimeoutException error) {
    try (com.google.mlkit.vision.text.TextRecognizer recognizer =
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)) {
     DrawingDimensions result = DrawingPhotoReader.scan(photo, recognizer);
@@ -1799,11 +2648,123 @@ public class MainActivity extends Activity {
   }
  }
 
+ private DrawingDimensions expandDrawingPositions(DrawingDimensions cloud, Bitmap photo, String cookies) {
+  List<DrawingDimensions.Position> cloudPositions = cloud == null ? Collections.emptyList() : cloud.positions();
+  List<DrawingDimensions.Position> localPositions = Collections.emptyList();
+  DrawingDimensions single = cloud;
+  try (com.google.mlkit.vision.text.TextRecognizer recognizer =
+       TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)) {
+   if (cloud != null && cloudPositions.isEmpty() && (cloud.sketch == null || cloud.sketch.frames <= 1)) {
+    DrawingDimensions local = DrawingPhotoReader.scan(photo, recognizer);
+    localPositions = local.positions();
+    if (localPositions.isEmpty()) {
+     if (cloud.hasGeometry()) single = cloud.enrichPosition(local);
+     else if (usableSketch(local)) single = local.enrichPosition(cloud);
+     else single = credibleCloudOutline(cloud) ? cloud : local;
+     single = DrawingBatch.withReadingComparison(single, local, cloud);
+    }
+   } else {
+    DrawingDimensions local = DrawingPhotoReader.scanPositions(photo, recognizer);
+    if (local != null) localPositions = local.positions();
+   }
+  } catch (InterruptedException interrupted) {
+   Thread.currentThread().interrupt();
+   return cloud;
+  } catch (java.util.concurrent.ExecutionException | RuntimeException error) {
+   android.util.Log.w("ProfilKesimOCR", "Poz alanları ayrılamadı.", error);
+  }
+  List<DrawingDimensions.Position> regions = DrawingBatch.reconcile(localPositions, cloudPositions);
+  if (regions.isEmpty()) return single;
+  if (cookies != null && !cookies.isEmpty()) enrichDrawingRegions(regions, photo, cookies);
+  return DrawingDimensions.batch(regions, regions.size() + " ayrı poz · Kayıtları, kanatları ve ölçüleri fotoğrafla karşılaştırın.");
+ }
+
+ private void enrichDrawingRegions(List<DrawingDimensions.Position> regions, Bitmap photo, String cookies) {
+  java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+  Map<Integer, java.util.concurrent.Future<DrawingDimensions>> pending = new LinkedHashMap<>();
+  try {
+   for (int i = 0; i < regions.size() && pending.size() < 3; i++) {
+    DrawingDimensions.Position region = regions.get(i);
+    DrawingDimensions drawing = region.drawing;
+    if (region.clipped || region.crossedOut || region.bounds == null || drawing.width > 0 && drawing.height > 0
+     && drawing.sketch != null && !drawing.sketch.panels.isEmpty() && !drawing.sketch.records.isEmpty()) continue;
+    pending.put(i, pool.submit(() -> {
+     Bitmap crop = DrawingPhotoReader.positionCrop(photo, region);
+     try {
+      DrawingDimensions result = CutVisionClient.scanDrawing(crop, cookies);
+      if (result.positions().size() == 1) result = result.positions().get(0).drawing;
+      return DrawingBatch.withReadingComparison(drawing.enrichPosition(result), drawing, result);
+     } finally {
+      if (crop != photo) crop.recycle();
+     }
+    }));
+   }
+   long deadline = android.os.SystemClock.elapsedRealtime() + 70_000;
+   for (Map.Entry<Integer, java.util.concurrent.Future<DrawingDimensions>> task : pending.entrySet()) {
+    try {
+     long left = Math.max(0, deadline - android.os.SystemClock.elapsedRealtime());
+     DrawingDimensions drawing = task.getValue().get(left, java.util.concurrent.TimeUnit.MILLISECONDS);
+     int index = task.getKey();
+     regions.set(index, regions.get(index).withDrawing(drawing));
+    } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException ignored) {
+     // Keep the independently detected position even if its detailed Gemini request fails.
+    }
+   }
+  } catch (InterruptedException interrupted) {
+   Thread.currentThread().interrupt();
+  } finally {
+   pool.shutdownNow();
+  }
+ }
+
+ private void beginGeminiScan() {
+  cutVisionRunning = true;
+  LinearLayout status=new LinearLayout(this);
+  status.setGravity(Gravity.CENTER_VERTICAL);
+  status.setPadding(dp(20),dp(19),dp(20),dp(19));
+  status.setBackground(ProfilXVisuals.panel(this,0xff122630,0xff1c3941,0xff548c91,16));
+  android.widget.ProgressBar spinner = new android.widget.ProgressBar(this);
+  spinner.setIndeterminate(true);
+  spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(ProfilXVisuals.ACCENT));
+  spinner.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+  status.addView(spinner,new LinearLayout.LayoutParams(dp(38),dp(38)));
+  TextView label = new TextView(this);
+  label.setText("Yapay zekâ fotoğrafı tarıyor…");
+  label.setTextColor(ProfilXVisuals.INK);
+  label.setTextSize(16);
+  label.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+  if (!InterfaceMotion.enabled(this)) spinner.setVisibility(View.GONE);
+  LinearLayout.LayoutParams textSize = new LinearLayout.LayoutParams(0, -2, 1);
+  if (spinner.getVisibility() == View.VISIBLE) textSize.setMarginStart(dp(16));
+  status.addView(label, textSize);
+  geminiProgress = new AlertDialog.Builder(this).setView(status).setCancelable(false).create();
+  geminiProgress.show();
+ }
+
+ private void finishGeminiScan() {
+  cutVisionRunning = false;
+  if (geminiProgress == null) return;
+  geminiProgress.dismiss();
+  geminiProgress = null;
+ }
+
  private void showGeminiError(LinearLayout target, Exception error) {
+  WorkshopDiagnostics.send("photo-scan");
   runOnUiThread(() -> {
-   cutVisionRunning = false;
+   finishGeminiScan();
    if (!isDestroyed() && !isFinishing() && body == target)
     pdfMessage(error instanceof java.io.IOException ? error.getMessage() : "Gemini sonucu okunamadı.");
+  });
+ }
+
+ private Bitmap decodeGeminiPhoto(Uri uri) throws java.io.IOException {
+  if (android.os.Build.VERSION.SDK_INT < 28) return decodeSampledPhoto(uri);
+  android.graphics.ImageDecoder.Source source = android.graphics.ImageDecoder.createSource(getContentResolver(), uri);
+  return android.graphics.ImageDecoder.decodeBitmap(source, (decoder, info, ignored) -> {
+   decoder.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+   int width = info.getSize().getWidth(), height = info.getSize().getHeight();
+   int longest = Math.max(width, height);
+   if (longest > 3600) decoder.setTargetSize(Math.max(1, width * 3600 / longest), Math.max(1, height * 3600 / longest));
   });
  }
 
@@ -1815,17 +2776,17 @@ public class MainActivity extends Activity {
   cutVisionRunning = true;
   new Thread(() -> {
    try {
-    Bitmap image = existing == null ? decodeSampledPhoto(source) : existing;
+    Bitmap image = existing == null ? decodeGeminiPhoto(source) : existing;
     if (image == null) throw new java.io.IOException("Fotoğraf açılamadı.");
     runOnUiThread(() -> {
-     cutVisionRunning = false;
+     finishGeminiScan();
      if (!isDestroyed() && !isFinishing() && target == body) {
       showGeminiFrame(image, cookies, upload);
      } else if (existing == null) image.recycle();
     });
    } catch (java.io.IOException | RuntimeException error) {
     runOnUiThread(() -> {
-     cutVisionRunning = false;
+     finishGeminiScan();
      if (!isDestroyed() && !isFinishing() && target == body)
       pdfMessage(error instanceof java.io.IOException ? error.getMessage() : "Fotoğraf açılamadı.");
     });
@@ -1838,14 +2799,15 @@ public class MainActivity extends Activity {
   controls.setOrientation(LinearLayout.VERTICAL);
   controls.setPadding(dp(12), 0, dp(12), dp(6));
   GeminiCropView frame = new GeminiCropView(this, image);
+  frame.selectWholePhoto();
   int height = Math.min(dp(420), getResources().getDisplayMetrics().heightPixels / 2);
   controls.addView(frame, new LinearLayout.LayoutParams(-1, height));
   Button reset = new Button(this);
-  reset.setText("Çerçeveyi sıfırla");
-  reset.setOnClickListener(view -> frame.reset());
+  reset.setText("Fotoğrafın tamamı");
+  reset.setOnClickListener(view -> frame.selectWholePhoto());
   controls.addView(reset);
   new AlertDialog.Builder(this).setTitle("Okunacak alanı çerçevele")
-   .setMessage("Çerçeveyi tek bir çizimi ve dış ölçülerini kapsayacak şekilde ayarla. Müşteri bilgilerini dışarıda bırak.")
+   .setMessage("Birden fazla poz için tüm çizimleri ve ölçüleri çerçevede tut. Müşteri bilgilerini dışarıda bırak.")
    .setView(controls).setNegativeButton("Vazgeç", null)
    .setPositiveButton("Önizle", (dialog, which) -> confirmGeminiCrop(image, frame.selection(), cookies, upload)).show();
  }
@@ -1861,18 +2823,27 @@ public class MainActivity extends Activity {
    return;
   }
   Bitmap cropped = Bitmap.createBitmap(image, left, top, right - left, bottom - top);
-  Bitmap selection = cropped;
+  Bitmap[] selection = {cropped};
   ImageView preview = new ImageView(this);
-  preview.setImageBitmap(selection);
+  preview.setImageBitmap(cropped);
   preview.setAdjustViewBounds(true);
   preview.setMaxHeight(dp(290));
   preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
   preview.setContentDescription("Gemini’ye gönderilecek fotoğraf alanı");
+  LinearLayout previewPanel = new LinearLayout(this);
+  previewPanel.setOrientation(LinearLayout.VERTICAL);
+  previewPanel.addView(preview,new LinearLayout.LayoutParams(-1,-2));
+  button(previewPanel,"90° döndür", () -> {
+   Bitmap before = selection[0];
+   selection[0] = CutPhotoReader.rotate(before,90);
+   preview.setImageBitmap(selection[0]);
+   if (before != image && before != cropped && before != selection[0]) before.recycle();
+  });
   new AlertDialog.Builder(this).setTitle("Gemini’ye gönderilecek alan")
    .setMessage("Google’a yalnızca bu görüntü gönderilir. Müşteri adı, telefon veya gizli bilgiler görünüyorsa geri dön ve alanı yeniden seç.")
-   .setView(preview)
+   .setView(previewPanel)
    .setNegativeButton("Yeniden seç", (dialog, which) -> showGeminiFrame(image, cookies, upload))
-   .setPositiveButton("Gemini’ye gönder", (dialog, which) -> upload.send(selection, cookies)).show();
+   .setPositiveButton("Gemini’ye gönder", (dialog, which) -> upload.send(selection[0], cookies)).show();
  }
 
  private void runCutVision(int number, Bitmap image, String cookies) {
@@ -1880,22 +2851,34 @@ public class MainActivity extends Activity {
   if (savePhotoReview != null) savePhotoReview.run();
   PhotoReview review = photoReview;
   LinearLayout target = body;
-  cutVisionRunning = true;
-  pdfMessage("Yapay zekâ fotoğrafı inceliyor…");
+  beginGeminiScan();
   new Thread(() -> {
    try {
     CutVisionClient.Report cloud = null;
     try { cloud = CutVisionClient.scan(image, cookies); }
     catch (CutVisionClient.Unavailable | java.net.SocketTimeoutException ignored) { }
-    if (cloud != null && cloud.rows.isEmpty() && cloud.drawing != null) {
-     DrawingDimensions drawing = cloud.drawing;
+    DrawingDimensions combined = cloud == null ? null : cloud.drawing;
+    if (cloud != null && (combined != null || cloud.rows.isEmpty())) {
+     combined = expandDrawingPositions(combined, image, combined == null ? null : cookies);
+     if (cloud.drawing == null && cloud.rows.isEmpty()) {
+      DrawingDimensions rescanned = readGeminiDrawing(image, cookies);
+      if (usableSketch(rescanned) || combined == null) combined = rescanned;
+     }
+    }
+    if (cloud != null && combined != null && (cloud.rows.isEmpty() || !combined.positions().isEmpty())
+     && (usableSketch(combined) || combined.hasValues())) {
+     DrawingDimensions drawing = combined;
      runOnUiThread(() -> {
-      cutVisionRunning = false;
+      finishGeminiScan();
       if (isDestroyed() || isFinishing() || target != body || review != photoReview) return;
       CutPhotoReader.Result previous = review.scans.get(number);
       Bitmap original = previous == null || previous.original == null ? image : previous.original;
       Bitmap preview = CutPhotoReader.thumbnail(image, 840);
       List<CutRow> rows = review.detected.get(number);
+      if (!drawing.positions().isEmpty()) {
+       review.detected.remove(number);
+       rows = null;
+      }
       review.scans.put(number, new CutPhotoReader.Result(
        rows == null ? Collections.emptyList() : rows, original, preview, Collections.emptyList(), drawing));
       review.failedPhotos.remove(number);
@@ -1906,9 +2889,10 @@ public class MainActivity extends Activity {
      return;
     }
     if (cloud != null && !cloud.rows.isEmpty()) {
+     PhotoEvidence.locate(image, cloud.rows);
      CutVisionClient.Report result = cloud;
      runOnUiThread(() -> {
-      cutVisionRunning = false;
+      finishGeminiScan();
       if (!isDestroyed() && !isFinishing() && target == body && review == photoReview)
        showCutVision(number, result, "Gemini");
      });
@@ -1919,7 +2903,7 @@ public class MainActivity extends Activity {
          TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)) {
      CutPhotoReader.Result result = readCutsOnDevice(image, model);
      runOnUiThread(() -> {
-      cutVisionRunning = false;
+      finishGeminiScan();
       if (isDestroyed() || isFinishing() || target != body || review != photoReview) return;
       if (result.drawing != null) {
        if (!review.detected.containsKey(number)) acceptScan(number, result);
@@ -2102,15 +3086,34 @@ public class MainActivity extends Activity {
    DrawingDimensions drawing = photoReview.optimizationDrawing;
    Bitmap preview = photoReview.optimizationPreview;
    if (preview != null) body.addView(new PhotoScanView(this, preview, null, false), new LinearLayout.LayoutParams(-1, dp(160)));
-   String width = drawing.width > 0 ? ShopDimensions.mm(drawing.width) + " mm" : "okunamadı";
-   String height = drawing.height > 0 ? ShopDimensions.mm(drawing.height) + " mm" : "okunamadı";
-   if (rowCount == 0 || drawing.hasValues()) note("Dış en: " + width + " · Dış boy: " + height);
-   if (rowCount == 0) {
-    String summary = photoReview.visionSummaries.get(1);
-    if (summary != null && !summary.isEmpty()) note(summary);
-    if (photoReview.retryOptimization != null) button("Alanı yeniden seç ve tara", photoReview.retryOptimization);
+   int positions = drawing.positions().size();
+   if (positions > 0) {
+    note(positions + " ayrı çizim alanı bulundu.");
+    for (int index = 0; index < positions; index++) {
+     DrawingDimensions.Position item = drawing.positions().get(index);
+     String label = item.label.isEmpty() ? "Poz " + (index + 1) : item.label;
+     if (preview != null && item.bounds != null) {
+      button(label + " · Fotoğraftaki yeri", () -> {
+       Bitmap crop = DrawingPhotoReader.positionCrop(preview, item);
+       showPhotoEvidence(label, crop, null, () -> { if (crop != preview) crop.recycle(); });
+      });
+     }
+    }
    }
-   button("Dört kenarı kesim taslağına ekle", this::addRectangleCuts);
+   else if (usableSketch(drawing)) {
+    String width = drawing.width > 0 ? ShopDimensions.mm(drawing.width) + " mm" : "okunamadı";
+    String height = drawing.height > 0 ? ShopDimensions.mm(drawing.height) + " mm" : "okunamadı";
+    note("Dış en: " + width + " · Dış boy: " + height);
+   }
+   String summary = photoReview.visionSummaries.get(1);
+   if (summary != null && !summary.isEmpty()) note(summary);
+   if (preview != null && usableSketch(drawing)) button(positions > 0 ? "Pozları çizim ekranında aç" : "Çizim ekranında aç",
+    () -> chooseDrawingDestination(drawing, preview));
+   if (photoReview.retryOptimization != null) button("Alanı yeniden seç ve tara", photoReview.retryOptimization);
+   if (positions > 0 || drawing.width > 0 && drawing.height > 0) {
+    button(positions > 0 ? "Poz seç ve dört kenarı taslağa ekle" : "Dört kenarı kesim taslağına ekle",
+     () -> chooseRectangleCuts(drawing));
+   }
   } else {
    addPhotoButtons(() -> { if (savePhotoReview != null) savePhotoReview.run(); });
   }
@@ -2129,6 +3132,18 @@ public class MainActivity extends Activity {
     LinearLayout profile = planCard(body, 0xff121f38, 0xff244361, 0xff5685a4);
     LinearLayout profileHeader = profileHeading(profile, photoReview.profileTitle(row), row.icon);
     if (!row.readNote.isEmpty()) planLabel(profile, row.readNote, 13, 0xffffcc8b);
+    if (row.evidence != null) {
+     button(profile, "Ölçünün fotoğraftaki yerini göster", () -> {
+      PhotoEvidence evidence = row.evidence;
+      Bitmap crop = evidence.crop();
+      showPhotoEvidence("Fotoğraftaki ölçü", crop, evidence, () -> evidence.releaseCrop(crop));
+     });
+    } else {
+     CutPhotoReader.Result scan = photoReview.scans.get(number);
+     Bitmap original = drawingOptimization ? photoReview.optimizationPreview : scan == null ? null : scan.preview;
+     if (original != null) button(profile, "Kaynak fotoğrafı aç", () ->
+      showPhotoEvidence("Kaynak fotoğraf", original, null, null));
+    }
     TextView edit = text("Düzelt", 13);
     edit.setTextColor(0xff9deef1);
     edit.setMinHeight(dp(48));
@@ -2139,7 +3154,7 @@ public class MainActivity extends Activity {
     if (!tema) addProfileStockInput(profile, profileStockKey(row), stocks);
     String[] values = row.draft != null ? row.draft : new String[]{
      row.length < 0 ? "" : ShopDimensions.mm(row.length),
-     row.qty < 0 ? (row.code.isEmpty() && row.name.isEmpty() ? "1" : "") : String.valueOf(row.qty)};
+     row.qty < 0 ? (!drawingOptimization && row.code.isEmpty() && row.name.isEmpty() ? "1" : "") : String.valueOf(row.qty)};
     EditText measure = input(profile, "KESİM ÖLÇÜSÜ (mm)", values[0]);
     EditText quantity = input(profile, "KESİM ADEDİ", values[1]);
     measure.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
@@ -2252,6 +3267,7 @@ public class MainActivity extends Activity {
     }
     ProfileCutPlan plan = new ProfileCutPlan(name, stock, null);
     for (int i = 0; i < quantity; i++) plan.pieces.add(size);
+    if (photoReview == generalReview || photoReview == albertReview) photoReview.historyId = null;
     showPhotoOptimization(Collections.singletonList(plan), kerf, "Elle girilen kesim");
    } catch (IllegalArgumentException e) {
     Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
@@ -2268,6 +3284,7 @@ public class MainActivity extends Activity {
     photoReview.photoNumber = 0;
     photoReview.failedPhotos.clear();
     for (Uri source : photoReview.photoSources.values()) CutDocumentPages.deleteRendered(this, source);
+    photoReview.historyId = null;
     photoReview.photoSources.clear();
     photoReview.scans.clear();
     photoReview.sourceNames.clear();
@@ -2276,6 +3293,17 @@ public class MainActivity extends Activity {
     photo();
    }).show());
   addPhotoBackButton();
+ }
+
+ private void showPhotoEvidence(String title, Bitmap image, PhotoEvidence evidence, Runnable cleanup) {
+  PhotoScanView preview = new PhotoScanView(this, image, evidence == null ? null : evidence.highlights(), false);
+  preview.setContentDescription(title);
+  FrameLayout frame = new FrameLayout(this);
+  frame.addView(preview, new FrameLayout.LayoutParams(-1, dp(300)));
+  AlertDialog dialog = new AlertDialog.Builder(this).setTitle(title).setView(frame)
+   .setPositiveButton("Kapat", null).create();
+  if (cleanup != null) dialog.setOnDismissListener(ignored -> cleanup.run());
+  dialog.show();
  }
 
  private void saveCutReviewFields(Map<CutRow, EditText[]> fields) {
@@ -2371,6 +3399,54 @@ public class MainActivity extends Activity {
   }
  }
 
+ private void savePhotoHistory(Collection<ProfileCutPlan> profiles, int kerf, String source) {
+  if (photoReview.historyId == null) photoReview.historyId = UUID.randomUUID().toString();
+  Bundle data = new Bundle();
+  data.putInt("kerf", kerf);
+  boolean dealer = photoReview == albertReview || photoReview.dealerHistory;
+  data.putString("historyTitle", dealer ? "Albert Genau · Kesim optimizasyonu" : source);
+  data.putBoolean("albert", dealer);
+  ArrayList<Bundle> stored = new ArrayList<>();
+  for (ProfileCutPlan plan : profiles) {
+   Bundle profile = new Bundle();
+   profile.putString("code", plan.code);
+   profile.putString("name", plan.name);
+   profile.putInt("stock", plan.stock);
+   profile.putIntegerArrayList("pieces", plan.pieces);
+   stored.add(profile);
+  }
+  data.putParcelableArrayList("profiles", stored);
+  saveHistory(photoReview.historyId, PHOTO_HISTORY, data, false);
+ }
+
+ private void restorePhotoHistory(String id, Bundle data) {
+  PhotoReview review = new PhotoReview(PHOTO_HISTORY, null, null, this::history);
+  review.historyId = id;
+  review.dealerHistory = data.getBoolean("albert");
+  review.extraDraft[4] = ShopDimensions.mm(data.getInt("kerf"));
+  List<CutRow> rows = new ArrayList<>();
+  ArrayList<Bundle> profiles = data.getParcelableArrayList("profiles");
+  if (profiles == null || profiles.isEmpty()) throw new IllegalArgumentException("Kesim bulunamadı.");
+  for (Bundle profile : profiles) {
+   Map<Integer, Integer> counts = new LinkedHashMap<>();
+   for (int length : profile.getIntegerArrayList("pieces")) counts.merge(length, 1, Integer::sum);
+   for (Map.Entry<Integer, Integer> cut : counts.entrySet()) {
+    for (int remaining = cut.getValue(); remaining > 0; remaining -= 1000) {
+     int quantity = Math.min(1000, remaining);
+     CutRow row = new CutRow(profile.getString("code", ""), profile.getString("name", ""), cut.getKey(), quantity, null);
+     row.draft = new String[]{ShopDimensions.mm(row.length), String.valueOf(row.qty)};
+     review.stockDrafts.put(profileStockKey(row), ShopDimensions.mm(profile.getInt("stock")));
+     rows.add(row);
+    }
+   }
+  }
+  review.detected.put(1, rows);
+  review.sourceNames.put(1, data.getString("historyTitle", PHOTO_HISTORY));
+  review.photoNumber = 1;
+  photoReview = review;
+  showDetected();
+ }
+
  void showPhotoOptimization(Collection<ProfileCutPlan> profiles, int kerf, String source) {
   LinearLayout cards = new LinearLayout(this);
   cards.setOrientation(LinearLayout.VERTICAL);
@@ -2395,12 +3471,19 @@ public class MainActivity extends Activity {
     allBars++;
    }
   }
+  savePhotoHistory(profiles, kerf, source);
   page(photoReview == albertReview ? "Albert Genau · Kesim optimizasyonu" : "Kesim optimizasyon sonucu");
   boolean fromDrawing = photoReview.optimizationDrawing != null;
   if (fromDrawing) pageBack = this::showDetected;
   note(source);
   planSummary(commonLength, kerf, allBars, allPieces, net, remaining, ShopDimensions.PER_MM);
   button("Toplu optimizasyon PDF’sini indir", () -> exportPhotoOptimization(source, packed, kerf));
+  button("Atölye kesim modu ve artık stok", () -> pickWorkshopColor("Profil rengi · isteğe bağlı", color -> {
+   try {
+    extras().cutMode(source, workshopPhotoPlan(source, packed, kerf, color), kerf, color,
+     () -> showPhotoOptimization(profiles, kerf, source));
+   } catch (IllegalArgumentException error) { pdfMessage(error.getMessage()); }
+  }));
   body.addView(cards);
   button(fromDrawing ? "Kesimleri ve stok boylarını düzenle" : "Fotoğrafları ve stok boylarını düzenle", this::showDetected);
   button("Ana menü", () -> home());
@@ -2455,21 +3538,9 @@ public class MainActivity extends Activity {
   return background;
  }
 
- android.graphics.drawable.Drawable rgbPanel(int start, int end, int edge) {
-  GradientDrawable frame = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-   new int[]{0xff7899a6, 0xff27424e, 0xff425c63, 0xff96785a});
-  frame.setCornerRadius(dp(18));
-  GradientDrawable surface = gradient(start, end, (edge & 0x00ffffff) | 0x66000000);
-  InterfaceMotion.PanelLights lights = new InterfaceMotion.PanelLights(
-   getResources().getDisplayMetrics().density, this::rgbRunning);
-  android.graphics.drawable.LayerDrawable layers = new android.graphics.drawable.LayerDrawable(
-   new android.graphics.drawable.Drawable[]{frame, surface, lights});
-  layers.setPaddingMode(android.graphics.drawable.LayerDrawable.PADDING_MODE_STACK);
-  layers.setLayerInset(1, dp(1), dp(1), dp(1), dp(1));
-  return layers;
+ android.graphics.drawable.Drawable rgbPanel(int start,int end,int edge) {
+  return ProfilXVisuals.panel(this,start,end,ProfilXVisuals.translucent(edge,142),14);
  }
-
- private boolean rgbRunning() { return rgbRunning; }
 
  void addTextPanel(TextView view, int start, int end, int edge) {
   addTextPanel(body, view, start, end, edge);
@@ -2485,10 +3556,10 @@ public class MainActivity extends Activity {
 
  void reveal(android.view.View view, int delay) {
   if (!InterfaceMotion.enabled(this)) return;
-  view.setAlpha(.14f);
-  view.setTranslationY(dp(14));
-  view.animate().alpha(1f).translationY(0f).setStartDelay(delay)
-   .setDuration(430).setInterpolator(InterfaceMotion.ARRIVE).start();
+  view.setAlpha(.84f);
+  view.setTranslationY(dp(5));
+  view.animate().alpha(1f).translationY(0f).setStartDelay(Math.min(100,delay))
+   .setDuration(160).setInterpolator(InterfaceMotion.ARRIVE).start();
  }
 
  LinearLayout planCard(LinearLayout parent, int start, int end, int border) {
@@ -2508,7 +3579,7 @@ public class MainActivity extends Activity {
   panel.getOverlay().add(trace);
   panel.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
    trace.layout(0, 0, right - left, bottom - top);
-   if (InterfaceMotion.enabled(this)) trace.lightUp();
+   if(InterfaceMotion.ambient(this))trace.lightUp();
   });
   panel.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
    @Override public void onViewAttachedToWindow(View view) { }
@@ -2697,7 +3768,9 @@ public class MainActivity extends Activity {
   });
  }
 
- void opt() {
+ void opt() { opt(UUID.randomUUID().toString(), null); }
+
+ private void opt(String historyId, Bundle restored) {
   page("Profil kesim optimizasyonu");
   button("Fotoğrafla tara", () -> showPhotoActions(generalReview, this::opt));
   EditText profileName = input("PROFİL İSMİ", "");
@@ -2707,7 +3780,7 @@ public class MainActivity extends Activity {
   EditText kerf = input("TESTERE PAYI (mm / kesim)", String.valueOf(DEFAULT_KERF));
   kerf.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
   EditText cuts = new EditText(this);
-  restoreFields(profileName, stock, kerf, cuts);
+  restoreFields(restored, profileName, stock, kerf, cuts);
   List<EditText[]> rows = new ArrayList<>();
   LinearLayout fieldsPanel = planCard(body, 0xff172b44, 0xff254662, 0xff597d9b);
   for (String saved : cuts.getText().toString().split("[\\n;]+")) {
@@ -2750,7 +3823,7 @@ public class MainActivity extends Activity {
      remaining += bar.remaining();
      if (common != bar.stock) common = 0;
     }
-    saveFields("Optimizasyon",profileName,stock,kerf,cuts);
+    saveFields(historyId, "Optimizasyon", profileName, stock, kerf, cuts);
     page(photoReview == albertReview ? "Albert Genau · Kesim optimizasyonu" : "Kesim optimizasyon sonucu");
     planSummary(common, saw, bars.size(), pieces.size(), net, remaining, ShopDimensions.PER_MM);
     String name = profileName.getText().toString().trim();
@@ -2760,7 +3833,21 @@ public class MainActivity extends Activity {
      CutPacking.Bar bar = bars.get(i);
      planBar(profile, i + 1, bar.pieces, bar.stock, saw, bar.remaining(), i < 12, ShopDimensions.PER_MM);
     }
-    button("Yeni kesim planı", () -> {historyId=null;opt();});
+    button("Atölye kesim modunu aç", () -> {
+     TemaCutBatch.Result workshop = new TemaCutBatch.Result();
+     String code = name.isEmpty() ? "Profil" : name;
+     TemaCutBatch.Profile group = new TemaCutBatch.Profile(code, code);
+     workshop.profiles.put(code, group);
+     for (CutPacking.Bar bar : bars) {
+      List<TemaCutBatch.Piece> steps = new ArrayList<>();
+      for (int length : bar.pieces) steps.add(new TemaCutBatch.Piece(code, length, ""));
+      group.bars.add(new TemaCutBatch.Bar(bar, steps, null));
+     }
+     workshop.barCount = bars.size();
+     workshop.pieceCount = pieces.size();
+     extras().cutMode(code, workshop, saw, "", () -> opt(historyId, null));
+    });
+    button("Yeni kesim planı", this::opt);
     button("Ana menü", () -> home());
    } catch (IllegalArgumentException error) {
     Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
@@ -2781,7 +3868,9 @@ public class MainActivity extends Activity {
   }
  }
 
- void glass() {
+ void glass() { glass(UUID.randomUUID().toString(), null); }
+
+ private void glass(String historyId, Bundle restored) {
   page("Cam m² Hesaplama");
   LinearLayout cards = new LinearLayout(this);
   cards.setOrientation(LinearLayout.VERTICAL);
@@ -2794,12 +3883,33 @@ public class MainActivity extends Activity {
    for (GlassRow row : rows) row.result.setVisibility(android.view.View.GONE);
   };
   addGlassRow(cards, rows, clearResults);
-  if(historyRestore!=null){int count=historyRestore.getInt("count",1);while(rows.size()<count)addGlassRow(cards,rows,clearResults);for(int i=0;i<rows.size();i++){GlassRow r=rows.get(i);r.width.setText(historyRestore.getString("w"+i,""));r.height.setText(historyRestore.getString("h"+i,""));r.quantity.setText(historyRestore.getString("q"+i,"1"));}historyRestore=null;}
+  if (restored != null) {
+   int count = restored.getInt("count", 1);
+   while (rows.size() < count) addGlassRow(cards, rows, clearResults);
+   for (int i = 0; i < rows.size(); i++) {
+    GlassRow row = rows.get(i);
+    row.width.setText(restored.getString("w" + i, ""));
+    row.height.setText(restored.getString("h" + i, ""));
+    row.quantity.setText(restored.getString("q" + i, "1"));
+   }
+  }
   button("Cam ekle", () -> {
    clearResults.run();
    addGlassRow(cards, rows, clearResults);
   });
-  button("Toplam m² hesapla", () -> {calculateGlass(rows,total);if(total.getVisibility()==View.VISIBLE){android.os.Bundle b=new android.os.Bundle();b.putInt("count",rows.size());for(int i=0;i<rows.size();i++){GlassRow r=rows.get(i);b.putString("w"+i,r.width.getText().toString());b.putString("h"+i,r.height.getText().toString());b.putString("q"+i,r.quantity.getText().toString());}saveHistory("Cam m²",b);}});
+  button("Toplam m² hesapla", () -> {
+   calculateGlass(rows, total);
+   if (total.getVisibility() != View.VISIBLE) return;
+   Bundle data = new Bundle();
+   data.putInt("count", rows.size());
+   for (int i = 0; i < rows.size(); i++) {
+    GlassRow row = rows.get(i);
+    data.putString("w" + i, row.width.getText().toString());
+    data.putString("h" + i, row.height.getText().toString());
+    data.putString("q" + i, row.quantity.getText().toString());
+   }
+   saveHistory(historyId, "Cam m²", data, false);
+  });
   total.setTypeface(null, Typeface.BOLD);
   total.setTextColor(0xffa7ffdd);
   addTextPanel(total, 0xff122a42, 0xff17525a, 0xff4cf0c2);
@@ -2895,7 +4005,9 @@ public class MainActivity extends Activity {
   return 0;
  }
 
- void panels(){
+ void panels(){ panels(UUID.randomUUID().toString(), null); }
+
+ private void panels(String historyId, Bundle restored) {
   page("Kanat bölme hesabı");
   note("Net açıklığı seçilen kanat adedine böler. Profil ve montaj paylarını toplam düşüm alanına girin.");
   EditText w=input("AÇIKLIK ENİ (mm)","");
@@ -2905,7 +4017,7 @@ public class MainActivity extends Activity {
   w.setInputType(decimal);
   ded.setInputType(decimal);
   n.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-  restoreFields(w,n,ded);
+  restoreFields(restored, w, n, ded);
   TextView answer = text("", 16);
   answer.setTextColor(0xffeffaff);
   answer.setVisibility(View.GONE);
@@ -2922,7 +4034,7 @@ public class MainActivity extends Activity {
     int base = net / count, extra = net % count;
     String widths = extra == 0 ? count + " × " + ShopDimensions.mm(base) + " mm"
      : extra + " × " + ShopDimensions.mm(base + 1) + " mm  ·  " + (count - extra) + " × " + ShopDimensions.mm(base) + " mm";
-    saveFields("Kanat bölme",w,n,ded);
+    saveFields(historyId, "Kanat bölme", w, n, ded);
     answer.setText("Net açıklık " + ShopDimensions.mm(net) + " mm\n" + widths);
     answer.setVisibility(View.VISIBLE);
    } catch (IllegalArgumentException e) {

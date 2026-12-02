@@ -38,6 +38,32 @@ ACCESS_ZONE = ZoneInfo('Europe/Istanbul')
 MAX_DEVICES = 100
 
 
+DIAGNOSTIC_OPERATIONS = {
+    'android': {'unexpected', 'photo-picker', 'photo-scan', 'production-pdf'},
+    'windows': {'unexpected', 'photo-picker', 'photo-scan', 'production-pdf'},
+}
+DIAGNOSTIC_SLOTS = threading.BoundedSemaphore(2)
+
+
+def diagnostic_envelope(dsn, platform, operation, release):
+    from uuid import uuid4
+    parsed = urlsplit(dsn)
+    prefix, _, project = parsed.path.rstrip('/').rpartition('/')
+    if (parsed.scheme != 'https' or not parsed.hostname or parsed.password is not None
+            or not re.fullmatch(r'[A-Za-z0-9_-]{8,128}', parsed.username or '')
+            or not project.isdecimal() or parsed.query or parsed.fragment):
+        raise ValueError('Invalid Sentry DSN')
+    endpoint = f'https://{parsed.netloc.rsplit("@", 1)[-1]}{prefix}/api/{project}/envelope/'
+    event_id = uuid4().hex
+    event = {'event_id': event_id, 'level': 'error', 'platform': 'other', 'logger': 'profilx',
+             'message': f'ProfilX {platform}: {operation}', 'release': f'profilx@{release}',
+             'fingerprint': ['profilx', platform, operation],
+             'tags': {'client': platform, 'operation': operation}}
+    payload = '\n'.join(json.dumps(record, separators=(',', ':')) for record in (
+        {'event_id': event_id, 'dsn': dsn}, {'type': 'event'}, event))
+    return HttpRequest(endpoint, data=payload.encode('utf-8'),
+                       headers={'Content-Type': 'application/x-sentry-envelope'})
+
 def access_window(start, end, device_limit):
     try:
         first, last = date.fromisoformat(start), date.fromisoformat(end)
@@ -100,7 +126,26 @@ h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;mar
 @keyframes profilx-rgb{to{background-position:200% 0}}
 @keyframes profilx-side{to{background-position:0 0,0 200%}}
 @keyframes profilx-wave{from{transform:scaleX(.4)}to{transform:scaleX(1.2)}}
-@media(prefers-reduced-motion:reduce){.login-rail,.login-edges i,.login-edges::before,.login-edges::after{animation:none;transform:none}.pc-login{--bass:0!important}}"""
+@media(prefers-reduced-motion:reduce){.login-rail,.login-edges i,.login-edges::before,.login-edges::after{animation:none;transform:none}.pc-login{--bass:0!important}}
+.pc-login{position:relative;isolation:isolate;background:#0b1922 url('/login-assets/balcony.webp') center center/cover fixed no-repeat}
+.pc-login .login-film,.pc-login::before{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+.pc-login .login-film{z-index:-2;object-fit:cover}
+.pc-login::before{content:'';z-index:-1;background:linear-gradient(155deg,#06121ba8,#101d2660 35%,#06131cdb)}
+.pc-login main{width:min(100% - 1.5rem,35rem);padding:clamp(.8rem,4vw,1.5rem);background:#0b1622d4;border-color:#5f8b8c;
+ box-shadow:0 18px 70px #030a13a8,0 0 calc(8px + var(--bass)*24px) #53c7bc40}
+.pc-login section,.pc-login footer,.embedded-login section{background:#142933;border-color:#496672;border-radius:.9rem;box-shadow:none}
+.pc-login button,.pc-login .button,.embedded-login button,.embedded-login .button{min-height:44px;border-radius:11px;padding:.55rem .9rem}
+.pc-login button:active,.embedded-login button:active{background:#8bead8}
+.pc-login nav a,.embedded-login nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 .75rem;
+ background:#203b48;border:1px solid #557c86;border-radius:10px;text-decoration:none}
+.pc-login :is(input,button,a):focus-visible,.embedded-login :is(input,button,a):focus-visible{outline:2px solid #9af9df;outline-offset:2px}
+.pc-login .login-brand img{object-fit:contain;border-radius:22px;background:#102630;box-shadow:0 0 calc(10px + var(--bass)*18px) #91d7cd55}
+.pc-login .login-slogan{background:#203b46;border-color:#638c91;text-shadow:none}
+.pc-login .login-rail{height:5px}
+.pc-login .login-edges i{opacity:calc(.38 + var(--bass)*.46)}
+@media(max-width:600px){.pc-login main{margin:1.3rem auto}}
+@media(prefers-reduced-motion:reduce){.pc-login .login-film{display:none!important}}
+"""
 
 
 def timestamp():
@@ -277,6 +322,25 @@ SKETCH_LAYOUT_SCHEMA = {
         }},
     },
 }
+POSITION_LAYOUT_SCHEMA = {
+    'type': 'object', 'additionalProperties': False,
+    'required': ['label', 'width_tenths_mm', 'height_tenths_mm', 'records', 'panels', 'bounds', 'clipped', 'crossed_out', 'notes'],
+    'properties': {
+        'label': {'type': 'string'},
+        'bounds': {'type': 'array', 'minItems': 4, 'maxItems': 4, 'items': {'type': 'integer'}},
+        'clipped': {'type': 'boolean'},
+        'crossed_out': {'type': 'boolean'},
+        'notes': {'type': 'string'},
+        'width_tenths_mm': DRAWING_VISION_SCHEMA['properties']['width_tenths_mm'],
+        'height_tenths_mm': DRAWING_VISION_SCHEMA['properties']['height_tenths_mm'],
+        'records': SKETCH_LAYOUT_SCHEMA['properties']['records'],
+        'panels': SKETCH_LAYOUT_SCHEMA['properties']['panels'],
+    },
+}
+SKETCH_LAYOUT_SCHEMA['required'].append('positions')
+SKETCH_LAYOUT_SCHEMA['properties']['positions'] = {
+    'type': 'array', 'maxItems': 12, 'items': POSITION_LAYOUT_SCHEMA,
+}
 DRAWING_VISION_SCHEMA['properties']['layout'] = SKETCH_LAYOUT_SCHEMA
 DRAWING_VISION_SCHEMA['required'].append('layout')
 # Automatic cut-list scans can report layout when they encounter a drawing.
@@ -286,9 +350,28 @@ AUTO_VISION_SCHEMA['required'].append('layout')
 SKETCH_LAYOUT_PROMPT = """
 For a workshop sketch also describe editable joinery geometry. Rotate the drawing mentally so
 handwritten outer width reads horizontally. Set layout.frame_count to the number of independent
-drawn frames (0 if unclear); when it is not exactly 1, return empty records and panels and do
-not merge neighbouring sketches. Normalize coordinates on the inside of that single frame:
-0–1000 left to right and 0–1000 top to bottom. Record each visible internal divider as
+drawn positions (0 if unclear). First inventory the entire page top to bottom in overlapping
+bands, checking the left edge, center, and right edge. Count even small, faint, unlabeled single
+rectangles and positions with empty glass. Reconcile the count against the boxes before answering.
+For multiple drawings, return one layout.positions item per distinct drawing in page reading order, with its own handwritten position label (such as P7),
+overall dimensions, records and panels. For each position give bounds [left,top,right,bottom]
+in 0–1000 coordinates relative to the entire original photo, including nearby relevant dimension
+annotations. Group connected panels of the same drawing in one position. Include separately
+identifiable edge-cropped drawings, set clipped to true, and leave missing geometry and dimensions
+unknown. If heavy cancellation strokes visibly cross out a whole drawing, keep its box and
+set crossed_out true. Do not mistake a normal sash, hinge, or opening arrow for cancellation.
+In notes transcribe marks for all readable outer and internal dimensions, one per annotated
+edge or bay, and include literal unitless numbers without converting them. Preserve differing
+widths, decimal commas, direction arrows and hardware markings. Use only the marks for that
+position, without names or personal data. Read sideways handwriting independently of the drawing. Never invent a stock dimension
+(such as 3000 × 2000). For missing units leave the relevant dimension null. A hinge symbol identifies
+its own bay only. An inner sash contour is not an independent frame or a divider.
+Keep the root records, panels, width and height empty/null when there are multiple positions.
+For an ordinary single drawing use the original root records and panels and return an empty
+positions array. If the single drawing is crossed out or clipped, use one positions item so
+those characteristics and the source box are preserved.
+Normalize coordinates independently inside each drawn position: 0–1000 left to right and
+0–1000 top to bottom. Record each visible internal divider as
 [xStart,yStart,xEnd,yEnd]. Use exact shared junction coordinates for T junctions. Preserve each
 divider's visible proportions and endpoints, including partial dividers. A thick drawn profile
 has one centre line. Ignore graph-paper ruling, the outline, dimensions and annotation strokes.
@@ -306,7 +389,38 @@ def validate_sketch_layout(value):
         return None
     frame_count = max(0, min(20, value['frame_count']))
     result = {'frame_count': frame_count, 'records': [], 'panels': []}
-    if frame_count != 1:
+    positions = value.get('positions')
+    if frame_count != 1 or (isinstance(positions, list) and positions):
+        if not isinstance(positions, list):
+            return result
+        kept = []
+        for item in positions[:12]:
+            if not isinstance(item, dict):
+                continue
+            geometry = validate_sketch_layout({
+                'frame_count': 1, 'records': item.get('records'), 'panels': item.get('panels'),
+            })
+            if geometry is None:
+                continue
+            label = item.get('label')
+            geometry.pop('frame_count', None)
+            geometry['label'] = ' '.join(label.split())[:32] if isinstance(label, str) else ''
+            for key in ('width_tenths_mm', 'height_tenths_mm'):
+                length = item.get(key)
+                geometry[key] = length if type(length) is int and 0 < length <= 1_000_000 else None
+            bounds = item.get('bounds')
+            if (isinstance(bounds, list) and len(bounds) == 4
+                    and all(type(x) is int and 0 <= x <= 1000 for x in bounds)
+                    and bounds[0] < bounds[2] and bounds[1] < bounds[3]):
+                geometry['bounds'] = bounds
+            geometry['clipped'] = item.get('clipped') is True
+            geometry['crossed_out'] = item.get('crossed_out') is True
+            notes = item.get('notes')
+            geometry['notes'] = ' '.join(notes.split())[:360] if isinstance(notes, str) else ''
+            kept.append(geometry)
+        if kept:
+            result['positions'] = kept
+            result['frame_count'] = max(frame_count, len(kept))
         return result
     records, panels = value.get('records'), value.get('panels')
     if not isinstance(records, list) or not isinstance(panels, list):
@@ -316,10 +430,12 @@ def validate_sketch_layout(value):
         if not isinstance(line, list) or len(line) != 4 or any(type(v) is not int or not 0 <= v <= 1000 for v in line):
             continue
         x1, y1, x2, y2 = line
-        if x1 == x2 and 0 < x1 < 1000 and abs(y2 - y1) >= 20:
-            key = (x1, min(y1, y2), x1, max(y1, y2))
-        elif y1 == y2 and 0 < y1 < 1000 and abs(x2 - x1) >= 20:
-            key = (min(x1, x2), y1, max(x1, x2), y1)
+        dx, dy = abs(x2 - x1), abs(y2 - y1)
+        x, y = (x1 + x2) // 2, (y1 + y2) // 2
+        if 0 < x < 1000 and dy >= 20 and dx <= min(38, dy // 6):
+            key = (x, min(y1, y2), x, max(y1, y2))
+        elif 0 < y < 1000 and dx >= 20 and dy <= min(38, dx // 6):
+            key = (min(x1, x2), y, max(x1, x2), y)
         else:
             continue
         if key not in seen:
@@ -359,7 +475,7 @@ def scan_auto_photo(photo, api_key, prompt=AUTO_VISION_PROMPT):
     value = gemini_photo(photo, api_key, prompt, AUTO_VISION_SCHEMA)
     standalone = isinstance(value, dict) and value.get('standalone_list') is True
     result = validate_cut_output(value, standalone_list=standalone)
-    if value.get('drawing_detected') is True:
+    if value.get('drawing_detected') is True or (isinstance(value.get('layout'), dict) and value['layout'].get('positions')):
         result['drawing'] = validate_drawing_output(value)
     return result
 
@@ -741,6 +857,7 @@ def esc(value):
 LOGIN_ASSETS = {
     '/login-assets/logo.webp': ('login-logo.webp', 'image/webp'),
     '/login-assets/balcony.webp': ('login-balcony.webp', 'image/webp'),
+    '/login-assets/balcony.mp4': ('login-balcony.mp4', 'video/mp4'),
     '/login-assets/track.mp3': ('login-track.mp3', 'audio/mpeg'),
     '/login-assets/energy.bin': ('login-energy.bin', 'application/octet-stream'),
     '/login-assets/player.js': ('login-player.js', 'text/javascript; charset=utf-8'),
@@ -793,7 +910,7 @@ class Request(BaseHTTPRequestHandler):
         secure = '; Secure' if self.app.secure else ''
         self.send_header('Set-Cookie', f'{name}={value}; Path=/; Max-Age={age}; HttpOnly; SameSite=Lax{secure}')
 
-    def reply(self, status, body=b'', content='text/html; charset=utf-8', *, where=None, cookies=(), account=None, access_seconds=None, etag=None):
+    def reply(self, status, body=b'', content='text/html; charset=utf-8', *, where=None, cookies=(), account=None, etag=None, access_seconds=None):
         self.send_response(status)
         self.send_header('Content-Type',content)
         self.send_header('Content-Length',str(len(body)))
@@ -824,8 +941,10 @@ class Request(BaseHTTPRequestHandler):
 
     def html(self, title, content, message='', *, cookies=(), status=200, theme=''):
         notice = '<section class="alert" role="status">'+esc(message)+'</section>' if message else ''
+        film = ('<video class="login-film" data-src="/login-assets/balcony.mp4" muted loop playsinline '
+                'preload="none" aria-hidden="true"></video>') if theme == 'pc-login' else ''
         body = f'''<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{esc(title)} · ProfilX</title><style>{STYLE}</style><body class="{theme}"><main><header><strong>ProfilX</strong><h1>{esc(title)}</h1></header>{notice}{content}</main></body></html>'''
+<title>{esc(title)} · ProfilX</title><style>{STYLE}</style><body class="{theme}">{film}<main><header><strong>ProfilX</strong><h1>{esc(title)}</h1></header>{notice}{content}</main></body></html>'''
         self.reply(status,body.encode(),cookies=cookies)
 
     def form(self, mode, mobile, message='', *, cookies=(), selected='', current=None):
@@ -1170,6 +1289,43 @@ class Request(BaseHTTPRequestHandler):
         finally:
             CUT_VISION_SLOTS.release()
 
+    def diagnostic(self):
+        self.close_connection = True
+        dsn = os.getenv('PROFILX_SENTRY_DSN', '').strip()
+        if not dsn:
+            self.reply(204)
+            return
+        if self.headers.get('Origin') != self.app.origin or not self.authenticated()[0]:
+            self.reply(403)
+            return
+        if self.headers.get_content_type() != 'application/json' or self.headers.get('Transfer-Encoding'):
+            self.reply(415)
+            return
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if not 1 <= length <= 256:
+                self.reply(413)
+                return
+            event = json.loads(self.rfile.read(length))
+            platform, operation, release = (event[field] for field in ('platform', 'operation', 'release'))
+            if (not all(isinstance(value, str) for value in (platform, operation, release))
+                    or operation not in DIAGNOSTIC_OPERATIONS.get(platform, ())
+                    or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', release)):
+                raise ValueError
+        except (ValueError, TypeError, KeyError):
+            self.reply(400)
+            return
+        if not self.app.rate('diagnostic:' + self.client_ip(), 12, 3600) or not DIAGNOSTIC_SLOTS.acquire(blocking=False):
+            self.reply(429)
+            return
+        try:
+            with urlopen(diagnostic_envelope(dsn, platform, operation, release), timeout=3):
+                self.reply(204)
+        except (OSError, ValueError):
+            self.reply(502)
+        finally:
+            DIAGNOSTIC_SLOTS.release()
+
     def do_POST(self):
         path = urlsplit(self.path).path
         if path == '/api/workshop-project':
@@ -1177,6 +1333,9 @@ class Request(BaseHTTPRequestHandler):
             return
         if path == '/api/cut-vision':
             self.cut_vision()
+            return
+        if path == '/api/diagnostic':
+            self.diagnostic()
             return
         form = self.read_form()
         if form is None:

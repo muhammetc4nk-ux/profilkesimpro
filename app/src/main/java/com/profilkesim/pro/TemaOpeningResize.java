@@ -159,6 +159,39 @@ final class TemaOpeningResize {
   return true;
  }
 
+ static Drawing drag(Drawing drawing,int[] record,int next,int defaultProfile,Resolver resolver) {
+  Drawing moved=drawing.copy();
+  int axis=record[0]==record[2]?0:1, old=record[axis];
+  if(next==old)return drawing;
+  if(next<=0||next>=drawing.scale)throw new IllegalArgumentException("Kayıt kasa içinde kalmalı.");
+  int[] cell={record[0],record[1],record[2],record[3]};
+  moveBoundary(moved,axis,old,next,cell);
+  moveRecordAngles(moved.profiles,record,axis,old,next);
+  if (!TemaRecordPlacement.connected(moved.records(defaultProfile),drawing.scale) || moved.cells().size()!=drawing.cells().size())
+   throw new IllegalArgumentException("Kayıt hareketi bölme bağlantılarını bozuyor.");
+  resolver.layout(moved);
+  return moved;
+ }
+
+ private static void moveRecordAngles(Map<String,Integer> profiles,int[] record,int axis,int old,int next) {
+  int low=record[1-axis],high=record[3-axis];
+  Map<String,Integer> replacement=new LinkedHashMap<>();
+  for(String key:new ArrayList<>(profiles.keySet())) {
+   if(!key.matches("a:[vh]:[0-9]+:[0-9]+:[0-9]+:[01]"))continue;
+   String[] part=key.split(":");
+   int at=Integer.parseInt(part[2]),start=Integer.parseInt(part[3]),end=Integer.parseInt(part[4]);
+   boolean parallel=(axis==0)==part[1].equals("v");
+   if(parallel&&at==old&&start>=low&&end<=high)part[2]=Integer.toString(next);
+   else if(!parallel&&at>=low&&at<=high) {
+    if(start==old)part[3]=Integer.toString(next);
+    if(end==old)part[4]=Integer.toString(next);
+   }
+   String updated=String.join(":",part);
+   if(!updated.equals(key))replacement.put(updated,profiles.remove(key));
+  }
+  profiles.putAll(replacement);
+ }
+
  private static void moveBoundary(Drawing drawing, int axis, int old, int next, int[] cell) {
   if (next <= 0 || next >= drawing.scale) throw new IllegalArgumentException("Kayıt kasa sınırını aşıyor.");
   TreeSet<Integer> lines = axis == 0 ? drawing.columns : drawing.rows;

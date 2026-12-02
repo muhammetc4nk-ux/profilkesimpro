@@ -571,6 +571,34 @@ const Workshop = (() => {
    action(panel,'Kesim satırı ekle',()=>mutate(()=>frame.manual.push({code:(system.profiles||system.codes)?.[0]??'',label:'',l:'',qty:1})));
   }
  }
+ function checkProduction() {
+  const errors=[],warnings=[];
+  const system=systems[module].find(item=>item.id===current.brand);
+  const stock=Number(current.stock),kerf=Number(current.kerf);
+  const normalCode=code=>String(code??'').toUpperCase().replace(/\s+/g,'');
+  const known=new Set([...(system?.codes??[]),...(system?.profiles??[])].map(normalCode));
+  if(system&&(!Number.isFinite(stock)||stock<=0||!Number.isFinite(kerf)||kerf<0)) {
+   errors.push('Stok boyunu ve testere payını kontrol edin.');
+  }
+  current.frames.forEach((frame,i)=>{
+   const context='Kasa '+(i+1)+' · ';
+   try {
+    const drawing=dimensions(frame,module,system);
+    if(!system) return;
+    const {pieces}=calculate(frame,module,system,drawing);
+    if(!pieces.length) warnings.push(context+'Kesim listesi yok. PDF yerleşim çizimini içerecek.');
+    for(const cut of pieces) {
+     const code=normalCode(cut.code), name=context+cut.label;
+     if(!code) errors.push(name+' · Profil kodu eksik.');
+     else if(system.manual&&known.size&&!known.has(code)) warnings.push(name+' · '+cut.code+' katalogda bulunamadı.');
+     if(!Number.isFinite(cut.l)||cut.l<=0||!Number.isInteger(cut.qty)||cut.qty<=0) errors.push(name+' · Ölçü veya adet geçersiz.');
+     else if(cut.material!=='seal'&&Math.round(cut.l*100)+Math.round(kerf*100)>Math.round(stock*100)) errors.push(name+' · Kesim ve testere payı stok boyunu aşıyor.');
+    }
+   }catch(error){errors.push(context+error.message);}
+  });
+  if(!system) warnings.push('İmalat kataloğu seçilmedi. PDF yerleşim çizimini içerecek.');
+  return {errors:[...new Set(errors)],warnings:[...new Set(warnings)]};
+ }
  function render() {
   const wrap=$('workshopResult'),status=$('workshopStatus');
   const system=systems[module].find(a=>a.id===current.brand);
@@ -733,9 +761,22 @@ const Workshop = (() => {
     else window.open(system.url,'_blank','noopener,noreferrer');
    }
   };
+  $('workshopCheck').onclick=()=>{
+   const {errors,warnings}=checkProduction();
+   window.alert([...errors,...warnings].join('\n\n')||'Ölçü, profil, stok ve testere payı kontrol edildi.');
+  };
   $('workshopPdf').onclick=()=>{
-   if(window.ProfilX)window.ProfilX.print('ProfilX '+labels[module]);
-   else window.print();
+   const {errors,warnings}=checkProduction();
+   if(errors.length) {window.alert(errors.join('\n\n'));return;}
+   if(warnings.length&&!window.confirm(warnings.join('\n\n')+'\n\nPDF açılsın mı?'))return;
+   try {
+    window.saveProfilXOperation?.(module);
+    if(window.ProfilX)window.ProfilX.print('ProfilX '+labels[module]);
+    else window.print();
+   } catch(error) {
+    window.profilxReportError?.('production-pdf');
+    window.alert('PDF ekranı açılamadı.');
+   }
   };
  }
  function importSize(w,h) {
@@ -745,5 +786,12 @@ const Workshop = (() => {
    frame.columns=[];frame.rows=[];
   });
  }
- return {open,init,importSize};
+ function restore(saved){
+  if(!saved?.frames?.length)throw Error('Kayıtlı kasa bulunamadı.');
+  current=saved;
+  undo.length=redo.length=0;
+  drawControls();
+  render();
+ }
+ return {open,init,importSize,restore,state:()=>current};
 })();

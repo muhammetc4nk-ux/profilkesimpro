@@ -3,6 +3,9 @@ package com.profilkesim.pro;
 import android.content.Context;
 import android.content.res.AssetFileDescriptor;
 import android.graphics.Matrix;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.widget.ImageView;
 import android.graphics.SurfaceTexture;
 import android.graphics.drawable.GradientDrawable;
 import android.media.MediaPlayer;
@@ -14,7 +17,30 @@ import android.widget.FrameLayout;
 import java.io.IOException;
 
 final class BalconyBackdrop extends FrameLayout implements TextureView.SurfaceTextureListener {
+ enum Scene { LOGIN, HOME, WORK }
+ enum HomeStyle {
+  WORKSHOP("Alüminyum atölyesi"), SEA("Cam balkon ve deniz"), PLAIN("Sade koyu arka plan");
+
+  final String label;
+  HomeStyle(String label) { this.label = label; }
+
+  static HomeStyle saved(Context context) {
+   String value = context.getSharedPreferences("workshop-appearance", Context.MODE_PRIVATE)
+    .getString("home-background", WORKSHOP.name());
+   try { return valueOf(value); }
+   catch (IllegalArgumentException error) { return WORKSHOP; }
+  }
+
+  void save(Context context) {
+   context.getSharedPreferences("workshop-appearance", Context.MODE_PRIVATE)
+    .edit().putString("home-background", name()).apply();
+  }
+ }
  private final TextureView video;
+ private final ImageView poster;
+ private Bitmap seaPoster,workshopPoster;
+ private Scene scene;
+ private HomeStyle homeStyle;
  private final View tint;
  private MediaPlayer player;
  private Surface surface;
@@ -24,22 +50,49 @@ final class BalconyBackdrop extends FrameLayout implements TextureView.SurfaceTe
  BalconyBackdrop(Context context) {
   super(context);
   setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-  setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-   new int[]{0xff142435, 0xff103743, 0xff101924}));
+  setBackground(ProfilXVisuals.panel(context,ProfilXVisuals.NIGHT,ProfilXVisuals.STEEL,0,0));
+  poster=new ImageView(context);
+  poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
+  addView(poster,new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT));
   video = new TextureView(context);
   video.setSurfaceTextureListener(this);
   video.setAlpha(0f);
+  video.setVisibility(View.GONE);
   addView(video, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
   tint = new View(context);
   addView(tint, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-  setHome(false);
+  setScene(Scene.WORK);
  }
 
- void setHome(boolean home) {
-  int[] colors = home
-   ? new int[]{0x8c091522, 0x470a1620, 0x180a141d, 0x6508111a}
-   : new int[]{0xaa091522, 0x880a1620, 0x5c0a141d, 0xa608111a};
-  tint.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors));
+ void setScene(Scene next) {
+  HomeStyle style = next == Scene.HOME ? HomeStyle.saved(getContext()) : null;
+  if (scene == next && homeStyle == style) return;
+  scene=next;
+  homeStyle=style;
+  if (next == Scene.LOGIN || style == HomeStyle.SEA) {
+   if(seaPoster==null)seaPoster=load("ProfilX-Deniz.webp");
+   poster.setImageBitmap(seaPoster);
+  } else if (style == HomeStyle.WORKSHOP) {
+   if(workshopPoster==null)workshopPoster=load("ProfilX-Atolye.webp");
+   poster.setImageBitmap(workshopPoster);
+  }else poster.setImageDrawable(null);
+  int[] colors=next==Scene.LOGIN?new int[]{0x70051219,0x22071922,0x98071019}
+   :style!=null&&style!=HomeStyle.PLAIN?new int[]{0x8209151b,0x38091620,0xc509151e}
+   :new int[]{0x440a1820,0xaa0b1924,0xdd0a161e};
+  tint.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,colors));
+  if(next!=Scene.LOGIN){
+   releaseVideo();
+   video.setVisibility(View.GONE);
+  }else{
+   video.setVisibility(View.VISIBLE);
+   if(active)startVideo();
+  }
+ }
+
+ private Bitmap load(String name) {
+  try(java.io.InputStream stream=getResources().getAssets().open(name)){
+   return BitmapFactory.decodeStream(stream);
+  }catch(IOException error){Log.w("BalconyBackdrop","Background asset missing",error);return null;}
  }
 
  void setActive(boolean active) {
@@ -50,7 +103,7 @@ final class BalconyBackdrop extends FrameLayout implements TextureView.SurfaceTe
 
  private void startVideo() {
   SurfaceTexture texture = video.getSurfaceTexture();
-  if (!active || unavailable || player != null || !video.isAvailable() || texture == null) return;
+  if (scene!=Scene.LOGIN||!active || unavailable || player != null || !video.isAvailable() || texture == null) return;
   try (AssetFileDescriptor movie = getResources().openRawResourceFd(R.raw.balcony_seascape)) {
    if (movie == null) throw new IOException("Video resource is missing");
    surface = new Surface(texture);
@@ -102,8 +155,7 @@ final class BalconyBackdrop extends FrameLayout implements TextureView.SurfaceTe
   float scale = Math.max((float) width / videoWidth, (float) height / videoHeight);
   Matrix transform = new Matrix();
   transform.setScale(videoWidth * scale / width, videoHeight * scale / height, width / 2f, height / 2f);
-  // Keep the warm sunset in frame on taller phones that crop the sides.
-  transform.postTranslate(Math.max(0f, videoWidth * scale - width) * .30f, 0f);
+
   video.setTransform(transform);
  }
 
