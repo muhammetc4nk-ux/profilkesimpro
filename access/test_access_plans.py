@@ -110,6 +110,10 @@ class AccessPlanTest(unittest.TestCase):
         owner = f'__Host-px-session={owner_token}; __Host-px-device={self.devices[0]}'
         member = f'__Host-px-session={member_token}; __Host-px-device={self.devices[1]}'
         plan = {'email':self.member,'action':'approve','starts':'2026-12-03','ends':'2026-12-04','device_limit':'2'}
+        with self.app.db() as db:
+            salt = b'pending'
+            db.execute('INSERT INTO accounts VALUES (?,?,?,?,NULL)',
+                       ('pending@gmail.com',salt,server.digest_password(self.password,salt),self.now))
         with self.http() as port:
             def request(method, path, cookie, form=None):
                 headers = {'Cookie':cookie, 'Origin':self.origin, 'Content-Type':'application/x-www-form-urlencoded'}
@@ -130,6 +134,8 @@ class AccessPlanTest(unittest.TestCase):
             self.assertEqual(status,200)
             self.assertIn('1/2 bağlı cihaz',page)
             self.assertIn('2 gün',page)
+            self.assertIn('pending@gmail.com',page)
+            self.assertIn('Yetki bekleniyor',page)
             self.now = end
             status, headers, _ = request('GET','/session/android',member)
             self.assertEqual(status,204)

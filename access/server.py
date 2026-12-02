@@ -900,7 +900,7 @@ class Request(BaseHTTPRequestHandler):
                 return tuple(submitted.get(key, '') for key in ('starts','ends','device_limit'))
             return defaults
 
-        status_labels = {'pending':'Yetki bekliyor', 'scheduled':'Başlaması bekleniyor', 'active':'Aktif', 'expired':'Süresi doldu'}
+        status_labels = {'pending':'Yetki bekleniyor', 'scheduled':'Başlaması bekleniyor', 'active':'Aktif', 'expired':'Süresi doldu'}
         known_emails = {row['email'] for row in rows}
         raw_email = (submitted or {}).get('email','')
         new_email = raw_email if raw_email not in known_emails else ''
