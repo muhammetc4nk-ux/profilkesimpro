@@ -21,8 +21,8 @@ import java.io.InputStream;
 
 public final class WorkshopMusic extends Service {
  private static final String CHANNEL = "workshop_music";
- private static final String TITLE = "This Beat";
- private static final String ARTIST = "Robbero ft. Donnie Ozone";
+ private static final String TITLE = BuildConfig.WORKSHOP_TRACK_TITLE;
+ private static final String ARTIST = BuildConfig.WORKSHOP_TRACK_ARTIST;
  private static final String STOP = "com.profilkesim.pro.STOP_MUSIC";
  private static WorkshopMusic current;
  private MediaPlayer player;

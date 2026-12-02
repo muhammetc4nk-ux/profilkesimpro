@@ -32,9 +32,9 @@ final class CompositeWorkspace extends WebView {
   super(app);
   this.app = app;
   String html = readAsset("ProfilX-Kompozit.html");
-  if (!InterfaceMotion.enabled(app)) {
-   html = html.replace("<html lang=\"tr\">", "<html lang=\"tr\" data-motion=\"off\">");
-  }
+  String motion = InterfaceMotion.enabled(app) ? "" : " data-motion=\"off\"";
+  html = html.replace("<html lang=\"tr\">", "<html lang=\"tr\" data-native-workspace" + motion + ">")
+   .replace("<script src=\"login-player.js\" defer></script>", "");
   for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-ExtraSections.js", "ProfilX-ProjectTools.js", "ProfilX-ShopTools.js", "ProfilX-Workshop.js"}) {
    html = html.replace("<script src=\"" + script + "\"></script>", "<script>\n" + readAsset(script) + "\n</script>");
   }
@@ -44,7 +44,7 @@ final class CompositeWorkspace extends WebView {
   getSettings().setAllowContentAccess(false);
   getSettings().setAllowFileAccess(false);
   getSettings().setBlockNetworkLoads(true);
-  setBackgroundColor(0xff091625);
+  setBackgroundColor(android.graphics.Color.TRANSPARENT);
   setWebChromeClient(new WebChromeClient());
   setWebViewClient(new WebViewClient() {
    @Override public void onPageFinished(WebView view, String url) { setActiveCount(activeCount); }

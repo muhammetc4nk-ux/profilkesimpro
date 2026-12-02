@@ -102,7 +102,11 @@ h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;mar
   background:linear-gradient(90deg,var(--rainbow));background-size:200% 100%;
   animation:profilx-rgb 6s linear infinite reverse;opacity:calc(.58 + var(--bass)*.42)
 }
-.login-edges{position:fixed;inset:0;pointer-events:none;z-index:2;overflow:hidden}
+.login-backdrop{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;filter:brightness(.48);pointer-events:none}
+.pc-login main{position:relative;z-index:1}
+.login-edges{position:fixed;inset:0;pointer-events:none;z-index:2;overflow:hidden;
+  background:radial-gradient(ellipse at 64% 0,rgba(141,117,255,calc(var(--bass)*.28)),transparent 49%),
+             radial-gradient(ellipse at 28% 100%,rgba(255,172,104,calc(var(--bass)*.29)),transparent 49%)}
 .login-edges i{
   position:absolute;opacity:calc(.67 + var(--bass)*.33);
   box-shadow:0 0 calc(12px + var(--bass)*30px) calc(1px + var(--bass)*6px) #6de5fd
@@ -123,8 +127,8 @@ h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;mar
 }
 .edge-right{right:0}.edge-bottom{bottom:0}
 .login-edges::before,.login-edges::after{
-  content:'';position:absolute;inset-block:0;width:clamp(20px,14vw,220px);
-  opacity:calc(.13 + var(--bass)*.55);animation:profilx-wave 3s ease-in-out infinite alternate
+  content:'';position:absolute;inset-block:0;width:min(58vw,880px);
+  opacity:calc(.13 + var(--bass)*.62);animation:profilx-wave 3s ease-in-out infinite alternate
 }
 .login-edges::before{left:0;background:radial-gradient(ellipse at left 35%,#51e9edaa,transparent 75%);transform-origin:left}
 .login-edges::after{right:0;background:radial-gradient(ellipse at right 65%,#f15ad8aa,transparent 75%);transform-origin:right;animation-delay:-1.5s}
@@ -133,6 +137,7 @@ h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;mar
 @keyframes profilx-wave{from{transform:scaleX(.4)}to{transform:scaleX(1.2)}}
 @media(prefers-reduced-motion:reduce){
   .login-rail,.login-rail::after,.login-edges i,.login-edges::before,.login-edges::after{animation:none;transform:none}
+  .login-backdrop{display:none}
   .pc-login{--bass:0!important}
 }
 .auth-page { --auth-gold:#ffc681;--auth-muted:#a8bcca;--auth-line:#385368 }
@@ -860,11 +865,14 @@ LOGIN_ASSETS = {
     '/login-assets/intro-terrace.webp': ('intro-terrace.webp', 'image/webp'),
     '/login-assets/track.mp3': ('login-track.mp3', 'audio/mpeg'),
     '/login-assets/energy.bin': ('login-energy.bin', 'application/octet-stream'),
+    '/login-assets/music.json': ('login-music.json', 'application/json; charset=utf-8'),
+    '/login-assets/backdrop.mp4': ('workspace-backdrop.mp4', 'video/mp4'),
     '/login-assets/player.js': ('login-player.js', 'text/javascript; charset=utf-8'),
 }
 LOGIN_BRAND = '''
+<video class="login-backdrop" data-backdrop-src="/login-assets/backdrop.mp4" muted playsinline loop aria-hidden="true"></video>
 <div class="login-edges" aria-hidden="true"><i class="edge-left"></i><i class="edge-right"></i><i class="edge-top"></i><i class="edge-bottom"></i></div>
-<section class="login-brand" aria-label="CANNURYAPI">
+<section class="login-brand" data-music-player aria-label="CANNURYAPI">
   <div class="login-rail" aria-hidden="true"></div>
   <img src="/login-assets/logo.webp" width="150" height="150" alt="Can Nur Yapı logosu">
   <strong>CANNURYAPI cambalkon SİSTEMLERİ</strong>
@@ -872,8 +880,8 @@ LOGIN_BRAND = '''
   <p class="login-slogan">Her milimetre hesapta, her kesim planda.</p>
   <p class="subtle">Giriş sorunları için <a href="tel:+905302668452">05302668452</a> numaralı hattımızdan destek isteyebilirsiniz.</p>
   <audio src="/login-assets/track.mp3" preload="none" loop></audio>
-  <button type="button">Müziği aç</button>
-  <small class="login-music-credit"><a href="https://ccmixter.org/files/Robbero/48909">This Beat</a> · Robbero ft. Donnie Ozone · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · Bas düzenlemesi</small>
+  <button type="button" data-music-toggle>Müziği aç</button>
+  <small class="login-music-credit" data-music-credit><a href="https://ccmixter.org/files/Robbero/48909">This Beat</a> · Robbero ft. Donnie Ozone · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · Bas düzenlemesi</small>
   <div class="login-rail" aria-hidden="true"></div>
 </section>
 <script src="/login-assets/player.js" defer></script>
@@ -1042,12 +1050,12 @@ class Request(BaseHTTPRequestHandler):
         if body:
             self.wfile.write(body)
 
-    def login_audio(self, asset):
+    def login_media(self, asset, content_type):
         request_range = re.fullmatch(r'bytes=([0-9]{0,18})-([0-9]{0,18})', self.headers.get('Range', ''))
         with asset.open('rb') as track:
             total = os.fstat(track.fileno()).st_size
             if not request_range or not any(request_range.groups()):
-                self.reply(200, track.read(), 'audio/mpeg', accept_ranges=True)
+                self.reply(200, track.read(), content_type, accept_ranges=True)
                 return
             first, last = request_range.groups()
             if first:
@@ -1057,10 +1065,10 @@ class Request(BaseHTTPRequestHandler):
                 start = max(0, total - int(last))
                 end = total - 1
             if start > end:
-                self.reply(416, content='audio/mpeg', accept_ranges=True, content_range=f'bytes */{total}')
+                self.reply(416, content=content_type, accept_ranges=True, content_range=f'bytes */{total}')
                 return
             track.seek(start)
-            self.reply(206, track.read(end - start + 1), 'audio/mpeg', accept_ranges=True,
+            self.reply(206, track.read(end - start + 1), content_type, accept_ranges=True,
                        content_range=f'bytes {start}-{end}/{total}')
 
     def authenticated(self):
@@ -1287,8 +1295,8 @@ class Request(BaseHTTPRequestHandler):
             asset = ROOT / 'app' / filename
             if not asset.is_file():
                 self.reply(404)
-            elif content_type == 'audio/mpeg':
-                self.login_audio(asset)
+            elif content_type in ('audio/mpeg', 'video/mp4'):
+                self.login_media(asset, content_type)
             else:
                 self.reply(200, asset.read_bytes(), content_type)
             return

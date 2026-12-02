@@ -14,6 +14,7 @@ on:
       - 'app/src/main/assets/**'
       - 'app/src/main/res/raw/workshop_*'
       - app/src/main/res/raw/balcony_seascape.mp4
+      - app/src/main/res/raw/workspace_backdrop.mp4
       - app/src/main/res/drawable-nodpi/cannuryapi_access_logo.webp
       - 'app/src/main/res/drawable-nodpi/intro_*.webp'
       - '.github/workflows/access-server.yml'
@@ -46,7 +47,7 @@ jobs:
           grep -q 'class="auth-card"' pc-login.html
           curl --fail --silent --show-error 'http://127.0.0.1:8787/register' --output pc-registration.html
           grep -q '<form class="auth-form" method="post" action="/register">' pc-registration.html
-          for asset in logo.webp balcony.webp intro-rail.webp intro-glass.webp intro-terrace.webp track.mp3 energy.bin player.js; do
+          for asset in logo.webp balcony.webp intro-rail.webp intro-glass.webp intro-terrace.webp backdrop.mp4 track.mp3 energy.bin music.json player.js; do
             curl --fail --silent --show-error "http://127.0.0.1:8787/login-assets/$asset" --output /dev/null
           done
           test "$(curl --silent --output /dev/null --write-out '%{http_code} %{size_download}' -H 'Range: bytes=0-1023' 'http://127.0.0.1:8787/login-assets/track.mp3')" = '206 1024'

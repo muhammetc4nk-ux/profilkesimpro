@@ -160,7 +160,28 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
 @media screen {
  :root{--workspace-accent:#ffcb92;--workspace-line:#3a566a;--workspace-panel:#112638}
  body{min-height:100vh;background:radial-gradient(ellipse at 85% 0,#1a3244,transparent 44rem) no-repeat,#091625}
- main{max-width:1140px}
+ html[data-native-workspace] body{background:transparent}
+ main{position:relative;z-index:1;max-width:1140px}
+ .workspace-backdrop,.workspace-glow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+ .workspace-backdrop{object-fit:cover;filter:brightness(.40)}
+ .workspace-glow{
+  background:radial-gradient(ellipse at 0 24%,rgba(75,240,255,calc(.06 + var(--beat)*.37)),transparent 51%),
+             radial-gradient(ellipse at 100% 65%,rgba(249,104,216,calc(.06 + var(--beat)*.36)),transparent 52%),
+             radial-gradient(ellipse at 60% 0,rgba(141,117,255,calc(var(--beat)*.28)),transparent 49%),
+             radial-gradient(ellipse at 30% 100%,rgba(255,172,104,calc(var(--beat)*.32)),transparent 49%);
+ }
+ .workspace-glow::after{
+  content:'';position:absolute;inset:0;opacity:calc(.38 + var(--beat)*.50);
+  background:linear-gradient(90deg,#8557ff,#56eaff,transparent) top/100% 3px no-repeat,
+             linear-gradient(90deg,transparent,#ffbe83,#ff66d0) bottom/100% 3px no-repeat,
+             linear-gradient(0deg,#60f5ae,#59ddff,transparent) left/3px 100% no-repeat,
+             linear-gradient(0deg,transparent,#f77cca,#a37bff) right/3px 100% no-repeat
+ }
+ .workspace-media{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:6px 10px;margin:6px 0}
+ .workspace-media button{min-height:38px;font-size:.85rem}
+ .workspace-media small{font-size:.75rem;color:#c4d9e9;text-align:right}
+ html[data-native-workspace] :is(.workspace-backdrop,.workspace-glow,.workspace-media){display:none}
+ @media(prefers-reduced-motion:reduce){.workspace-backdrop{display:none}}
  body[data-route=balcony]{--workspace-accent:#ffcb92}
  body[data-route=pvc]{--workspace-accent:#9ee4ff}
  body[data-route=thermal]{--workspace-accent:#a7ebd3}
@@ -237,7 +258,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
  }
 }
 html[data-motion=off] .rail{animation:none;filter:none;transform:none}
-@media print{.module-cover,.module-picker{display:none!important}}
+@media print{.module-cover,.module-picker,.workspace-backdrop,.workspace-glow,.workspace-media{display:none!important}}
 
 </style>
 <script src="ProfilX-Sections.js"></script>
@@ -245,6 +266,9 @@ html[data-motion=off] .rail{animation:none;filter:none;transform:none}
 <script src="ProfilX-ProjectTools.js"></script>
 <script src="ProfilX-ShopTools.js"></script>
 <script src="ProfilX-Workshop.js"></script>
+<script src="login-player.js" defer></script>
+<video class="workspace-backdrop" data-backdrop-src="/login-assets/backdrop.mp4" muted playsinline loop aria-hidden="true"></video>
+<div class="workspace-glow" aria-hidden="true"></div>
 <main>
  <header class="header">
   <div class="workspace-title">
@@ -254,6 +278,11 @@ html[data-motion=off] .rail{animation:none;filter:none;transform:none}
    <div class="profilx-presence" role="status"><span aria-hidden="true">●</span><span id="profilxActiveCount">— aktif</span></div>
   </div>
   <div class="rail" aria-hidden="true"></div>
+  <div class="workspace-media" data-music-player>
+   <audio src="/login-assets/track.mp3" preload="none" loop></audio>
+   <small data-music-credit>This Beat · Robbero ft. Donnie Ozone</small>
+   <button type="button" data-music-toggle>Müziği aç</button>
+  </div>
   <nav id="compositeNav" class="tabs" aria-label="Kompozit araçları" hidden>
    <button id="optTab" aria-selected="true">Levha kesim planı</button>
    <button id="drawTab" aria-selected="false">Kompozit çizim yap</button>

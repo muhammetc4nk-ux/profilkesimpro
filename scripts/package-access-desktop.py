@@ -1,5 +1,6 @@
 """Prepare the authenticated ProfilX desktop editor for the access service."""
 from pathlib import Path
+import os
 import shutil
 import subprocess
 import sys
@@ -37,8 +38,16 @@ def package(destination):
         '-frames:v', '1', '-vf', 'scale=1440:-2', '-quality', '84',
         str(destination / 'login-balcony.webp'),
     ], check=True)
-    shutil.copyfile(resources / 'raw/workshop_energy.bin', destination / 'login-energy.bin')
-    shutil.copyfile(resources / 'raw/workshop_track.mp3', destination / 'login-track.mp3')
+    shutil.copyfile(resources / 'raw/workspace_backdrop.mp4', destination / 'workspace-backdrop.mp4')
+    override = os.getenv('PROFILX_LOCAL_MEDIA_DIR')
+    music = Path(override) / 'raw' if override else resources / 'raw'
+    shutil.copyfile(music / 'workshop_energy.bin', destination / 'login-energy.bin')
+    shutil.copyfile(music / 'workshop_track.mp3', destination / 'login-track.mp3')
+    if override:
+        shutil.copyfile(music / 'workshop_music.json', destination / 'login-music.json')
+    else:
+        (destination / 'login-music.json').write_text(
+            '{"title":"This Beat","artist":"Robbero ft. Donnie Ozone","custom":false}', encoding='utf-8')
     subprocess.run([sys.executable, str(ROOT / 'scripts/package-desktop-ocr.py'), str(destination)], check=True)
 
 
