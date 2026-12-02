@@ -42,7 +42,10 @@ jobs:
           grep -q 'CANNURYAPI cambalkon SİSTEMLERİ' pc-login.html
           grep -q 'Her milimetre hesapta, her kesim planda.' pc-login.html
           grep -q '(Ücretli abonelik içerir)' pc-login.html
-          grep -q 'class="embedded-login"' registration.html
+          grep -q 'class="embedded-login auth-page"' registration.html
+          grep -q 'class="auth-card"' pc-login.html
+          curl --fail --silent --show-error 'http://127.0.0.1:8787/register' --output pc-registration.html
+          grep -q '<form class="auth-form" method="post" action="/register">' pc-registration.html
           for asset in logo.webp balcony.webp intro-rail.webp intro-glass.webp intro-terrace.webp track.mp3 energy.bin player.js; do
             curl --fail --silent --show-error "http://127.0.0.1:8787/login-assets/$asset" --output /dev/null
           done
