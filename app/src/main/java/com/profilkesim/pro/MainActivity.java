@@ -26,6 +26,14 @@ public class MainActivity extends Activity {
  private FrameLayout shell;
  private BalconyBackdrop backdrop;
  private LedTrace mastheadTrace;
+ private int activeCount = -1;
+ private TextView activeUsers;
+
+ void setActiveCount(int count) {
+  activeCount = count;
+  if (activeUsers != null) activeUsers.setText(count < 0 ? "— aktif" : count + " aktif");
+  if (compositeWorkspace != null) compositeWorkspace.setActiveCount(count);
+ }
  private boolean rgbRunning;
  private TemaWorkshop temaWorkshop;
  private TamBalkonWorkshop tamBalkon;
@@ -214,6 +222,14 @@ public class MainActivity extends Activity {
 
   LinearLayout accountActions = new LinearLayout(this);
   accountActions.setOrientation(LinearLayout.VERTICAL);
+  accountActions.setGravity(Gravity.CENTER_HORIZONTAL);
+  TextView onlineDot = text("●", 13);
+  onlineDot.setTextColor(0xff61efa0);
+  onlineDot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+  accountActions.addView(onlineDot);
+  activeUsers = text(activeCount < 0 ? "— aktif" : activeCount + " aktif", 11);
+  activeUsers.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+  accountActions.addView(activeUsers);
   masthead.addView(accountActions, new LinearLayout.LayoutParams(-2, -2));
   Button account = new Button(this);
   account.setText("Hesabım");
@@ -526,6 +542,8 @@ public class MainActivity extends Activity {
   page(getApplicationInfo().loadLabel(getPackageManager()).toString(), true);
   body.addView(new InterfaceMotion.BeatStrip(this), new LinearLayout.LayoutParams(-1, dp(22)));
   homeSearch();
+  homeButton("Katalog ve Atölye Araçları", android.R.drawable.ic_menu_manage, WorkshopActions.Tone.NAVIGATION,
+   0xff70eadd, () -> openDrawingWorkspace("Katalog ve Atölye Araçları", "tools", this::home));
   homeButton("İşlem geçmişi", android.R.drawable.ic_menu_recent_history, WorkshopActions.Tone.NAVIGATION, 0xffa9c4e1, this::history);
   temaMenu(TemaCatalog.Series.ALDOKS);
   temaMenu(TemaCatalog.Series.C60);
@@ -632,6 +650,7 @@ public class MainActivity extends Activity {
    root.getChildAt(0).setVisibility(View.GONE);
    if (mastheadTrace != null) mastheadTrace.setActive(false);
    root.addView(compositeWorkspace, new LinearLayout.LayoutParams(-1, 0, 1));
+   compositeWorkspace.setActiveCount(activeCount);
   } catch (java.io.IOException error) {
    note("Çizim çalışma alanı açılamadı.");
    button("Geri", back);

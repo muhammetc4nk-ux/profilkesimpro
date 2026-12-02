@@ -771,5 +771,18 @@ const Workshop = (() => {
    frame.columns=[];frame.rows=[];
   });
  }
- return {open,init,importSize};
+ function catalogProfiles() {
+  const profiles=Object.values(systems).flat().flatMap(system=>{
+   const codes=[...new Set([...(system.profiles||[]),...(system.codes||[])])];
+   return (codes.length?codes:[system.id]).map(code=>({
+    code,name:system.title,brand:system.title,url:system.url,
+    image:window.ProfilXSections?.[code]||window.ProfilXExtraSections?.[code]
+   }));
+  });
+  return [...ShopTools.tema,...profiles,{
+   code:'Tiara Twin',name:'Ara kapak · kanat · ray',brand:'Albert Genau',
+   url:'https://www.albertgenau.com/upload/Node/28583/files/Dimension_Chart_23_AG%2B1.pdf'
+  }];
+ }
+ return {open,init,importSize,catalogProfiles,projectContext:()=>active?{title:current.title}:null};
 })();

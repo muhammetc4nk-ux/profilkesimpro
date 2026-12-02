@@ -113,7 +113,7 @@ public final class AccessGate {
         int request = ++generation;
         String cookies = CookieManager.getInstance().getCookie(SESSION);
         NETWORK.execute(() -> {
-            int code = -1;
+            int code = -1, count = -1;
             List<String> updates = null;
             HttpsURLConnection connection = null;
             try {
@@ -123,7 +123,12 @@ public final class AccessGate {
                 connection.setReadTimeout(75000);
                 connection.setUseCaches(false);
                 if (cookies != null) connection.setRequestProperty("Cookie", cookies);
+                connection.setRequestProperty("X-ProfilX-Presence", "1");
                 code = connection.getResponseCode();
+                String countHeader = connection.getHeaderField("X-ProfilX-Active-Count");
+                if (countHeader != null) {
+                    try { count = Integer.parseInt(countHeader); } catch (NumberFormatException ignored) {}
+                }
                 for (Map.Entry<String, List<String>> entry : connection.getHeaderFields().entrySet()) {
                     if ("Set-Cookie".equalsIgnoreCase(entry.getKey())) updates = entry.getValue();
                 }
@@ -134,12 +139,14 @@ public final class AccessGate {
             }
             final int status = code;
             final List<String> cookieUpdates = updates;
-            handler.post(() -> checked(request, status, cookieUpdates, returnToApp));
+            int activeCount = count;
+            handler.post(() -> checked(request, status, cookieUpdates, returnToApp, activeCount));
         });
     }
 
-    private void checked(int request, int status, List<String> updates, boolean returnToApp) {
+    private void checked(int request, int status, List<String> updates, boolean returnToApp, int activeCount) {
         if (!active || request != generation || activity.isFinishing()) return;
+        if (activity instanceof MainActivity) ((MainActivity) activity).setActiveCount(activeCount);
         if (status == 204) {
             if (updates != null) {
                 for (String cookie : updates) CookieManager.getInstance().setCookie(SESSION, cookie);

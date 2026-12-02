@@ -146,6 +146,32 @@ class AccessPlanTest(unittest.TestCase):
             self.assertEqual(request('GET','/session/android',member)[0],401)
             self.assertEqual(request('GET','/api/cut-vision',member)[0],401)
 
+    def test_presence_counts_accounts_once_and_expires_idle_accounts(self):
+        self.app.change_access(self.member, 'approve', (0,1000,2))
+        accounts = (self.member, self.member, self.owner)
+        cookies = []
+        for device, email in zip(self.devices, accounts):
+            token, _ = self.login(device,email)
+            cookies.append(f'__Host-px-session={token}; __Host-px-device={device}')
+        with self.http() as port:
+            def presence(cookie):
+                conn = http.client.HTTPConnection('127.0.0.1',port,timeout=3)
+                try:
+                    conn.request('GET','/session/android',
+                                 headers={'Cookie':cookie,'X-ProfilX-Presence':'1'})
+                    response = conn.getresponse()
+                    return response.status, response.getheader('X-ProfilX-Active-Count')
+                finally:
+                    conn.close()
+            self.assertEqual(presence(''),(401,None))
+            self.assertEqual(presence(cookies[0]),(204,'1'))
+            self.assertEqual(presence(cookies[1]),(204,'1'))
+            self.assertEqual(presence(cookies[2]),(204,'2'))
+            self.now = 89
+            self.assertEqual(presence(cookies[2]),(204,'2'))
+            self.now = 90
+            self.assertEqual(presence(cookies[2]),(204,'1'))
+
     def test_workshop_trace_sync_requires_authentication_and_current_revision(self):
         self.app.change_access(self.member, 'approve')
         member_token, _ = self.login(self.devices[0])

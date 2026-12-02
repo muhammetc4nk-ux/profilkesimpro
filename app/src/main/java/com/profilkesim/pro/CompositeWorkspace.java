@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 final class CompositeWorkspace extends WebView {
  private static final String ORIGIN = "https://composite.profilx.invalid/";
  private final MainActivity app;
+ private int activeCount = -1;
  private final Runnable animate = new Runnable() {
   @Override public void run() {
    if (!isAttachedToWindow() || getWindowVisibility() != VISIBLE) return;
@@ -31,7 +32,7 @@ final class CompositeWorkspace extends WebView {
   super(app);
   this.app = app;
   String html = readAsset("ProfilX-Kompozit.html");
-  for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-ExtraSections.js", "ProfilX-ProjectTools.js", "ProfilX-Workshop.js"}) {
+  for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-ExtraSections.js", "ProfilX-ProjectTools.js", "ProfilX-ShopTools.js", "ProfilX-Workshop.js"}) {
    html = html.replace("<script src=\"" + script + "\"></script>", "<script>\n" + readAsset(script) + "\n</script>");
   }
   html = html.replace("</html>", "<script>window.openProfilXWorkspace(" + org.json.JSONObject.quote(mode) + ");</script></html>");
@@ -43,6 +44,7 @@ final class CompositeWorkspace extends WebView {
   setBackgroundColor(0xff091625);
   setWebChromeClient(new WebChromeClient());
   setWebViewClient(new WebViewClient() {
+   @Override public void onPageFinished(WebView view, String url) { setActiveCount(activeCount); }
    @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
     return true;
    }
@@ -52,6 +54,11 @@ final class CompositeWorkspace extends WebView {
   });
   addJavascriptInterface(new Actions(), "ProfilX");
   loadDataWithBaseURL(ORIGIN, html, "text/html", "UTF-8", null);
+ }
+
+ void setActiveCount(int count) {
+  activeCount = count;
+  evaluateJavascript("window.setProfilXPresence && window.setProfilXPresence(" + count + ")", null);
  }
 
  private String readAsset(String name) throws IOException {
@@ -88,6 +95,30 @@ final class CompositeWorkspace extends WebView {
  }
 
  private final class Actions {
+  @JavascriptInterface public void pickShopPhoto() {
+   app.runOnUiThread(() -> {
+    if (!isAttachedToWindow() || !AccessGate.isUnlocked(app)) return;
+    app.pickGeminiPhoto(uri -> new Thread(() -> {
+     String result = "null";
+     try {
+      android.graphics.Bitmap photo = app.decodeSampledPhoto(uri);
+      float ratio = Math.min(1f, 950f / Math.max(photo.getWidth(), photo.getHeight()));
+      android.graphics.Bitmap preview = android.graphics.Bitmap.createScaledBitmap(photo,
+       Math.max(1, Math.round(photo.getWidth() * ratio)), Math.max(1, Math.round(photo.getHeight() * ratio)), true);
+      ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+      preview.compress(android.graphics.Bitmap.CompressFormat.JPEG, 86, bytes);
+      result = org.json.JSONObject.quote(android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP));
+     } catch (IOException | RuntimeException error) {
+      app.runOnUiThread(() -> Toast.makeText(app, "Fotoğraf okunamadı.", Toast.LENGTH_SHORT).show());
+     }
+     String payload = result;
+     app.runOnUiThread(() -> {
+      if (isAttachedToWindow()) evaluateJavascript("window.loadProfilXShopPhoto(" + payload + ")", null);
+     });
+    }, "ProfilX shop photo").start());
+   });
+  }
+
   @JavascriptInterface public void scanDrawing(String target) {
    if (target == null || !target.matches("pvc|balcony|thermal")) return;
    app.runOnUiThread(() -> {
@@ -122,6 +153,7 @@ final class CompositeWorkspace extends WebView {
     switch (name == null ? "" : name) {
      case "ProfilX Kompozit Kesim Planı":
      case "ProfilX Kompozit İmalat Raporu":
+     case "ProfilX 1-1 Şablon":
      case "ProfilX Cam Balkon":
      case "ProfilX PVC Doğrama":
      case "ProfilX Isı Yalıtımlı Doğrama":
@@ -146,7 +178,9 @@ final class CompositeWorkspace extends WebView {
       delegate.onFinish();
       evaluateJavascript("window.clearProfilXPrint && window.clearProfilXPrint()", null);
      }
-    }, null);
+    }, "ProfilX 1-1 Şablon".equals(document)
+      ? new android.print.PrintAttributes.Builder()
+         .setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4).build() : null);
    });
   }
 

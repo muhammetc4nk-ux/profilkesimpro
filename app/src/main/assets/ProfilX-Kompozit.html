@@ -134,10 +134,32 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
 #projectTools svg g[role=button]{cursor:pointer}
 #projectTools svg g[aria-pressed=true]{filter:brightness(1.45)}
 @media print{#projectTools{display:none}}
+.profilx-presence{display:grid;justify-items:center;min-width:52px;margin-left:auto;color:#baf5cc;font-size:.72rem;white-space:nowrap}
+.profilx-presence span:first-child{color:#60f19e;font-size:1rem;line-height:1}
+#shopTools{margin:8px 0}#shopTools summary{padding:6px;cursor:pointer;font-weight:700}
+#shopTools input[hidden]{display:none}
+#shopTools canvas,#shopTools img{display:block;max-width:min(100%,470px);height:auto}
+#shopTools img{max-height:190px;object-fit:contain}
+#shopTools svg{display:block;width:100%;max-height:450px}
+#shopTools .shop-template-preview{background:white;padding:8px;margin-top:10px;border-radius:8px}
+.shop-catalog-row{border-bottom:1px solid #4b6575;padding:10px 0}
+#shopPrint{display:none}
+@media print{
+ #shopTools,.profilx-presence{display:none!important}
+ body.shop-print{margin:0;padding:0;background:white;color:black}
+ body.shop-print > :not(#shopPrint){display:none!important}
+ body.shop-print #shopPrint{display:block;color:#111;background:white}
+ @page shopTemplate{size:A4;margin:7mm}
+ .shop-print-page{page:shopTemplate;break-after:page;page-break-after:always}
+ .shop-print-page:last-child{break-after:auto;page-break-after:auto}
+ .shop-print-page p{margin:0 0 1mm;color:#111;font:8pt sans-serif}
+ .shop-print-page svg{display:block;max-width:none;border:0}
+}
 </style>
 <script src="ProfilX-Sections.js"></script>
 <script src="ProfilX-ExtraSections.js"></script>
 <script src="ProfilX-ProjectTools.js"></script>
+<script src="ProfilX-ShopTools.js"></script>
 <script src="ProfilX-Workshop.js"></script>
 <main>
  <header class="header">
@@ -145,6 +167,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    <h1 id="pageTitle">ProfilX</h1>
    <button id="moduleHome" type="button" hidden>Modüller</button>
    <button id="nativeBack" type="button" hidden>Geri</button>
+   <div class="profilx-presence" role="status"><span aria-hidden="true">●</span><span id="profilxActiveCount">— aktif</span></div>
   </div>
   <div class="rail" aria-hidden="true"></div>
   <nav id="compositeNav" class="tabs" aria-label="Kompozit araçları" hidden>
@@ -152,6 +175,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    <button id="drawTab" aria-selected="false">Kompozit çizim yap</button>
   </nav>
  </header>
+ <details id="shopTools" class="sheet controls"><summary>Katalog ve atölye araçları</summary><div id="shopToolsBody"></div></details>
  <nav id="modulePicker" class="module-picker" aria-label="Modüller" hidden>
   <button id="compositeTab" type="button">Kompozit</button>
   <button id="balconyTab" type="button">Cam Balkon</button>
@@ -285,6 +309,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
   <div id="modelGrid"></div>
  </dialog>
 </main>
+<div id="shopPrint"></div>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -592,7 +617,7 @@ $('gridApply').onclick=()=>{
  }catch(error){$('gridStatus').textContent=error.message;}
 };
 const nativeWorkspace=Boolean(window.ProfilX);
-const routeTitles={modules:'ProfilX · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
+const routeTitles={tools:'Katalog ve Atölye Araçları',modules:'ProfilX · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
  draw:'Kompozit Çizimi',balcony:'Cam Balkon Çizimi',pvc:'PVC Doğrama Çizimi',thermal:'Isı Yalıtımlı Doğrama'};
 function showRoute(route) {
  const composite=route==='opt'||route==='draw';
@@ -604,7 +629,8 @@ function showRoute(route) {
  $('compositeNav').hidden=!composite;
  $('pageTitle').textContent=routeTitles[route];
  $('opt').hidden=route!=='opt';$('draw').hidden=route!=='draw';
- $('joinery').hidden=composite||route==='modules';
+ $('joinery').hidden=composite||route==='modules'||route==='tools';
+ if(route==='tools')$('shopTools').open=true;
  $('optTab').setAttribute('aria-selected',String(route==='opt'));
  $('drawTab').setAttribute('aria-selected',String(route==='draw'));
  window.scrollTo(0,0);
@@ -666,6 +692,11 @@ $('combinedPdf').onclick=()=>{
  printReport('ProfilX Kompozit İmalat Raporu');
 };
 function resetCombinedPrint() {
+ if(document.body.classList.contains('shop-print')){
+  document.body.classList.remove('shop-print');
+  $('shopPrint').replaceChildren();
+  return;
+ }
  document.body.classList.remove('print-combined');
  if($('opt').hidden)invalidatePlan();
 }
@@ -894,9 +925,16 @@ $('compositeModels').onclick=showCompositeModels;
 Workshop.init((type,models,choose)=>showModels(
  type==='balcony'?'Cam balkon modelleri':'Doğrama modelleri',
  models.map(model=>({...model,parts:panelGrid(model.w,model.h,model.c,model.r,model.mask)})),choose,()=>{}));
+ShopTools.mount($('shopToolsBody'),()=>activeWorkshop?Workshop.projectContext():null,Workshop.catalogProfiles);
+window.setProfilXPresence=count=>{
+ const text=String(count);
+ const label=/^\d+$/.test(text)?text+' aktif':'— aktif';
+ if($('profilxActiveCount').textContent!==label)$('profilxActiveCount').textContent=label;
+};
 if(!nativeWorkspace)showRoute('modules');
 window.openProfilXWorkspace = type=>{
- if(type==='opt'||type==='draw')tab(type==='draw');
+ if(type==='tools')showRoute('tools');
+ else if(type==='opt'||type==='draw')tab(type==='draw');
  else if(type==='balcony'||type==='pvc'||type==='thermal')openJoinery(type);
 };
 </script>

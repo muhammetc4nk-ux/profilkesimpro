@@ -505,6 +505,8 @@ class Access:
                 """CREATE TABLE IF NOT EXISTS workshop_projects (
                    email TEXT PRIMARY KEY REFERENCES accounts(email) ON DELETE CASCADE,
                    revision BIGINT NOT NULL, payload BYTEA NOT NULL)""",
+                '''CREATE TABLE IF NOT EXISTS live_accounts (
+                   email TEXT PRIMARY KEY REFERENCES accounts(email) ON DELETE CASCADE, seen BIGINT NOT NULL)''',
                 'CREATE TABLE IF NOT EXISTS limits (key TEXT PRIMARY KEY, time BIGINT NOT NULL, count INTEGER NOT NULL)',
             )
             for statement in schema:
@@ -657,6 +659,15 @@ class Access:
                 'SELECT email FROM recent_accounts WHERE device=? ORDER BY used DESC,email LIMIT ?',
                 (digest(device),RECENT_ACCOUNTS)).fetchall()]
 
+    def active_count(self, email):
+        now = timestamp()
+        cutoff = now - 90
+        with self.db(serialize=True) as db:
+            db.execute('DELETE FROM live_accounts WHERE seen<=?', (cutoff,))
+            db.execute("""INSERT INTO live_accounts(email,seen) VALUES(?,?)
+                          ON CONFLICT(email) DO UPDATE SET seen=excluded.seen""", (email,now))
+            return db.execute('SELECT COUNT(*) AS total FROM live_accounts').fetchone()['total']
+
     def session(self, token, device):
         email, renew, _ = self.session_details(token, device)
         return email, renew
@@ -793,7 +804,7 @@ class Request(BaseHTTPRequestHandler):
         secure = '; Secure' if self.app.secure else ''
         self.send_header('Set-Cookie', f'{name}={value}; Path=/; Max-Age={age}; HttpOnly; SameSite=Lax{secure}')
 
-    def reply(self, status, body=b'', content='text/html; charset=utf-8', *, where=None, cookies=(), account=None, access_seconds=None, etag=None):
+    def reply(self, status, body=b'', content='text/html; charset=utf-8', *, where=None, cookies=(), account=None, access_seconds=None, etag=None, active_count=None):
         self.send_response(status)
         self.send_header('Content-Type',content)
         self.send_header('Content-Length',str(len(body)))
@@ -809,6 +820,8 @@ class Request(BaseHTTPRequestHandler):
             self.send_header('X-ProfilX-Account', account)
         if access_seconds is not None:
             self.send_header('X-ProfilX-Access-Seconds', str(access_seconds))
+        if active_count is not None:
+            self.send_header('X-ProfilX-Active-Count', str(active_count))
         if etag is not None:
             self.send_header('ETag', f'"{etag}"')
         if where:
@@ -1033,7 +1046,8 @@ class Request(BaseHTTPRequestHandler):
             else:
                 self.reply(204 if os.getenv('PROFILX_GEMINI_API_KEY') else 503)
         elif path == '/session/android':
-            self.reply(204 if email else 401,cookies=cookies,account=email,access_seconds=self.access_seconds)
+            count = self.app.active_count(email) if email and self.headers.get('X-ProfilX-Presence') == '1' else None
+            self.reply(204 if email else 401,cookies=cookies,account=email,access_seconds=self.access_seconds,active_count=count)
         elif path in ('/','/login','/register','/verify'):
             if path in ('/','/login'):
                 if email and mobile and query.get('choose') != ['1']:
