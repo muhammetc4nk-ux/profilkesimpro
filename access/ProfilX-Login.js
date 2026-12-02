@@ -1,17 +1,41 @@
 (() => {
   const intro = document.querySelector('.balcony-login-intro');
-  if (!intro || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  if (!intro || motion.matches) return;
   try {
     if (sessionStorage.getItem('profilx-login-intro')) return;
     sessionStorage.setItem('profilx-login-intro', '1');
   } catch (_) {}
-  const dismiss = () => intro.remove();
-  intro.addEventListener('click', dismiss, {once:true});
-  intro.addEventListener('animationend', event => {
-    if (event.target === intro) dismiss();
+
+  const duration = 30000;
+  const main = intro.closest('main');
+  const previousFocus = document.activeElement;
+  let fallback;
+  const dismiss = () => {
+    clearTimeout(fallback);
+    motion.removeEventListener('change', updateMotion);
+    intro.remove();
+    main.inert = false;
+    if (previousFocus instanceof HTMLElement) previousFocus.focus({preventScroll: true});
+  };
+  const updateMotion = event => {
+    if (event.matches) dismiss();
+  };
+
+  intro.style.setProperty('--intro-duration', duration + 'ms');
+  intro.addEventListener('click', dismiss, {once: true});
+  intro.addEventListener('keydown', event => {
+    if (event.key === 'Escape') dismiss();
   });
+  intro.addEventListener('animationend', event => {
+    if (event.target === intro && event.animationName === 'intro-cover') dismiss();
+  });
+  motion.addEventListener('change', updateMotion);
+  document.body.append(intro);
+  main.inert = true;
   intro.hidden = false;
-  setTimeout(dismiss, 2600);
+  intro.querySelector('.intro-skip').focus({preventScroll: true});
+  fallback = setTimeout(dismiss, duration + 250);
 })();
 
 (() => {
@@ -26,7 +50,7 @@
   function updateBeat() {
     const position = Math.floor(track.currentTime * 20);
     const bass = (energy?.[position] ?? 0) / 255;
-    document.body.style.setProperty('--bass', Math.pow(bass, 0.65));
+    document.body.style.setProperty('--bass', Math.pow(bass, 0.73));
     frame = requestAnimationFrame(updateBeat);
   }
 

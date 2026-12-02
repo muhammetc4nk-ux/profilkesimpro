@@ -82,25 +82,59 @@ h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;mar
 .pc-login{background:linear-gradient(180deg,#081626a8,#0a1525d9),url('/login-assets/balcony.webp') center 42% / cover fixed no-repeat,#0b1724;min-height:100vh}
 .pc-login section,.pc-login footer,.embedded-login section{background:#102337e8;box-shadow:0 1rem 3rem #030a15a0}.embedded-login{background:transparent}
 .pc-login main{isolation:isolate;border:1px solid #6cd7e77a;border-radius:1.15rem;background:#0b172481;box-shadow:0 0 30px #57bdff48,0 0 65px #c55bff38}
-.login-brand{text-align:center;--bass:0}.login-brand img{width:min(36vw,140px);height:auto;border-radius:50%;display:block;margin:1rem auto;box-shadow:0 0 calc(20px + var(--bass)*28px) #eabf647e}
+.login-brand{text-align:center}.login-brand img{width:min(36vw,140px);height:auto;border-radius:50%;display:block;margin:1rem auto;box-shadow:0 0 calc(20px + var(--bass)*28px) #eabf647e}
 .login-brand strong{display:block;color:#f6daa1}.login-brand .signature{display:block;margin:.3rem 0;background:linear-gradient(90deg,#fa78ad,#ffd165,#76f0d9,#ad94ff);background-clip:text;color:transparent;font-size:1.35rem;font-weight:750}
 .login-slogan{margin:.75rem 0;padding:.75rem;border:1px solid #77d8e789;border-radius:12px;background:linear-gradient(120deg,#5b2772b0,#17546fba,#60224fba);color:#faffff;font-size:clamp(1.15rem,3vw,1.55rem);font-weight:750;text-shadow:0 0 calc(12px + var(--bass)*14px) #59d7ff}
 .login-rail{height:5px;margin:.6rem 0;border-radius:8px;background:linear-gradient(90deg,#ff69a8,#a37bff,#61dfff,#6bf2b2,#ffbf50,#ff69a8);background-size:200% 100%;animation:profilx-rgb 5s linear infinite;transform:scaleY(calc(1 + var(--bass,0)*.9));box-shadow:0 0 calc(3px + var(--bass,0)*22px) #66dfff}
 .login-notice{margin-top:1rem;padding:.7rem 1rem;border:1px solid #557da7;border-radius:.7rem;text-align:center;color:#dceefa}.login-notice p{margin:.45rem 0}.login-notice small{color:#f8dca1}
 .recent-accounts h2{margin:0 0 .5rem}.recent-accounts button{max-width:100%;overflow-wrap:anywhere;background:#1a3b51;color:#e6faff;border:1px solid #71cee6}.logout-form{display:inline-block}
-.pc-login{--bass:0;--rainbow:#ff69a8,#a37bff,#61dfff,#6bf2b2,#ffbf50,#ff69a8}
-.login-brand{--bass:inherit}.pc-login main{box-shadow:0 0 calc(22px + var(--bass)*45px) #57bdff64,0 0 calc(45px + var(--bass)*75px) #c55bff62}
-.pc-login .login-rail{height:9px;background-image:repeating-linear-gradient(90deg,transparent 0 8px,#091727 8px 11px),linear-gradient(90deg,var(--rainbow),#a37bff,#61dfff);box-shadow:0 0 calc(5px + var(--bass)*34px) #66dfff}
+.pc-login{--bass:0;--rainbow:#ff57ad,#a37bff,#55eaff,#64f7ad,#ffc365,#ff57ad}
+.pc-login main{box-shadow:0 0 calc(28px + var(--bass)*40px) #57bdff70,0 0 calc(52px + var(--bass)*60px) #c55bff68}
+.login-music-credit{display:block;margin:.25rem 0 .8rem;color:#b5c9d4;font-size:.75rem}
+.pc-login .login-rail{
+  position:relative;height:10px;margin:.65rem 0 1rem;
+  background:repeating-linear-gradient(90deg,transparent 0 6px,#091727 6px 8px),linear-gradient(90deg,var(--rainbow),#a37bff,#55eaff);
+  background-size:auto,200% 100%;transform:scaleY(calc(1 + var(--bass)*.46));
+  box-shadow:0 0 calc(8px + var(--bass)*20px) #66dfff
+}
+.login-rail::after{
+  content:'';position:absolute;inset:calc(100% + 3px) 0 auto;height:2px;border-radius:8px;
+  background:linear-gradient(90deg,var(--rainbow));background-size:200% 100%;
+  animation:profilx-rgb 6s linear infinite reverse;opacity:calc(.58 + var(--bass)*.42)
+}
 .login-edges{position:fixed;inset:0;pointer-events:none;z-index:2;overflow:hidden}
-.login-edges i{position:absolute;inset-block:0;width:clamp(5px,1.5vw,14px);background:repeating-linear-gradient(0deg,transparent 0 8px,#071e31 8px 12px),linear-gradient(0deg,var(--rainbow),#a37bff,#61dfff);background-size:100% 12px,100% 200%;animation:profilx-side 4s linear infinite;box-shadow:0 0 calc(11px + var(--bass)*35px) calc(1px + var(--bass)*9px) #6de5fd;opacity:calc(.58 + var(--bass)*.36)}
-.login-edges i:first-child{left:0}.login-edges i:last-child{right:0;animation-direction:reverse;box-shadow:0 0 calc(11px + var(--bass)*35px) calc(1px + var(--bass)*9px) #ff66d5}
-.login-edges::before,.login-edges::after{content:'';position:absolute;inset-block:0;width:clamp(17px,14vw,220px);opacity:calc(.10 + var(--bass)*.60);animation:profilx-wave 3s ease-in-out infinite alternate}
+.login-edges i{
+  position:absolute;opacity:calc(.67 + var(--bass)*.33);
+  box-shadow:0 0 calc(12px + var(--bass)*30px) calc(1px + var(--bass)*6px) #6de5fd
+}
+.edge-left,.edge-right{
+  inset-block:0;width:clamp(6px,1.5vw,15px);
+  background:repeating-linear-gradient(0deg,transparent 0 6px,#071e31 6px 9px),linear-gradient(0deg,var(--rainbow),#a37bff,#55eaff);
+  background-size:100% 9px,100% 200%;animation:profilx-side 4s linear infinite
+}
+.edge-top,.edge-bottom{
+  inset-inline:0;height:clamp(4px,1vh,8px);
+  background:repeating-linear-gradient(90deg,transparent 0 7px,#071e31 7px 10px),linear-gradient(90deg,var(--rainbow),#a37bff,#55eaff);
+  background-size:10px 100%,200% 100%;animation:profilx-rgb 4s linear infinite
+}
+.edge-left{left:0}.edge-top{top:0}
+.login-edges .edge-right,.login-edges .edge-bottom{
+  animation-direction:reverse;box-shadow:0 0 calc(12px + var(--bass)*30px) calc(1px + var(--bass)*6px) #ff66d5
+}
+.edge-right{right:0}.edge-bottom{bottom:0}
+.login-edges::before,.login-edges::after{
+  content:'';position:absolute;inset-block:0;width:clamp(20px,14vw,220px);
+  opacity:calc(.13 + var(--bass)*.55);animation:profilx-wave 3s ease-in-out infinite alternate
+}
 .login-edges::before{left:0;background:radial-gradient(ellipse at left 35%,#51e9edaa,transparent 75%);transform-origin:left}
 .login-edges::after{right:0;background:radial-gradient(ellipse at right 65%,#f15ad8aa,transparent 75%);transform-origin:right;animation-delay:-1.5s}
 @keyframes profilx-rgb{to{background-position:200% 0}}
 @keyframes profilx-side{to{background-position:0 0,0 200%}}
 @keyframes profilx-wave{from{transform:scaleX(.4)}to{transform:scaleX(1.2)}}
-@media(prefers-reduced-motion:reduce){.login-rail,.login-edges i,.login-edges::before,.login-edges::after{animation:none;transform:none}.pc-login{--bass:0!important}}"""
+@media(prefers-reduced-motion:reduce){
+  .login-rail,.login-rail::after,.login-edges i,.login-edges::before,.login-edges::after{animation:none;transform:none}
+  .pc-login{--bass:0!important}
+}"""
 
 
 def timestamp():
@@ -752,12 +786,15 @@ def esc(value):
 LOGIN_ASSETS = {
     '/login-assets/logo.webp': ('login-logo.webp', 'image/webp'),
     '/login-assets/balcony.webp': ('login-balcony.webp', 'image/webp'),
+    '/login-assets/intro-rail.webp': ('intro-rail.webp', 'image/webp'),
+    '/login-assets/intro-glass.webp': ('intro-glass.webp', 'image/webp'),
+    '/login-assets/intro-terrace.webp': ('intro-terrace.webp', 'image/webp'),
     '/login-assets/track.mp3': ('login-track.mp3', 'audio/mpeg'),
     '/login-assets/energy.bin': ('login-energy.bin', 'application/octet-stream'),
     '/login-assets/player.js': ('login-player.js', 'text/javascript; charset=utf-8'),
 }
 LOGIN_BRAND = '''
-<div class="login-edges" aria-hidden="true"><i></i><i></i></div>
+<div class="login-edges" aria-hidden="true"><i class="edge-left"></i><i class="edge-right"></i><i class="edge-top"></i><i class="edge-bottom"></i></div>
 <section class="login-brand" aria-label="CANNURYAPI">
   <div class="login-rail" aria-hidden="true"></div>
   <img src="/login-assets/logo.webp" width="150" height="150" alt="Can Nur Yapı logosu">
@@ -767,41 +804,108 @@ LOGIN_BRAND = '''
   <p class="subtle">Giriş sorunları için <a href="tel:+905302668452">05302668452</a> numaralı hattımızdan destek isteyebilirsiniz.</p>
   <audio src="/login-assets/track.mp3" preload="none" loop></audio>
   <button type="button">Müziği aç</button>
+  <small class="login-music-credit"><a href="https://ccmixter.org/files/Robbero/48909">This Beat</a> · Robbero ft. Donnie Ozone · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · Bas düzenlemesi</small>
   <div class="login-rail" aria-hidden="true"></div>
 </section>
 <script src="/login-assets/player.js" defer></script>
 '''
 LOGIN_INTRO = """
-<button class="balcony-login-intro" type="button" aria-label="Cam balkon açılış animasyonunu geç" hidden>
-  <svg viewBox="0 0 320 220" aria-hidden="true">
-    <defs><linearGradient id="intro-glass" x2=".85" y2="1">
-      <stop stop-color="#274f68"/><stop offset=".51" stop-color="#39758a"/><stop offset="1" stop-color="#183449"/>
-    </linearGradient>
-    <g id="intro-pane">
-      <rect width="70" height="109" rx="2" fill="url(#intro-glass)" stroke="#8bcbd5" stroke-width="1.5"/>
-      <path d="M9 34 32 11M12 47 44 15" stroke="#a5dce8" opacity=".55"/>
-      <path d="M61 53v13" stroke="#bfeced" stroke-width="2"/>
-    </g></defs>
-    <rect x="49" y="51" width="222" height="119" rx="3" fill="none" stroke="#79e6e9" stroke-width="2.6"/>
-    <path d="M43 174h227M53 181h207" stroke="#29465a"/>
-    <g transform="translate(196 57)"><use class="intro-third" href="#intro-pane"/></g>
-    <g transform="translate(124 57)"><use class="intro-second" href="#intro-pane"/></g>
-    <use href="#intro-pane" x="52" y="57"/>
-  </svg>
-  <span class="intro-identity"><strong>ProfilX</strong><span>CANNUR YAPI CAM SİSTEMLERİ</span></span>
-</button>
+<div class="balcony-login-intro" role="dialog" aria-modal="true" aria-label="ProfilX açılışı" hidden>
+  <img class="intro-shot intro-shot-rail" src="/login-assets/intro-rail.webp" alt="">
+  <img class="intro-shot intro-shot-glass" src="/login-assets/intro-glass.webp" alt="">
+  <img class="intro-shot intro-shot-terrace" src="/login-assets/intro-terrace.webp" alt="">
+  <div class="intro-shade" aria-hidden="true"></div>
+  <div class="intro-wash" aria-hidden="true"></div>
+  <p class="intro-caption intro-caption-first">Her milimetre<br>hesapta.</p>
+  <p class="intro-caption intro-caption-second">Her kesim<br>planda.</p>
+  <div class="intro-identity">
+    <strong>Profil<span>X</span></strong>
+    <span class="intro-signature">CANNUR YAPI CAM SİSTEMLERİ</span>
+  </div>
+  <button class="intro-skip" type="button" aria-label="Açılış animasyonunu geç">Geç</button>
+  <div class="intro-progress" aria-hidden="true"><i></i></div>
+</div>
 <style>
-.balcony-login-intro{position:fixed;inset:0;z-index:100;width:100%;height:100%;margin:0;border:0;border-radius:0;display:grid;align-content:center;justify-items:center;background:#081421;color:#f2fbff;animation:intro-cover 2.45s linear both}
-.balcony-login-intro[hidden]{display:none}
-.balcony-login-intro svg{display:block;width:min(78vw,320px);height:auto}
-.intro-second{--pane-shift:-42px;--pane-rise:-2px;animation:intro-slide 2.1s .05s both}
-.intro-third{--pane-shift:-84px;--pane-rise:-4px;animation:intro-slide 2.1s .14s both}
-.intro-identity{display:grid;gap:6px;animation:intro-title 2.45s both}
-.intro-identity strong{font-size:2rem}.intro-identity span{font-size:.72rem;color:#9ed6e2}
-@keyframes intro-slide{0%,12%,100%{transform:translate(0,0)}57%,69%{transform:translate(var(--pane-shift),var(--pane-rise))}}
-@keyframes intro-title{0%,38%{opacity:0}64%,100%{opacity:1}}
-@keyframes intro-cover{0%,86%{opacity:1}100%{opacity:0;visibility:hidden}}
-@media(prefers-reduced-motion:reduce){.balcony-login-intro{display:none}}
+.balcony-login-intro {
+  position:fixed;inset:0;z-index:100;overflow:hidden;background:#080e15;color:#fcf9f4;
+  animation:intro-cover var(--intro-duration) ease-in-out both;
+}
+.balcony-login-intro[hidden] { display:none }
+.intro-shot,.intro-shade,.intro-wash { position:absolute;inset:0;width:100%;height:100% }
+.intro-shot { display:block;object-fit:cover }
+.intro-shot-rail { animation:intro-rail var(--intro-duration) linear both }
+.intro-shot-glass { animation:intro-glass var(--intro-duration) ease-in-out both }
+.intro-shot-terrace { animation:intro-terrace var(--intro-duration) ease-in-out both }
+.intro-shade { background:linear-gradient(180deg,#050c136b,transparent 27%,transparent 57%,#050b12d9) }
+.intro-shade::after {
+  content:'';position:absolute;inset:0;background:linear-gradient(to top,#071019 2%,#071019c2 29%,transparent 72%);
+  animation:intro-brand-shade var(--intro-duration) ease-in-out both;
+}
+.intro-wash {
+  background:linear-gradient(111deg,transparent 16%,#b8ddf014 37%,#ffddaa87 49%,#d7edfb29 53%,transparent 73%);
+  animation:intro-wash var(--intro-duration) linear both;
+}
+.intro-caption,.intro-identity { position:absolute;left:8%;margin:0;color:#fcf9f4 }
+.intro-caption {
+  bottom:14.5%;font-size:clamp(24px,min(6.3vw,6vh),50px);font-weight:350;line-height:1.13;
+  letter-spacing:-.04em;text-shadow:0 2px 24px #091018;
+}
+.intro-caption::before { display:block;content:'';width:30px;height:2px;margin-bottom:16px;background:#f8b774 }
+.intro-caption-first { animation:intro-caption-first var(--intro-duration) ease-in-out both }
+.intro-caption-second { animation:intro-caption-second var(--intro-duration) ease-in-out both }
+.intro-identity { bottom:12%;animation:intro-identity var(--intro-duration) ease-in-out both }
+.intro-identity strong {
+  display:block;color:#fffaf1;font-size:clamp(46px,min(13vw,12vh),98px);font-weight:600;
+  letter-spacing:-.076em;line-height:1.07;
+}
+.intro-identity strong span { color:#ffc082 }
+.intro-signature { display:block;margin-top:13px;color:#fee1bd;font-size:clamp(9px,2.05vw,14px);letter-spacing:.2em }
+.balcony-login-intro .intro-skip {
+  position:absolute;top:max(16px,4.4%,env(safe-area-inset-top));right:max(16px,5.4%,env(safe-area-inset-right));
+  margin:0;min-height:44px;padding:0 1rem;border:1px solid #d8e5ee86;border-radius:24px;
+  background:#101923a8;color:#f7f9fa;font:inherit;
+}
+.intro-skip:focus-visible { outline:2px solid #ffc58c;outline-offset:3px }
+.intro-progress { position:absolute;bottom:5.25%;left:8%;right:8%;height:2px;background:#ffe0bf50 }
+.intro-progress i {
+  display:block;height:100%;background:#ffc58c;transform-origin:left;animation:intro-progress var(--intro-duration) linear both;
+}
+@keyframes intro-rail {
+  0% { opacity:.86;transform:translate(-4%,2%) scale(1.20) }
+  2.2% { opacity:1 }
+  27.7%,100% { opacity:1;transform:translate(2%,-1%) scale(1.145) }
+}
+@keyframes intro-glass {
+  0%,23.7% { opacity:0;transform:translate(3%,-1%) scale(1.13) }
+  28.2% { opacity:1;transform:translate(2%,0) scale(1.15) }
+  53.3%,100% { opacity:1;transform:translate(-3%,3%) scale(1.21) }
+}
+@keyframes intro-terrace {
+  0%,48.3% { opacity:0;transform:translate(2%,-3%) scale(1.12) }
+  53.7% { opacity:1;transform:translate(1.8%,-2.7%) scale(1.105) }
+  95.7%,100% { opacity:1;transform:scale(1.01) }
+}
+@keyframes intro-wash {
+  0%,22.8%,47.5% { opacity:0;transform:translateX(-115%) }
+  25.7%,51% { opacity:.82;transform:translateX(0) }
+  28.5%,47.4%,54.5%,100% { opacity:0;transform:translateX(115%) }
+}
+@keyframes intro-caption-first {
+  0%,5.5%,23.8%,100% { opacity:0;transform:translateY(15px) }
+  9%,20% { opacity:1;transform:translateY(0) }
+}
+@keyframes intro-caption-second {
+  0%,30.5%,49.2%,100% { opacity:0;transform:translateY(15px) }
+  34.2%,45.3% { opacity:1;transform:translateY(0) }
+}
+@keyframes intro-brand-shade { 0%,66.7% { opacity:0 } 77.3%,100% { opacity:1 } }
+@keyframes intro-identity {
+  0%,70.5% { opacity:0;transform:translateY(15px) }
+  78.7%,100% { opacity:1;transform:translateY(0) }
+}
+@keyframes intro-progress { from { transform:scaleX(0) } 98.8%,to { transform:scaleX(1) } }
+@keyframes intro-cover { 0%,93.5% { opacity:1 } 99.2%,100% { opacity:0 } }
+@media (prefers-reduced-motion:reduce) { .balcony-login-intro,.balcony-login-intro * { animation:none } }
 </style>
 """
 LOGIN_NOTICE = '''<footer class="login-notice">
@@ -837,10 +941,16 @@ class Request(BaseHTTPRequestHandler):
         secure = '; Secure' if self.app.secure else ''
         self.send_header('Set-Cookie', f'{name}={value}; Path=/; Max-Age={age}; HttpOnly; SameSite=Lax{secure}')
 
-    def reply(self, status, body=b'', content='text/html; charset=utf-8', *, where=None, cookies=(), account=None, access_seconds=None, etag=None, active_count=None):
+    def reply(self, status, body=b'', content='text/html; charset=utf-8', *, where=None, cookies=(),
+              account=None, access_seconds=None, etag=None, active_count=None,
+              accept_ranges=False, content_range=None):
         self.send_response(status)
         self.send_header('Content-Type',content)
         self.send_header('Content-Length',str(len(body)))
+        if accept_ranges:
+            self.send_header('Accept-Ranges', 'bytes')
+        if content_range:
+            self.send_header('Content-Range', content_range)
         self.send_header('Cache-Control','no-store')
         self.send_header('X-Content-Type-Options','nosniff')
         self.send_header('X-Frame-Options','DENY')
@@ -862,6 +972,27 @@ class Request(BaseHTTPRequestHandler):
         self.end_headers()
         if body:
             self.wfile.write(body)
+
+    def login_audio(self, asset):
+        request_range = re.fullmatch(r'bytes=([0-9]{0,18})-([0-9]{0,18})', self.headers.get('Range', ''))
+        with asset.open('rb') as track:
+            total = os.fstat(track.fileno()).st_size
+            if not request_range or not any(request_range.groups()):
+                self.reply(200, track.read(), 'audio/mpeg', accept_ranges=True)
+                return
+            first, last = request_range.groups()
+            if first:
+                start = int(first)
+                end = min(total - 1, int(last)) if last else total - 1
+            else:
+                start = max(0, total - int(last))
+                end = total - 1
+            if start > end:
+                self.reply(416, content='audio/mpeg', accept_ranges=True, content_range=f'bytes */{total}')
+                return
+            track.seek(start)
+            self.reply(206, track.read(end - start + 1), 'audio/mpeg', accept_ranges=True,
+                       content_range=f'bytes {start}-{end}/{total}')
 
     def authenticated(self):
         token = self.cookie('session')
@@ -1065,10 +1196,12 @@ class Request(BaseHTTPRequestHandler):
         if path in LOGIN_ASSETS:
             filename, content_type = LOGIN_ASSETS[path]
             asset = ROOT / 'app' / filename
-            if asset.is_file():
-                self.reply(200, asset.read_bytes(), content_type)
-            else:
+            if not asset.is_file():
                 self.reply(404)
+            elif content_type == 'audio/mpeg':
+                self.login_audio(asset)
+            else:
+                self.reply(200, asset.read_bytes(), content_type)
             return
         email,cookies = self.authenticated()
         if path == '/api/cut-vision':
