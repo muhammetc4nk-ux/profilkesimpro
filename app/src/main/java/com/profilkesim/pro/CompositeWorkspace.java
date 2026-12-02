@@ -31,7 +31,7 @@ final class CompositeWorkspace extends WebView {
   super(app);
   this.app = app;
   String html = readAsset("ProfilX-Kompozit.html");
-  for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-ExtraSections.js", "ProfilX-Workshop.js"}) {
+  for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-ExtraSections.js", "ProfilX-ProjectTools.js", "ProfilX-Workshop.js"}) {
    html = html.replace("<script src=\"" + script + "\"></script>", "<script>\n" + readAsset(script) + "\n</script>");
   }
   html = html.replace("</html>", "<script>window.openProfilXWorkspace(" + org.json.JSONObject.quote(mode) + ");</script></html>");
@@ -150,6 +150,13 @@ final class CompositeWorkspace extends WebView {
    });
   }
 
+  @JavascriptInterface public void serviceManual(String url) {
+   if (url == null) return;
+   Uri target = Uri.parse(url);
+   if (!"https".equals(target.getScheme()) || target.getHost() == null || target.getUserInfo() != null) return;
+   openExternal(target);
+  }
+
   @JavascriptInterface public void catalog(String url) {
    Uri target = Uri.parse(url);
    String host = target.getHost();
@@ -162,6 +169,10 @@ final class CompositeWorkspace extends WebView {
     default:
      return;
    }
+   openExternal(target);
+  }
+
+  private void openExternal(Uri target) {
    app.runOnUiThread(() -> {
     if (!isAttachedToWindow()) return;
     try {

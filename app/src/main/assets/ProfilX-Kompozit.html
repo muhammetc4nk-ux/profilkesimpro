@@ -122,9 +122,22 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
  #joinery:not([hidden]) #manufacturingPane[hidden]{display:block!important}
  .table-scroll{overflow:visible}
 }
+#projectTools{margin:8px 0}
+#projectTools summary{cursor:pointer;font-weight:700;padding:6px}
+.project-tools-actions,.project-tools-fields{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.project-tools-fields label{flex:1 1 160px}
+.project-tools-fields fieldset{flex:1 1 240px;min-width:0}
+.project-tools-fields :is(input,select,textarea){display:block;width:100%;box-sizing:border-box}
+.project-tools-fields textarea{min-height:60px;background:#102233;color:#edfaff}
+.project-tools-table{overflow:auto;margin:8px 0}
+#projectTools svg{display:block;width:100%;max-height:440px;background:#0b1a2a;border-radius:8px}
+#projectTools svg g[role=button]{cursor:pointer}
+#projectTools svg g[aria-pressed=true]{filter:brightness(1.45)}
+@media print{#projectTools{display:none}}
 </style>
 <script src="ProfilX-Sections.js"></script>
 <script src="ProfilX-ExtraSections.js"></script>
+<script src="ProfilX-ProjectTools.js"></script>
 <script src="ProfilX-Workshop.js"></script>
 <main>
  <header class="header">
@@ -197,6 +210,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    <button id="workspaceSettings" type="button" aria-pressed="false">Ölçü ve ayarlar</button>
    <button id="workspaceManufacturing" type="button" aria-pressed="false">İmalat</button>
   </nav>
+  <details id="projectTools" class="sheet controls"><summary>Proje araçları</summary><div id="projectToolsBody"></div></details>
   <p id="workshopStatus" class="status" role="status" hidden></p>
   <section id="drawingPane" class="drawing-pane controls">
    <button id="drawingBrand" class="drawing-brand" type="button">Marka seç</button>

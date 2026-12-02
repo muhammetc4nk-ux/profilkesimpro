@@ -342,6 +342,7 @@ const Workshop = (() => {
   return input;
  }
  let module='balcony', current=null, active=false;
+ let clearProjectTools;
  let projection='elevation',geometry=[];
  const undo=[],redo=[],touches=new Map();
  let camera={zoom:1,x:0,y:0}, originalView=null, panMoved=false;
@@ -361,6 +362,7 @@ const Workshop = (() => {
  }
  function selectCase(i) {
   if(i===current.selected)return;
+  clearProjectTools();
   current.selected=i;persist();resetCamera();drawControls();render();
  }
  function resetCamera() {camera={zoom:1,x:0,y:0};}
@@ -456,6 +458,7 @@ const Workshop = (() => {
   try{localStorage.setItem('profilx-workshop-'+module,JSON.stringify(current));}catch(error){}
  }
  function mutate(update,controls=true) {
+  clearProjectTools();
   undo.push(JSON.stringify(current));if(undo.length>60)undo.shift();
   redo.length=0;update();persist();
   if(controls)drawControls();
@@ -463,6 +466,7 @@ const Workshop = (() => {
  }
  function history(from,to) {
   if(!from.length)return;
+  clearProjectTools();
   to.push(JSON.stringify(current));current=JSON.parse(from.pop());persist();drawControls();render();
  }
  function drawControls() {
@@ -672,6 +676,7 @@ const Workshop = (() => {
  }
  function open(type) {
   if(!systems[type])return;
+  clearProjectTools();
   if(active&&type===module){view('drawing',false);drawControls();render();return;}
   module=type;active=true;geometry=[];view('drawing',false);resetCamera();
   $('projectionElevation').click();
@@ -689,6 +694,27 @@ const Workshop = (() => {
  }
  function init(showModels) {
   initStage();
+  clearProjectTools=ProjectTools.mount($('projectToolsBody'),()=>{
+   const selected=geometry[current.selected];
+   if(!selected)return null;
+   const {frame,d,i}=selected;
+   const system=systems[module].find(item=>item.id===current.brand);
+   return {
+    index:i+1,title:current.title,d,system,
+    calculate:model=>calculate(model,module,system,dimensions(model,module,system)),
+    frame:{
+     model:frame,saved:frame.projectTools||{},
+     apply:model=>mutate(()=>{current.frames[i]=model;}),
+     save:values=>{
+      const updated={...frame.projectTools,...values};
+      const previous=frame.projectTools;
+      frame.projectTools=updated;
+      try{localStorage.setItem('profilx-workshop-'+module,JSON.stringify(current));}
+      catch(error){frame.projectTools=previous;throw Error('Proje kaydedilemedi. Cihaz depolamasını kontrol edin.');}
+     }
+    }
+   };
+  });
   const appendTurn = angle => mutate(()=>{
    const frame=JSON.parse(JSON.stringify(current.frames[current.selected]));
    frame.turn=angle;
