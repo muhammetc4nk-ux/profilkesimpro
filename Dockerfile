@@ -20,7 +20,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PROFILX_BIND=0.0.0.0 \
     PROFILX_DATA=/var/data/profilx
 COPY access/server.py access/handwritten_lengths.py access/handwritten_digits.npz .
-RUN pip install --no-cache-dir 'psycopg[binary]==3.2.13' 'numpy==2.3.5' 'Pillow==13.0.0' tzdata
+RUN pip install --no-cache-dir 'psycopg[binary]==3.2.13' 'numpy==2.3.5' 'Pillow==13.0.0' 'cryptography==47.0.0' tzdata
 COPY --from=desktop /build/desktop ./app
 EXPOSE 8787
 # The host may attach a root-owned disk. Start the Python process without root privileges.

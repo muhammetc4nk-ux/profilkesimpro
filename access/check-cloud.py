@@ -5,6 +5,7 @@ import os
 import threading
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
+from cryptography.fernet import Fernet
 
 from server import Access, SESSION_SECONDS, build_server, digest, scan_auto_photo, scan_cut_photo, scan_drawing_cuts, send_code, timestamp, validate_drawing_output
 
@@ -15,6 +16,7 @@ notice_settings = {
     'PROFILX_KVKK_CONTROLLER': 'ProfilX Test Controller',
     'PROFILX_KVKK_CONTACT': 'Test application address',
     'PROFILX_KVKK_TRANSFERS': 'Local test service. No external transfer.',
+    'PROFILX_KVKK_REQUEST_KEY': Fernet.generate_key().decode(),
 }
 with patch.dict(os.environ, notice_settings):
     app = Access(None, *settings, database_url=database, mailer=mail.__setitem__)
@@ -49,6 +51,15 @@ assert token, error
 # Recreating the service must preserve both approval and the device binding.
 with patch.dict(os.environ, notice_settings):
     restarted = Access(None, *settings, database_url=database)
+public_email = 'request@example.test'
+privacy_session = app.begin_privacy_request(public_email, '')
+assert restarted.verify_privacy_request(privacy_session, mail[public_email])
+reference = restarted.submit_privacy_request(privacy_session, {'request': 'Synthetic request'})
+assert reference and restarted.submit_privacy_request(privacy_session, {}) is None
+with restarted.db() as db:
+    stored = db.execute('SELECT payload FROM privacy_requests WHERE reference=?', (reference,)).fetchone()['payload']
+    assert public_email.encode() not in stored
+    assert json.loads(restarted.privacy_cipher.decrypt(stored))['email'] == public_email
 assert restarted.session(token, device)[0] == email
 assert restarted.session(legacy_token, legacy_device)[0] == owner
 assert restarted.session(owner_token, owner_device)[0] == owner

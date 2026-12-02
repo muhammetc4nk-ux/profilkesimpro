@@ -77,6 +77,14 @@ Kayıt açılmadan önce aydınlatma metnini ve şu yayımlanabilir değerleri d
 
 Alanlardan biri eksikse yeni kayıt açılmaz. Mevcut kullanıcıların giriş akışı çalışmaya devam eder. Sunucu metnin sürümünü ve okundu beyanının zamanını kayıtla ilişkilendirir. Metin değiştiğinde doğrulaması tamamlanmamış kullanıcılar güncel metinle yeniden kayıt başlatır.
 
+### Uygulama içinden KVKK başvuruları
+
+`PROFILX_KVKK_REQUEST_KEY` için yalnızca bu servise ait, kalıcı ve gizli bir Fernet anahtarı üret. Örneğin kurulu Python ortamında `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` kullan ve değeri sunucunun gizli ayarına kaydet. Anahtarı yedekle. Aynı anahtar eski başvuruları okumak için de gerekir.
+
+Bu anahtar ve doğrulanmış aydınlatma ayarlarıyla ProfilX, giriş ve kayıt ekranında **KVKK başvurusu** bağlantısını gösterir. Bu kanalı kullanıyorsan `PROFILX_KVKK_CONTACT` boş bırakılabilir. Başvuru sahibi hesabı olmadan e-postasını doğrular ve takip numarası alır. Başvuru içeriği e-posta sağlayıcısına gönderilmez ve veritabanında şifreli tutulur.
+
+Yönetici **Hesabım → KVKK başvuruları** bölümünden başvuruları ve yanıt tarihlerini izler. Yanıt vermeden önce başvuru sahibinin kimliğini doğrula ve yanıtı güvenli kanaldan ilet. Ardından başvuruyu yanıtlandı olarak işaretle.
+
 ## Android
 
 GitHub Actions’ta `PROFILX_ACCESS_ORIGIN` depo değişkenine sunucunun tam HTTPS adresini yaz. Ardından **Android APK** iş akışını başlat. Yeni kullanıcı **Kayıt Ol**, kayıtlı kullanıcı **Giriş Yap** seçeneğini kullanır. Android paketinde bağlantı adresi GitHub Actions derleme ayarından alınır. İş akışı debug imzalı bir APK üretir. Mevcut kullanıcı APK’sının üzerine kurulan sürümü önceki dağıtımın anahtarıyla imzala.

@@ -2,6 +2,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import tempfile
 import threading
 import unittest
@@ -172,6 +173,69 @@ class AccessPlanTest(unittest.TestCase):
                 self.assertNotIn('name="email"', result.read().decode())
             finally:
                 conn.close()
+
+    def test_privacy_request_verifies_email_encrypts_details_and_limits_access(self):
+        from cryptography.fernet import Fernet
+
+        mail = {}
+        settings = {
+            'PROFILX_KVKK_CONTROLLER': 'ProfilX Test',
+            'PROFILX_KVKK_CONTACT': '',
+            'PROFILX_KVKK_TRANSFERS': 'No external transfer in this test.',
+            'PROFILX_KVKK_REQUEST_KEY': Fernet.generate_key().decode(),
+        }
+        with patch.dict(os.environ, settings):
+            self.app = server.Access(self.path, self.origin, self.owner, mailer=mail.__setitem__)
+        self.now = 100
+        owner_token, _ = self.login(self.devices[0], self.owner)
+        owner = f'__Host-px-session={owner_token}; __Host-px-device={self.devices[0]}'
+        email = 'privacy-test@example.test'
+        data = {'step': 'details', 'name': '<test name>', 'citizenship': 'tr', 'identity': '12345678901',
+                'address': 'Synthetic address', 'request': 'Synthetic request'}
+        with self.http() as port:
+            def request(method, path, form=None, cookie=''):
+                headers = {'Origin': self.origin, 'Content-Type': 'application/x-www-form-urlencoded', 'Cookie': cookie}
+                conn = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
+                try:
+                    conn.request(method, path, urlencode(form) if form else None, headers)
+                    result = conn.getresponse()
+                    return result.status, result.getheader('Set-Cookie'), result.read().decode()
+                finally:
+                    conn.close()
+
+            route = '/kvkk/basvuru'
+            self.assertIn(route, request('GET', '/register')[2])
+            self.assertIn('E-posta adresi', request('GET', route)[2])
+            self.assertEqual(request('POST', route, data)[0], 403)
+            self.assertEqual(request('GET', '/admin/kvkk')[0], 403)
+
+            status, cookie, _ = request('POST', route, {'step': 'email', 'email': email})
+            self.assertEqual(status, 200)
+            cookie = cookie.split(';', 1)[0]
+            self.assertEqual(request('POST', route, data, cookie)[0], 403)
+            wrong = '00000000' if mail[email] != '00000000' else '11111111'
+            self.assertEqual(request('POST', route, {'step': 'code', 'code': wrong}, cookie)[0], 400)
+            self.assertIn('Tebligat adresi', request('POST', route, {'step': 'code', 'code': mail[email]}, cookie)[2])
+            self.assertEqual(request('POST', route, {**data, 'identity': '123'}, cookie)[0], 400)
+            status, _, page = request('POST', route, data, cookie)
+            self.assertEqual(status, 201)
+            reference = re.search(r'Başvuru numarası <strong>([0-9a-f]{24})', page)[1]
+            self.assertNotIn(data['identity'], page)
+            self.assertEqual(request('POST', route, data, cookie)[0], 403)
+            admin_path = '/admin/kvkk?ref=' + reference
+            self.assertEqual(request('GET', admin_path)[0], 403)
+            self.assertIn('&lt;test name&gt;', request('GET', admin_path, cookie=owner)[2])
+            self.assertEqual(request('POST', '/admin/kvkk', {'reference': reference})[0], 403)
+            self.now = 120
+            self.assertEqual(request('POST', '/admin/kvkk', {'reference': reference}, owner)[0], 303)
+            self.assertIn('Yanıtlandı', request('GET', '/admin/kvkk', cookie=owner)[2])
+
+        with self.app.db() as db:
+            row = db.execute('SELECT * FROM privacy_requests').fetchone()
+            self.assertEqual(row['answered'], 120)
+            self.assertNotIn(data['identity'].encode(), row['payload'])
+            self.assertNotIn(email.encode(), row['payload'])
+            self.assertEqual(db.execute('SELECT count(*) FROM privacy_request_sessions').fetchone()[0], 0)
 
     def test_admin_http_authorization_validation_and_renewal(self):
         start, end, _ = server.access_window('2026-12-03','2026-12-03','1')
