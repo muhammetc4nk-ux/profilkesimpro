@@ -162,7 +162,9 @@ final class TemaWorkshop {
  private String preference(int role) { return "tema.profile." + series.name() + "." + role; }
 
  void open() {
-  app.page(series.displayTitle() + " · İmalat");
+  int cover = series.balcony != null ? R.drawable.intro_terrace
+   : series.pvc != null ? R.drawable.intro_glass : R.drawable.intro_rail;
+  app.folderPage(series.displayTitle() + " · İmalat", "Stok ayarları, çizimler ve kayıtlı pozlar", cover);
   if (series.pvc != null) app.pageBack = app::openPvcSystems;
   else if (series.insulated) app.pageBack = app::openInsulatedSystems;
   if (series.balcony != null) app.pageBack = app::openBalconySystems;
@@ -181,7 +183,7 @@ final class TemaWorkshop {
   stock.addTextChangedListener(watcher(save));
   kerf.addTextChangedListener(watcher(save));
 
-  LinearLayout jobs = section("Doğrama pozları");
+  LinearLayout jobs = section("Çizim ve tarama");
   chooseButton(jobs, series.insulated || series.balcony != null ? "Kendin Çiz" : "+ Yeni poz çiz", () -> newPosition(null));
   chooseButton(jobs, "Gemini ile çizim tara", this::pickGeminiDrawing);
   if (series.balcony != null) {
@@ -201,12 +203,14 @@ final class TemaWorkshop {
    if (!series.url.isEmpty()) chooseButton(jobs, "Teknik katalog PDF’i", () -> openUrl(series.url));
   }
   chooseButton(jobs, series.insulated ? "Fotoğraftan liste oku" : "Kesim listesi tara", () -> app.openTemaCutReview(series, this::acceptScannedCuts, this::open));
-  if (positions.isEmpty()) app.planLabel(jobs, "Poz ekleyerek çizime başlayın veya bir kesim föyü tarayın.", 14, 0xffc9dbe3);
+  LinearLayout saved = section("Kayıtlı pozlar");
+  if (positions.isEmpty()) app.planLabel(saved, "Henüz poz yok. Bir çizim oluştur veya bir kesim föyü tara.", 14, 0xffc9dbe3);
   for (TemaPosition position : positions) {
-   LinearLayout card = app.planCard(jobs, 0xff183447, 0xff214951, series.accent);
+   LinearLayout card = app.planCard(saved, 0xff14283b, 0xff162d3d, series.accent);
    String state = position.cuts.isEmpty() ? "Çizim taslağı" : position.drawing == null ? "Onaylı tarama" : "Onaylı çizim";
-   app.planLabel(card, position.name + " · " + state, 16, Color.WHITE)
+   app.planLabel(card, position.name, 18, Color.WHITE)
     .setTypeface(null, android.graphics.Typeface.BOLD);
+   app.planLabel(card, state, 12, position.cuts.isEmpty() ? 0xffffcd91 : 0xff96eacb);
    if (!position.source.isEmpty()) app.planLabel(card, position.source, 13, 0xffc9dbe3);
    LinearLayout actions = horizontal(card);
    if (position.drawing != null || position.cuts.isEmpty()) {

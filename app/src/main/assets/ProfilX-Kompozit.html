@@ -155,6 +155,90 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
  .shop-print-page p{margin:0 0 1mm;color:#111;font:8pt sans-serif}
  .shop-print-page svg{display:block;max-width:none;border:0}
 }
+
+/* Shared workspace surfaces */
+@media screen {
+ :root{--workspace-accent:#ffcb92;--workspace-line:#3a566a;--workspace-panel:#112638}
+ body{min-height:100vh;background:radial-gradient(ellipse at 85% 0,#1a3244,transparent 44rem) no-repeat,#091625}
+ main{max-width:1140px}
+ body[data-route=balcony]{--workspace-accent:#ffcb92}
+ body[data-route=pvc]{--workspace-accent:#9ee4ff}
+ body[data-route=thermal]{--workspace-accent:#a7ebd3}
+ body:is([data-route=draw],[data-route=opt]){--workspace-accent:#b8e9dd}
+ .workspace-title{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px 12px;align-items:center}
+ .workspace-title h1{color:#fff9f1;line-height:1.13}
+ .workspace-title :is(#moduleHome,#nativeBack){grid-column:2;min-height:40px}
+ .workspace-title .profilx-presence{grid-column:3}
+ .workspace-title :is(#moduleHome,#nativeBack):focus-visible,.module-card:focus-visible,.editor-nav button:focus-visible{
+  outline:2px solid var(--workspace-accent);outline-offset:3px
+ }
+ .module-cover{
+  display:grid;align-content:end;min-height:248px;margin-bottom:1.4rem;padding:clamp(1.2rem,4.2vw,2.7rem);
+  border:1px solid #617783;border-radius:1.3rem;background:
+   linear-gradient(100deg,#0b1726f0 2%,#0b1726c2 40%,#0d1e2c1f 85%),
+   linear-gradient(0deg,#0815219c,transparent 48%),url('intro-terrace.webp') center 46% / cover,#122c3d;
+  box-shadow:0 1.4rem 3rem #030b128a
+ }
+ .module-cover h2{margin:0;color:#fff7e9;font-size:clamp(2rem,5vw,3.6rem);line-height:1.04;letter-spacing:-.052em}
+ .module-cover p{max-width:34rem;margin:.65rem 0 0;color:#f1d5b5;line-height:1.45}
+ .module-picker{grid-template-columns:repeat(6,minmax(0,1fr));gap:.8rem;margin-bottom:1rem}
+ .module-card{
+  --card-accent:#ffca90;position:relative;display:grid;grid-column:span 2;align-content:start;justify-items:start;gap:.18rem;
+  min-width:0;min-height:138px;padding:1rem 2.25rem 1rem 1rem;text-align:left;border-radius:1rem;
+  border-color:#3d5b70;background:linear-gradient(145deg,#1a3043,#102237);color:#f9fbff;
+  transition:border-color 160ms ease,background-color 160ms ease
+ }
+ .module-card:is(:hover,:focus-visible){border-color:var(--card-accent);background:linear-gradient(145deg,#244458,#142b40)}
+ .module-card:nth-child(n+4){grid-column:span 3}
+ .module-card::after{content:'›';position:absolute;right:.9rem;top:.8rem;color:var(--card-accent);font-size:1.65rem}
+ .module-card strong{font-weight:700;line-height:1.3}
+ .module-card small{color:#b6ccdc;font-weight:400;line-height:1.45}
+ .module-marker{display:block;width:29px;height:22px;margin-bottom:.55rem;border:1.5px solid var(--card-accent);border-radius:5px;
+  background:repeating-linear-gradient(90deg,transparent 0 6px,var(--card-accent) 6px 7px,transparent 7px 9px)}
+ #pvcTab{--card-accent:#9ee4ff}#thermalTab{--card-accent:#a7ebd3}
+ #compositeTab{--card-accent:#cabdff}#workspaceToolsTab{--card-accent:#f2bd9a}
+ #compositeTab .module-marker{background:repeating-linear-gradient(0deg,transparent 0 6px,var(--card-accent) 6px 7px,transparent 7px 9px)}
+ #workspaceToolsTab .module-marker{background:none;border-style:double;border-width:3px}
+ .editor-nav,.tabs{
+  border:1px solid var(--workspace-line);border-radius:.9rem;background:#0b1e2e;padding:.28rem;
+ }
+ .editor-nav button,.tabs button{min-height:42px;color:#dcebf4;border-color:transparent;background:#12293b}
+ .editor-nav button[aria-pressed=true],.tabs button[aria-selected=true]{
+  color:#101d27;background:var(--workspace-accent);border-color:var(--workspace-accent);font-weight:750
+ }
+ :is(#opt,#draw,#joinery) .controls,#shopTools,#projectTools{
+  border-color:var(--workspace-line);background:linear-gradient(145deg,#152d3f,var(--workspace-panel))
+ }
+ #projectTools summary,#shopTools summary{color:var(--workspace-accent)}
+ body[data-route=tools] #shopTools{padding:clamp(.7rem,2vw,1.25rem)}
+ @media(max-width:780px){
+  .module-picker{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .module-card,.module-card:nth-child(n+4){grid-column:span 1}
+  .module-card:last-child{grid-column:1/-1}
+  .module-cover{min-height:200px}
+ }
+ @media(max-width:495px){
+  .workspace-title{gap:5px 6px}
+  .workspace-title .profilx-presence{grid-column:1/-1;justify-self:start}
+  .module-cover{min-height:175px;background-position: center,center,58% 44%}
+  .module-picker{grid-template-columns:minmax(0,1fr)}
+  .module-card{min-height:100px;grid-template-columns:29px 1fr;align-content:center;align-items:center;gap:.2rem .72rem}
+  .module-card .module-marker{grid-row:span 2;margin:0}.module-card small{grid-column:2}
+ }
+}
+@keyframes module-arrive{from{opacity:.64;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes panel-arrive{from{opacity:.68}to{opacity:1}}
+@media screen and (prefers-reduced-motion:no-preference){
+ html:not([data-motion=off]) :is(.module-cover,.module-card){animation:module-arrive 270ms cubic-bezier(.2,.75,.22,1) both}
+ html:not([data-motion=off]) .module-card:nth-child(2n){animation-delay:40ms}
+ html:not([data-motion=off]) .module-card:nth-child(n+4){animation-delay:70ms}
+ html:not([data-motion=off]) :is(#opt,#draw,#drawingPane,#settingsPane,#manufacturingPane,body[data-route=tools] #shopTools){
+  animation:panel-arrive 210ms ease-out both
+ }
+}
+html[data-motion=off] .rail{animation:none;filter:none;transform:none}
+@media print{.module-cover,.module-picker{display:none!important}}
+
 </style>
 <script src="ProfilX-Sections.js"></script>
 <script src="ProfilX-ExtraSections.js"></script>
@@ -176,11 +260,26 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
   </nav>
  </header>
  <details id="shopTools" class="sheet controls"><summary>Katalog ve atölye araçları</summary><div id="shopToolsBody"></div></details>
+ <section id="moduleCover" class="module-cover" aria-labelledby="moduleCoverHeading" hidden>
+  <h2 id="moduleCoverHeading">Çalışma alanı</h2>
+  <p>Sistemini seçerek çizime, imalat föyüne veya kesim planına geç.</p>
+ </section>
  <nav id="modulePicker" class="module-picker" aria-label="Modüller" hidden>
-  <button id="compositeTab" type="button">Kompozit</button>
-  <button id="balconyTab" type="button">Cam Balkon</button>
-  <button id="pvcTab" type="button">PVC Doğrama</button>
-  <button id="thermalTab" type="button">Isı Yalıtımlı Doğrama</button>
+  <button id="balconyTab" class="module-card" type="button">
+   <span class="module-marker" aria-hidden="true"></span><strong>Cam Balkon</strong><small>Kanat düzeni, ölçülendirme ve imalat</small>
+  </button>
+  <button id="pvcTab" class="module-card" type="button">
+   <span class="module-marker" aria-hidden="true"></span><strong>PVC Doğrama</strong><small>Doğrama çizimi ve üretim ölçüleri</small>
+  </button>
+  <button id="thermalTab" class="module-card" type="button">
+   <span class="module-marker" aria-hidden="true"></span><strong>Isı Yalıtımlı Doğrama</strong><small>Yalıtımlı sistem çizimi ve kesim listesi</small>
+  </button>
+  <button id="compositeTab" class="module-card" type="button">
+   <span class="module-marker" aria-hidden="true"></span><strong>Kompozit</strong><small>Derz çizimi ve levha kesim optimizasyonu</small>
+  </button>
+  <button id="workspaceToolsTab" class="module-card" type="button">
+   <span class="module-marker" aria-hidden="true"></span><strong>Katalog ve atölye araçları</strong><small>Profil katalogları ve yardımcı işlemler</small>
+  </button>
  </nav>
  <div id="opt" hidden>
   <section class="controls">
@@ -617,13 +716,16 @@ $('gridApply').onclick=()=>{
  }catch(error){$('gridStatus').textContent=error.message;}
 };
 const nativeWorkspace=Boolean(window.ProfilX);
-const routeTitles={tools:'Katalog ve Atölye Araçları',modules:'ProfilX · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
+const routeTitles={tools:'Katalog ve Atölye Araçları',modules:'ProfilX',opt:'Kompozit Fire Optimizasyonu',
  draw:'Kompozit Çizimi',balcony:'Cam Balkon Çizimi',pvc:'PVC Doğrama Çizimi',thermal:'Isı Yalıtımlı Doğrama'};
 function showRoute(route) {
  const composite=route==='opt'||route==='draw';
+ const moduleList=route==='modules'&&!nativeWorkspace;
  document.body.classList.remove('print-combined','drawing-expanded');
  document.body.dataset.route=route;
- $('modulePicker').hidden=route!=='modules'||nativeWorkspace;
+ $('moduleCover').hidden=!moduleList;
+ $('modulePicker').hidden=!moduleList;
+ $('shopTools').hidden=moduleList;
  $('moduleHome').hidden=route==='modules'||nativeWorkspace;
  $('nativeBack').hidden=!nativeWorkspace;
  $('compositeNav').hidden=!composite;
@@ -642,6 +744,7 @@ function tab(toDraw){
 }
 $('optTab').onclick=()=>tab(false);$('drawTab').onclick=()=>tab(true);
 $('compositeTab').onclick=()=>tab(false);
+$('workspaceToolsTab').onclick=()=>{activeWorkshop=null;showRoute('tools');};
 $('moduleHome').onclick=()=>{activeWorkshop=null;showRoute('modules');};
 $('nativeBack').onclick=()=>window.ProfilX?.back();
 $('addItem').onclick=()=>{addItem();invalidatePlan();save();};
