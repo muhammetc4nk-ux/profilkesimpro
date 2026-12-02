@@ -1,8 +1,8 @@
 # ProfilX giriş sunucusu
 
-Kullanıcı kendi Gmail adresiyle kayıt olur, ProfilX için bir şifre oluşturur ve e-postayla gelen kodu girer. Yönetici **Hesabım → Erişim yönetimi** ekranından Gmail adresini onaylayınca çizim ve imalat alanları açılır. Yönetici erişimi kaldırabilir veya cihaz bağını sıfırlayabilir.
+Kullanıcı Gmail adresini doğruladıktan sonra yönetici **Hesabım → Erişim yönetimi** ekranından erişim tanımlar. Gmail adresi, başlangıç tarihi, bitiş tarihi ve cihaz limiti girilir. İki tarih de dahildir. Erişim, bitiş gününün ardından Türkiye saatiyle 00.00’da kapanır. Panel bekleyen, planlanmış, aktif ve süresi dolmuş kayıtları gösterir. Yeni erişim aralığı kaydedilerek süre uzatılabilir.
 
-Standart hesaplar tek Android kurulumu veya tek PC tarayıcı profiline bağlanır. Yeni cihaza geçmek için yönetici eski bağı sıfırlar. `PROFILX_OWNER_GMAIL` ile tanımlı yönetici, cihaz sınırı olmadan birden fazla cihazda aynı anda oturum açabilir. Eski çevrimdışı sürümler ve önceden indirilmiş dosyalar uzaktan kilitlenemez.
+Cihaz limiti hesaba bağlanan farklı Android kurulumlarını ve PC tarayıcı profillerini sayar. Çıkış yapmak cihaz bağını kaldırmaz. Limit düşürülürse öncelik daha önce eklenen cihazlardadır. **Cihazları sıfırla** tüm cihaz bağlarını kaldırır ve açık oturumları kapatır. **Erişimi kaldır** hem erişim planını hem de oturumları kaldırır. Eski onaylar güncellenene kadar süresiz ve tek cihazlı olarak korunur. `PROFILX_OWNER_GMAIL` ile tanımlı yönetici hesabında süre ve cihaz sınırı yoktur. Eski çevrimdışı sürümler ve önceden indirilmiş dosyalar uzaktan kilitlenemez.
 
 ## Kart ve modem ayarı gerektirmeyen HTTPS tüneli
 
@@ -49,7 +49,7 @@ docker compose up -d --build
 
 PC’de HTTPS adresini Edge veya Chrome ile aç. Mevcut tarayıcıda saklanan eski çevrimdışı HTML taslakları yeni adrese kendiliğinden taşınmaz.
 
-Yetkili sunucu oturumundan erişim listesine e-posta da eklenebilir.
+Yetkili sunucu oturumunda eski süresiz izin komutu da kullanılabilir. Tarihli erişim için yönetici panelini kullan.
 
 ```sh
 docker compose exec profilx python3 server.py approve kullanici@gmail.com
