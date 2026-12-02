@@ -33,7 +33,7 @@ SESSION_SECONDS = 90 * 24 * 3600
 DEVICE_SECONDS = 10 * 365 * 24 * 3600
 CHALLENGE_SECONDS = 15 * 60
 RECENT_ACCOUNTS = 6
-COOKIE_NAMES = ('session', 'device', 'verify')
+COOKIE_NAMES = ('session', 'device', 'verify', 'privacy')
 ACCESS_ZONE = ZoneInfo('Europe/Istanbul')
 MAX_DEVICES = 100
 
@@ -76,6 +76,8 @@ def grant_for(db, email):
                          FROM approvals a LEFT JOIN access_plans p ON p.email=a.email
                          WHERE a.email=?''', (email,)).fetchone()
 PASSWORD_SLOTS = threading.BoundedSemaphore(2)
+REGISTRATION_NOTICE_REQUIRED = 'Kayıt için KVKK aydınlatma metnini oku ve okuduğunu belirt.'
+REGISTRATION_UNAVAILABLE = 'Kayıt şu anda kullanılamıyor. Daha sonra yeniden dene.'
 STYLE = """*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;background:#0b1724;color:#eef6fa;font:16px system-ui;line-height:1.5}
 main{max-width:50rem;margin:5vh auto;padding:1rem}header{border-bottom:1px solid #365366;margin-bottom:1.4rem}section{background:#132739;border:1px solid #39596d;border-radius:.65rem;padding:1.25rem;margin:.8rem 0}
 h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;margin:.8rem 0}input{display:block;color:inherit;background:#0b1b29;width:100%;border:1px solid #55778b;border-radius:.4rem;padding:.7rem;margin:.35rem 0;font:inherit}button,.button{font:inherit;background:#58d1be;color:#062c28;border:0;border-radius:.4rem;padding:.65rem .9rem;margin:.25rem .45rem .25rem 0;cursor:pointer;text-decoration:none;display:inline-block}a{color:#8fe8d7}.subtle{color:#b5c9d4}.alert{border-color:#9b7042}nav{display:flex;gap:1.2rem;flex-wrap:wrap;margin:.75rem 0}.account{overflow-wrap:anywhere}.account form{display:inline-block}.account form.plan-form{display:block}.plan-fields{display:grid;gap:.65rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr))}.plan-fields label{min-width:0;margin:.25rem 0}.plan-fields input{min-width:0}.plan-tag{display:inline-block;padding:.18rem .55rem;border-radius:1rem;background:#244458;color:#d8f8f1}.plan-tag.active{background:#1b534e}.plan-tag.soon{background:#654e2e;color:#fff0c9}.plan-tag.expired{background:#743840}.plan-tag.scheduled{background:#654e2e;color:#fff0c9}.access-danger{background:#8e3a4a;color:#fff}.access-secondary{background:#31485d;color:#e5f7fa}@media(max-width:600px){main{margin:0 auto}}
@@ -185,6 +187,23 @@ h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;mar
   background:linear-gradient(110deg,#ffca86,#ffad67);color:#2c1908;font-size:1rem;font-weight:750
 }
 .auth-form .auth-submit:hover { background:#ffdcad }
+.auth-privacy { margin:.15rem 0 1rem;padding:.8rem;border:1px solid #52677a;border-radius:.85rem;background:#0b212f }
+.auth-privacy summary { cursor:pointer;color:#ffdcad;font-weight:700 }
+.auth-privacy summary:focus-visible { outline:2px solid #ffc681;outline-offset:4px }
+.privacy-copy { color:#d6e4ed;font-size:.9rem;overflow-wrap:anywhere }
+.privacy-copy h2,.privacy-copy h3 { margin:1em 0 .25em;color:#fff1dd;font-size:1rem }
+.privacy-copy p { margin:.3em 0 .85em }
+.privacy-revision { color:#b2c4d2;font-size:.8em }
+.auth-form .privacy-check {
+  display:grid;grid-template-columns:1.25rem 1fr;align-items:start;gap:.7rem;
+  padding:.7rem;margin:.6rem 0 1rem;border:1px solid #52677a;border-radius:.75rem
+}
+.auth-form .privacy-check input { min-height:0;width:1.1rem;height:1.1rem;margin:.15rem 0 0;accent-color:#ffc681 }
+.auth-form textarea { width:100%;padding:.65rem;margin-top:.35rem;resize:vertical;min-height:4rem;
+  color:#f8fbff;background:#081725;border:1px solid #435e73;border-radius:.72rem;font:inherit }
+.auth-form textarea:focus-visible { outline:2px solid #ffc681;outline-offset:3px }
+.privacy-request-link { display:inline-block;margin-top:1rem;font-size:.9rem }
+.privacy-case dd { margin:.2rem 0 .85rem;white-space:pre-wrap;overflow-wrap:anywhere }
 .auth-hint { color:var(--auth-muted);font-size:.81rem;margin:.4rem 0 -.12rem }
 .auth-message { margin:.8rem 0;padding:.72rem .84rem;border:1px solid #9b7042;border-radius:.75rem;background:#302539;color:#ffe3bd;font-size:.91rem }
 .auth-card .recent-accounts,.auth-card .auth-session { padding:.75rem .85rem;margin:.8rem 0;border-color:#3c576a;background:#152d3e;box-shadow:none }
@@ -514,7 +533,7 @@ def gemini_photo(photo, api_key, prompt, schema):
 
 
 def send_code(email, code):
-    subject = 'ProfilX kayıt doğrulama kodu'
+    subject = 'ProfilX doğrulama kodu'
     body = f'ProfilX doğrulama kodun: {code}\nBu kod 15 dakika geçerlidir.'
     api_key = os.getenv('PROFILX_BREVO_API_KEY')
     if api_key:
@@ -574,6 +593,14 @@ class Access:
         self.secure = url.scheme == 'https'
         self.owner = canonical_gmail(owner)
         self.mailer = mailer
+        key = os.getenv('PROFILX_KVKK_REQUEST_KEY', '').strip()
+        self.privacy_cipher = None
+        if key:
+            from cryptography.fernet import Fernet
+            self.privacy_cipher = Fernet(key.encode('ascii'))
+        self.registration_notice = registration_notice(online=bool(self.privacy_cipher))
+        self.registration_revision = digest(self.registration_notice) if self.registration_notice else ''
+        self.privacy_requests_enabled = bool(self.privacy_cipher and self.registration_notice)
         self.behind_proxy = os.getenv('PROFILX_PROXY_CLIENT_IP') == '1'
         if not self.database_url:
             with self.db() as db:
@@ -605,6 +632,19 @@ class Access:
                 '''CREATE TABLE IF NOT EXISTS challenges (id TEXT PRIMARY KEY, email TEXT NOT NULL,
                    salt BYTEA NOT NULL, password BYTEA NOT NULL, code TEXT NOT NULL,
                    expires BIGINT NOT NULL, remaining INTEGER NOT NULL)''',
+                '''CREATE TABLE IF NOT EXISTS registration_notices (
+                   revision TEXT PRIMARY KEY, body TEXT NOT NULL)''',
+                '''CREATE TABLE IF NOT EXISTS challenge_notice_acknowledgements (
+                   id TEXT PRIMARY KEY REFERENCES challenges(id) ON DELETE CASCADE,
+                   revision TEXT NOT NULL REFERENCES registration_notices(revision), acknowledged BIGINT NOT NULL)''',
+                '''CREATE TABLE IF NOT EXISTS account_notice_acknowledgements (
+                   email TEXT PRIMARY KEY REFERENCES accounts(email) ON DELETE CASCADE,
+                   revision TEXT NOT NULL REFERENCES registration_notices(revision), acknowledged BIGINT NOT NULL)''',
+                '''CREATE TABLE IF NOT EXISTS privacy_request_sessions (
+                   id TEXT PRIMARY KEY, address BYTEA NOT NULL, code TEXT NOT NULL,
+                   expires BIGINT NOT NULL, remaining INTEGER NOT NULL, verified INTEGER NOT NULL)''',
+                '''CREATE TABLE IF NOT EXISTS privacy_requests (
+                   reference TEXT PRIMARY KEY, received BIGINT NOT NULL, answered BIGINT, payload BYTEA NOT NULL)''',
                 """CREATE TABLE IF NOT EXISTS workshop_projects (
                    email TEXT PRIMARY KEY REFERENCES accounts(email) ON DELETE CASCADE,
                    revision BIGINT NOT NULL, payload BYTEA NOT NULL)""",
@@ -661,7 +701,11 @@ class Access:
                            DO UPDATE SET time=excluded.time, count=excluded.count''', (key,start,count))
             return count <= maximum
 
-    def register(self, email, password):
+    def register(self, email, password, *, notice_revision=''):
+        if not self.registration_revision:
+            return None, REGISTRATION_UNAVAILABLE
+        if notice_revision != self.registration_revision:
+            return None, REGISTRATION_NOTICE_REQUIRED
         if not 12 <= len(password) <= 128 or len(password.encode()) > 512:
             return None, '12–128 karakter uzunluğunda bir şifre oluştur.'
         with self.db() as db:
@@ -672,31 +716,97 @@ class Access:
         code = f'{secrets.randbelow(10**8):08d}'
         salt = secrets.token_bytes(16)
         hashed = digest_password(password, salt)
+        challenge = digest(secret)
+        now = timestamp()
         with self.db() as db:
-            db.execute('DELETE FROM challenges WHERE expires<?', (timestamp(),))
+            db.execute('DELETE FROM challenges WHERE expires<?', (now,))
             db.execute('INSERT INTO challenges VALUES (?,?,?,?,?,?,5)',
-                       (digest(secret), email, salt, hashed, digest(secret + code), timestamp() + CHALLENGE_SECONDS))
+                       (challenge, email, salt, hashed, digest(secret + code), now + CHALLENGE_SECONDS))
+            db.execute('INSERT INTO registration_notices VALUES (?,?) ON CONFLICT (revision) DO NOTHING',
+                       (notice_revision, self.registration_notice))
+            db.execute('INSERT INTO challenge_notice_acknowledgements VALUES (?,?,?)',
+                       (challenge, notice_revision, now))
         try:
             self.mailer(email, code)
         except (OSError, smtplib.SMTPException, KeyError, ValueError):
             with self.db() as db:
-                db.execute('DELETE FROM challenges WHERE id=?', (digest(secret),))
+                db.execute('DELETE FROM challenges WHERE id=?', (challenge,))
             return None, 'Doğrulama e-postası gönderilemedi. Daha sonra tekrar dene.'
         return secret, ''
 
     def verify(self, secret, code):
         key = digest(secret)
         with self.db(serialize=True) as db:
-            row = db.execute('SELECT * FROM challenges WHERE id=?', (key,)).fetchone()
+            row = db.execute('''SELECT c.*, a.revision, a.acknowledged FROM challenges c
+                             JOIN challenge_notice_acknowledgements a ON a.id=c.id
+                             WHERE c.id=? AND a.revision=?''', (key, self.registration_revision)).fetchone()
             if not row or row['expires'] <= timestamp() or row['remaining'] <= 0:
                 return False
             if not hmac.compare_digest(row['code'],digest(secret + code)):
                 db.execute('UPDATE challenges SET remaining=remaining-1 WHERE id=?', (key,))
                 return False
-            db.execute('INSERT INTO accounts VALUES (?,?,?,?,NULL) ON CONFLICT (email) DO NOTHING',
-                       (row['email'],row['salt'],row['password'],timestamp()))
+            created = db.execute('INSERT INTO accounts VALUES (?,?,?,?,NULL) ON CONFLICT (email) DO NOTHING',
+                                 (row['email'],row['salt'],row['password'],timestamp()))
+            if created.rowcount == 1:
+                db.execute('INSERT INTO account_notice_acknowledgements VALUES (?,?,?)',
+                           (row['email'], row['revision'], row['acknowledged']))
             db.execute('DELETE FROM challenges WHERE email=?', (row['email'],))
+            return created.rowcount == 1
+
+    def privacy_request_session(self, secret):
+        with self.db() as db:
+            return db.execute('''SELECT verified FROM privacy_request_sessions
+                              WHERE id=? AND expires>? AND (remaining>0 OR verified=1)''',
+                              (digest(secret), timestamp())).fetchone()
+
+    def begin_privacy_request(self, email, previous):
+        secret = secrets.token_urlsafe(32)
+        code = f'{secrets.randbelow(10**8):08d}'
+        key = digest(secret)
+        now = timestamp()
+        with self.db() as db:
+            db.execute('DELETE FROM privacy_request_sessions WHERE expires<=? OR id=?',
+                       (now, digest(previous)))
+            db.execute('INSERT INTO privacy_request_sessions VALUES (?,?,?,?,5,0)',
+                       (key, self.privacy_cipher.encrypt(email.encode()), digest(secret + code),
+                        now + CHALLENGE_SECONDS))
+        try:
+            self.mailer(email, code)
+        except (OSError, smtplib.SMTPException, KeyError, ValueError):
+            with self.db() as db:
+                db.execute('DELETE FROM privacy_request_sessions WHERE id=?', (key,))
+            return None
+        return secret
+
+    def verify_privacy_request(self, secret, code):
+        key = digest(secret)
+        now = timestamp()
+        with self.db(serialize=True) as db:
+            row = db.execute('''SELECT * FROM privacy_request_sessions
+                             WHERE id=? AND expires>? AND remaining>0 AND verified=0''', (key, now)).fetchone()
+            if not row:
+                return False
+            if not hmac.compare_digest(row['code'], digest(secret + code)):
+                db.execute('UPDATE privacy_request_sessions SET remaining=remaining-1 WHERE id=?', (key,))
+                return False
+            db.execute('UPDATE privacy_request_sessions SET verified=1, expires=? WHERE id=?',
+                       (now + CHALLENGE_SECONDS, key))
             return True
+
+    def submit_privacy_request(self, secret, details):
+        key = digest(secret)
+        now = timestamp()
+        with self.db(serialize=True) as db:
+            row = db.execute('''SELECT address FROM privacy_request_sessions
+                             WHERE id=? AND expires>? AND verified=1''', (key, now)).fetchone()
+            if not row:
+                return None
+            details = {**details, 'email': self.privacy_cipher.decrypt(row['address']).decode()}
+            reference = secrets.token_hex(12)
+            payload = self.privacy_cipher.encrypt(json.dumps(details, ensure_ascii=False).encode())
+            db.execute('INSERT INTO privacy_requests VALUES (?,?,NULL,?)', (reference, now, payload))
+            db.execute('DELETE FROM privacy_request_sessions WHERE id=?', (key,))
+            return reference
 
     def login(self, email, password, device, *, previous_session='', previous_account=None):
         if not 12 <= len(password) <= 128 or len(password.encode()) > 512:
@@ -850,6 +960,62 @@ class Access:
 
 def esc(value):
     return html.escape(str(value), quote=True)
+
+
+def registration_notice(*, online=False):
+    controller, contact, transfers = (
+        os.getenv(key, '').strip() for key in
+        ('PROFILX_KVKK_CONTROLLER', 'PROFILX_KVKK_CONTACT', 'PROFILX_KVKK_TRANSFERS')
+    )
+    if online and not contact:
+        contact = 'ProfilX KVKK Başvurusu ekranı (/kvkk/basvuru).'
+    if not all((controller, contact, transfers)):
+        return ''
+    return f'''<h2>ProfilX Kişisel Verilerin İşlenmesine İlişkin Aydınlatma Metni</h2>
+<h3>Veri sorumlusu</h3>
+<p>ProfilX hesap işlemleriniz açısından veri sorumlusu {esc(controller)}.</p>
+<h3>İşlenen veriler, toplama yöntemi ve amaç</h3>
+<p>Kayıt formuna girdiğiniz Gmail adresi ve şifre, hesabınızı oluşturmak ve doğrulamak için
+elektronik ortamda otomatik olarak alınır. Şifrenin kendisi yerine şifrenin tek yönlü özeti saklanır.
+Aydınlatma metninin okunduğuna ilişkin beyan, metnin sürümü ve beyan zamanı kayıt işlemini belgelemek için saklanır.</p>
+<p>Oturum ve cihaz tanımlayıcıları, IP adresi, erişim tarihleri, cihaz limiti ve hesap etkinliği
+oturumu doğrulamak, erişimi yönetmek ve kötüye kullanım girişimlerini sınırlamak için işlenir.
+Hesabınıza kaydettiğiniz çalışma projeleri, talep ettiğiniz kaydetme ve eşitleme işlevleri için işlenir.</p>
+<h3>Hukuki sebepler</h3>
+<p>Hesap açma, doğrulama, erişim ve istenen çalışma alanı işlevleri, hizmet ilişkisinin kurulması
+ve yürütülmesiyle doğrudan ilgili olduğu ölçüde Kanun’un 5/2-c maddesine dayanır.
+Aydınlatmanın belgelendirilmesi için tutulan kayıtlar 5/2-ç, oturum güvenliği ve
+kötüye kullanımın önlenmesine ilişkin işlemler 5/2-f kapsamında işlenir.</p>
+<h3>Aktarım</h3>
+<p>{esc(transfers)}</p>
+<p>Hukuken zorunlu hâllerde ilgili veriler, yetkili kamu kurumlarına veya adli makamlara
+yükümlülüğün gerektirdiği kapsamda aktarılır.</p>
+<h3>Haklarınız ve başvuru</h3>
+<p>Kanun’un 11. maddesi kapsamında verilerinizin işlenip işlenmediğini öğrenebilir,
+işlenmişse bilgi talep edebilir, işleme amacını ve amacına uygun kullanılıp kullanılmadığını öğrenebilir,
+verilerin aktarıldığı üçüncü kişileri sorabilir ve eksik veya yanlış işlenen verilerin düzeltilmesini isteyebilirsiniz.
+Kanuni şartlar oluştuğunda silme veya yok etme, düzeltme ve silme işlemlerinin alıcılara bildirilmesi,
+otomatik analiz sonucu aleyhinize çıkan bir sonuca itiraz ve hukuka aykırı işleme sebebiyle uğradığınız
+zararın giderilmesini talep etme haklarınız vardır.</p>
+<p>Kanun’un 13. maddesi kapsamındaki başvuru kanalı: {esc(contact)}</p>'''
+
+
+def privacy_request_details(form):
+    limits = {'name': 120, 'identity': 48, 'nationality': 80, 'address': 500, 'request': 1800,
+              'phone': 32, 'fax': 32}
+    details = {field: form.get(field, '').strip() for field in limits}
+    if any(len(details[field]) > length for field, length in limits.items()):
+        raise ValueError('Başvuru alanlarının karakter sınırlarını kontrol et.')
+    if not all(details[field] for field in ('name', 'identity', 'address', 'request')):
+        raise ValueError('Ad soyad, kimlik bilgisi, tebligat adresi ve başvuru konusu zorunludur.')
+    nationality = form.get('citizenship')
+    if nationality == 'tr':
+        if not re.fullmatch(r'[1-9][0-9]{10}', details['identity']):
+            raise ValueError('T.C. kimlik numaranı 11 haneli olarak yaz.')
+        details['nationality'] = 'Türkiye Cumhuriyeti'
+    elif nationality != 'foreign' or not details['nationality']:
+        raise ValueError('Uyruğunu ve pasaport veya kimlik numaranı yaz.')
+    return details
 
 
 LOGIN_ASSETS = {
@@ -1075,7 +1241,7 @@ class Request(BaseHTTPRequestHandler):
 <title>{esc(title)} · ProfilX</title><style>{STYLE}</style><body class="{theme}"><main>{heading}{notice}{content}</main></body></html>'''
         self.reply(status,body.encode(),cookies=cookies)
 
-    def form(self, mode, mobile, message='', *, cookies=(), selected='', current=None):
+    def form(self, mode, mobile, message='', *, cookies=(), selected='', current=None, status=200):
         tail = '?app=android' if mobile else ''
         login_tail = '?app=android&choose=1' if mobile else ''
         platform = '<input type="hidden" name="app" value="android">' if mobile else ''
@@ -1101,6 +1267,14 @@ class Request(BaseHTTPRequestHandler):
                       f'maxlength="128"{password_hint} required></label>')
             if new:
                 fields += '<p class="auth-hint" id="auth-password-hint">Şifren 12–128 karakter olmalı.</p>'
+                revision = self.app.registration_revision
+                if revision:
+                    fields = (f'<details class="auth-privacy" open><summary>KVKK aydınlatma metni</summary>'
+                              f'<div class="privacy-copy">{self.app.registration_notice}'
+                              f'<p class="privacy-revision">Sürüm {revision[:12]}</p></div></details>'
+                              f'<label class="privacy-check"><input type="checkbox" name="privacy_ack" '
+                              f'value="{revision}" required>'
+                              '<span>ProfilX KVKK Aydınlatma Metni’ni okudum.</span></label>') + fields
         chooser = ''
         if mode == 'login':
             recent = self.app.recent_accounts(self.cookie('device'))
@@ -1117,15 +1291,108 @@ class Request(BaseHTTPRequestHandler):
         intro = LOGIN_INTRO if not mobile and mode == 'login' and not message else ''
         branding = '' if mobile else LOGIN_BRAND
         footer = '' if mobile else LOGIN_NOTICE
+        available = mode != 'register' or bool(self.app.registration_revision)
+        if not available:
+            message = REGISTRATION_UNAVAILABLE
+            status = 503
         notice = f'<p class="auth-message" role="status">{esc(message)}</p>' if message else ''
+        auth_form = (f'<form class="auth-form" method="post" action="/{mode}">{platform}{fields}'
+                     f'<button class="auth-submit">{title}</button></form>') if available else ''
+        privacy_link = (f'<a class="privacy-request-link" href="/kvkk/basvuru{tail}">KVKK başvurusu</a>'
+                        if self.app.privacy_requests_enabled else '')
         panel = (f'<div class="auth-card"><header class="auth-heading">'
                  f'<span class="auth-kicker">Profil<span>X</span></span>'
                  f'<h1>{title}</h1><p>{description}</p></header>{tabs}{notice}{chooser}'
-                 f'<form class="auth-form" method="post" action="/{mode}">{platform}{fields}'
-                 f'<button class="auth-submit">{title}</button></form></div>')
+                 f'{auth_form}{privacy_link}</div>')
         theme = 'embedded-login' if mobile else 'pc-login'
         self.html(title, f'{intro}<div class="auth-layout">{panel}{branding}</div>{footer}',
-                  cookies=cookies, theme=f'{theme} auth-page', show_heading=False)
+                  cookies=cookies, status=status, theme=f'{theme} auth-page', show_heading=False)
+
+    def privacy_page(self, mobile, step='email', *, message='', status=200, cookies=()):
+        tail = '?app=android' if mobile else ''
+        platform = '<input type="hidden" name="app" value="android">' if mobile else ''
+        if step == 'receipt':
+            body = f'<p role="status">Başvurun alındı. Başvuru numarası <strong>{esc(message)}</strong></p>'
+        else:
+            notice = f'<p class="auth-message" role="status">{esc(message)}</p>' if message else ''
+            if step == 'email':
+                fields = ('<p>Hesabın olmasa da başvurabilirsin. Önce yanıt için kullanacağın e-posta adresini doğrula.</p>'
+                          '<details class="auth-privacy"><summary>Başvuru verileri nasıl kullanılır?</summary>'
+                          '<p>E-posta adresin doğrulama kodu ve başvurunla ilgili iletişim için kullanılır. '
+                          'Kimlik, adres ve talep bilgilerin başvurunun incelenmesi ve yanıtlanması amacıyla '
+                          'KVKK kapsamındaki hukuki yükümlülüğün yerine getirilmesi için işlenir. '
+                          'Kod sağlayıcısına e-posta adresi ve doğrulama mesajı iletilir.</p>'
+                          f'<div class="privacy-copy">{self.app.registration_notice}</div></details>'
+                          '<label>E-posta adresi<input type="email" name="email" autocomplete="email" maxlength="254" required></label>')
+                button = 'Doğrulama kodu gönder'
+            elif step == 'code':
+                fields = ('<p>E-posta adresine gönderilen 8 haneli kodu gir.</p>'
+                          '<label>Doğrulama kodu<input name="code" inputmode="numeric" autocomplete="one-time-code" '
+                          'pattern="[0-9]{8}" maxlength="8" required></label>')
+                button = 'E-postayı doğrula'
+            else:
+                fields = '''<p>Talebini inceleyebilmemiz için aşağıdaki bilgileri doldur.</p>
+<label>Ad ve soyad<input name="name" autocomplete="name" maxlength="120" required></label>
+<fieldset><legend>Vatandaşlık</legend>
+<label class="privacy-check"><input type="radio" name="citizenship" value="tr" required>Türkiye Cumhuriyeti vatandaşı</label>
+<label class="privacy-check"><input type="radio" name="citizenship" value="foreign" required>Diğer</label>
+</fieldset>
+<label>Uyruğun (Türkiye Cumhuriyeti vatandaşı değilsen)<input name="nationality" maxlength="80"></label>
+<label>T.C. kimlik, pasaport veya yabancı kimlik numarası<input name="identity" maxlength="48" autocomplete="off" required></label>
+<label>Tebligat adresi<textarea name="address" autocomplete="street-address" maxlength="500" required></textarea></label>
+<label>Telefon (varsa)<input type="tel" name="phone" autocomplete="tel" maxlength="32"></label>
+<label>Faks (varsa)<input type="tel" name="fax" maxlength="32"></label>
+<label>Başvuru konusu<textarea name="request" maxlength="1800" required></textarea></label>'''
+                button = 'Başvuruyu gönder'
+            body = (f'{notice}<form method="post" class="auth-form" action="/kvkk/basvuru">{platform}'
+                    f'<input type="hidden" name="step" value="{step}">{fields}'
+                    f'<button class="auth-submit">{button}</button></form>')
+        heading = 'KVKK başvurusu'
+        self.html(heading, f'<div class="auth-card"><header class="auth-heading"><h1>{heading}</h1></header>'
+                           f'{body}<a class="privacy-request-link" href="/login{tail}">Girişe dön</a></div>',
+                  cookies=cookies, status=status, theme='auth-page embedded-login', show_heading=False)
+
+    def handle_privacy_request(self, form, mobile):
+        token = self.cookie('privacy')
+        step = form.get('step')
+        if step == 'email':
+            email = form.get('email', '').strip().lower()
+            if len(email) > 254 or not re.fullmatch(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+", email):
+                self.privacy_page(mobile, message='Geçerli bir e-posta adresi yaz.', status=400)
+                return
+            if not self.app.rate('privacy:ip:' + digest(self.client_ip()), 12, 3600) or not self.app.rate('privacy:email:' + digest(email), 4, 3600):
+                self.privacy_page(mobile, message='Bir süre bekleyip yeniden dene.', status=429)
+                return
+            new_token = self.app.begin_privacy_request(email, token)
+            if new_token:
+                self.privacy_page(mobile, 'code', cookies=[('privacy', new_token, CHALLENGE_SECONDS * 2)])
+            else:
+                self.privacy_page(mobile, message='Doğrulama kodu gönderilemedi. Daha sonra yeniden dene.', status=503)
+        elif step == 'code':
+            code = form.get('code', '')
+            if token and re.fullmatch(r'[0-9]{8}', code) and self.app.verify_privacy_request(token, code):
+                self.privacy_page(mobile, 'details')
+            elif token and self.app.privacy_request_session(token):
+                self.privacy_page(mobile, 'code', message='Doğrulama kodu hatalı.', status=400)
+            else:
+                self.privacy_page(mobile, message='Yeni bir doğrulama kodu iste.', status=400)
+        elif step == 'details':
+            session = self.app.privacy_request_session(token) if token else None
+            if not session or not session['verified']:
+                self.privacy_page(mobile, message='Başvurudan önce e-posta adresini doğrula.', status=403)
+                return
+            try:
+                details = privacy_request_details(form)
+            except ValueError as error:
+                self.privacy_page(mobile, 'details', message=str(error), status=400)
+                return
+            reference = self.app.submit_privacy_request(token, details)
+            if reference:
+                self.privacy_page(mobile, 'receipt', message=reference, status=201, cookies=[('privacy', '', 0)])
+            else:
+                self.privacy_page(mobile, message='Doğrulama süresi doldu. Yeniden başla.', status=400)
+        else:
+            self.reply(400)
 
     def logout_form(self, mobile):
         platform = '<input type="hidden" name="app" value="android">' if mobile else ''
@@ -1136,6 +1403,8 @@ class Request(BaseHTTPRequestHandler):
         tail = '?app=android' if mobile else ''
         destination = '/mobile/ready' if mobile else '/app/'
         admin = f'<a class="button" href="/admin{tail}">Erişim yönetimi</a>' if email == self.app.owner else ''
+        if email == self.app.owner and self.app.privacy_requests_enabled:
+            admin += f'<a class="button" href="/admin/kvkk{tail}">KVKK başvuruları</a>'
         details = '<p class="subtle">Yönetici · Süre ve cihaz sınırı yok</p>'
         if email != self.app.owner:
             with self.app.db() as db:
@@ -1146,6 +1415,53 @@ class Request(BaseHTTPRequestHandler):
                 details = f'<p class="subtle">Erişim: {first} – {last} (Türkiye saati) · {plan["device_limit"]} cihaz</p>'
         self.html('Hesabım', f'<section><p>{esc(email)}</p>{details}<a class="button" href="{destination}">Uygulamaya dön</a>'
                   f'{admin}{self.logout_form(mobile)}</section>', cookies=cookies)
+
+    def privacy_admin(self, mobile, reference, page, cookies):
+        tail = '?app=android' if mobile else ''
+        query = 'app=android&' if mobile else ''
+        links = f'<nav><a href="/account{tail}">Hesabım</a><a href="/admin/kvkk{tail}">Başvurular</a></nav>'
+        with self.app.db() as db:
+            if reference:
+                row = db.execute('SELECT * FROM privacy_requests WHERE reference=?', (reference,)).fetchone()
+            else:
+                rows = db.execute('''SELECT reference, received, answered FROM privacy_requests
+                                  ORDER BY received DESC, reference DESC LIMIT 51 OFFSET ?''', (page * 50,)).fetchall()
+        if reference:
+            if not row:
+                self.reply(404, cookies=cookies)
+                return
+            from cryptography.fernet import InvalidToken
+            try:
+                details = json.loads(self.app.privacy_cipher.decrypt(row['payload']))
+            except InvalidToken:
+                self.html('KVKK başvurusu', links, 'Başvuru açılamadı. Yapılandırmayı kontrol et.', status=503, cookies=cookies)
+                return
+            labels = {'name': 'Ad soyad', 'nationality': 'Uyruk', 'identity': 'Kimlik numarası',
+                      'address': 'Tebligat adresi', 'email': 'Doğrulanan e-posta adresi', 'phone': 'Telefon',
+                      'fax': 'Faks', 'request': 'Başvuru konusu'}
+            fields = ''.join(f'<dt>{label}</dt><dd>{esc(details[key])}</dd>'
+                             for key, label in labels.items() if details.get(key))
+            platform = '<input type="hidden" name="app" value="android">' if mobile else ''
+            action = (f'<form method="post" action="/admin/kvkk">{platform}'
+                      f'<input type="hidden" name="reference" value="{reference}">'
+                      '<button>Yanıtlandı olarak işaretle</button></form>') if not row['answered'] else ''
+            self.html('KVKK başvurusu', f'{links}<section><h2>{reference}</h2><dl class="privacy-case">{fields}</dl>'
+                      f'<p>Yanıtı ilettikten sonra başvuruyu işaretle.</p>{action}</section>', cookies=cookies)
+            return
+        items = []
+        for row in rows[:50]:
+            received = datetime.fromtimestamp(row['received'], ACCESS_ZONE).strftime('%d.%m.%Y')
+            due = datetime.fromtimestamp(row['received'] + 30 * 86400, ACCESS_ZONE).strftime('%d.%m.%Y')
+            state = 'Yanıtlandı' if row['answered'] else f'Yanıt bekliyor · Son tarih {due}'
+            items.append(f'<li><a href="/admin/kvkk?{query}ref={row["reference"]}">{row["reference"]}</a>'
+                         f' · {received} · {state}</li>')
+        pagination = ''
+        if page > 0:
+            pagination += f'<a href="/admin/kvkk?{query}page={page - 1}">Önceki</a> '
+        if len(rows) > 50:
+            pagination += f'<a href="/admin/kvkk?{query}page={page + 1}">Sonraki</a>'
+        content = '<ul>' + ''.join(items) + '</ul>' if items else '<p>Bu sayfada başvuru bulunmuyor.</p>'
+        self.html('KVKK başvuruları', f'{links}<section>{content}{pagination}</section>', cookies=cookies)
 
     def admin(self, mobile, cookies=(), message='', submitted=None):
         tail = '?app=android' if mobile else ''
@@ -1282,6 +1598,15 @@ class Request(BaseHTTPRequestHandler):
         if path == '/api/workshop-project':
             self.workshop_project()
             return
+        if path == '/kvkk/basvuru':
+            if not self.app.privacy_requests_enabled:
+                self.reply(404)
+                return
+            token = self.cookie('privacy')
+            session = self.app.privacy_request_session(token) if token else None
+            step = ('details' if session['verified'] else 'code') if session else 'email'
+            self.privacy_page(mobile, step)
+            return
         if path in LOGIN_ASSETS:
             filename, content_type = LOGIN_ASSETS[path]
             asset = ROOT / 'app' / filename
@@ -1333,6 +1658,17 @@ class Request(BaseHTTPRequestHandler):
                 self.reply(403)
             else:
                 self.admin(mobile, cookies)
+        elif path == '/admin/kvkk':
+            reference = query.get('ref', [''])[0]
+            page = query.get('page', ['0'])[0]
+            if email != self.app.owner:
+                self.reply(403)
+            elif not self.app.privacy_requests_enabled:
+                self.reply(404)
+            elif (reference and not re.fullmatch(r'[0-9a-f]{24}', reference)) or not re.fullmatch(r'[0-9]{1,5}', page):
+                self.reply(400)
+            else:
+                self.privacy_admin(mobile, reference, int(page), cookies)
         elif path.startswith('/app/'):
             if not email:
                 self.reply(303,where='/login')
@@ -1348,7 +1684,7 @@ class Request(BaseHTTPRequestHandler):
         else:
             self.reply(404)
 
-    def read_form(self):
+    def read_form(self, limit=4096):
         origin = self.headers.get('Origin')
         if origin != self.app.origin:
             return None
@@ -1356,7 +1692,7 @@ class Request(BaseHTTPRequestHandler):
             return None
         try:
             length = int(self.headers.get('Content-Length','0'))
-            if not 1 <= length <= 4096:
+            if not 1 <= length <= limit:
                 return None
             values = parse_qs(self.rfile.read(length).decode(), max_num_fields=10)
             if any(len(items) != 1 for items in values.values()):
@@ -1447,11 +1783,33 @@ class Request(BaseHTTPRequestHandler):
         if path == '/api/cut-vision':
             self.cut_vision()
             return
-        form = self.read_form()
+        form = self.read_form(36000 if path == '/kvkk/basvuru' else 4096)
         if form is None:
             self.reply(403)
             return
         mobile = form.get('app') == 'android'
+        if path == '/kvkk/basvuru':
+            if self.app.privacy_requests_enabled:
+                self.handle_privacy_request(form, mobile)
+            else:
+                self.reply(404)
+            return
+        if path == '/admin/kvkk':
+            email, cookies = self.authenticated()
+            reference = form.get('reference', '')
+            if email != self.app.owner:
+                self.reply(403)
+            elif not self.app.privacy_requests_enabled:
+                self.reply(404)
+            elif not re.fullmatch(r'[0-9a-f]{24}', reference):
+                self.reply(400)
+            else:
+                with self.app.db() as db:
+                    db.execute('UPDATE privacy_requests SET answered=? WHERE reference=? AND answered IS NULL',
+                               (timestamp(), reference))
+                prefix = 'app=android&' if mobile else ''
+                self.reply(303, where=f'/admin/kvkk?{prefix}ref={reference}', cookies=cookies)
+            return
         if path == '/logout':
             email,_ = self.authenticated()
             self.app.logout(self.cookie('session'),self.cookie('device'),email)
@@ -1467,6 +1825,14 @@ class Request(BaseHTTPRequestHandler):
         if path not in ('/login','/register','/admin'):
             self.reply(404)
             return
+        notice_revision = form.get('privacy_ack', '')
+        if path == '/register':
+            if not self.app.registration_revision:
+                self.form('register', mobile, status=503)
+                return
+            if notice_revision != self.app.registration_revision:
+                self.form('register', mobile, REGISTRATION_NOTICE_REQUIRED, status=400)
+                return
         if path == '/login' and 'pick' in form:
             current,cookies = self.authenticated()
             selected = form['pick']
@@ -1508,7 +1874,7 @@ class Request(BaseHTTPRequestHandler):
             return
         password = form.get('password','')
         if mode == 'register':
-            token,message = self.app.register(email,password)
+            token,message = self.app.register(email,password,notice_revision=notice_revision)
             if token:
                 self.form('verify',mobile,'Gmail adresine doğrulama kodu gönderildi.',cookies=[('verify',token,CHALLENGE_SECONDS)])
             else:
