@@ -67,6 +67,16 @@ Yönetici adresini `PROFILX_OWNER_GMAIL` olarak ekle. Doğrulama e-postası içi
 
 Docker web servisini **Free** planla oluştur. Kalıcı veritabanı için Neon bağlantısını `PROFILX_DATABASE_URL` olarak ekle. Neon bağlantısında TLS doğrulaması için `sslmode=verify-full` kullan. Doğrulama e-postası için Brevo’da bir gönderici tanımla ve `PROFILX_BREVO_FROM` ile `PROFILX_BREVO_API_KEY` değişkenlerini Render’da ayarla. `PROFILX_OWNER_GMAIL` yönetici adresidir. `PROFILX_REQUIRE_CLOUD=1` ile bu bağlantılar ayarlanana kadar servis kayıt ve giriş isteklerine HTTP 503 döndürür. Ücretsiz Render servisi uykuya geçtiğinde ilk istekte açılması zaman alabilir.
 
+## Kayıt aydınlatması
+
+Kayıt açılmadan önce aydınlatma metnini ve şu yayımlanabilir değerleri doğrula. Bunları Render servisinin ortam değişkenlerine veya kendi sunucunda `.env` dosyasına ekle.
+
+- `PROFILX_KVKK_CONTROLLER` veri sorumlusunun tam adı veya resmi ticaret unvanı.
+- `PROFILX_KVKK_CONTACT` KVKK başvurularının iletileceği doğrulanmış adres veya başvuru kanalı.
+- `PROFILX_KVKK_TRANSFERS` aktarılan veri türleri, alıcılar, amaçları ve varsa yurt dışı aktarımının hukuki dayanağı hakkında kullanıcıya gösterilecek açıklama. Bu alan barındırma, veritabanı, e-posta sağlayıcısı ve etkinleştirilen isteğe bağlı bulut işlemleriyle uyumlu olmalı.
+
+Alanlardan biri eksikse yeni kayıt açılmaz. Mevcut kullanıcıların giriş akışı çalışmaya devam eder. Sunucu metnin sürümünü ve okundu beyanının zamanını kayıtla ilişkilendirir. Metin değiştiğinde doğrulaması tamamlanmamış kullanıcılar güncel metinle yeniden kayıt başlatır.
+
 ## Android
 
 GitHub Actions’ta `PROFILX_ACCESS_ORIGIN` depo değişkenine sunucunun tam HTTPS adresini yaz. Ardından **Android APK** iş akışını başlat. Yeni kullanıcı **Kayıt Ol**, kayıtlı kullanıcı **Giriş Yap** seçeneğini kullanır. Android paketinde bağlantı adresi GitHub Actions derleme ayarından alınır. İş akışı debug imzalı bir APK üretir. Mevcut kullanıcı APK’sının üzerine kurulan sürümü önceki dağıtımın anahtarıyla imzala.

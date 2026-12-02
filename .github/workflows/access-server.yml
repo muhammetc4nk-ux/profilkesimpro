@@ -33,11 +33,15 @@ jobs:
           docker run --detach --name profilx-test --publish 127.0.0.1:8787:8787 \
             --mount source=profilx-test-data,target=/var/data \
             --env PROFILX_OWNER_GMAIL=profilxci@gmail.com \
+            --env 'PROFILX_KVKK_CONTROLLER=ProfilX Test Controller' \
+            --env 'PROFILX_KVKK_CONTACT=Test application address' \
+            --env 'PROFILX_KVKK_TRANSFERS=Local test service. No external transfer.' \
             --env RENDER_EXTERNAL_URL=https://profilx-ci.example.invalid \
             --env PORT=8787 profilx-access
           curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 \
             --output registration.html 'http://127.0.0.1:8787/register?app=android'
           grep -q 'action="/register"' registration.html
+          grep -q 'name="privacy_ack"' registration.html
           curl --fail --silent --show-error 'http://127.0.0.1:8787/login' --output pc-login.html
           grep -q 'CANNURYAPI cambalkon SİSTEMLERİ' pc-login.html
           grep -q 'Her milimetre hesapta, her kesim planda.' pc-login.html
