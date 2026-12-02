@@ -155,11 +155,36 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
  .shop-print-page p{margin:0 0 1mm;color:#111;font:8pt sans-serif}
  .shop-print-page svg{display:block;max-width:none;border:0}
 }
+#slidingReport{margin-top:8px}
+.sliding-form{padding:12px;border:1px solid #35536a;border-radius:12px;background:#102437}
+.sliding-form input[type=file][hidden],.sliding-form [hidden],#slidingPrint[hidden]{display:none}
+.sliding-form > img{display:block;max-width:min(100%,440px);max-height:360px;object-fit:contain}
+.sliding-swatch::before{content:'';display:inline-block;width:15px;height:15px;margin-right:7px;border-radius:4px;border:1px solid #c0d0db;background:var(--finish);vertical-align:middle}
+.sliding-table{overflow:auto;margin:8px 0}
+.sliding-table input{width:100%;min-width:76px;padding:6px;box-sizing:border-box}
+.sliding-table td:nth-child(3) input{min-width:115px}
+.sliding-table :is(img,svg){display:block;width:66px;max-height:42px;object-fit:contain}
+#slidingPrint{background:#fff;color:#132638;padding:15px;margin-top:12px;border-radius:12px}
+#slidingPrint table{color:#132638;table-layout:auto;font-size:12px}
+#slidingPrint th{background:#e9f4f8;color:#132638}
+#slidingPrint td{overflow-wrap:anywhere}
+#slidingPrint h2,#slidingPrint h3,#slidingPrint h4,#slidingPrint p{color:#132638}
+#slidingPrint > svg,.sliding-bar > svg{width:100%;display:block}
+.sliding-bar{break-inside:avoid}
+@media print{
+ body.sliding-print{background:white;color:black}
+ body.sliding-print :is(#shopTools,#modulePicker,#opt,#draw,#joinery,.header){display:none!important}
+ body.sliding-print #slidingPrint{display:block;margin:0;padding:0;border:0;print-color-adjust:exact}
+ body.sliding-print .sliding-table{overflow:visible}
+ body.sliding-print tr{break-inside:avoid}
+ body.sliding-print thead{display:table-header-group}
+}
 </style>
 <script src="ProfilX-Sections.js"></script>
 <script src="ProfilX-ExtraSections.js"></script>
 <script src="ProfilX-ProjectTools.js"></script>
 <script src="ProfilX-ShopTools.js"></script>
+<script src="ProfilX-Sliding.js"></script>
 <script src="ProfilX-Workshop.js"></script>
 <main>
  <header class="header">
@@ -179,9 +204,11 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
  <nav id="modulePicker" class="module-picker" aria-label="Modüller" hidden>
   <button id="compositeTab" type="button">Kompozit</button>
   <button id="balconyTab" type="button">Cam Balkon</button>
+  <button id="slidingTab" type="button">Albert Genau · Sürme İmalat</button>
   <button id="pvcTab" type="button">PVC Doğrama</button>
   <button id="thermalTab" type="button">Isı Yalıtımlı Doğrama</button>
  </nav>
+ <div id="slidingReport" hidden></div>
  <div id="opt" hidden>
   <section class="controls">
    <div class="grid">
@@ -617,19 +644,21 @@ $('gridApply').onclick=()=>{
  }catch(error){$('gridStatus').textContent=error.message;}
 };
 const nativeWorkspace=Boolean(window.ProfilX);
-const routeTitles={tools:'Katalog ve Atölye Araçları',modules:'ProfilX · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
+const routeTitles={sliding:'Albert Genau · Sürme İmalat',tools:'Katalog ve Atölye Araçları',modules:'ProfilX · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
  draw:'Kompozit Çizimi',balcony:'Cam Balkon Çizimi',pvc:'PVC Doğrama Çizimi',thermal:'Isı Yalıtımlı Doğrama'};
 function showRoute(route) {
  const composite=route==='opt'||route==='draw';
- document.body.classList.remove('print-combined','drawing-expanded');
+ document.body.classList.remove('print-combined','drawing-expanded','sliding-print');
  document.body.dataset.route=route;
  $('modulePicker').hidden=route!=='modules'||nativeWorkspace;
  $('moduleHome').hidden=route==='modules'||nativeWorkspace;
  $('nativeBack').hidden=!nativeWorkspace;
  $('compositeNav').hidden=!composite;
+ $('shopTools').hidden=route==='sliding';
  $('pageTitle').textContent=routeTitles[route];
  $('opt').hidden=route!=='opt';$('draw').hidden=route!=='draw';
- $('joinery').hidden=composite||route==='modules'||route==='tools';
+ $('joinery').hidden=!['balcony','pvc','thermal'].includes(route);
+ $('slidingReport').hidden=route!=='sliding';
  if(route==='tools')$('shopTools').open=true;
  $('optTab').setAttribute('aria-selected',String(route==='opt'));
  $('drawTab').setAttribute('aria-selected',String(route==='draw'));
@@ -692,6 +721,7 @@ $('combinedPdf').onclick=()=>{
  printReport('ProfilX Kompozit İmalat Raporu');
 };
 function resetCombinedPrint() {
+ if(document.body.classList.contains('sliding-print')){document.body.classList.remove('sliding-print');return;}
  if(document.body.classList.contains('shop-print')){
   document.body.classList.remove('shop-print');
   $('shopPrint').replaceChildren();
@@ -813,18 +843,26 @@ $('joinPhoto').onchange=async ()=>{
  $('joinPhotoNote').textContent='Fotoğraftaki ölçüler okunuyor…';
  await readJoinPhotoLocally(file,active,target,read);
 };
-async function readJoinPhotoLocally(file,active,target,read,afterGemini=false){
+async function recognizeProfilXPhoto(file){
  let worker,workerUrl;
  try{
   const engine=await loadOcr();
   workerUrl=URL.createObjectURL(new Blob([window.ProfilXOcrWorker],{type:'text/javascript'}));
   worker=await engine.createWorker('eng',1,{
-   workerPath:workerUrl,workerBlobURL:false,langPath:'https://profilx.invalid/model',
-   cacheMethod:'none'
+   workerPath:workerUrl,workerBlobURL:false,langPath:'https://profilx.invalid/model',cacheMethod:'none'
   });
   const result=await worker.recognize(file);
+  return result.data.text;
+ }finally{
+  try{if(worker)await worker.terminate();}
+  finally{if(workerUrl)URL.revokeObjectURL(workerUrl);}
+ }
+}
+async function readJoinPhotoLocally(file,active,target,read,afterGemini=false){
+ try{
+  const text=await recognizeProfilXPhoto(file);
   if(active!==photoUrl||target!==activeWorkshop||read!==photoReadGeneration)return;
-  const match=readDimensions(result.data.text);
+  const match=readDimensions(text);
   if(match&&afterGemini){
    applyGeminiDimensions(target,Math.round(Number(match[0])*10),Math.round(Number(match[1])*10),
     'Gemini kullanılamadı. Dış ölçüler tarayıcıda okundu.');
@@ -834,9 +872,6 @@ async function readJoinPhotoLocally(file,active,target,read,afterGemini=false){
   }else $('joinPhotoNote').textContent='Tek bir en × boy çifti bulunamadı. Ölçüleri fotoğraftan kontrol edip girin.';
  }catch(error){
   if(active===photoUrl&&target===activeWorkshop&&read===photoReadGeneration)$('joinPhotoNote').textContent='Otomatik okuma kullanılamadı. PC paketindeki OCR dosyasını HTML ile aynı klasörde tutun veya ölçüleri elle girin.';
- }finally{
-  if(worker)await worker.terminate();
-  if(workerUrl)URL.revokeObjectURL(workerUrl);
  }
 }
 function applyGeminiDimensions(target,width,height,summary) {
@@ -919,12 +954,14 @@ if(!window.ProfilX&&location.protocol==='https:'&&location.pathname.startsWith('
 }
 $('pvcTab').onclick=()=>openJoinery('pvc');
 $('balconyTab').onclick=()=>openJoinery('balcony');
+$('slidingTab').onclick=()=>{activeWorkshop=null;showRoute('sliding');};
 $('thermalTab').onclick=()=>openJoinery('thermal');
 
 $('compositeModels').onclick=showCompositeModels;
 Workshop.init((type,models,choose)=>showModels(
  type==='balcony'?'Cam balkon modelleri':'Doğrama modelleri',
  models.map(model=>({...model,parts:panelGrid(model.w,model.h,model.c,model.r,model.mask)})),choose,()=>{}));
+SlidingReport.mount($('slidingReport'),Workshop.pack,recognizeProfilXPhoto);
 ShopTools.mount($('shopToolsBody'),()=>activeWorkshop?Workshop.projectContext():null,Workshop.catalogProfiles);
 window.setProfilXPresence=count=>{
  const text=String(count);
@@ -933,7 +970,7 @@ window.setProfilXPresence=count=>{
 };
 if(!nativeWorkspace)showRoute('modules');
 window.openProfilXWorkspace = type=>{
- if(type==='tools')showRoute('tools');
+ if(type==='sliding'||type==='tools')showRoute(type);
  else if(type==='opt'||type==='draw')tab(type==='draw');
  else if(type==='balcony'||type==='pvc'||type==='thermal')openJoinery(type);
 };

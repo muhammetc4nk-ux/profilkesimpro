@@ -911,6 +911,7 @@ public class MainActivity extends Activity {
 
  private static final String[] ALBERT_REPORTS = {"08 Optima Cam Balkon İmalat Raporu","Tiara Twin Cam Balkon İmalat Raporu","Sürme Sistemi İmalat Raporu","Giyotin Sistemi İmalat Raporu","Tam Balkon İmalat Raporu"};
  private static final int ALBERT_IMPORT = 100, ALBERT_EXPORT = 110;
+ private static final int SLIDING_REPORT = 2;
  private static final int TAM_BALKON_REPORT = ALBERT_REPORTS.length - 1;
  private java.io.File albertReportFile(int i) { return new java.io.File(new java.io.File(getFilesDir(),"albert_reports"),"report_"+i+".pdf"); }
  private void openAlbertReports() {
@@ -935,6 +936,10 @@ public class MainActivity extends Activity {
  }
  private void openAlbertReport(int i){
   page("Albert Genau · "+ALBERT_REPORTS[i]); pageBack=this::openAlbertReports;
+  if (i == SLIDING_REPORT) {
+   button("Sürme imalat raporu oluştur", () -> openDrawingWorkspace(
+    "Albert Genau Sürme İmalat", "sliding", () -> openAlbertReport(SLIDING_REPORT)));
+  }
   if (i == TAM_BALKON_REPORT) {
    button("Çizim yap", tamBalkon()::startDrawing);
    button("Fotoğraftan çizim oku", tamBalkon()::pickPhoto);
@@ -1774,7 +1779,7 @@ public class MainActivity extends Activity {
   }
  }
 
- private interface GeminiUpload { void send(Bitmap crop, String cookies); }
+ interface GeminiUpload { void send(Bitmap crop, String cookies); }
 
  void scanGeminiDrawing(Uri uri, Bitmap image, PhotoResult<DrawingDimensions> onResult) {
   scanGeminiDrawingWithPhoto(uri, image, (result, crop) -> onResult.accept(result));
@@ -1826,7 +1831,7 @@ public class MainActivity extends Activity {
   });
  }
 
- private void prepareGeminiImage(Uri source, Bitmap existing, GeminiUpload upload) {
+ void prepareGeminiImage(Uri source, Bitmap existing, GeminiUpload upload) {
   if ((source == null && existing == null) || cutVisionRunning) return;
   LinearLayout target = body;
   String cookies = BuildConfig.ACCESS_ORIGIN.isEmpty() ? null

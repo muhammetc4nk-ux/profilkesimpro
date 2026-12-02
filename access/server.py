@@ -351,6 +351,53 @@ def scan_drawing_photo(photo, api_key):
     return validate_drawing_output(gemini_photo(photo, api_key, DRAWING_VISION_PROMPT, DRAWING_VISION_SCHEMA))
 
 
+SLIDING_SCHEMA = {
+    'type': 'object', 'additionalProperties': False,
+    'required': ['summary', 'rows', 'width_tenths_mm', 'height_tenths_mm', 'panels', 'glass'],
+    'properties': {
+        **CUT_VISION_SCHEMA['properties'], **DRAWING_VISION_SCHEMA['properties'],
+        'panels': {'type': ['integer', 'null']},
+        'glass': {'type': 'array', 'items': {
+            'type': 'object', 'additionalProperties': False,
+            'required': ['type', 'width_tenths_mm', 'height_tenths_mm', 'quantity'],
+            'properties': {'type': {'type': 'string'}, **{
+                key: {'type': ['integer', 'null']}
+                for key in ('width_tenths_mm', 'height_tenths_mm', 'quantity')
+            }},
+        }},
+    },
+}
+SLIDING_PROMPT = CUT_VISION_PROMPT + """
+This mode reads a SlideMaster sliding assembly workshop report. In addition to profile rows, use
+the separate glass array to transcribe each Cam Ölçüleri row with width, height, construction
+(e.g. 4+12+4 Isıcam) and quantity. Keep the overall opening width, height and panel count separate.
+Read only unambiguous values; do not infer them from glass or profile cuts. When a profile has
+separate Alt–Üst and Yanlar rows, keep both rows even if their dimensions and quantities are zero.
+Include any visible left/right cut angle and position verbatim in the row name. Preserve printed
+zeroes. Do not apply any new fabrication formula or copy values between boxes.
+"""
+
+def scan_sliding_photo(photo, api_key):
+    value = gemini_photo(photo, api_key, SLIDING_PROMPT, SLIDING_SCHEMA)
+    result = validate_cut_output(value)
+    dimensions = validate_drawing_output(value)
+    result.update({key: dimensions[key] for key in ('width_tenths_mm', 'height_tenths_mm')})
+    panels = value.get('panels')
+    result['panels'] = panels if type(panels) is int and 1 <= panels <= 24 else None
+    result['glass'] = []
+    for row in value.get('glass', [])[:100] if isinstance(value.get('glass'), list) else []:
+        if not isinstance(row, dict):
+            continue
+        item = {}
+        for key, upper in (('width_tenths_mm', 1_000_000), ('height_tenths_mm', 1_000_000), ('quantity', 3000)):
+            n = row.get(key)
+            item[key] = n if type(n) is int and 0 <= n <= upper else None
+        glass_type = row.get('type')
+        item['type'] = ' '.join(glass_type.split())[:160] if isinstance(glass_type, str) else ''
+        result['glass'].append(item)
+    return result
+
+
 def scan_cut_photo(photo, api_key):
     return validate_cut_output(gemini_photo(photo, api_key, CUT_VISION_PROMPT, CUT_VISION_SCHEMA))
 
@@ -1133,7 +1180,7 @@ class Request(BaseHTTPRequestHandler):
         api_key = os.getenv('PROFILX_GEMINI_API_KEY')
         mode = self.headers.get('X-ProfilX-Vision-Mode', 'cut')
         scans = {'cut': scan_cut_photo, 'drawing': scan_drawing_photo, 'auto': scan_auto_photo,
-                 'drawing-cuts': scan_drawing_cuts}
+                 'drawing-cuts': scan_drawing_cuts, 'sliding': scan_sliding_photo}
         if mode not in scans:
             self.reply(400)
             return
