@@ -70,6 +70,21 @@ with build_server(restarted, port=0) as service:
                 assert response.getheader('X-ProfilX-Account') == expected_account
             finally:
                 client.close()
+        client = http.client.HTTPConnection('127.0.0.1', service.server_port, timeout=8)
+        try:
+            headers = {'Origin': settings[0], 'Content-Type': 'application/json', 'If-Match': '"0"',
+                       'Cookie': f'__Host-px-session={token}; __Host-px-device={device}'}
+            project = json.dumps({'format': 1, 'positions': {}, 'files': [], 'productionTrace': {}})
+            client.request('POST', '/api/workshop-project', project, headers)
+            response = client.getresponse()
+            assert response.status == 204 and response.getheader('ETag') == '"1"'
+            response.read()
+            client.request('GET', '/api/workshop-project', headers=headers)
+            response = client.getresponse()
+            assert response.status == 200 and response.getheader('ETag') == '"1"'
+            assert json.loads(response.read()) == json.loads(project)
+        finally:
+            client.close()
         for account_token, account_device, expected_status in (
             (token, device, 403), (owner_token, owner_device, 200),
             (second_owner_token, second_owner_device, 200),

@@ -78,7 +78,7 @@ def grant_for(db, email):
 PASSWORD_SLOTS = threading.BoundedSemaphore(2)
 STYLE = """*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;background:#0b1724;color:#eef6fa;font:16px system-ui;line-height:1.5}
 main{max-width:50rem;margin:5vh auto;padding:1rem}header{border-bottom:1px solid #365366;margin-bottom:1.4rem}section{background:#132739;border:1px solid #39596d;border-radius:.65rem;padding:1.25rem;margin:.8rem 0}
-h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;margin:.8rem 0}input{display:block;color:inherit;background:#0b1b29;width:100%;border:1px solid #55778b;border-radius:.4rem;padding:.7rem;margin:.35rem 0;font:inherit}button,.button{font:inherit;background:#58d1be;color:#062c28;border:0;border-radius:.4rem;padding:.65rem .9rem;margin:.25rem .45rem .25rem 0;cursor:pointer;text-decoration:none;display:inline-block}a{color:#8fe8d7}.subtle{color:#b5c9d4}.alert{border-color:#9b7042}nav{display:flex;gap:1.2rem;flex-wrap:wrap;margin:.75rem 0}.account{overflow-wrap:anywhere}.account form{display:inline-block}.account form.plan-form{display:block}.plan-fields{display:grid;gap:.65rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr))}.plan-fields label{min-width:0;margin:.25rem 0}.plan-fields input{min-width:0}.plan-tag{display:inline-block;padding:.18rem .55rem;border-radius:1rem;background:#244458;color:#d8f8f1}.plan-tag.active{background:#1b534e}.plan-tag.expired{background:#743840}.plan-tag.scheduled{background:#654e2e;color:#fff0c9}.access-danger{background:#8e3a4a;color:#fff}.access-secondary{background:#31485d;color:#e5f7fa}@media(max-width:600px){main{margin:0 auto}}
+h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;margin:.8rem 0}input{display:block;color:inherit;background:#0b1b29;width:100%;border:1px solid #55778b;border-radius:.4rem;padding:.7rem;margin:.35rem 0;font:inherit}button,.button{font:inherit;background:#58d1be;color:#062c28;border:0;border-radius:.4rem;padding:.65rem .9rem;margin:.25rem .45rem .25rem 0;cursor:pointer;text-decoration:none;display:inline-block}a{color:#8fe8d7}.subtle{color:#b5c9d4}.alert{border-color:#9b7042}nav{display:flex;gap:1.2rem;flex-wrap:wrap;margin:.75rem 0}.account{overflow-wrap:anywhere}.account form{display:inline-block}.account form.plan-form{display:block}.plan-fields{display:grid;gap:.65rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr))}.plan-fields label{min-width:0;margin:.25rem 0}.plan-fields input{min-width:0}.plan-tag{display:inline-block;padding:.18rem .55rem;border-radius:1rem;background:#244458;color:#d8f8f1}.plan-tag.active{background:#1b534e}.plan-tag.soon{background:#654e2e;color:#fff0c9}.plan-tag.expired{background:#743840}.plan-tag.scheduled{background:#654e2e;color:#fff0c9}.access-danger{background:#8e3a4a;color:#fff}.access-secondary{background:#31485d;color:#e5f7fa}@media(max-width:600px){main{margin:0 auto}}
 .pc-login{background:linear-gradient(180deg,#081626a8,#0a1525d9),url('/login-assets/balcony.webp') center 42% / cover fixed no-repeat,#0b1724;min-height:100vh}
 .pc-login section,.pc-login footer,.embedded-login section{background:#102337e8;box-shadow:0 1rem 3rem #030a15a0}.embedded-login{background:transparent}
 .pc-login main{isolation:isolate;border:1px solid #6cd7e77a;border-radius:1.15rem;background:#0b172481;box-shadow:0 0 30px #57bdff48,0 0 65px #c55bff38}
@@ -502,6 +502,9 @@ class Access:
                 '''CREATE TABLE IF NOT EXISTS challenges (id TEXT PRIMARY KEY, email TEXT NOT NULL,
                    salt BYTEA NOT NULL, password BYTEA NOT NULL, code TEXT NOT NULL,
                    expires BIGINT NOT NULL, remaining INTEGER NOT NULL)''',
+                """CREATE TABLE IF NOT EXISTS workshop_projects (
+                   email TEXT PRIMARY KEY REFERENCES accounts(email) ON DELETE CASCADE,
+                   revision BIGINT NOT NULL, payload BYTEA NOT NULL)""",
                 'CREATE TABLE IF NOT EXISTS limits (key TEXT PRIMARY KEY, time BIGINT NOT NULL, count INTEGER NOT NULL)',
             )
             for statement in schema:
@@ -790,7 +793,7 @@ class Request(BaseHTTPRequestHandler):
         secure = '; Secure' if self.app.secure else ''
         self.send_header('Set-Cookie', f'{name}={value}; Path=/; Max-Age={age}; HttpOnly; SameSite=Lax{secure}')
 
-    def reply(self, status, body=b'', content='text/html; charset=utf-8', *, where=None, cookies=(), account=None, access_seconds=None):
+    def reply(self, status, body=b'', content='text/html; charset=utf-8', *, where=None, cookies=(), account=None, access_seconds=None, etag=None):
         self.send_response(status)
         self.send_header('Content-Type',content)
         self.send_header('Content-Length',str(len(body)))
@@ -806,6 +809,8 @@ class Request(BaseHTTPRequestHandler):
             self.send_header('X-ProfilX-Account', account)
         if access_seconds is not None:
             self.send_header('X-ProfilX-Access-Seconds', str(access_seconds))
+        if etag is not None:
+            self.send_header('ETag', f'"{etag}"')
         if where:
             self.send_header('Location',where)
         self.end_headers()
@@ -911,6 +916,11 @@ class Request(BaseHTTPRequestHandler):
                   f'<label>Gmail adresi<input type="email" name="email" value="{esc(new_email)}" required></label>'
                   f'{fields(*form_values(new_email, (today,"",1)))}'
                   '<button name="action" value="approve">Erişim tanımla</button></form></section>']
+        soon = [row for row in rows if row['ends'] is not None and row['email'] != self.app.owner
+                and grant_status(row, now) == 'active' and row['ends'] - now <= 7 * 86400]
+        if soon:
+            entries = ''.join(f'<li>{esc(row["email"])} · {access_dates(row)[1]}</li>' for row in soon)
+            blocks.insert(0, f'<section><h2>7 gün içinde erişimi bitecek hesaplar ({len(soon)})</h2><ul>{entries}</ul></section>')
         for row in rows:
             email = esc(row['email'])
             joined = 'Kayıt doğrulandı' if row['created'] is not None else 'Kayıt bekleniyor'
@@ -921,6 +931,10 @@ class Request(BaseHTTPRequestHandler):
                     '<button class="access-secondary" name="action" value="reset">Tüm oturumları kapat</button></form></section>')
                 continue
             state = grant_status(row if row['added'] is not None else None, now)
+            label = status_labels[state]
+            tag = state
+            if row in soon:
+                label, tag = 'Yakında sona erecek', 'soon'
             first, last = access_dates(row)
             range_info = ''
             if first:
@@ -932,18 +946,76 @@ class Request(BaseHTTPRequestHandler):
             revoke = ('<button class="access-danger" name="action" value="revoke" formnovalidate>Erişimi kaldır</button>'
                       if state != 'pending' else '')
             blocks.append(f'<section class="account"><strong>{email}</strong>'
-                f'<p><span class="plan-tag {state}">{status_labels[state]}</span> <span class="subtle">{joined}{range_info} · '
+                f'<p><span class="plan-tag {tag}">{label}</span> <span class="subtle">{joined}{range_info} · '
                 f'{row["devices"]}/{row["device_limit"]} bağlı cihaz</span></p>{form}{controls}'
                 '<button name="action" value="approve">Erişimi kaydet</button>'
                 '<button class="access-secondary" name="action" value="reset" formnovalidate>Cihazları sıfırla</button>'
                 f'{revoke}</form></section>')
         self.html('Erişim yönetimi',''.join(blocks),message,cookies=cookies)
 
+    def workshop_project(self, write=False):
+        self.close_connection = True
+        email, cookies = self.authenticated()
+        if not email:
+            self.reply(401)
+            return
+        if self.headers.get('Origin') != self.app.origin:
+            self.reply(403)
+            return
+        if not write:
+            with self.app.db() as db:
+                row = db.execute('SELECT revision,payload FROM workshop_projects WHERE email=?', (email,)).fetchone()
+            if row:
+                self.reply(200, bytes(row['payload']), 'application/json; charset=utf-8', cookies=cookies,
+                           etag=row['revision'])
+            else:
+                self.reply(204, cookies=cookies, etag=0)
+            return
+        length = self.headers.get('Content-Length', '')
+        match = re.fullmatch(r'"?([0-9]{1,14})"?', self.headers.get('If-Match', ''))
+        if match is None or not length.isdecimal() or len(length) > 8 or self.headers.get('Transfer-Encoding'):
+            self.reply(400)
+            return
+        if self.headers.get_content_type() != 'application/json':
+            self.reply(415)
+            return
+        size = int(length)
+        if size < 2 or size > 10 * 1024 * 1024:
+            self.reply(413)
+            return
+        if not self.app.rate('workshop-project:' + email, 30, 3600):
+            self.reply(429)
+            return
+        self.connection.settimeout(15)
+        try:
+            payload = self.rfile.read(size)
+            data = json.loads(payload)
+            if (len(payload) != size or not isinstance(data, dict) or data.get('format') != 1
+                    or not isinstance(data.get('positions'), dict) or not isinstance(data.get('files'), list)):
+                raise ValueError('project format')
+        except (ValueError, RecursionError, OSError):
+            self.reply(400)
+            return
+        with self.app.db(serialize=True) as db:
+            row = db.execute('SELECT revision FROM workshop_projects WHERE email=?', (email,)).fetchone()
+            existing = row['revision'] if row else 0
+            if existing == int(match[1]):
+                revision = existing + 1
+                db.execute('''INSERT INTO workshop_projects(email,revision,payload) VALUES (?,?,?)
+                              ON CONFLICT(email) DO UPDATE SET revision=excluded.revision,payload=excluded.payload''',
+                           (email, revision, payload))
+            else:
+                revision = None
+        self.reply(204 if revision is not None else 409, cookies=cookies, etag=revision)
+
     def do_GET(self):
         parsed = urlsplit(self.path)
         path = unquote(parsed.path)
         query = parse_qs(parsed.query)
         mobile = query.get('app') == ['android']
+        if path == '/api/workshop-project':
+            self.workshop_project()
+            return
         if path in LOGIN_ASSETS:
             filename, content_type = LOGIN_ASSETS[path]
             asset = ROOT / 'app' / filename
@@ -1100,6 +1172,9 @@ class Request(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
+        if path == '/api/workshop-project':
+            self.workshop_project(write=True)
+            return
         if path == '/api/cut-vision':
             self.cut_vision()
             return

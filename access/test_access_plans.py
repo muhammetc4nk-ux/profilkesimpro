@@ -1,5 +1,6 @@
 import hashlib
 import http.client
+import json
 import tempfile
 import threading
 import unittest
@@ -136,6 +137,7 @@ class AccessPlanTest(unittest.TestCase):
             self.assertIn('2 gün',page)
             self.assertIn('pending@gmail.com',page)
             self.assertIn('Yetki bekleniyor',page)
+            self.assertIn('7 gün içinde erişimi bitecek hesaplar',page)
             self.now = end
             status, headers, _ = request('GET','/session/android',member)
             self.assertEqual(status,204)
@@ -143,6 +145,31 @@ class AccessPlanTest(unittest.TestCase):
             self.now += 86400
             self.assertEqual(request('GET','/session/android',member)[0],401)
             self.assertEqual(request('GET','/api/cut-vision',member)[0],401)
+
+    def test_workshop_trace_sync_requires_authentication_and_current_revision(self):
+        self.app.change_access(self.member, 'approve')
+        member_token, _ = self.login(self.devices[0])
+        owner_token, _ = self.login(self.devices[1], self.owner)
+        member = f'__Host-px-session={member_token}; __Host-px-device={self.devices[0]}'
+        owner = f'__Host-px-session={owner_token}; __Host-px-device={self.devices[1]}'
+        payload = json.dumps({'format': 1, 'positions': {}, 'files': [],
+                              'productionTrace': {'example': {'action': 'Onay'}}}).encode()
+        with self.http() as port:
+            def request(method, cookie='', match='0'):
+                headers={'Cookie':cookie,'Origin':self.origin,'Content-Type':'application/json','If-Match':match}
+                conn=http.client.HTTPConnection('127.0.0.1',port,timeout=3)
+                try:
+                    conn.request(method,'/api/workshop-project',payload if method=='POST' else None,headers)
+                    result=conn.getresponse()
+                    return result.status,result.getheader('ETag'),result.read()
+                finally:
+                    conn.close()
+            self.assertEqual(request('GET')[0],401)
+            self.assertEqual(request('GET',member),(204,'"0"',b''))
+            self.assertEqual(request('POST',member)[0:2],(204,'"1"'))
+            self.assertEqual(request('POST',member)[0],409)
+            self.assertEqual(request('GET',member),(200,'"1"',payload))
+            self.assertEqual(request('GET',owner),(204,'"0"',b''))
 
 
 if __name__ == '__main__':
