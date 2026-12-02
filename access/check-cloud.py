@@ -196,6 +196,21 @@ assert restarted.login(email, password, 'device-two')[0]
 assert restarted.rate('ci-rate', 1, 30)
 assert not restarted.rate('ci-rate', 1, 30)
 
+now = timestamp()
+restarted.change_access(email, 'approve', (now - 60, now + 3600, 2))
+first_token, error = restarted.login(email, password, 'device-two')
+assert first_token, error
+second_token, error = restarted.login(email, password, 'device-three')
+assert second_token, error
+assert restarted.session(first_token, 'device-two')[0] == email
+assert restarted.session(second_token, 'device-three')[0] == email
+assert 'Cihaz sınırına' in restarted.login(email, password, 'device-four')[1]
+restarted.change_access(email, 'approve', (now - 60, now + 3600, 1))
+assert restarted.session(first_token, 'device-two')[0] == email
+assert not restarted.session(second_token, 'device-three')[0]
+with patch('server.timestamp', return_value=now + 3600):
+    assert not restarted.session(first_token, 'device-two')[0]
+
 response = MagicMock()
 response.__enter__.return_value.status = 201
 with patch.dict(os.environ, {'PROFILX_BREVO_API_KEY': 'ci-only', 'PROFILX_BREVO_FROM': 'sender@gmail.com'}):

@@ -22,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check timed access and device limits
+        run: python3 -m unittest discover -s access -p test_access_plans.py
       - name: Build server and desktop workspace
         run: docker build -t profilx-access .
       - name: Check the registration page and protected routes

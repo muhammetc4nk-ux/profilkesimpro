@@ -17,6 +17,7 @@ import sqlite3
 import ssl
 import threading
 import time
+from datetime import date, datetime, time as day_start, timedelta
 from email.message import EmailMessage
 from http import HTTPStatus
 from http.cookies import SimpleCookie
@@ -25,6 +26,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, unquote, urlsplit
 from urllib.request import Request as HttpRequest, urlopen
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent
 SESSION_SECONDS = 90 * 24 * 3600
@@ -32,10 +34,51 @@ DEVICE_SECONDS = 10 * 365 * 24 * 3600
 CHALLENGE_SECONDS = 15 * 60
 RECENT_ACCOUNTS = 6
 COOKIE_NAMES = ('session', 'device', 'verify')
+ACCESS_ZONE = ZoneInfo('Europe/Istanbul')
+MAX_DEVICES = 100
+
+
+def access_window(start, end, device_limit):
+    try:
+        first, last = date.fromisoformat(start), date.fromisoformat(end)
+        limit = int(device_limit)
+        if first.isoformat() != start or last.isoformat() != end or last < first:
+            raise ValueError
+        if not 1 <= limit <= MAX_DEVICES:
+            raise ValueError
+        opens = datetime.combine(first, day_start.min, ACCESS_ZONE)
+        closes = datetime.combine(last + timedelta(days=1), day_start.min, ACCESS_ZONE)
+        return int(opens.timestamp()), int(closes.timestamp()), limit
+    except (ValueError, OverflowError):
+        raise ValueError(f'Başlangıç ve bitiş tarihlerini sırayla gir. Cihaz sınırı 1–{MAX_DEVICES} olmalı.') from None
+
+
+def access_dates(plan):
+    if plan['starts'] is None:
+        return '', ''
+    start = datetime.fromtimestamp(plan['starts'], ACCESS_ZONE).date()
+    end = datetime.fromtimestamp(plan['ends'], ACCESS_ZONE).date() - timedelta(days=1)
+    return start.isoformat(), end.isoformat()
+
+
+def grant_status(grant, now):
+    if not grant:
+        return 'pending'
+    if grant['starts'] is not None and now < grant['starts']:
+        return 'scheduled'
+    if grant['ends'] is not None and now >= grant['ends']:
+        return 'expired'
+    return 'active'
+
+
+def grant_for(db, email):
+    return db.execute('''SELECT p.starts,p.ends,COALESCE(p.device_limit,1) AS device_limit
+                         FROM approvals a LEFT JOIN access_plans p ON p.email=a.email
+                         WHERE a.email=?''', (email,)).fetchone()
 PASSWORD_SLOTS = threading.BoundedSemaphore(2)
 STYLE = """*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;background:#0b1724;color:#eef6fa;font:16px system-ui;line-height:1.5}
 main{max-width:50rem;margin:5vh auto;padding:1rem}header{border-bottom:1px solid #365366;margin-bottom:1.4rem}section{background:#132739;border:1px solid #39596d;border-radius:.65rem;padding:1.25rem;margin:.8rem 0}
-h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;margin:.8rem 0}input{display:block;color:inherit;background:#0b1b29;width:100%;border:1px solid #55778b;border-radius:.4rem;padding:.7rem;margin:.35rem 0;font:inherit}button,.button{font:inherit;background:#58d1be;color:#062c28;border:0;border-radius:.4rem;padding:.65rem .9rem;margin:.25rem .45rem .25rem 0;cursor:pointer;text-decoration:none;display:inline-block}a{color:#8fe8d7}.subtle{color:#b5c9d4}.alert{border-color:#9b7042}nav{display:flex;gap:1.2rem;flex-wrap:wrap;margin:.75rem 0}.account{overflow-wrap:anywhere}.account form{display:inline-block}@media(max-width:600px){main{margin:0 auto}}
+h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;margin:.8rem 0}input{display:block;color:inherit;background:#0b1b29;width:100%;border:1px solid #55778b;border-radius:.4rem;padding:.7rem;margin:.35rem 0;font:inherit}button,.button{font:inherit;background:#58d1be;color:#062c28;border:0;border-radius:.4rem;padding:.65rem .9rem;margin:.25rem .45rem .25rem 0;cursor:pointer;text-decoration:none;display:inline-block}a{color:#8fe8d7}.subtle{color:#b5c9d4}.alert{border-color:#9b7042}nav{display:flex;gap:1.2rem;flex-wrap:wrap;margin:.75rem 0}.account{overflow-wrap:anywhere}.account form{display:inline-block}.account form.plan-form{display:block}.plan-fields{display:grid;gap:.65rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr))}.plan-fields label{min-width:0;margin:.25rem 0}.plan-fields input{min-width:0}.plan-tag{display:inline-block;padding:.18rem .55rem;border-radius:1rem;background:#244458;color:#d8f8f1}.plan-tag.active{background:#1b534e}.plan-tag.expired{background:#743840}.plan-tag.scheduled{background:#654e2e;color:#fff0c9}.access-danger{background:#8e3a4a;color:#fff}.access-secondary{background:#31485d;color:#e5f7fa}@media(max-width:600px){main{margin:0 auto}}
 .pc-login{background:linear-gradient(180deg,#081626a8,#0a1525d9),url('/login-assets/balcony.webp') center 42% / cover fixed no-repeat,#0b1724;min-height:100vh}
 .pc-login section,.pc-login footer,.embedded-login section{background:#102337e8;box-shadow:0 1rem 3rem #030a15a0}.embedded-login{background:transparent}
 .pc-login main{isolation:isolate;border:1px solid #6cd7e77a;border-radius:1.15rem;background:#0b172481;box-shadow:0 0 30px #57bdff48,0 0 65px #c55bff38}
@@ -440,6 +483,16 @@ class Access:
                 '''CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY,
                    email TEXT NOT NULL UNIQUE REFERENCES accounts(email),
                    device TEXT NOT NULL, expires BIGINT NOT NULL)''',
+                '''CREATE TABLE IF NOT EXISTS access_plans (
+                   email TEXT PRIMARY KEY REFERENCES approvals(email) ON DELETE CASCADE,
+                   starts BIGINT NOT NULL, ends BIGINT NOT NULL, device_limit INTEGER NOT NULL)''',
+                '''CREATE TABLE IF NOT EXISTS member_devices (
+                   email TEXT NOT NULL REFERENCES accounts(email) ON DELETE CASCADE,
+                   device TEXT NOT NULL, added BIGINT NOT NULL, PRIMARY KEY (email,device))''',
+                '''CREATE TABLE IF NOT EXISTS member_sessions (
+                   token TEXT PRIMARY KEY, email TEXT NOT NULL, device TEXT NOT NULL, expires BIGINT NOT NULL,
+                   UNIQUE (email,device), FOREIGN KEY (email,device)
+                   REFERENCES member_devices(email,device) ON DELETE CASCADE)''',
                 '''CREATE TABLE IF NOT EXISTS owner_sessions (token TEXT PRIMARY KEY,
                    email TEXT NOT NULL REFERENCES accounts(email),
                    device TEXT NOT NULL, expires BIGINT NOT NULL, UNIQUE (email, device))''',
@@ -455,6 +508,16 @@ class Access:
                 db.execute(statement)
             db.execute('INSERT INTO approvals VALUES (?,?) ON CONFLICT (email) DO NOTHING',
                        (self.owner, timestamp()))
+            db.execute('''INSERT INTO member_devices (email,device,added)
+                         SELECT a.email,a.device,a.created FROM accounts a JOIN approvals g ON g.email=a.email
+                         WHERE a.email<>? AND a.device IS NOT NULL ON CONFLICT (email,device) DO NOTHING''',
+                       (self.owner,))
+            db.execute('''INSERT INTO member_sessions (token,email,device,expires)
+                         SELECT s.token,s.email,s.device,s.expires FROM sessions s
+                         JOIN member_devices d ON d.email=s.email AND d.device=s.device
+                         WHERE s.email<>? ON CONFLICT DO NOTHING''', (self.owner,))
+            db.execute('DELETE FROM sessions WHERE email<>?', (self.owner,))
+            db.execute('UPDATE accounts SET device=NULL WHERE email<>? AND device IS NOT NULL', (self.owner,))
 
     @contextlib.contextmanager
     def db(self, *, serialize=False):
@@ -538,24 +601,37 @@ class Access:
         key = digest(device)
         token = secrets.token_urlsafe(32)
         with self.db(serialize=True) as db:
-            approved = db.execute('SELECT 1 FROM approvals WHERE email=?', (email,)).fetchone()
-            if not approved:
-                return None, 'Adresin doğrulandı. Yönetici onayı bekleniyor.'
             now = timestamp()
-            session = (digest(token), email, key, now + SESSION_SECONDS)
+            expires = now + SESSION_SECONDS
             if email == self.owner:
                 db.execute('DELETE FROM owner_sessions WHERE expires<=?', (now,))
                 db.execute('DELETE FROM sessions WHERE email=? AND device=?', (email, key))
                 db.execute('''INSERT INTO owner_sessions VALUES (?,?,?,?) ON CONFLICT (email,device)
-                           DO UPDATE SET token=excluded.token, expires=excluded.expires''', session)
+                           DO UPDATE SET token=excluded.token, expires=excluded.expires''',
+                           (digest(token), email, key, expires))
             else:
-                changed = db.execute('UPDATE accounts SET device=? WHERE email=? AND (device IS NULL OR device=?)',
-                                     (key,email,key)).rowcount
-                if not changed:
-                    return None, 'Hesap başka bir cihaza bağlı. Cihaz değişikliği için yöneticiye başvur.'
-                db.execute('''INSERT INTO sessions VALUES (?,?,?,?) ON CONFLICT (email)
-                           DO UPDATE SET token=excluded.token, device=excluded.device, expires=excluded.expires''',
-                           session)
+                grant = grant_for(db, email)
+                status = grant_status(grant, now)
+                if status == 'pending':
+                    return None, 'Adresin doğrulandı. Yönetici onayı bekleniyor.'
+                if status == 'scheduled':
+                    start, _ = access_dates(grant)
+                    return None, f'Erişimin {start} tarihinde başlayacak.'
+                if status == 'expired':
+                    return None, 'Erişim süren doldu. Yenilemek için yöneticiye başvur.'
+                bound = db.execute('SELECT 1 FROM member_devices WHERE email=? AND device=?',
+                                   (email, key)).fetchone()
+                if not bound:
+                    used = db.execute('SELECT COUNT(*) AS total FROM member_devices WHERE email=?',
+                                      (email,)).fetchone()['total']
+                    if used >= grant['device_limit']:
+                        return None, 'Cihaz sınırına ulaştın. Cihaz değişikliği için yöneticiye başvur.'
+                    db.execute('INSERT INTO member_devices VALUES (?,?,?)', (email, key, time.time_ns()))
+                if grant['ends'] is not None:
+                    expires = min(expires, grant['ends'])
+                db.execute('''INSERT INTO member_sessions VALUES (?,?,?,?) ON CONFLICT (email,device)
+                           DO UPDATE SET token=excluded.token, expires=excluded.expires''',
+                           (digest(token), email, key, expires))
             if previous_account and previous_account != email:
                 self.remember_account(db, key, previous_account)
             self.remember_account(db, key, email)
@@ -579,31 +655,43 @@ class Access:
                 (digest(device),RECENT_ACCOUNTS)).fetchall()]
 
     def session(self, token, device):
+        email, renew, _ = self.session_details(token, device)
+        return email, renew
+
+    def session_details(self, token, device):
         if not token or not device:
-            return None, False
-        key = digest(token)
-        device_key = digest(device)
+            return None, False, None
+        key, device_key = digest(token), digest(device)
         now = timestamp()
         with self.db() as db:
-            row = db.execute('''SELECT s.email,s.expires,0 AS owner_session FROM sessions s
-              JOIN accounts a ON a.email=s.email JOIN approvals g ON g.email=s.email
-              WHERE s.token=? AND s.device=? AND a.device=s.device AND s.expires>?
-              UNION ALL
-              SELECT s.email,s.expires,1 AS owner_session FROM owner_sessions s
-              JOIN approvals g ON g.email=s.email
-              WHERE s.token=? AND s.device=? AND s.expires>? AND s.email=?''',
-                             (key,device_key,now,key,device_key,now,self.owner)).fetchone()
+            for table in ('member_sessions', 'owner_sessions', 'sessions'):
+                row = db.execute(f'SELECT email,expires FROM {table} WHERE token=? AND device=? AND expires>?',
+                                 (key, device_key, now)).fetchone()
+                if row:
+                    break
             if not row:
-                return None, False
-            renew = row['expires'] < now+SESSION_SECONDS-86400
+                return None, False, None
+            email = row['email']
+            grant = None
+            if email != self.owner:
+                grant = grant_for(db, email)
+                if table != 'member_sessions' or grant_status(grant, now) != 'active':
+                    return None, False, None
+            elif table == 'sessions':
+                legacy = db.execute('SELECT device FROM accounts WHERE email=?', (email,)).fetchone()
+                if not legacy or legacy['device'] != device_key:
+                    return None, False, None
+            new_expiry = now + SESSION_SECONDS
+            if grant and grant['ends'] is not None:
+                new_expiry = min(new_expiry, grant['ends'])
+            renew = row['expires'] < new_expiry - 86400
             if renew:
-                table = 'owner_sessions' if row['owner_session'] else 'sessions'
-                db.execute(f'UPDATE {table} SET expires=? WHERE token=?', (now+SESSION_SECONDS,key))
-            return row['email'],renew
+                db.execute(f'UPDATE {table} SET expires=? WHERE token=?', (new_expiry,key))
+            return email, renew, (new_expiry if renew else min(new_expiry, row['expires'])) - now
 
     def delete_session(self, db, key):
-        db.execute('DELETE FROM sessions WHERE token=?', (key,))
-        db.execute('DELETE FROM owner_sessions WHERE token=?', (key,))
+        for table in ('member_sessions', 'sessions', 'owner_sessions'):
+            db.execute(f'DELETE FROM {table} WHERE token=?', (key,))
 
     def logout(self, token, device='', email=None):
         with self.db(serialize=True) as db:
@@ -611,15 +699,35 @@ class Access:
                 self.remember_account(db, digest(device), email)
             self.delete_session(db, digest(token))
 
-    def change_access(self, email, action):
+    def change_access(self, email, action, plan=None):
+        if action == 'approve' and email == self.owner and plan is not None:
+            raise ValueError('Yönetici hesabının süre ve cihaz sınırı değiştirilemez.')
         with self.db(serialize=True) as db:
             if action == 'approve':
                 db.execute('INSERT INTO approvals VALUES (?,?) ON CONFLICT (email) DO NOTHING',(email,timestamp()))
+                if plan is not None:
+                    starts, ends, limit = plan
+                    previous = grant_for(db, email)
+                    now = timestamp()
+                    db.execute('''INSERT INTO access_plans VALUES (?,?,?,?) ON CONFLICT (email)
+                               DO UPDATE SET starts=excluded.starts,ends=excluded.ends,device_limit=excluded.device_limit''',
+                               (email, starts, ends, limit))
+                    db.execute('''DELETE FROM member_devices WHERE email=? AND device NOT IN
+                               (SELECT device FROM member_devices WHERE email=? ORDER BY added,device LIMIT ?)''',
+                               (email, email, limit))
+                    if starts <= now < ends:
+                        if grant_status(previous, now) == 'active' and previous['ends'] is not None:
+                            db.execute('''UPDATE member_sessions SET expires=? WHERE email=? AND expires=?''',
+                                       (min(ends, now + SESSION_SECONDS), email, previous['ends']))
+                        db.execute('UPDATE member_sessions SET expires=? WHERE email=? AND expires>?',
+                                   (ends, email, ends))
+                    else:
+                        db.execute('DELETE FROM member_sessions WHERE email=?', (email,))
             elif action in ('revoke','reset') and (action == 'reset' or email != self.owner):
                 if action == 'revoke':
                     db.execute('DELETE FROM approvals WHERE email=?',(email,))
-                db.execute('DELETE FROM sessions WHERE email=?',(email,))
-                db.execute('DELETE FROM owner_sessions WHERE email=?',(email,))
+                for table in ('member_devices', 'sessions', 'owner_sessions'):
+                    db.execute(f'DELETE FROM {table} WHERE email=?',(email,))
                 db.execute('UPDATE accounts SET device=NULL WHERE email=?',(email,))
 
 
@@ -682,7 +790,7 @@ class Request(BaseHTTPRequestHandler):
         secure = '; Secure' if self.app.secure else ''
         self.send_header('Set-Cookie', f'{name}={value}; Path=/; Max-Age={age}; HttpOnly; SameSite=Lax{secure}')
 
-    def reply(self, status, body=b'', content='text/html; charset=utf-8', *, where=None, cookies=(), account=None):
+    def reply(self, status, body=b'', content='text/html; charset=utf-8', *, where=None, cookies=(), account=None, access_seconds=None):
         self.send_response(status)
         self.send_header('Content-Type',content)
         self.send_header('Content-Length',str(len(body)))
@@ -696,6 +804,8 @@ class Request(BaseHTTPRequestHandler):
             self.emit_cookie(*cookie)
         if account:
             self.send_header('X-ProfilX-Account', account)
+        if access_seconds is not None:
+            self.send_header('X-ProfilX-Access-Seconds', str(access_seconds))
         if where:
             self.send_header('Location',where)
         self.end_headers()
@@ -704,7 +814,7 @@ class Request(BaseHTTPRequestHandler):
 
     def authenticated(self):
         token = self.cookie('session')
-        email,renew = self.app.session(token,self.cookie('device'))
+        email,renew,self.access_seconds = self.app.session_details(token,self.cookie('device'))
         return email, [('session',token,SESSION_SECONDS)] if renew else []
 
     def html(self, title, content, message='', *, cookies=(), status=200, theme=''):
@@ -755,32 +865,78 @@ class Request(BaseHTTPRequestHandler):
         tail = '?app=android' if mobile else ''
         destination = '/mobile/ready' if mobile else '/app/'
         admin = f'<a class="button" href="/admin{tail}">Erişim yönetimi</a>' if email == self.app.owner else ''
-        role = '<p class="subtle">Yönetici</p>' if email == self.app.owner else ''
-        self.html('Hesabım', f'<section><p>{esc(email)}</p>{role}<a class="button" href="{destination}">Uygulamaya dön</a>'
+        details = '<p class="subtle">Yönetici · Süre ve cihaz sınırı yok</p>'
+        if email != self.app.owner:
+            with self.app.db() as db:
+                plan = grant_for(db, email)
+            details = ''
+            if plan and plan['ends'] is not None:
+                first, last = access_dates(plan)
+                details = f'<p class="subtle">Erişim: {first} – {last} (Türkiye saati) · {plan["device_limit"]} cihaz</p>'
+        self.html('Hesabım', f'<section><p>{esc(email)}</p>{details}<a class="button" href="{destination}">Uygulamaya dön</a>'
                   f'{admin}{self.logout_form(mobile)}</section>', cookies=cookies)
 
-    def admin(self, mobile, cookies=(), message=''):
+    def admin(self, mobile, cookies=(), message='', submitted=None):
         tail = '?app=android' if mobile else ''
         platform = '<input type="hidden" name="app" value="android">' if mobile else ''
+        now = timestamp()
+        today = datetime.fromtimestamp(now, ACCESS_ZONE).date().isoformat()
         with self.app.db() as db:
-            rows = db.execute('''SELECT e.email,a.created,a.device,g.added
+            rows = db.execute('''SELECT e.email,a.created,g.added,p.starts,p.ends,
+               COALESCE(p.device_limit,1) AS device_limit,
+               (SELECT COUNT(*) FROM member_devices d WHERE d.email=e.email) AS devices
                FROM (SELECT email FROM accounts UNION SELECT email FROM approvals) e
                LEFT JOIN accounts a ON a.email=e.email LEFT JOIN approvals g ON g.email=e.email
+               LEFT JOIN access_plans p ON p.email=e.email
                ORDER BY CASE WHEN a.created IS NOT NULL AND g.added IS NULL THEN 0 ELSE 1 END, e.email''').fetchall()
-        blocks = [f'<nav><a href="/account{tail}">Hesabım</a></nav><section><form action="/admin" method="post">{platform}'
-                  '<label>İzin verilecek Gmail adresi<input type="email" name="email" required></label>'
-                  '<button name="action" value="approve">Adres ekle ve onayla</button></form></section>']
+
+        def fields(start, end, limit):
+            return (f'<div class="plan-fields"><label>Başlangıç tarihi<input type="date" name="starts" value="{esc(start)}" required></label>'
+                    f'<label>Bitiş tarihi<input type="date" name="ends" value="{esc(end)}" required></label>'
+                    f'<label>Cihaz limiti<input type="number" name="device_limit" min="1" max="{MAX_DEVICES}" value="{esc(limit)}" required></label></div>')
+
+        def form_values(email, defaults):
+            if submitted and submitted.get('email') == email:
+                return tuple(submitted.get(key, '') for key in ('starts','ends','device_limit'))
+            return defaults
+
+        status_labels = {'pending':'Yetki bekliyor', 'scheduled':'Başlaması bekleniyor', 'active':'Aktif', 'expired':'Süresi doldu'}
+        known_emails = {row['email'] for row in rows}
+        raw_email = (submitted or {}).get('email','')
+        new_email = raw_email if raw_email not in known_emails else ''
+        blocks = [f'<nav><a href="/account{tail}">Hesabım</a></nav><section><h2>Yeni erişim tanımla</h2>'
+                  '<p class="subtle">Başlangıç ve bitiş günleri dahildir. Erişim, bitiş gününün ardından Türkiye saatiyle 00.00’da kapanır. '
+                  'Cihaz limiti, hesaba bağlı cihaz sayısıdır.</p>'
+                  f'<form class="plan-form" action="/admin" method="post">{platform}'
+                  f'<label>Gmail adresi<input type="email" name="email" value="{esc(new_email)}" required></label>'
+                  f'{fields(*form_values(new_email, (today,"",1)))}'
+                  '<button name="action" value="approve">Erişim tanımla</button></form></section>']
         for row in rows:
             email = esc(row['email'])
-            joined = 'Kayıt doğrulandı' if row['created'] else 'Kayıt bekleniyor'
-            approved = 'Onaylı' if row['added'] else 'Yetki bekleniyor'
-            is_owner = row['email'] == self.app.owner
-            device = 'Cihaz sınırı yok' if is_owner else ('Cihaz bağlı' if row['device'] else 'Cihaz bağlı değil')
-            reset = 'Tüm oturumları kapat' if is_owner else 'Cihaz bağını sıfırla'
-            actions = '' if is_owner else '<button name="action" value="revoke">Erişimi kaldır</button>'
-            blocks.append(f'<section class="account"><strong>{email}</strong><p class="subtle">{joined} · {approved} · {device}</p>'
-                f'<form action="/admin" method="post">{platform}<input type="hidden" name="email" value="{email}">'
-                f'<button name="action" value="approve">Onayla</button><button name="action" value="reset">{reset}</button>{actions}</form></section>')
+            joined = 'Kayıt doğrulandı' if row['created'] is not None else 'Kayıt bekleniyor'
+            form = f'<form class="plan-form" action="/admin" method="post">{platform}<input type="hidden" name="email" value="{email}">'
+            if row['email'] == self.app.owner:
+                blocks.append(f'<section class="account"><strong>{email}</strong>'
+                    f'<p class="subtle">Yönetici · {joined} · Süre ve cihaz sınırı yok</p>{form}'
+                    '<button class="access-secondary" name="action" value="reset">Tüm oturumları kapat</button></form></section>')
+                continue
+            state = grant_status(row if row['added'] is not None else None, now)
+            first, last = access_dates(row)
+            range_info = ''
+            if first:
+                days = (date.fromisoformat(last) - date.fromisoformat(first)).days + 1
+                range_info = f' · {first} – {last} · {days} gün'
+            elif state == 'active':
+                range_info = ' · Süresiz mevcut izin'
+            controls = fields(*form_values(row['email'], (first or today, last, row['device_limit'])))
+            revoke = ('<button class="access-danger" name="action" value="revoke" formnovalidate>Erişimi kaldır</button>'
+                      if state != 'pending' else '')
+            blocks.append(f'<section class="account"><strong>{email}</strong>'
+                f'<p><span class="plan-tag {state}">{status_labels[state]}</span> <span class="subtle">{joined}{range_info} · '
+                f'{row["devices"]}/{row["device_limit"]} bağlı cihaz</span></p>{form}{controls}'
+                '<button name="action" value="approve">Erişimi kaydet</button>'
+                '<button class="access-secondary" name="action" value="reset" formnovalidate>Cihazları sıfırla</button>'
+                f'{revoke}</form></section>')
         self.html('Erişim yönetimi',''.join(blocks),message,cookies=cookies)
 
     def do_GET(self):
@@ -805,7 +961,7 @@ class Request(BaseHTTPRequestHandler):
             else:
                 self.reply(204 if os.getenv('PROFILX_GEMINI_API_KEY') else 503)
         elif path == '/session/android':
-            self.reply(204 if email else 401,cookies=cookies,account=email)
+            self.reply(204 if email else 401,cookies=cookies,account=email,access_seconds=self.access_seconds)
         elif path in ('/','/login','/register','/verify'):
             if path in ('/','/login'):
                 if email and mobile and query.get('choose') != ['1']:
@@ -982,14 +1138,23 @@ class Request(BaseHTTPRequestHandler):
             email = canonical_gmail(form.get('email',''))
         except ValueError as error:
             if path == '/admin':
-                self.admin(mobile, message=str(error))
+                self.admin(mobile, message=str(error), submitted=form)
             else:
                 self.form(path[1:],mobile,str(error))
             return
         if path == '/admin':
             action = form.get('action','')
-            if action in ('approve','revoke','reset'):
-                self.app.change_access(email,action)
+            try:
+                if action == 'approve':
+                    plan = access_window(form.get('starts',''),form.get('ends',''),form.get('device_limit',''))
+                    self.app.change_access(email, action, plan)
+                elif action in ('revoke','reset'):
+                    self.app.change_access(email, action)
+                else:
+                    raise ValueError('Geçerli bir erişim işlemi seç.')
+            except ValueError as error:
+                self.admin(mobile, message=str(error), submitted={**form, 'email':email})
+                return
             self.reply(303,where='/admin?app=android' if mobile else '/admin')
             return
         mode = path[1:]
