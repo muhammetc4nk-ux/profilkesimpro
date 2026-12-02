@@ -246,6 +246,7 @@ final class CutPhotoReader {
    }
    List<MainActivity.CutRow> cuts = new ArrayList<>();
    List<RectF> highlights = new ArrayList<>();
+   Bitmap preview = thumbnail(form, 1000);
    for (CutSheet.Row row : rows) {
     int length = row.length >= 0 ? row.length : retryFormNumber(cleaned, pixels, row.lengthCell, false, recognizer);
     int quantity = row.quantity >= 0 ? row.quantity : retryFormNumber(cleaned, pixels, row.quantityCell, true, recognizer);
@@ -254,9 +255,10 @@ final class CutPhotoReader {
     if (icon != null) highlights.add(normalized(row.section, form));
     if (valid(row.lengthCell, form)) highlights.add(normalized(row.lengthCell, form));
     if (valid(row.quantityCell, form)) highlights.add(normalized(row.quantityCell, form));
-    cuts.add(cutRow(row, length, quantity, icon));
+    MainActivity.CutRow cut = cutRow(row, length, quantity, icon);
+    cut.evidence = evidence(preview, form, row);
+    cuts.add(cut);
    }
-   Bitmap preview = thumbnail(form, 840);
    if (preview != form) form.recycle();
    return new Result(cuts, thumb, preview, highlights);
   } finally {
@@ -519,6 +521,7 @@ final class CutPhotoReader {
   List<MainActivity.CutRow> rows = new ArrayList<>();
   List<RectF> highlights = new ArrayList<>();
   CutTableGrid.Pixels pixels = image == null ? null : pixels(image);
+  Bitmap preview = thumbnail(image, 1000);
   for (CutSheet.Row row : candidate.rows) {
    Bitmap icon = null;
    if (valid(row.section, image)) {
@@ -530,9 +533,17 @@ final class CutPhotoReader {
    int count = row.quantity < 0 && !row.quantityConflict ? retry(image, pixels, candidate.region, row.quantityCell, true, recognizer) : row.quantity;
    if (valid(row.lengthCell, image)) highlights.add(normalized(row.lengthCell, image));
    if (valid(row.quantityCell, image)) highlights.add(normalized(row.quantityCell, image));
-   rows.add(cutRow(row, length, count, icon));
+   MainActivity.CutRow cut = cutRow(row, length, count, icon);
+   cut.evidence = evidence(preview, image, row);
+   rows.add(cut);
   }
-  return new Result(rows, original, thumbnail(image, 840), highlights);
+  return new Result(rows, original, preview, highlights);
+ }
+
+ private static PhotoEvidence evidence(Bitmap preview, Bitmap source, CutSheet.Row row) {
+  if (!valid(row.lengthCell, source) || row.lengthConflict) return null;
+  return new PhotoEvidence(preview, normalized(row.lengthCell, source),
+   !row.quantityConflict && valid(row.quantityCell, source) ? normalized(row.quantityCell, source) : null);
  }
 
  private static int retry(Bitmap image, CutTableGrid.Pixels pixels, TableOcrRegion region, CutSheet.Bounds box,

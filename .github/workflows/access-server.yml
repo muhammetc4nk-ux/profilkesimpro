@@ -11,6 +11,7 @@ on:
       - 'access/**'
       - scripts/package-access-desktop.py
       - scripts/package-desktop-ocr.py
+      - app/build.gradle
       - 'app/src/main/assets/**'
       - 'app/src/main/res/raw/workshop_*'
       - app/src/main/res/raw/balcony_seascape.mp4

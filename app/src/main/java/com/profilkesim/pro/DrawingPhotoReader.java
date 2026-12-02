@@ -24,6 +24,8 @@ final class DrawingPhotoReader {
  }
 
  private static DrawingDimensions scanImage(Bitmap original, TextRecognizer recognizer) throws InterruptedException, ExecutionException {
+  DrawingDimensions positions = scanPositions(original, recognizer);
+  if (positions != null) return positions;
   Scan first = read(original, recognizer, 0, original.getWidth(), original.getHeight());
   Bitmap enhanced = CutPhotoReader.localContrast(original);
   try {
@@ -80,6 +82,72 @@ final class DrawingPhotoReader {
   } finally {
    enhanced.recycle();
   }
+ }
+
+ static DrawingDimensions scanPositions(Bitmap original, TextRecognizer recognizer)
+  throws InterruptedException, ExecutionException {
+  Bitmap page = CutPhotoReader.thumbnail(original, 1536);
+  try {
+   int width = page.getWidth(), height = page.getHeight();
+   List<DrawingRegions.Region> regions = DrawingRegions.find(
+    (y, row) -> page.getPixels(row, 0, width, 0, y, width, 1), width, height);
+   if (regions.size() < 2) return null;
+   List<DrawingDimensions.Position> positions = new ArrayList<>();
+   for (DrawingRegions.Region region : regions) {
+    if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+    int dx = Math.max(12, region.width() / 5), dy = Math.max(12, region.height() / 4);
+    int left = Math.max(0, region.left - dx), top = Math.max(0, region.top - dy);
+    int right = Math.min(width, region.right + dx), bottom = Math.min(height, region.bottom + dy);
+    Bitmap crop = Bitmap.createBitmap(page, left, top, right - left, bottom - top);
+    try {
+     CutSheet.Bounds outline = new CutSheet.Bounds(region.left - left, region.top - top, region.right - left, region.bottom - top);
+     DrawingDimensions size = new DrawingDimensions(-1, -1);
+     String transcript = "";
+     Bitmap highContrast = CutPhotoReader.localContrast(crop);
+     try {
+      Scan scan = read(highContrast, recognizer, 0, highContrast.getWidth(), highContrast.getHeight());
+      transcript = scan.text;
+      if (!region.clipped) {
+       size = DrawingDimensions.readSketch(scan.text, scan.lines, outline);
+       if (!complete(size)) {
+        Scan plain = read(crop, recognizer, 0, crop.getWidth(), crop.getHeight());
+        transcript = mergeText(transcript, plain.text);
+        size = size.withFallback(DrawingDimensions.readSketch(plain.text, plain.lines, outline));
+       }
+       if (size.height < 0) size = size.withFallback(readSideNumbers(highContrast, outline, recognizer));
+      }
+     } catch (ExecutionException error) {
+      android.util.Log.w("ProfilKesimOCR", "Poz yazısı okunamadı; çizgi tespiti korunuyor.", error);
+     } finally {
+      if (highContrast != crop) highContrast.recycle();
+     }
+     java.util.regex.Matcher label = java.util.regex.Pattern.compile("(?i)\\bP[ .-]*([0-9]{1,3})\\b").matcher(transcript);
+     String name = label.find() ? "P" + label.group(1) : "";
+     if (region.clipped) transcript = "Fotoğraf kenarında kesilen çizim. Tam kadrajdan ölçü doğrulanmalı.\n" + transcript;
+     DrawingDimensions draft = size.withSource(transcript, region.divisions, region.horizontals, !region.clipped);
+     if (!region.partialRecords.isEmpty())
+      draft = draft.withSketch(new DrawingDimensions.Sketch(1, region.partialRecords, Collections.emptyList()));
+     CutSheet.Bounds box = new CutSheet.Bounds(left * 1000 / width, top * 1000 / height,
+       (right * 1000 + width - 1) / width, (bottom * 1000 + height - 1) / height);
+     positions.add(new DrawingDimensions.Position(name, draft, box, region.clipped));
+    } finally {
+     if (crop != page) crop.recycle();
+    }
+   }
+   return DrawingDimensions.batch(positions, positions.size() + " ayrı çizim alanı · Cihaz taraması");
+  } finally {
+   if (page != original) page.recycle();
+  }
+ }
+
+ static Bitmap positionCrop(Bitmap photo, DrawingDimensions.Position position) {
+  if (position.bounds == null) return photo;
+  CutSheet.Bounds box = position.bounds;
+  int width = photo.getWidth(), height = photo.getHeight();
+  int left = box.left * width / 1000, top = box.top * height / 1000;
+  int right = Math.min(width, (box.right * width + 999) / 1000);
+  int bottom = Math.min(height, (box.bottom * height + 999) / 1000);
+  return Bitmap.createBitmap(photo, left, top, Math.max(1, right - left), Math.max(1, bottom - top));
  }
 
  private static boolean darkPage(Bitmap image) {

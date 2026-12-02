@@ -8,6 +8,10 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -41,7 +45,56 @@ jobs:
           gradle-version: '8.9'
 
       - name: Test and build debug APK
-        run: gradle testDebugUnitTest assembleDebug --stacktrace
+        run: gradle testDebugUnitTest assembleDebug assembleAudit assembleAuditAndroidTest --stacktrace
+
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Inspect Android screens and navigation
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash scripts/run-ui-audit.sh dist/ui-audit
+
+      - name: Compare with the most recent passing screenshots
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/profilx-ui-baseline"
+          while read -r run_id; do
+            if gh run download "$run_id" --name ProfilX-UI-audit --dir "$RUNNER_TEMP/profilx-ui-baseline"; then break; fi
+          done < <(gh run list --branch main --workflow android.yml --status success --limit 8 --json databaseId --jq '.[].databaseId')
+          python3 -m pip install Pillow
+          python3 scripts/ui-audit-report.py compare dist/ui-audit "$RUNNER_TEMP/profilx-ui-baseline" dist/ui-audit-comparison
+
+      - name: Upload screen diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ProfilX-UI-audit
+          path: dist/ui-audit/*
+
+      - name: Upload recorded-scenario diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ProfilX-UI-replays
+          path: dist/ui-audit-regressions
+
+      - name: Upload screen comparisons
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ProfilX-UI-comparison
+          path: dist/ui-audit-comparison
 
       - name: Verify live ProfilX registration
         if: github.event_name != 'pull_request'

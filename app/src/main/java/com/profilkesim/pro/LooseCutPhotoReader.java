@@ -44,7 +44,8 @@ final class LooseCutPhotoReader {
    try {
     String text = Tasks.await(recognizer.process(InputImage.fromBitmap(image, rotation))).getText();
     List<LooseCutLengths.Entry> rows = LooseCutLengths.read(text);
-    if (rows.size() > best.size()) best = rows;
+    if (rows.size() > best.size() || rows.size() == best.size() &&
+        rows.stream().filter(row -> row.quantity >= 0).count() > best.stream().filter(row -> row.quantity >= 0).count()) best = rows;
    } catch (ExecutionException ignored) {
     // Continue with the other orientations.
    }

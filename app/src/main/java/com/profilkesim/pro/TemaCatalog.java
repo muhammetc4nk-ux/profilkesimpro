@@ -240,6 +240,10 @@ final class TemaCatalog {
    this.image = image;
   }
 
+  Profile withCatalogue(String alias, int allowance) {
+   return new Profile(code, alias, allowance, depth, wall, page, image);
+  }
+
   String label() { return name + " · " + ShopDimensions.mm(face) + " mm"; }
 
   String dimensions() {

@@ -20,7 +20,8 @@ final class LoginLights extends View {
 
     @Override protected void onDraw(Canvas canvas) {
         boolean animated = isShown() && getWindowVisibility() == VISIBLE && hasWindowFocus()
-                && InterfaceMotion.enabled(getContext());
+                && InterfaceMotion.ambient(getContext());
+        if(!animated&&InterfaceMotion.mode(getContext())==InterfaceMotion.Mode.STILL)return;
         float bass = animated ? WorkshopMusic.pulse() : 0f;
         float pulse = (float) Math.pow(bass, .65);
         float phase = animated ? (SystemClock.uptimeMillis() % 3600) / 10f : 0;

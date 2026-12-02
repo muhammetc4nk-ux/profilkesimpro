@@ -12,7 +12,15 @@ import java.io.IOException;
 final class TemaPdfPreview {
  private TemaPdfPreview() {}
 
- static void show(MainActivity activity, File file, Runnable download) throws IOException {
+ static void show(MainActivity activity,File file,Runnable download)throws IOException {
+  show(activity,file,download,true);
+ }
+
+ static void showSavedReport(MainActivity activity,File file,Runnable download)throws IOException {
+  show(activity,file,download,false);
+ }
+
+ private static void show(MainActivity activity, File file, Runnable download,boolean temporary) throws IOException {
   ParcelFileDescriptor descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
   PdfRenderer renderer;
   try {
@@ -32,9 +40,13 @@ final class TemaPdfPreview {
   view.addView(new InterfaceMotion.BeatStrip(activity), new LinearLayout.LayoutParams(-1, activity.dp(20)));
   ImageView image = new ImageView(activity);
   image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-  int viewport = Math.min(activity.dp(490), (int) (activity.getResources().getDisplayMetrics().heightPixels * .55f));
+  boolean compact=activity.getResources().getConfiguration().screenHeightDp<495;
+  int viewport = Math.min(activity.dp(490),(int)(activity.getResources().getDisplayMetrics().heightPixels*(compact?.34f:.50f)));
   view.addView(image, new LinearLayout.LayoutParams(-1, viewport));
-  view.addView(new InterfaceMotion.BeatStrip(activity), new LinearLayout.LayoutParams(-1, activity.dp(20)));
+  android.widget.Button report=new android.widget.Button(activity);
+  report.setText("Ekran sorunu bildir");report.setAllCaps(false);
+  WorkshopActions.style(activity,report,WorkshopActions.Tone.DOCUMENT);
+  view.addView(report,new LinearLayout.LayoutParams(-1,-2));
   int[] index = {0};
   Bitmap[] visible = {null};
   AlertDialog dialog = new AlertDialog.Builder(activity).setView(view)
@@ -59,15 +71,21 @@ final class TemaPdfPreview {
     dialog.setTitle("PDF sayfası gösterilemedi");
    }
   };
+  long origin=activity.audit().generation();
   dialog.setOnDismissListener(d -> {
+   activity.audit().closeModal(UiAuditRules.PDF,origin);
    image.setImageDrawable(null);
    if (visible[0] != null) visible[0].recycle();
    renderer.close();
-   file.delete();
+   if(temporary)file.delete();
   });
   dialog.setOnShowListener(d -> {
-   dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(pageCount > 1);
-   dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+   activity.audit().modal(UiAuditRules.PDF,dialog::dismiss);
+   activity.audit().bind("audit.report",report,()->activity.audit().report());
+   activity.audit().bind("pdf.close",dialog.getButton(AlertDialog.BUTTON_NEGATIVE),dialog::dismiss);
+   activity.audit().bind("pdf.download",dialog.getButton(AlertDialog.BUTTON_POSITIVE),()->{try{download.run();}finally{dialog.dismiss();}});
+   dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(pageCount>1);
+   activity.audit().bind("pdf.next",dialog.getButton(AlertDialog.BUTTON_NEUTRAL),()->{
     index[0] = (index[0] + 1) % pageCount;
     render.run();
    });

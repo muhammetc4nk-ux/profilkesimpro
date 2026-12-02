@@ -106,8 +106,10 @@ final class TemaAngledLayout {
   final String name;
   final Point start, end, innerStart, innerEnd;
   final double startAngle, endAngle;
+  final TemaJoinery.Cut cut;
   EndDetail(String name, Point start, Point end, Point innerStart, Point innerEnd,
-            double startAngle, double endAngle) {
+            double startAngle, double endAngle,TemaJoinery.Cut cut) {
+   this.cut=cut;
    this.name = name;
    this.start = start;
    this.end = end;
@@ -306,7 +308,7 @@ final class TemaAngledLayout {
   Point axis = along.times(1 / length);
   double innerStart = c.sub(a).dot(axis), innerEnd = d.sub(a).dot(axis);
   int stock = (int) Math.ceil(Math.max(length, innerEnd) - Math.min(0, innerStart) - 1e-8);
-  plan.addAngledCut(code, part, stock, first, last, quantity, outer, inner, location, bead);
-  endDetails.add(new EndDetail(location, a, b, c, d, first, last));
+  TemaJoinery.Cut cut=plan.addAngledCut(code,part,stock,first,last,quantity,outer,inner,location,bead);
+  endDetails.add(new EndDetail(location,a,b,c,d,first,last,cut));
  }
 }

@@ -3,6 +3,7 @@ WORKDIR /build
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 ffmpeg \
     && rm -rf /var/lib/apt/lists/*
+COPY app/build.gradle ./app/
 COPY app/src/main/assets/ ./app/src/main/assets/
 COPY scripts/package-access-desktop.py scripts/package-desktop-ocr.py ./scripts/
 COPY access/ProfilX-Access.js access/ProfilX-Login.js ./access/

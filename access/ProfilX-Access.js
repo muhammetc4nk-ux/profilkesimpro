@@ -1,4 +1,19 @@
 (() => {
+  const release = document.currentScript?.dataset.release;
+  const reported = new Set();
+  window.profilxReportError = (operation) => {
+    if (!release || reported.has(operation)) return;
+    reported.add(operation);
+    fetch('/api/diagnostic', {
+      method: 'POST', credentials: 'same-origin', keepalive: true,
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({platform: 'windows', operation, release})
+    }).catch(() => {});
+  };
+  window.addEventListener('error', event => {
+    if (event instanceof ErrorEvent) window.profilxReportError('unexpected');
+  });
+  window.addEventListener('unhandledrejection', () => window.profilxReportError('unexpected'));
   let pending = false;
   let accessDeadline;
   async function checkAccess() {

@@ -11,7 +11,7 @@ abstract class TemaDrawingViewport extends View {
  private final ScaleGestureDetector pinch;
  private final int touchSlop;
  private float zoom = 1, panX, panY, downX, downY, lastX, lastY;
- private boolean moved, multiTouch;
+ private boolean moved, multiTouch, dragging;
 
  TemaDrawingViewport(Context context) {
   super(context);
@@ -63,6 +63,11 @@ abstract class TemaDrawingViewport extends View {
 
  protected abstract void drawBoard(Canvas canvas);
  protected abstract void tap(float x, float y);
+ protected boolean beginDrag(float x,float y) { return false; }
+ protected void dragTo(float x,float y,boolean commit) { }
+ protected void cancelDrag() { }
+ private float localX(float x) { return getWidth()/2f+(x-getWidth()/2f-panX)/zoom; }
+ private float localY(float y) { return getHeight()/2f+(y-getHeight()/2f-panY)/zoom; }
 
  private void clampPan() {
   float xLimit = getWidth() * (zoom - 1) / 2;
@@ -79,10 +84,13 @@ abstract class TemaDrawingViewport extends View {
     downX = lastX = x;
     downY = lastY = y;
     moved = multiTouch = false;
+    dragging=beginDrag(localX(x),localY(y));
     getParent().requestDisallowInterceptTouchEvent(true);
     break;
    case MotionEvent.ACTION_POINTER_DOWN:
     multiTouch = true;
+    if(dragging)cancelDrag();
+    dragging=false;
     break;
    case MotionEvent.ACTION_POINTER_UP:
     int remaining = event.getActionIndex() == 0 ? 1 : 0;
@@ -92,7 +100,8 @@ abstract class TemaDrawingViewport extends View {
    case MotionEvent.ACTION_MOVE:
     if (event.getPointerCount() == 1) {
      if (Math.hypot(x - downX, y - downY) > touchSlop) moved = true;
-     if (moved || multiTouch) {
+     if(dragging && moved)dragTo(localX(x),localY(y),false);
+     else if (moved || multiTouch) {
       panX += x - lastX;
       panY += y - lastY;
       clampPan();
@@ -104,13 +113,18 @@ abstract class TemaDrawingViewport extends View {
     break;
    case MotionEvent.ACTION_UP:
     getParent().requestDisallowInterceptTouchEvent(false);
-    if (!moved && !multiTouch) {
+    if (dragging && moved) dragTo(localX(x),localY(y),true);
+    else if (!moved && !multiTouch) {
      performClick();
      float cx = getWidth() / 2f, cy = getHeight() / 2f;
      tap(cx + (x - cx - panX) / zoom, cy + (y - cy - panY) / zoom);
     }
+    if(dragging)cancelDrag();
+    dragging=false;
     break;
    case MotionEvent.ACTION_CANCEL:
+    if(dragging)cancelDrag();
+    dragging=false;
     getParent().requestDisallowInterceptTouchEvent(false);
     break;
   }

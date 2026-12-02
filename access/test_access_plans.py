@@ -172,5 +172,20 @@ class AccessPlanTest(unittest.TestCase):
             self.assertEqual(request('GET',owner),(204,'"0"',b''))
 
 
+class DiagnosticEnvelopeTest(unittest.TestCase):
+    def test_diagnostic_envelope_excludes_customer_data(self):
+        import json
+        from server import diagnostic_envelope
+        request = diagnostic_envelope('https://publickey@example.ingest.sentry.io/42',
+                                      'android', 'photo-scan', '2.4.48')
+        header, item, event = [json.loads(line) for line in request.data.splitlines()]
+        self.assertEqual('https://example.ingest.sentry.io/api/42/envelope/', request.full_url)
+        self.assertEqual('event', item['type'])
+        self.assertEqual(header['event_id'], event['event_id'])
+        self.assertEqual('profilx@2.4.48', event['release'])
+        self.assertEqual({'client': 'android', 'operation': 'photo-scan'}, event['tags'])
+        self.assertNotIn('user', event)
+
+
 if __name__ == '__main__':
     unittest.main()

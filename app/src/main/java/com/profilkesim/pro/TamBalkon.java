@@ -78,11 +78,27 @@ final class TamBalkon {
  static final int BRUSH_OVERRIDE = PROFILES.size();
 
  static final class Position {
-  final String name;
+  final String id, name;
   final int width, height, color, motor;
   final Map<Integer, Integer> adjusted;
+  final Map<String, Integer> catalogueCorrections;
+  final Map<String, String> catalogueNames;
+  final String catalogue;
 
   Position(String name, int width, int height, int color, int motor, Map<Integer, Integer> adjusted) {
+   this(java.util.UUID.randomUUID().toString(), name, width, height, color, motor, adjusted);
+  }
+
+  Position(String id, String name, int width, int height, int color, int motor, Map<Integer, Integer> adjusted) {
+   this(id, name, width, height, color, motor, adjusted, "{}", Collections.emptyMap(), Collections.emptyMap());
+  }
+
+  Position(String id, String name, int width, int height, int color, int motor, Map<Integer, Integer> adjusted,
+           String catalogue, Map<String, Integer> corrections, Map<String, String> aliases) {
+   this.catalogue = catalogue;
+   catalogueCorrections = Collections.unmodifiableMap(new LinkedHashMap<>(corrections));
+   catalogueNames = Collections.unmodifiableMap(new LinkedHashMap<>(aliases));
+   this.id = id;
    if (name.trim().isEmpty() || name.trim().length() > 40)
     throw new IllegalArgumentException("Poz adını 1–40 karakterle yazın.");
    if (width < 850 || width > 4500 || height < 1200 || height > 4500)
@@ -101,7 +117,17 @@ final class TamBalkon {
   }
   int glassWidth(int i) { return width - (i == 0 ? 141 : 145); }
   int glassHeight(int i) { return module() - GLASS_HEIGHT_OFFSETS[i]; }
-  int cut(int index) { return adjusted.getOrDefault(index, PROFILES.get(index).length(this)); }
+  int baseCut(Profile profile) {
+   return profile.length(this) + (profile.quantity == 0 ? 0 : catalogueCorrections.getOrDefault(profile.code, 0));
+  }
+  String profileTitle(Profile profile) {
+   return profile.code.isEmpty() ? profile.name : profile.code + " · " + catalogueNames.getOrDefault(profile.code, profile.name);
+  }
+  String profileFormula(Profile profile) {
+   int correction = catalogueCorrections.getOrDefault(profile.code, 0);
+   return profile.formula() + (correction == 0 ? "" : " · Katalog " + (correction > 0 ? "+" : "") + correction + " mm");
+  }
+  int cut(int index) { return adjusted.getOrDefault(index, baseCut(PROFILES.get(index))); }
  }
 
  static final String[] ACCESSORIES = {
@@ -148,6 +174,11 @@ final class TamBalkon {
  }
 
  static Map<Integer, TemaCutBatch.Result> optimize(List<Position> positions, int sideStock) {
+  return optimize(positions, sideStock, "", Collections.emptyList());
+ }
+
+ static Map<Integer, TemaCutBatch.Result> optimize(List<Position> positions, int sideStock, String color,
+                                                  List<WorkshopStock.Remnant> remnants) {
   Map<Integer, Map<String, List<TemaCutBatch.Line>>> batches = new TreeMap<>();
   for (Position p : positions) {
    for (int i = 0; i < PROFILES.size(); i++) {
@@ -156,13 +187,13 @@ final class TamBalkon {
     int stock = profile.stock < 0 ? sideStock : profile.stock;
     Map<String, List<TemaCutBatch.Line>> byPosition = batches.computeIfAbsent(stock, ignored -> new LinkedHashMap<>());
     byPosition.computeIfAbsent(p.name, ignored -> new ArrayList<>()).add(new TemaCutBatch.Line(
-     profile.code + ":" + p.color, profile.code + " · " + COLORS[p.color], p.cut(i) * ShopDimensions.PER_MM,
+     (color.isEmpty() ? profile.code + ":" + p.color : profile.code), p.profileTitle(profile) + " · " + COLORS[p.color], p.cut(i) * ShopDimensions.PER_MM,
      profile.quantity, profile.section.isEmpty() ? profile.name : profile.section));
    }
   }
   Map<Integer, TemaCutBatch.Result> result = new LinkedHashMap<>();
   for (Map.Entry<Integer, Map<String, List<TemaCutBatch.Line>>> batch : batches.entrySet()) {
-   result.put(batch.getKey(), TemaCutBatch.pack(batch.getValue(), batch.getKey() * ShopDimensions.PER_MM, KERF));
+   result.put(batch.getKey(), TemaCutBatch.pack(batch.getValue(), batch.getKey() * ShopDimensions.PER_MM, KERF, color, remnants));
   }
   return result;
  }

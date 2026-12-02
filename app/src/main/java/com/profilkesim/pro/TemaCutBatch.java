@@ -38,10 +38,12 @@ final class TemaCutBatch {
  static final class Bar {
   final CutPacking.Bar layout;
   final List<Piece> pieces;
+  final WorkshopStock.Remnant remnant;
 
-  Bar(CutPacking.Bar layout, List<Piece> pieces) {
+  Bar(CutPacking.Bar layout, List<Piece> pieces, WorkshopStock.Remnant remnant) {
    this.layout = layout;
    this.pieces = pieces;
+   this.remnant = remnant;
   }
  }
 
@@ -79,6 +81,11 @@ final class TemaCutBatch {
  }
 
  static Result pack(Map<String, List<Line>> positions, int stock, int kerf) {
+  return pack(positions, stock, kerf, "", Collections.emptyList());
+ }
+
+ static Result pack(Map<String, List<Line>> positions, int stock, int kerf, String color,
+                    List<WorkshopStock.Remnant> remnants) {
   if (stock <= 0 || kerf < 0) throw new IllegalArgumentException("Stok boyunu ve testere payını kontrol edin.");
   Result result = new Result();
   Map<String, List<Piece>> byProfile = new LinkedHashMap<>();
@@ -88,7 +95,8 @@ final class TemaCutBatch {
      throw new IllegalArgumentException(position.getKey() + " · " + line.label + " satırını kontrol edin.");
     }
     if (line.length == 0 || line.quantity == 0) continue;
-    if ((long) line.length + kerf > stock) {
+    if ((long) line.length + kerf > stock && remnants.stream().noneMatch(remnant ->
+     remnant.matches(line.key, color) && remnant.length >= (long) line.length + kerf)) {
      throw new IllegalArgumentException(position.getKey() + " · " + line.label + " · "
       + ShopDimensions.mm(line.length) + " mm kesim, " + ShopDimensions.mm(stock) + " mm stoğa sığmıyor.");
     }
@@ -113,10 +121,11 @@ final class TemaCutBatch {
     byLength.computeIfAbsent(piece.length, size -> new ArrayDeque<>()).addLast(piece);
    }
    Profile profile = result.profiles.get(entry.getKey());
-   for (CutPacking.Bar bar : CutPacking.pack(lengths, Collections.singletonList(stock), kerf)) {
+   for (WorkshopStock.Allocation allocation : WorkshopStock.pack(lengths, stock, kerf, entry.getKey(), color, remnants)) {
+    CutPacking.Bar bar = allocation.bar;
     List<Piece> cuts = new ArrayList<>(bar.pieces.size());
     for (int length : bar.pieces) cuts.add(byLength.get(length).removeFirst());
-    profile.bars.add(new Bar(bar, cuts));
+    profile.bars.add(new Bar(bar, cuts, allocation.source));
     result.barCount++;
     result.remaining += bar.remaining();
    }
