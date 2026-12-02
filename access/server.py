@@ -771,6 +771,39 @@ LOGIN_BRAND = '''
 </section>
 <script src="/login-assets/player.js" defer></script>
 '''
+LOGIN_INTRO = """
+<button class="balcony-login-intro" type="button" aria-label="Cam balkon açılış animasyonunu geç" hidden>
+  <svg viewBox="0 0 320 220" aria-hidden="true">
+    <defs><linearGradient id="intro-glass" x2=".85" y2="1">
+      <stop stop-color="#274f68"/><stop offset=".51" stop-color="#39758a"/><stop offset="1" stop-color="#183449"/>
+    </linearGradient>
+    <g id="intro-pane">
+      <rect width="70" height="109" rx="2" fill="url(#intro-glass)" stroke="#8bcbd5" stroke-width="1.5"/>
+      <path d="M9 34 32 11M12 47 44 15" stroke="#a5dce8" opacity=".55"/>
+      <path d="M61 53v13" stroke="#bfeced" stroke-width="2"/>
+    </g></defs>
+    <rect x="49" y="51" width="222" height="119" rx="3" fill="none" stroke="#79e6e9" stroke-width="2.6"/>
+    <path d="M43 174h227M53 181h207" stroke="#29465a"/>
+    <g transform="translate(196 57)"><use class="intro-third" href="#intro-pane"/></g>
+    <g transform="translate(124 57)"><use class="intro-second" href="#intro-pane"/></g>
+    <use href="#intro-pane" x="52" y="57"/>
+  </svg>
+  <span class="intro-identity"><strong>ProfilX</strong><span>CANNUR YAPI CAM SİSTEMLERİ</span></span>
+</button>
+<style>
+.balcony-login-intro{position:fixed;inset:0;z-index:100;width:100%;height:100%;margin:0;border:0;border-radius:0;display:grid;align-content:center;justify-items:center;background:#081421;color:#f2fbff;animation:intro-cover 2.45s linear both}
+.balcony-login-intro[hidden]{display:none}
+.balcony-login-intro svg{display:block;width:min(78vw,320px);height:auto}
+.intro-second{--pane-shift:-42px;--pane-rise:-2px;animation:intro-slide 2.1s .05s both}
+.intro-third{--pane-shift:-84px;--pane-rise:-4px;animation:intro-slide 2.1s .14s both}
+.intro-identity{display:grid;gap:6px;animation:intro-title 2.45s both}
+.intro-identity strong{font-size:2rem}.intro-identity span{font-size:.72rem;color:#9ed6e2}
+@keyframes intro-slide{0%,12%,100%{transform:translate(0,0)}57%,69%{transform:translate(var(--pane-shift),var(--pane-rise))}}
+@keyframes intro-title{0%,38%{opacity:0}64%,100%{opacity:1}}
+@keyframes intro-cover{0%,86%{opacity:1}100%{opacity:0;visibility:hidden}}
+@media(prefers-reduced-motion:reduce){.balcony-login-intro{display:none}}
+</style>
+"""
 LOGIN_NOTICE = '''<footer class="login-notice">
   <div class="login-rail" aria-hidden="true"></div>
   <p>Kayıt olduktan sonra <a href="tel:+905302668452">05302668452</a> numaralı yönetim hattımızla iletişime geçerek uygulamaya giriş yetkisi isteyebilirsiniz.</p>
@@ -868,7 +901,7 @@ class Request(BaseHTTPRequestHandler):
                 destination = '/mobile/ready' if mobile else '/app/'
                 chooser = (f'<section><p>Açık oturum: {esc(current)}</p><a class="button" href="{destination}">Uygulamaya dön</a>'
                            f'{self.logout_form(mobile)}</section>' + chooser)
-        branding = '' if mobile else LOGIN_BRAND
+        branding = '' if mobile else (LOGIN_INTRO if mode == 'login' and not message else '') + LOGIN_BRAND
         footer = '' if mobile else LOGIN_NOTICE
         self.html(title, branding + tabs + chooser +
                   f'<section><form method="post" action="/{mode}">{platform}{fields}<button>{title}</button></form></section>'

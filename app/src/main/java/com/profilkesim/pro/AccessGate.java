@@ -40,6 +40,7 @@ public final class AccessGate {
     private BalconyBackdrop loginBackdrop;
     private WebView web;
     private boolean accountPage;
+    private boolean loginIntroShown;
     private boolean entryVisible;
     private boolean active;
     private boolean unlocked;
@@ -188,6 +189,10 @@ public final class AccessGate {
     }
 
     private void show(ViewGroup content) {
+        show(content, false);
+    }
+
+    private void show(ViewGroup content, boolean playIntro) {
         dialog = new Dialog(activity, android.R.style.Theme_Material_NoActionBar);
         dialog.setCancelable(false);
         dialog.setOnKeyListener((ignored, key, event) -> {
@@ -213,6 +218,13 @@ public final class AccessGate {
             scene.addView(loginBackdrop, new FrameLayout.LayoutParams(-1, -1));
             scene.addView(content, new FrameLayout.LayoutParams(-1, -1));
             scene.addView(new LoginLights(activity), new FrameLayout.LayoutParams(-1, -1));
+            if (playIntro && !loginIntroShown) {
+                loginIntroShown = true;
+                if (InterfaceMotion.enabled(activity)
+                        && (android.os.Build.VERSION.SDK_INT < 26 || android.animation.ValueAnimator.areAnimatorsEnabled())) {
+                    scene.addView(new BalconyLoginIntro(activity), new FrameLayout.LayoutParams(-1, -1));
+                }
+            }
             dialog.setContentView(scene);
         }
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -349,7 +361,7 @@ public final class AccessGate {
             footer.addView(AccessBranding.authorizationNotice(activity));
             panel.addView(footer);
         }
-        show(panel);
+        show(panel, !account && LOGIN.equals(path));
         web.loadUrl(ORIGIN + path);
     }
 }
