@@ -67,6 +67,10 @@ Yönetici adresini `PROFILX_OWNER_GMAIL` olarak ekle. Doğrulama e-postası içi
 
 Docker web servisini **Free** planla oluştur. Kalıcı veritabanı için Neon bağlantısını `PROFILX_DATABASE_URL` olarak ekle. Neon bağlantısında TLS doğrulaması için `sslmode=verify-full` kullan. Doğrulama e-postası için Brevo’da bir gönderici tanımla ve `PROFILX_BREVO_FROM` ile `PROFILX_BREVO_API_KEY` değişkenlerini Render’da ayarla. `PROFILX_OWNER_GMAIL` yönetici adresidir. `PROFILX_REQUIRE_CLOUD=1` ile bu bağlantılar ayarlanana kadar servis kayıt ve giriş isteklerine HTTP 503 döndürür. Ücretsiz Render servisi uykuya geçtiğinde ilk istekte açılması zaman alabilir.
 
+## Yerel medya ile test
+
+`PROFILX_LOCAL_MEDIA_DIR` ile yerel bir çalışma klasörü belirtilebilir. İçindeki `raw/` klasöründe `workshop_track.mp3`, 50 milisaniyede bir bas düzeyi içeren `workshop_energy.bin` ve `title`, `artist`, `custom: true` alanlarını içeren `workshop_music.json` bulunmalıdır. Bu seçim Android debug derlemesinde ve PC paketleme betiğinde kullanılır.
+
 ## Android
 
 GitHub Actions’ta `PROFILX_ACCESS_ORIGIN` depo değişkenine sunucunun tam HTTPS adresini yaz. Ardından **Android APK** iş akışını başlat. Yeni kullanıcı **Kayıt Ol**, kayıtlı kullanıcı **Giriş Yap** seçeneğini kullanır. Android paketinde bağlantı adresi GitHub Actions derleme ayarından alınır. İş akışı debug imzalı bir APK üretir. Mevcut kullanıcı APK’sının üzerine kurulan sürümü önceki dağıtımın anahtarıyla imzala.

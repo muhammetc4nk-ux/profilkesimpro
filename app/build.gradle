@@ -3,6 +3,15 @@ plugins {
 }
 
 def accessOrigin = providers.environmentVariable('PROFILX_ACCESS_ORIGIN').orElse('').get().trim()
+def localMediaDir = providers.environmentVariable('PROFILX_LOCAL_MEDIA_DIR').orNull
+if (localMediaDir && ['workshop_track.mp3', 'workshop_energy.bin', 'workshop_music.json'].any {
+    !new File(localMediaDir, "raw/${it}").isFile()
+}) {
+    throw new GradleException('PROFILX_LOCAL_MEDIA_DIR must contain the track, bass map and metadata under raw/.')
+}
+def localMusic = localMediaDir
+    ? new groovy.json.JsonSlurper().parse(new File(localMediaDir, 'raw/workshop_music.json'))
+    : null
 if (accessOrigin && !(accessOrigin ==~ /https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?/)) {
     throw new GradleException('PROFILX_ACCESS_ORIGIN must be an HTTPS origin without a path or trailing slash.')
 }
@@ -23,6 +32,9 @@ android {
         versionName '2.4.28'
         buildConfigField 'String', 'ACCESS_ORIGIN', '"' + accessOrigin + '"'
         buildConfigField 'String', 'FOLDER_GATE_SHA256', '"cd861a3cb08626a42851a4df90fc11716da854fdb6da26a5f409755b06304230"'
+        buildConfigField 'boolean', 'LOCAL_WORKSHOP_MUSIC', 'false'
+        buildConfigField 'String', 'WORKSHOP_TRACK_TITLE', '"This Beat"'
+        buildConfigField 'String', 'WORKSHOP_TRACK_ARTIST', '"Robbero ft. Donnie Ozone"'
     }
 
     def workshopKey = providers.environmentVariable('ATOLYE_KEYSTORE_FILE').orNull
@@ -42,6 +54,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (localMusic) {
+                buildConfigField 'boolean', 'LOCAL_WORKSHOP_MUSIC', 'true'
+                buildConfigField 'String', 'WORKSHOP_TRACK_TITLE', groovy.json.JsonOutput.toJson(localMusic.title)
+                buildConfigField 'String', 'WORKSHOP_TRACK_ARTIST', groovy.json.JsonOutput.toJson(localMusic.artist)
+            }
+        }
         release {
             // Keep updates compatible with the installed, signed 2.1.0 APK.
             applicationIdSuffix '.atolye'
@@ -49,6 +68,9 @@ android {
                 signingConfig signingConfigs.workshop
             }
         }
+    }
+    if (localMusic) {
+        sourceSets.debug.res.srcDir(localMediaDir)
     }
 
     compileOptions {

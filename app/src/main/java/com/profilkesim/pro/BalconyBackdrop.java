@@ -37,8 +37,8 @@ final class BalconyBackdrop extends FrameLayout implements TextureView.SurfaceTe
 
  void setHome(boolean home) {
   int[] colors = home
-   ? new int[]{0x8c091522, 0x470a1620, 0x180a141d, 0x6508111a}
-   : new int[]{0xaa091522, 0x880a1620, 0x5c0a141d, 0xa608111a};
+   ? new int[]{0x79091522, 0x460a1620, 0x280a141d, 0x8408111a}
+   : new int[]{0x99091522, 0x590a1620, 0x3b0a141d, 0x9208111a};
   tint.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors));
  }
 
@@ -51,7 +51,7 @@ final class BalconyBackdrop extends FrameLayout implements TextureView.SurfaceTe
  private void startVideo() {
   SurfaceTexture texture = video.getSurfaceTexture();
   if (!active || unavailable || player != null || !video.isAvailable() || texture == null) return;
-  try (AssetFileDescriptor movie = getResources().openRawResourceFd(R.raw.balcony_seascape)) {
+  try (AssetFileDescriptor movie = getResources().openRawResourceFd(R.raw.workspace_backdrop)) {
    if (movie == null) throw new IOException("Video resource is missing");
    surface = new Surface(texture);
    player = new MediaPlayer();
@@ -102,8 +102,6 @@ final class BalconyBackdrop extends FrameLayout implements TextureView.SurfaceTe
   float scale = Math.max((float) width / videoWidth, (float) height / videoHeight);
   Matrix transform = new Matrix();
   transform.setScale(videoWidth * scale / width, videoHeight * scale / height, width / 2f, height / 2f);
-  // Keep the warm sunset in frame on taller phones that crop the sides.
-  transform.postTranslate(Math.max(0f, videoWidth * scale - width) * .30f, 0f);
   video.setTransform(transform);
  }
 

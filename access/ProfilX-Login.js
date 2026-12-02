@@ -39,18 +39,35 @@
 })();
 
 (() => {
-  const brand = document.querySelector('.login-brand');
+  const brand = document.querySelector('[data-music-player]');
   if (!brand) return;
 
   const track = brand.querySelector('audio');
-  const toggle = brand.querySelector('button');
+  const toggle = brand.querySelector('[data-music-toggle]');
+  const credit = brand.querySelector('[data-music-credit]');
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let energy;
   let frame = 0;
+  let glow = 0;
+
+  if (credit) {
+    fetch('/login-assets/music.json')
+      .then(response => response.ok ? response.json() : null)
+      .then(trackInfo => {
+        if (trackInfo?.custom) credit.textContent = trackInfo.title + ' · ' + trackInfo.artist;
+      }).catch(() => {});
+  }
+
+  function displayBeat(value) {
+    document.body.style.setProperty('--bass', value);
+    window.setBass?.(value);
+  }
 
   function updateBeat() {
     const position = Math.floor(track.currentTime * 20);
-    const bass = (energy?.[position] ?? 0) / 255;
-    document.body.style.setProperty('--bass', Math.pow(bass, 0.73));
+    const bass = motion.matches ? 0 : Math.pow((energy?.[position] ?? 0) / 255, 0.73);
+    glow += (bass - glow) * (bass > glow ? .55 : .23);
+    displayBeat(glow);
     frame = requestAnimationFrame(updateBeat);
   }
 
@@ -68,7 +85,8 @@
 
   track.addEventListener('pause', () => {
     cancelAnimationFrame(frame);
-    document.body.style.setProperty('--bass', 0);
+    glow = 0;
+    displayBeat(0);
     toggle.textContent = 'Müziği aç';
   });
 
@@ -79,4 +97,22 @@
     }
     track.play().catch(() => { toggle.textContent = 'Müziği tekrar dene'; });
   });
+})();
+
+(() => {
+  const backdrop = document.querySelector('video[data-backdrop-src]');
+  if (!backdrop) return;
+  if (backdrop.classList.contains('login-backdrop')) document.body.prepend(backdrop);
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  function updatePlayback() {
+    if (motion.matches || document.hidden) {
+      backdrop.pause();
+      return;
+    }
+    if (!backdrop.hasAttribute('src')) backdrop.src = backdrop.dataset.backdropSrc;
+    backdrop.play().catch(() => {});
+  }
+  motion.addEventListener('change', updatePlayback);
+  document.addEventListener('visibilitychange', updatePlayback);
+  updatePlayback();
 })();
