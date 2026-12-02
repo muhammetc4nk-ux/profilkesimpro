@@ -1,4 +1,20 @@
 (() => {
+  const intro = document.querySelector('.balcony-login-intro');
+  if (!intro || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  try {
+    if (sessionStorage.getItem('profilx-login-intro')) return;
+    sessionStorage.setItem('profilx-login-intro', '1');
+  } catch (_) {}
+  const dismiss = () => intro.remove();
+  intro.addEventListener('click', dismiss, {once:true});
+  intro.addEventListener('animationend', event => {
+    if (event.target === intro) dismiss();
+  });
+  intro.hidden = false;
+  setTimeout(dismiss, 2600);
+})();
+
+(() => {
   const brand = document.querySelector('.login-brand');
   if (!brand) return;
 
