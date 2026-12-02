@@ -134,7 +134,76 @@ h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;mar
 @media(prefers-reduced-motion:reduce){
   .login-rail,.login-rail::after,.login-edges i,.login-edges::before,.login-edges::after{animation:none;transform:none}
   .pc-login{--bass:0!important}
-}"""
+}
+.auth-page { --auth-gold:#ffc681;--auth-muted:#a8bcca;--auth-line:#385368 }
+.auth-page.pc-login {
+  background:linear-gradient(135deg,#07121be6,#0a1b28b8 58%,#241a20d8),
+    url('/login-assets/intro-terrace.webp') center 47% / cover fixed no-repeat,#08141d
+}
+.auth-page.pc-login main {
+  width:min(100% - 3rem,68rem);max-width:none;margin:clamp(1.5rem,8vh,6rem) auto;padding:0;
+  border:0;background:none;border-radius:0;box-shadow:none
+}
+.auth-layout { display:grid;gap:1rem }
+.pc-login .auth-layout {
+  grid-template-columns:minmax(0,1fr) minmax(0,.92fr);grid-template-areas:"brand panel";
+  align-items:start;gap:clamp(1rem,3vw,2.5rem)
+}
+.pc-login .auth-card { grid-area:panel }
+.pc-login .auth-layout .login-brand {
+  grid-area:brand;margin:0;padding:clamp(1.2rem,3vw,2rem);border:1px solid #658099;
+  border-radius:1.5rem;background:linear-gradient(150deg,#153349f5,#101e2eeb);
+  box-shadow:0 1.2rem 3.8rem #020a12ac,0 0 calc(12px + var(--bass)*24px) #5bbffa59
+}
+.auth-card {
+  min-width:0;padding:clamp(1.3rem,3.25vw,2.45rem);border:1px solid var(--auth-line);border-radius:1.5rem;
+  background:linear-gradient(152deg,#142b3ce8,#0b1a29fa 67%);box-shadow:0 1.2rem 3.8rem #020a12ac
+}
+.auth-heading { border:0;margin:0 0 1.22rem }
+.auth-kicker { display:block;color:#f4f8fb;font-size:1.05rem;font-weight:750;letter-spacing:-.035em }
+.auth-kicker span { color:var(--auth-gold) }
+.auth-heading h1 { margin:.38rem 0 .3rem;font-size:clamp(2rem,4.6vw,3rem);line-height:1.08;letter-spacing:-.055em;color:#fff9f1 }
+.auth-heading p { margin:0;color:var(--auth-muted);font-size:.95rem;line-height:1.45 }
+.auth-tabs {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.3rem;margin:.85rem 0 1.2rem;padding:.28rem;
+  border:1px solid #365065;border-radius:.85rem;background:#0a1925;
+}
+.auth-tabs a {
+  text-align:center;color:#c9d9e5;font-size:.91rem;font-weight:650;text-decoration:none;
+  padding:.54rem .25rem;border-radius:.6rem
+}
+.auth-tabs a[aria-current="page"] { background:#263d4e;color:#ffdcad;box-shadow:inset 0 0 0 1px #657379 }
+.auth-form label { margin:.85rem 0;color:#e4eef6;font-size:.91rem;font-weight:600 }
+.auth-form input {
+  min-height:46px;margin:.36rem 0 0;padding:.64rem .78rem;border-color:#435e73;border-radius:.72rem;
+  background:#081725;color:#f8fbff;font-size:1rem
+}
+.auth-form input::placeholder { color:#9ab0c0 }
+.auth-page :is(a,button,input):focus-visible { outline:2px solid #ffc681;outline-offset:3px }
+.auth-form .auth-submit {
+  width:100%;min-height:45px;margin:.55rem 0 0;padding:.6rem .8rem;border-radius:.75rem;
+  background:linear-gradient(110deg,#ffca86,#ffad67);color:#2c1908;font-size:1rem;font-weight:750
+}
+.auth-form .auth-submit:hover { background:#ffdcad }
+.auth-hint { color:var(--auth-muted);font-size:.81rem;margin:.4rem 0 -.12rem }
+.auth-message { margin:.8rem 0;padding:.72rem .84rem;border:1px solid #9b7042;border-radius:.75rem;background:#302539;color:#ffe3bd;font-size:.91rem }
+.auth-card .recent-accounts,.auth-card .auth-session { padding:.75rem .85rem;margin:.8rem 0;border-color:#3c576a;background:#152d3e;box-shadow:none }
+.auth-card .recent-accounts h2 { font-size:.91rem;color:#d8e9f4 }
+.auth-card .auth-session p { margin:0 0 .35rem;color:#d8e9f4;overflow-wrap:anywhere }
+.pc-login.auth-page .login-notice { margin:1rem 0 1.5rem }
+.embedded-login.auth-page main { width:100%;max-width:35rem;margin:0 auto;padding:.35rem clamp(.5rem,3vw,.95rem) .8rem }
+.embedded-login .auth-card { padding:.95rem clamp(.85rem,3.5vw,1.3rem);border-radius:1rem;box-shadow:none }
+.embedded-login .auth-kicker { display:none }
+.embedded-login .auth-heading { margin-bottom:.65rem }
+.embedded-login .auth-heading h1 { font-size:1.75rem;margin-top:0 }
+.embedded-login .auth-heading p { font-size:.84rem }
+.embedded-login .auth-tabs { margin:.6rem 0 .8rem }
+@media (max-width:740px) {
+  .auth-page.pc-login main { width:calc(100% - 1.4rem);margin:1.45rem auto }
+  .pc-login .auth-layout { grid-template-columns:minmax(0,1fr);grid-template-areas:"panel" "brand";gap:1rem }
+  .auth-card { border-radius:1.15rem }
+}
+"""
 
 
 def timestamp():
@@ -999,26 +1068,39 @@ class Request(BaseHTTPRequestHandler):
         email,renew,self.access_seconds = self.app.session_details(token,self.cookie('device'))
         return email, [('session',token,SESSION_SECONDS)] if renew else []
 
-    def html(self, title, content, message='', *, cookies=(), status=200, theme=''):
+    def html(self, title, content, message='', *, cookies=(), status=200, theme='', show_heading=True):
         notice = '<section class="alert" role="status">'+esc(message)+'</section>' if message else ''
+        heading = f'<header><strong>ProfilX</strong><h1>{esc(title)}</h1></header>' if show_heading else ''
         body = f'''<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{esc(title)} · ProfilX</title><style>{STYLE}</style><body class="{theme}"><main><header><strong>ProfilX</strong><h1>{esc(title)}</h1></header>{notice}{content}</main></body></html>'''
+<title>{esc(title)} · ProfilX</title><style>{STYLE}</style><body class="{theme}"><main>{heading}{notice}{content}</main></body></html>'''
         self.reply(status,body.encode(),cookies=cookies)
 
     def form(self, mode, mobile, message='', *, cookies=(), selected='', current=None):
         tail = '?app=android' if mobile else ''
         login_tail = '?app=android&choose=1' if mobile else ''
         platform = '<input type="hidden" name="app" value="android">' if mobile else ''
-        tabs = f'<nav><a href="/login{login_tail}">Giriş yap</a><a href="/register{tail}">Kayıt ol</a></nav>'
+        login_tab = ' aria-current="page"' if mode == 'login' else ''
+        register_tab = ' aria-current="page"' if mode == 'register' else ''
+        tabs = (f'<nav class="auth-tabs" aria-label="Hesap işlemleri">'
+                f'<a href="/login{login_tail}"{login_tab}>Giriş yap</a>'
+                f'<a href="/register{tail}"{register_tab}>Kayıt ol</a></nav>')
         if mode == 'verify':
-            fields = '<label>Gmail doğrulama kodu<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required></label>'
+            fields = '<label>Gmail doğrulama kodu<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" placeholder="8 haneli kod" required></label>'
             title = 'E-postanı doğrula'
+            description = 'Gmail adresine gönderdiğimiz 8 haneli kodu gir.'
         else:
             new = mode == 'register'
             title = 'Kayıt ol' if new else 'Giriş yap'
+            description = ('Gmail adresini doğrulayarak ProfilX hesabını oluştur.'
+                           if new else 'ProfilX çalışma alanına erişmek için hesabınla giriş yap.')
             complete = 'new-password' if new else 'current-password'
-            hint = '<p class="subtle">Şifren 12–128 karakter olmalı.</p>' if new else ''
-            fields = hint + f'<label>Gmail adresi<input type="email" name="email" value="{esc(selected)}" autocomplete="username" maxlength="254" required></label><label>Şifre<input type="password" name="password" autocomplete="{complete}" minlength="12" maxlength="128" required></label>'
+            password_hint = ' aria-describedby="auth-password-hint"' if new else ''
+            fields = (f'<label>Gmail adresi<input type="email" name="email" value="{esc(selected)}" autocomplete="username" '
+                      'maxlength="254" placeholder="ornek@gmail.com" required></label>'
+                      f'<label>Şifre<input type="password" name="password" autocomplete="{complete}" minlength="12" '
+                      f'maxlength="128"{password_hint} required></label>')
+            if new:
+                fields += '<p class="auth-hint" id="auth-password-hint">Şifren 12–128 karakter olmalı.</p>'
         chooser = ''
         if mode == 'login':
             recent = self.app.recent_accounts(self.cookie('device'))
@@ -1030,13 +1112,20 @@ class Request(BaseHTTPRequestHandler):
                            f'<form method="post" action="/login">{platform}{choices}</form></section>')
             if current:
                 destination = '/mobile/ready' if mobile else '/app/'
-                chooser = (f'<section><p>Açık oturum: {esc(current)}</p><a class="button" href="{destination}">Uygulamaya dön</a>'
+                chooser = (f'<section class="auth-session"><p>Açık oturum: {esc(current)}</p><a class="button" href="{destination}">Uygulamaya dön</a>'
                            f'{self.logout_form(mobile)}</section>' + chooser)
-        branding = '' if mobile else (LOGIN_INTRO if mode == 'login' and not message else '') + LOGIN_BRAND
+        intro = LOGIN_INTRO if not mobile and mode == 'login' and not message else ''
+        branding = '' if mobile else LOGIN_BRAND
         footer = '' if mobile else LOGIN_NOTICE
-        self.html(title, branding + tabs + chooser +
-                  f'<section><form method="post" action="/{mode}">{platform}{fields}<button>{title}</button></form></section>'
-                  + footer, message, cookies=cookies, theme='embedded-login' if mobile else 'pc-login')
+        notice = f'<p class="auth-message" role="status">{esc(message)}</p>' if message else ''
+        panel = (f'<div class="auth-card"><header class="auth-heading">'
+                 f'<span class="auth-kicker">Profil<span>X</span></span>'
+                 f'<h1>{title}</h1><p>{description}</p></header>{tabs}{notice}{chooser}'
+                 f'<form class="auth-form" method="post" action="/{mode}">{platform}{fields}'
+                 f'<button class="auth-submit">{title}</button></form></div>')
+        theme = 'embedded-login' if mobile else 'pc-login'
+        self.html(title, f'{intro}<div class="auth-layout">{panel}{branding}</div>{footer}',
+                  cookies=cookies, theme=f'{theme} auth-page', show_heading=False)
 
     def logout_form(self, mobile):
         platform = '<input type="hidden" name="app" value="android">' if mobile else ''
