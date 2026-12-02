@@ -17,7 +17,11 @@ def package(destination):
         raise ValueError('ProfilX editor header is missing or ambiguous.')
     version = re.search(r"versionName '([0-9]+\.[0-9]+\.[0-9]+)'",
                                       (ROOT / 'app/build.gradle').read_text()).group(1)
-    editor = editor.replace('</head>', f'<script src="/app/ProfilX-Access.js" data-release="{version}"></script>\n</head>', 1)
+    first_script = '<script src="ProfilX-Sections.js"></script>'
+    if editor.count(first_script) != 1:
+        raise ValueError('ProfilX editor script entry point is missing or ambiguous.')
+    access_script = f'<script src="/app/ProfilX-Access.js" data-release="{version}"></script>'
+    editor = editor.replace(first_script, access_script + '\n' + first_script, 1)
     account = '''
   <style>
     .profilx-account-bar{position:sticky;top:8px;z-index:10;display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-bottom:8px;pointer-events:none}
