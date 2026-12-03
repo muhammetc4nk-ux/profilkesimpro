@@ -749,7 +749,7 @@ public class MainActivity extends Activity {
     return;
    }
    page("Motor kumanda tanıtımları");
-   note("Saha notlarıdır. Motor modelini ve resmi üretici kılavuzunu doğrulayın. Hareket alanını boş tutun.");
+   note("Motor modelini ve resmi üretici kılavuzunu doğrulayın. Hareket alanını boş tutun.");
    button("Albert Genau – Eski Sistem", () -> {
     page("Albert Genau – Eski Sistem");
     note("Yalnız uyumlu motor modellerinde uygulayın; hareket alanını boş tutun.");
@@ -768,6 +768,18 @@ public class MainActivity extends Activity {
     button("Alt limit", () -> new android.app.AlertDialog.Builder(this).setTitle("Alt limit").setMessage("1. Camı alt noktaya getir.\n\n2. Orta tuşa onay sesi gelene kadar bas.\n\n3. Ses gelmezse P2 tuşuna onay sesi gelene kadar bas.").setPositiveButton("Kapat", null).show());
     button("Sistem kontrolü", () -> new android.app.AlertDialog.Builder(this).setTitle("Sistem kontrolü").setMessage("1. Yönü ve iki limiti kontrol et.").setPositiveButton("Kapat", null).show());
     button("Üst limit sıfırlama", () -> new android.app.AlertDialog.Builder(this).setTitle("Üst limit sıfırlama").setMessage("1. Üst ve orta tuşa 7 saniye bas.\n\n2. Üst ve alt tuşa 7 saniye bas, onay sesini bekle.\n\n3. Üst noktaya getir.\n\n4. Orta tuşa, ses gelmezse P2 tuşuna onay sesi gelene kadar bas.\n\n5. Üst limiti kontrol et.").setPositiveButton("Kapat", null).show());
+   });
+   button("Mosel Motor Kumanda Ayarları", () -> {
+    page("Mosel Motor Kumanda Ayarları");
+    note("Farklı Mosel motor ve kumanda modellerinde işlem sıraları değişebilir. Motor modelini ve üretici kılavuzunu doğrulayın. Hareket alanını boş tutun.");
+    note("ARKA: tanıtma/programlama düğmesi. ÜST ve ALT: hareket. STOP: durdurma ve limit kaydı. Motorun kısa hareketi işlemin kabul edildiğini gösterir.");
+    button("Motor ile kumanda eşleştirme (Tanıtma)", () -> new android.app.AlertDialog.Builder(this).setTitle("Motor ile kumanda eşleştirme (Tanıtma)").setMessage("1. Motorun üzerindeki ayar düğmesine basılır.\n\n2. Kumandanın arkasındaki tanıtma tuşuna 2 defa basılır.\n\n3. Kumandanın ALT veya ÜST tuşuna 1 defa basılır.\n\n4. Motor kısa bir hareket yapar; motor ile kumanda eşleşmiş olur.\n\n5. Kumandanın yönleri kontrol edilir.").setPositiveButton("Kapat", null).show());
+    button("Motorun dönüş yönünü değiştirme", () -> new android.app.AlertDialog.Builder(this).setTitle("Motorun dönüş yönünü değiştirme").setMessage("1. Motor ters çalışıyorsa motorun üzerindeki ayar düğmesine basılır.\n\n2. Kumandanın arkasındaki tanıtma tuşuna 2 defa basılır.\n\n3. ÜST tuşuna 1 defa basılır.\n\n4. Motor kısa bir hareket yapar; dönüş yönü düzelir.").setPositiveButton("Kapat", null).show());
+    button("Üst limit ayarı", () -> new android.app.AlertDialog.Builder(this).setTitle("Üst limit ayarı").setMessage("1. Arka tanıtma tuşuna 1 defa basılır.\n\n2. ÜST tuşuna 1 defa basılır.\n\n3. Arka tanıtma tuşuna tekrar 1 defa basılır.\n\n4. ÜST tuşuyla motor istenilen üst durma noktasına getirilir.\n\n5. Kademeli ayara geçmek için ARKA → ÜST → ALT (her birine 1 defa).\n\n6. Motor kademeli çalışır. STOP (orta) tuşuna motor kısa hareket yapana kadar basılı tutulur.\n\n7. Üst limit kaydedilmiş olur.").setPositiveButton("Kapat", null).show());
+    button("Alt limit ayarı", () -> new android.app.AlertDialog.Builder(this).setTitle("Alt limit ayarı").setMessage("1. Motor ALT tuşuyla istenilen alt durma noktasına getirilir.\n\n2. STOP tuşuyla durdurulur.\n\n3. STOP tuşuna motor kısa hareket yapana kadar basılı tutulur.\n\n4. Alt limit kaydedilmiş olur.\n\n5. Kademeli ayar modundan çıkmak için ARKA → ÜST → ALT (her birine 1 defa) basılır.").setPositiveButton("Kapat", null).show());
+    button("Alt ve üst limitleri silme", () -> new android.app.AlertDialog.Builder(this).setTitle("Alt ve üst limitleri silme").setMessage("1. Arka tanıtma tuşuna 1 defa basılır.\n\n2. ALT tuşuna 1 defa basılır.\n\n3. Arka tanıtma tuşuna tekrar 1 defa basılır.\n\n4. Motor kısa hareket yapar; limit ayarları silinir.").setPositiveButton("Kapat", null).show());
+    button("Silinen limitleri yeniden ayarlama", () -> new android.app.AlertDialog.Builder(this).setTitle("Silinen limitleri yeniden ayarlama").setMessage("1. ARKA → ÜST → ARKA (her birine 1 defa) basılır.\n\n2. Motor üst noktaya getirilip STOP ile durdurulur.\n\n3. STOP tuşuna motor hareket edene kadar basılı tutulur; üst limit kaydedilir.\n\n4. Motor alt noktaya getirilip STOP ile durdurulur.\n\n5. STOP tuşuna motor hareket edene kadar basılı tutulur; alt limit kaydedilir.").setPositiveButton("Kapat", null).show());
+    button("Kumandayı tamamen sıfırlama (Eşleşmeyi silme)", () -> new android.app.AlertDialog.Builder(this).setTitle("Kumandayı tamamen sıfırlama (Eşleşmeyi silme)").setMessage("1. Arka tanıtma tuşuna 1 defa basılır.\n\n2. ORTA (STOP) tuşuna 1 defa basılır.\n\n3. Arka tanıtma tuşuna tekrar 1 defa basılır.\n\n4. Motor kısa hareket yapar; motor-kumanda eşleşmesi silinir.\n\n5. Yeniden kullanmak için eşleştirme işlemi tekrarlanır.").setPositiveButton("Kapat", null).show());
    });
    button("Somfy RTS", () -> {
     page("Somfy RTS");
