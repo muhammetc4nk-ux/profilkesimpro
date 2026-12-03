@@ -222,7 +222,7 @@ public final class AccessGate {
                 loginIntroShown = true;
                 if (InterfaceMotion.enabled(activity)
                         && (android.os.Build.VERSION.SDK_INT < 26 || android.animation.ValueAnimator.areAnimatorsEnabled())) {
-                    scene.addView(new BalconyLoginIntro(activity, content), new FrameLayout.LayoutParams(-1, -1));
+                    scene.addView(new BalconyLoginIntro(activity), new FrameLayout.LayoutParams(-1, -1));
                 }
             }
             dialog.setContentView(scene);

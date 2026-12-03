@@ -46,19 +46,19 @@ final class InterfaceMotion {
   @Override protected void onDraw(Canvas canvas) {
    boolean animate = getWindowVisibility() == VISIBLE && enabled(getContext());
    float beat = animate ? WorkshopMusic.pulse() : 0;
-   if (animate) phase = (phase + .9f + beat * 7f) % 360;
-   int leds = Math.max(28, Math.min(112, Math.round(getWidth() / (6 * density))));
+   if (animate) phase = (phase + .75f + beat * 6f) % 360;
+   int leds = Math.max(28, Math.min(76, Math.round(getWidth() / (8 * density))));
    float step = getWidth() / (float) leds;
    float middle = getHeight() / 2f;
    for (int i = 0; i < leds; i++) {
     float wave = (float) (.5 + .5 * Math.sin(i * .44 - phase * Math.PI / 90));
-    float height = Math.min(getHeight() * .83f, density * (5 + 5 * wave + beat * (8 + 14 * wave)));
+    float height = Math.min(getHeight() * .83f, density * (4 + 5 * wave + beat * (6 + 14 * wave)));
     float x = step * (i + .5f);
     hsv[0] = (phase + i * 10f) % 360;
     paint.setColor(android.graphics.Color.HSVToColor(hsv));
     paint.setAlpha((int) (205 + 50 * beat));
     if (beat > .03f) {
-     paint.setAlpha(Math.round(115 * beat));
+     paint.setAlpha(Math.round(85 * beat));
      canvas.drawRoundRect(x - step * .46f, middle - height / 2 - 2 * density,
       x + step * .46f, middle + height / 2 + 2 * density, density * 3, density * 3, paint);
      paint.setAlpha((int) (205 + 50 * beat));
@@ -144,9 +144,9 @@ final class InterfaceMotion {
    float pulse = running ? WorkshopMusic.pulse() : 0;
    rail(canvas, top, left, right, bounds.top + 5.2f * density, phase, .86f + .14f * pulse, .93f + .07f * pulse);
    rail(canvas, bottom, left, right, bounds.bottom - 5.2f * density, 1 - phase, .77f + .23f * pulse, .88f + .12f * pulse);
-   if (bounds.height() >= 42 * density) {
-    rail(canvas, bottom, left, right, bounds.top + 10 * density, 1 - phase, .52f + .48f * pulse, .30f + .70f * pulse);
-    rail(canvas, top, left, right, bounds.bottom - 10 * density, phase, .52f + .48f * pulse, .30f + .70f * pulse);
+   if (pulse > .04f && bounds.height() >= 42 * density) {
+    rail(canvas, bottom, left, right, bounds.top + 10 * density, 1 - phase, .52f + .48f * pulse, pulse);
+    rail(canvas, top, left, right, bounds.bottom - 10 * density, phase, .52f + .48f * pulse, pulse);
     edge(canvas, bounds.left + 5 * density, bounds.top + 13 * density, bounds.bottom - 13 * density, pulse, phase, 0xff59f1db);
     edge(canvas, bounds.right - 5 * density, bounds.top + 13 * density, bounds.bottom - 13 * density, pulse, 1 - phase, 0xffe482ff);
    }
@@ -159,7 +159,7 @@ final class InterfaceMotion {
   private void edge(Canvas canvas, float x, float top, float bottom, float pulse, float phase, int color) {
    paint.setShader(null);
    paint.setColor(color);
-   paint.setAlpha(Math.round(38 + 140 * pulse));
+   paint.setAlpha(Math.round(115 * pulse));
    paint.setStrokeCap(Paint.Cap.ROUND);
    paint.setStrokeWidth((1.5f + 2.5f * pulse) * density);
    float range = bottom - top;
