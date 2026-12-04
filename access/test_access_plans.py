@@ -281,6 +281,36 @@ class AccessPlanTest(unittest.TestCase):
             self.assertNotIn(email.encode(), row['payload'])
             self.assertEqual(db.execute('SELECT count(*) FROM privacy_request_sessions').fetchone()[0], 0)
 
+    def test_sendix_dispatch_preserves_brevo_default_and_avoids_fallback(self):
+        settings = {'PROFILX_EMAIL_PROVIDER': 'sendix',
+                    'PROFILX_SENDIX_API_KEY': 'test-sendix-key',
+                    'PROFILX_SENDIX_FROM': 'bildirim@example.test',
+                    'PROFILX_BREVO_API_KEY': 'test-brevo-key',
+                    'PROFILX_BREVO_FROM': 'brevo@example.test'}
+        with patch.dict(os.environ, settings, clear=True), patch.object(server, 'urlopen') as transport:
+            transport.return_value.__enter__.return_value.status = 201
+            server.send_code(self.member, '12345678')
+            sent, = transport.call_args.args
+            self.assertEqual(sent.full_url, 'https://sendix.dev/api/v1/emails')
+            self.assertEqual(sent.get_header('Authorization'), 'Bearer test-sendix-key')
+            self.assertEqual(json.loads(sent.data), {
+                'from': 'bildirim@example.test', 'to': [self.member],
+                'subject': 'ProfilX doğrulama kodu',
+                'text': 'ProfilX doğrulama kodun: 12345678\nBu kod 15 dakika geçerlidir.'
+            })
+
+            transport.reset_mock()
+            del os.environ['PROFILX_SENDIX_API_KEY']
+            with self.assertRaises(ValueError):
+                server.send_email(self.owner, 'KVKK bildirimi', 'Test bildirimi')
+            transport.assert_not_called()
+
+            del os.environ['PROFILX_EMAIL_PROVIDER']
+            server.send_email(self.owner, 'KVKK bildirimi', 'Test bildirimi')
+            sent, = transport.call_args.args
+            self.assertEqual(sent.full_url, 'https://api.brevo.com/v3/smtp/email')
+            self.assertEqual(sent.get_header('Api-key'), 'test-brevo-key')
+
     def test_admin_http_authorization_validation_and_renewal(self):
         start, end, _ = server.access_window('2026-12-03','2026-12-03','1')
         self.now = start

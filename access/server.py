@@ -550,21 +550,33 @@ def send_code(email, code):
                f'ProfilX doğrulama kodun: {code}\nBu kod 15 dakika geçerlidir.')
 
 
+def cloud_email_config():
+    provider = os.getenv('PROFILX_EMAIL_PROVIDER', 'brevo')
+    if provider not in ('brevo', 'sendix'):
+        raise ValueError('PROFILX_EMAIL_PROVIDER must be brevo or sendix.')
+    prefix = 'PROFILX_' + provider.upper()
+    return provider, os.getenv(prefix + '_API_KEY'), os.getenv(prefix + '_FROM')
+
+
 def send_email(email, subject, body):
-    api_key = os.getenv('PROFILX_BREVO_API_KEY')
-    if api_key:
-        message = json.dumps({
-            'sender': {'name': 'ProfilX', 'email': os.environ['PROFILX_BREVO_FROM']},
-            'to': [{'email': email}],
-            'subject': subject,
-            'textContent': body,
-        }).encode('utf-8')
-        request = HttpRequest('https://api.brevo.com/v3/smtp/email', data=message,
-                              headers={'Content-Type': 'application/json', 'api-key': api_key},
-                              method='POST')
+    provider, api_key, sender = cloud_email_config()
+    if provider == 'sendix' or api_key:
+        if not api_key or not sender:
+            raise ValueError('The selected email provider is missing its API key or sender.')
+        if provider == 'sendix':
+            url = 'https://sendix.dev/api/v1/emails'
+            headers = {'Authorization': 'Bearer ' + api_key}
+            message = {'from': sender, 'to': [email], 'subject': subject, 'text': body}
+        else:
+            url = 'https://api.brevo.com/v3/smtp/email'
+            headers = {'api-key': api_key}
+            message = {'sender': {'name': 'ProfilX', 'email': sender}, 'to': [{'email': email}],
+                       'subject': subject, 'textContent': body}
+        headers['Content-Type'] = 'application/json'
+        request = HttpRequest(url, data=json.dumps(message).encode('utf-8'), headers=headers, method='POST')
         with urlopen(request, timeout=12) as response:
             if response.status != 201:
-                raise OSError('Brevo did not accept the email.')
+                raise OSError(f'{provider} did not accept the email.')
         return
     host = os.environ['PROFILX_SMTP_HOST']
     sender = os.environ['PROFILX_SMTP_FROM']
@@ -2063,7 +2075,8 @@ if __name__ == '__main__':
     database_url = os.getenv('PROFILX_DATABASE_URL')
     bind = os.getenv('PROFILX_BIND', '127.0.0.1')
     port = int(os.getenv('PROFILX_PORT') or os.getenv('PORT', '8787'))
-    cloud_configured = all((database_url, os.getenv('PROFILX_BREVO_API_KEY'), os.getenv('PROFILX_BREVO_FROM')))
+    _, cloud_email_key, cloud_email_sender = cloud_email_config()
+    cloud_configured = all((database_url, cloud_email_key, cloud_email_sender))
     if os.getenv('PROFILX_REQUIRE_CLOUD') == '1' and not cloud_configured:
         if args.action != 'serve':
             parser.error('Bulut veritabanı ve e-posta ayarları eksik.')
