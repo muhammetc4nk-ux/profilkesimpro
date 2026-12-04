@@ -1063,11 +1063,11 @@ LOGIN_NOTICE = '''<footer class="login-notice">
 </footer>'''
 
 
-def registration_notice(contact, version):
+def registration_notice(version):
     return f'''<details class="registration-notice">
       <summary>KVKK Aydınlatma Metni</summary>
       <p><strong>Veri sorumlusu ve iletişim.</strong> Muhammet Can Kapısız (CANNURYAPI),
-      <a href="mailto:{esc(contact)}">{esc(contact)}</a>. Metin sürümü {esc(version)}.</p>
+      <a href="tel:+905302668452">0530 266 84 52</a>. Metin sürümü {esc(version)}.</p>
       <p><strong>Toplama yöntemi ve amaç.</strong> Kayıt formu üzerinden Gmail adresin ve şifren alınır.
       Şifre, doğrulama kodu ve oturum belirteçleri özetlenmiş biçimde saklanır. Gmail adresi hesap açma,
       doğrulama kodunu gönderme, kayıt talebini yöneticiye bildirme ve erişim yetkisini yönetme amacıyla
@@ -1082,8 +1082,8 @@ def registration_notice(contact, version):
       <p><strong>Hakların.</strong> Kanun’un 11. maddesi uyarınca verilerinin işlenip işlenmediğini ve
       işleme amacını öğrenme, bilgi isteme, alıcıları öğrenme, düzeltilmesini veya silinmesini isteme,
       bu işlemlerin alıcılara bildirilmesini isteme, otomatik değerlendirmeye itiraz etme ve hukuka
-      aykırı işleme nedeniyle uğradığın zararın giderilmesini isteme taleplerini yukarıdaki iletişim
-      adresinden veri sorumlusuna iletebilirsin.</p>
+      aykırı işleme nedeniyle uğradığın zararın giderilmesini isteme taleplerini yukarıdaki
+      destek hattından öğrenebileceğin başvuru kanalları üzerinden veri sorumlusuna iletebilirsin.</p>
     </details>
     <label class="registration-acknowledgement">
       <input type="checkbox" name="registration_notice" value="{esc(version)}" required>
@@ -1248,7 +1248,7 @@ class Request(BaseHTTPRequestHandler):
                            'autocomplete="new-password" maxlength="128" required></label>'
                            '<button type="button" class="password-toggle" data-password-toggle hidden '
                            'aria-controls="auth-password-repeat" data-show-label="Şifre tekrarını göster" data-hide-label="Şifre tekrarını gizle">Şifre tekrarını göster</button>')
-                fields += registration_notice(self.app.owner, REGISTRATION_NOTICE_VERSION)
+                fields += registration_notice(REGISTRATION_NOTICE_VERSION)
                 script = REGISTRATION_SCRIPT
         chooser = ''
         if mode == 'login':
