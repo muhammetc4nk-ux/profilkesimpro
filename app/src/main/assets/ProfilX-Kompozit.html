@@ -81,8 +81,14 @@ td button{padding:4px 8px}
 
 .workspace-title{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .workspace-title h1{font-size:clamp(19px,3.4vw,27px)}
-.module-picker{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}
-.module-picker button{text-align:left;padding:18px 16px;font-weight:700}
+.module-picker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:8px 0 16px}
+.module-picker[hidden]{display:none}
+.module-picker button{--module-accent:#8ae6ed;display:flex;flex-direction:column;align-items:flex-start;gap:9px;min-width:0;min-height:112px;padding:12px;border:1px solid #35536a;border-radius:15px;background:linear-gradient(#15293d,#0c1a29);color:#f0f7ff;text-align:left;font-size:15px;font-weight:650;box-shadow:none}
+.module-picker button:hover{border-color:var(--module-accent);background:linear-gradient(#1c354e,#101f30)}
+.module-picker button:focus-visible{outline:2px solid var(--module-accent);outline-offset:2px}
+.module-picker svg{box-sizing:border-box;width:40px;height:40px;padding:7px;border-radius:9px;background:color-mix(in srgb,var(--module-accent) 13%,transparent);color:var(--module-accent);flex:none}
+@media(min-width:820px){.module-picker{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}}
+body[data-route=modules] #shopTools{display:none}
 body:is([data-route=balcony],[data-route=pvc],[data-route=thermal]) main{max-width:1440px;padding:8px 12px}
 body:is([data-route=balcony],[data-route=pvc],[data-route=thermal]) .header{padding:0 0 3px}
 body:is([data-route=balcony],[data-route=pvc],[data-route=thermal]) .rail{height:3px;margin:7px 0}
@@ -176,11 +182,27 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
   </nav>
  </header>
  <details id="shopTools" class="sheet controls"><summary>Katalog ve atölye araçları</summary><div id="shopToolsBody"></div></details>
- <nav id="modulePicker" class="module-picker" aria-label="Modüller" hidden>
-  <button id="compositeTab" type="button">Kompozit</button>
-  <button id="balconyTab" type="button">Cam Balkon</button>
-  <button id="pvcTab" type="button">PVC Doğrama</button>
-  <button id="thermalTab" type="button">Isı Yalıtımlı Doğrama</button>
+ <nav id="modulePicker" class="module-picker controls" aria-label="Modüller" hidden>
+  <button id="balconyTab" type="button" style="--module-accent:#8ae6ed">
+   <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3,4H21V20H3Z M9,4V20 M15,4V20 M3,16H21"/></svg>
+   <span>Cam Balkon</span>
+  </button>
+  <button id="pvcTab" type="button" style="--module-accent:#a1caff">
+   <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4,4H20V20H4Z M7,7H17V17H7Z M7,9L15,12L7,15"/></svg>
+   <span>PVC Doğrama</span>
+  </button>
+  <button id="thermalTab" type="button" style="--module-accent:#ffc78c">
+   <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4,4H9V20H4Z M15,4H20V20H15Z M12,4V7 M12,10V14 M12,17V20"/></svg>
+   <span>Isı Yalıtımlı Doğrama</span>
+  </button>
+  <button id="compositeTab" type="button" style="--module-accent:#9ee9bd">
+   <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3,8L12,3L21,8L12,13Z M3,12L12,17L21,12 M3,16L12,21L21,16"/></svg>
+   <span>Kompozit</span>
+  </button>
+  <button id="shopTab" type="button" style="--module-accent:#c7b6ff">
+   <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3,8H21V20H3Z M8,8V4H16V8 M3,12H21 M10,12V15H14V12"/></svg>
+   <span>Katalog ve Atölye Araçları</span>
+  </button>
  </nav>
  <div id="opt" hidden>
   <section class="controls">
@@ -642,6 +664,7 @@ function tab(toDraw){
 }
 $('optTab').onclick=()=>tab(false);$('drawTab').onclick=()=>tab(true);
 $('compositeTab').onclick=()=>tab(false);
+$('shopTab').onclick=()=>{activeWorkshop=null;showRoute('tools');};
 $('moduleHome').onclick=()=>{activeWorkshop=null;showRoute('modules');};
 $('nativeBack').onclick=()=>window.ProfilX?.back();
 $('addItem').onclick=()=>{addItem();invalidatePlan();save();};

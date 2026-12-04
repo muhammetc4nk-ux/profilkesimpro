@@ -359,7 +359,7 @@ public class MainActivity extends Activity {
  }
 
  void homeButton(String label, int iconResource, WorkshopActions.Tone tone, int accent, Runnable action) {
-  LinearLayout tile = new LinearLayout(this);
+  LinearLayout tile = buttonContainer(label, action);
   tile.setGravity(Gravity.CENTER_VERTICAL);
   tile.setMinimumHeight(dp(59));
   tile.setPaddingRelative(dp(15), dp(9), dp(15), dp(9));
@@ -380,6 +380,13 @@ public class MainActivity extends Activity {
   arrow.setPadding(0, 0, 0, 0);
   arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
   tile.addView(arrow, new LinearLayout.LayoutParams(-2, -2));
+  LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, -2);
+  size.setMargins(0, dp(5), 0, dp(5));
+  body.addView(tile, size);
+  reveal(tile, body.getChildCount() * 26);
+ }
+ private LinearLayout buttonContainer(String label, Runnable action) {
+  LinearLayout tile = new LinearLayout(this);
   tile.setContentDescription(label);
   tile.setFocusable(true);
   tile.setAccessibilityDelegate(new View.AccessibilityDelegate() {
@@ -390,10 +397,53 @@ public class MainActivity extends Activity {
   });
   tile.setOnClickListener(view -> action.run());
   InterfaceMotion.buttonFeedback(tile);
-  LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, -2);
-  size.setMargins(0, dp(5), 0, dp(5));
-  body.addView(tile, size);
-  reveal(tile, body.getChildCount() * 26);
+  return tile;
+ }
+
+ private void menuCard(LinearLayout grid, String label, int iconId, int accent, Runnable action) {
+  int columns = getResources().getConfiguration().screenWidthDp >= 820 ? 4 : 2;
+  int rows = grid.getChildCount();
+  LinearLayout row = rows > 0 ? (LinearLayout) grid.getChildAt(rows - 1) : null;
+  if (row == null || row.getChildCount() == columns) {
+   row = new LinearLayout(this);
+   row.setBaselineAligned(false);
+   row.setWeightSum(columns);
+   grid.addView(row, new LinearLayout.LayoutParams(-1, -2));
+  }
+
+  LinearLayout card = buttonContainer(label, action);
+  card.setOrientation(LinearLayout.VERTICAL);
+  card.setMinimumHeight(dp(112));
+  card.setPaddingRelative(dp(12), dp(12), dp(12), dp(11));
+  GradientDrawable surface = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+   new int[]{0xff15293d, 0xff0c1a29});
+  surface.setCornerRadius(dp(15));
+  surface.setStroke(dp(1), 0xff35536a);
+  card.setBackground(new android.graphics.drawable.RippleDrawable(
+   android.content.res.ColorStateList.valueOf(accent & 0x00ffffff | 0x33000000), surface, null));
+
+  ImageView icon = new ImageView(this);
+  icon.setImageResource(iconId);
+  icon.setColorFilter(accent);
+  icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+  GradientDrawable iconBg = new GradientDrawable();
+  iconBg.setColor(accent & 0x00ffffff | 0x20000000);
+  iconBg.setCornerRadius(dp(9));
+  icon.setBackground(iconBg);
+  icon.setPadding(dp(7), dp(7), dp(7), dp(7));
+  card.addView(icon, new LinearLayout.LayoutParams(dp(40), dp(40)));
+
+  TextView title = text(label, 15);
+  title.setTextColor(0xfff0f7ff);
+  title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+  title.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+  LinearLayout.LayoutParams titleSize = new LinearLayout.LayoutParams(-1, -2);
+  titleSize.topMargin = dp(8);
+  card.addView(title, titleSize);
+
+  LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, -1, 1f);
+  size.setMargins(dp(4), dp(4), dp(4), dp(4));
+  row.addView(card, size);
  }
  EditText input(String hint,String val){
   return input(body, hint, val);
@@ -542,27 +592,24 @@ public class MainActivity extends Activity {
   page(getApplicationInfo().loadLabel(getPackageManager()).toString(), true);
   body.addView(new InterfaceMotion.BeatStrip(this), new LinearLayout.LayoutParams(-1, dp(22)));
   homeSearch();
-  homeButton("Katalog ve Atölye Araçları", android.R.drawable.ic_menu_manage, WorkshopActions.Tone.NAVIGATION,
-   0xff70eadd, () -> openDrawingWorkspace("Katalog ve Atölye Araçları", "tools", this::home));
-  homeButton("İşlem geçmişi", android.R.drawable.ic_menu_recent_history, WorkshopActions.Tone.NAVIGATION, 0xffa9c4e1, this::history);
-  temaMenu(TemaCatalog.Series.ALDOKS);
-  temaMenu(TemaCatalog.Series.C60);
-  homeButton("Isı Yalıtım Sistemleri İmalat", android.R.drawable.ic_menu_agenda,
-   WorkshopActions.Tone.DOCUMENT, 0xff70e7e0, this::openInsulatedSystems);
-  homeButton("PVC Doğrama İmalat", android.R.drawable.ic_menu_crop,
-   WorkshopActions.Tone.DOCUMENT, 0xff74d7ff, this::openPvcSystems);
-  homeButton("Cam Balkon İmalatları", android.R.drawable.ic_menu_crop,
-   WorkshopActions.Tone.DOCUMENT, 0xff70e7e0, this::openBalconySystems);
-  homeButton("Fotoğraftan kesim listesi oku", android.R.drawable.ic_menu_camera, WorkshopActions.Tone.IMPORT, 0xff96c0ff,
+  LinearLayout cards = new LinearLayout(this);
+  cards.setOrientation(LinearLayout.VERTICAL);
+  body.addView(cards, new LinearLayout.LayoutParams(-1, -2));
+  menuCard(cards, "ALDOX İmalat", R.drawable.menu_aldox, 0xffffb86d, () -> openHomeSeries(TemaCatalog.Series.ALDOKS));
+  menuCard(cards, "C60 İmalat", R.drawable.menu_c60, 0xff72e8da, () -> openHomeSeries(TemaCatalog.Series.C60));
+  menuCard(cards, "Cam Balkon İmalatları", R.drawable.menu_balcony, 0xff8ae6ed, this::openBalconySystems);
+  menuCard(cards, "PVC Doğrama İmalat", R.drawable.menu_pvc, 0xffa1caff, this::openPvcSystems);
+  menuCard(cards, "Isı Yalıtım Sistemleri İmalat", R.drawable.menu_thermal, 0xffffc78c, this::openInsulatedSystems);
+  menuCard(cards, "Kompozit Fire Optimizasyonu", R.drawable.menu_composite, 0xff9ee9bd, this::openCompositeWorkspace);
+  menuCard(cards, "Katalog ve Atölye Araçları", R.drawable.menu_tools, 0xffc7b6ff,
+   () -> openDrawingWorkspace("Katalog ve Atölye Araçları", "tools", this::home));
+  menuCard(cards, "Profil kesim optimizasyonu", R.drawable.menu_cut, 0xff9ee9bd, this::opt);
+  menuCard(cards, "Fotoğraftan kesim listesi oku", R.drawable.menu_photo, 0xffa1caff,
    () -> showPhotoActions(generalReview, this::home));
-  homeButton("Kompozit Fire Optimizasyonu", android.R.drawable.ic_menu_sort_by_size,
-   WorkshopActions.Tone.PRIMARY, 0xff70eadd, this::openCompositeWorkspace);
-  homeButton("Profil kesim optimizasyonu", android.R.drawable.ic_menu_sort_by_size, WorkshopActions.Tone.PRIMARY, 0xff6bedae, this::opt);
-  homeButton("Motor kumanda tanıtımları", android.R.drawable.ic_lock_lock,
-   WorkshopActions.Tone.DOCUMENT, 0xffffd192, this::openMotorGate);
-  homeButton("Cam m² hesaplama", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.EDIT, 0xffd7b7ff, this::glass);
-  homeButton("Albert Genau İmalat Kesim Listesi", android.R.drawable.ic_lock_lock, WorkshopActions.Tone.DOCUMENT, 0xffffd192,
-   this::openDealerGate);
+  menuCard(cards, "Cam m² hesaplama", R.drawable.menu_glass, 0xff8ae6ed, this::glass);
+  menuCard(cards, "Motor kumanda tanıtımları", R.drawable.menu_motor, 0xffffc78c, this::openMotorGate);
+  menuCard(cards, "Albert Genau İmalat Kesim Listesi", R.drawable.menu_report, 0xffffc78c, this::openDealerGate);
+  menuCard(cards, "İşlem geçmişi", R.drawable.menu_history, 0xffa1caff, this::history);
  }
 
  private void openUsageGuide(String query) {
@@ -855,11 +902,9 @@ public class MainActivity extends Activity {
   temaWorkshop.open();
  }
 
- private void temaMenu(TemaCatalog.Series series) {
-  WorkshopActions.Tone tone = series == TemaCatalog.Series.C60 ? WorkshopActions.Tone.PRIMARY : WorkshopActions.Tone.DOCUMENT;
-  homeButton(series.label + " imalat", android.R.drawable.ic_menu_manage, tone, series.accent, () -> {
-   if (series == TemaCatalog.Series.C60 || series == TemaCatalog.Series.ALDOKS) { chooseBrand(series, selected -> { temaWorkshop = temaWorkshops.get(selected); temaWorkshop.open(); }); return; }
-   temaWorkshop = temaWorkshops.get(series);
+ private void openHomeSeries(TemaCatalog.Series series) {
+  chooseBrand(series, selected -> {
+   temaWorkshop = temaWorkshops.get(selected);
    temaWorkshop.open();
   });
  }
