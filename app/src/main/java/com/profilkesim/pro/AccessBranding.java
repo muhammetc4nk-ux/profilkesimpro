@@ -6,6 +6,8 @@ import android.graphics.LinearGradient;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.text.Html;
+import android.text.method.LinkMovementMethod;
 import android.view.Gravity;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -65,8 +67,11 @@ final class AccessBranding extends LinearLayout {
         banner.setStroke(dp(1), 0xff79e3ef);
         slogan.setBackground(banner);
         addView(slogan, new LayoutParams(-1, -2));
-        TextView track = label(context, WorkshopMusic.ARTIST + " · " + WorkshopMusic.TITLE
-                + " · Bass Boosted", 11, 0xffb9ccd7);
+        TextView track = label(context, "", 11, 0xffb9ccd7);
+        track.setText(Html.fromHtml("<a href=\"https://ccmixter.org/files/Robbero/48909\">This Beat</a>"
+                + " · Robbero ft. Donnie Ozone · <a href=\"https://creativecommons.org/licenses/by/3.0/\">CC BY 3.0</a>"
+                + " · Bas düzenlemesi"));
+        track.setMovementMethod(LinkMovementMethod.getInstance());
         track.setPadding(0, dp(4), 0, 0);
         addView(track, new LayoutParams(-1, -2));
         addView(new InterfaceMotion.BeatStrip(context), new LayoutParams(-1, dp(22)));

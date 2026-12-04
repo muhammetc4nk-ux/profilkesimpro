@@ -43,11 +43,6 @@
   const brand = document.querySelector('.login-brand, [data-opening-music]');
   if (!brand) return;
 
-  const credit = brand.querySelector('.login-music-credit');
-  if (credit) {
-    credit.textContent = 'INNA · Nirvana (Mert Hakan & Ilkay Sencan Remix) · Bass Boosted';
-  }
-
   const track = brand.querySelector('audio');
   const toggle = brand.querySelector('button');
   let energy;
