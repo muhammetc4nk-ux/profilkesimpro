@@ -328,7 +328,7 @@ public final class AccessGate {
         if (!account) panel.addView(new AccessBranding(activity, true));
         web = new WebView(activity);
         if (!account) web.setBackgroundColor(Color.TRANSPARENT);
-        web.getSettings().setJavaScriptEnabled(false);
+        web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setAllowFileAccess(false);
         web.getSettings().setAllowContentAccess(false);
         web.setWebViewClient(new WebViewClient() {

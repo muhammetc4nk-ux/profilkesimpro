@@ -102,6 +102,40 @@ class AccessPlanTest(unittest.TestCase):
                 service.shutdown()
                 thread.join()
 
+    def test_registration_requires_matching_passwords_before_email(self):
+        sent = {}
+        self.app.mailer = sent.__setitem__
+
+        with self.http() as port:
+            def request(method, path, data=None):
+                headers = {'Origin': self.origin, 'Content-Type': 'application/x-www-form-urlencoded'}
+                conn = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
+                try:
+                    conn.request(method, path, urlencode(data) if data is not None else None, headers)
+                    response = conn.getresponse()
+                    return response.status, response.getheader('Set-Cookie'), response.read().decode()
+                finally:
+                    conn.close()
+
+            for url in ('/register', '/register?app=android'):
+                status, _, page = request('GET', url)
+                self.assertEqual(status, 200)
+                self.assertIn('name="password_repeat"', page)
+                self.assertIn('data-password-toggle', page)
+
+            form = {'email': 'new@gmail.com', 'password': self.password, 'app': 'android'}
+            for submitted in (form, {**form, 'password_repeat': self.password + ' '}):
+                _, cookie, page = request('POST', '/register', submitted)
+                self.assertIsNone(cookie)
+                self.assertIn('Şifreler eşleşmiyor', page)
+                self.assertNotIn(self.password, page)
+            self.assertFalse(sent)
+
+            _, cookie, page = request('POST', '/register', {**form, 'password_repeat': self.password})
+            self.assertTrue(cookie.startswith('__Host-px-verify='))
+            self.assertIn('E-postanı doğrula', page)
+            self.assertEqual(list(sent), [form['email']])
+
     def test_admin_http_authorization_validation_and_renewal(self):
         start, end, _ = server.access_window('2026-12-03','2026-12-03','1')
         self.now = start
