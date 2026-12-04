@@ -18,7 +18,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.animation.LinearInterpolator;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -27,12 +26,8 @@ final class BalconyLoginIntro extends FrameLayout {
     private static final long DURATION_MS = 30_000;
     private static final float DURATION_SECONDS = DURATION_MS / 1000f;
     private final ValueAnimator timeline = ValueAnimator.ofFloat(0f, DURATION_SECONDS);
-    private final View loginContent;
-    private int originalAccessibility;
-
-    BalconyLoginIntro(Context context, View loginContent) {
+    BalconyLoginIntro(Context context, Runnable dismiss) {
         super(context);
-        this.loginContent = loginContent;
         Scene scene = new Scene(context);
         addView(scene, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
@@ -57,8 +52,8 @@ final class BalconyLoginIntro extends FrameLayout {
                 Gravity.TOP | Gravity.END);
         buttonLayout.setMargins(inset, inset, inset, 0);
         addView(skip, buttonLayout);
-        skip.setOnClickListener(view -> dismiss());
-        setOnClickListener(view -> dismiss());
+        skip.setOnClickListener(view -> dismiss.run());
+        setOnClickListener(view -> dismiss.run());
         setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
 
         timeline.setDuration(DURATION_MS);
@@ -70,26 +65,19 @@ final class BalconyLoginIntro extends FrameLayout {
         });
         timeline.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
-                if (timeline.getAnimatedFraction() >= 1f) dismiss();
+                if (timeline.getAnimatedFraction() >= 1f) dismiss.run();
             }
         });
     }
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        originalAccessibility = loginContent.getImportantForAccessibility();
-        loginContent.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         timeline.start();
     }
 
     @Override protected void onDetachedFromWindow() {
         timeline.cancel();
-        loginContent.setImportantForAccessibility(originalAccessibility);
         super.onDetachedFromWindow();
-    }
-
-    private void dismiss() {
-        if (getParent() instanceof ViewGroup) ((ViewGroup) getParent()).removeView(this);
     }
 
     private static float ease(float seconds, float start, float end) {

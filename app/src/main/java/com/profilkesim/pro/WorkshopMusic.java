@@ -45,6 +45,18 @@ public final class WorkshopMusic extends Service {
   }
  }
 
+ static void startForOpening(Context context) {
+  if (!enabled(context)) return;
+  if (current == null) {
+   setEnabled(context, true);
+  } else {
+   current.player.seekTo(0);
+   current.nextRead = 0;
+   current.strength = 0;
+   current.player.start();
+  }
+ }
+
  static float pulse() {
   WorkshopMusic music = current;
   if (music == null || music.player == null || music.energy == null) return 0;

@@ -40,7 +40,9 @@ public final class AccessGate {
     private BalconyBackdrop loginBackdrop;
     private WebView web;
     private boolean accountPage;
-    private boolean loginIntroShown;
+    private Dialog openingDialog;
+    private Runnable openingResult;
+    private boolean openedSinceStop;
     private boolean entryVisible;
     private boolean active;
     private boolean unlocked;
@@ -79,7 +81,13 @@ public final class AccessGate {
         AccessGate gate = forActivity(activity);
         gate.active = true;
         if (gate.loginBackdrop != null) gate.loginBackdrop.setActive(InterfaceMotion.enabled(activity));
-        if (!gate.unlocked && gate.dialog == null && !ORIGIN.isEmpty()) gate.showStatus(false);
+        if (ORIGIN.isEmpty() && !gate.entryVisible) gate.showUnconfigured();
+        else if (!gate.unlocked && gate.dialog == null) gate.showStatus(false);
+        if (!gate.openedSinceStop) {
+            gate.openedSinceStop = true;
+            WorkshopMusic.startForOpening(activity);
+            gate.showOpeningIntro();
+        }
         gate.verify(false);
     }
 
@@ -93,6 +101,37 @@ public final class AccessGate {
         }
     }
 
+    public static void stop(Activity activity) {
+        AccessGate gate = GATES.get(activity);
+        if (gate == null) return;
+        gate.openedSinceStop = false;
+        gate.openingResult = null;
+        gate.closeOpeningIntro();
+    }
+
+    private void showOpeningIntro() {
+        if (!InterfaceMotion.enabled(activity)
+                || (android.os.Build.VERSION.SDK_INT >= 26 && !android.animation.ValueAnimator.areAnimatorsEnabled())) return;
+        openingDialog = new Dialog(activity, android.R.style.Theme_Material_NoActionBar);
+        openingDialog.setContentView(new BalconyLoginIntro(activity, this::closeOpeningIntro));
+        openingDialog.setOnDismissListener(ignored -> closeOpeningIntro());
+        openingDialog.show();
+        openingDialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        openingDialog.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        openingDialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+    }
+
+    private void closeOpeningIntro() {
+        if (openingDialog == null) return;
+        Dialog intro = openingDialog;
+        openingDialog = null;
+        intro.setOnDismissListener(null);
+        intro.dismiss();
+        Runnable result = openingResult;
+        openingResult = null;
+        if (result != null) result.run();
+    }
+
     static boolean isUnlocked(Activity activity) {
         AccessGate gate = GATES.get(activity);
         return gate != null && gate.unlocked;
@@ -100,6 +139,7 @@ public final class AccessGate {
 
     public static void destroy(Activity activity) {
         pause(activity);
+        stop(activity);
         AccessGate gate = GATES.remove(activity);
         if (gate != null) gate.closeDialog();
     }
@@ -147,6 +187,10 @@ public final class AccessGate {
 
     private void checked(int request, int status, List<String> updates, boolean returnToApp, int activeCount) {
         if (!active || request != generation || activity.isFinishing()) return;
+        if (openingDialog != null) {
+            openingResult = () -> checked(request, status, updates, returnToApp, activeCount);
+            return;
+        }
         if (activity instanceof MainActivity) ((MainActivity) activity).setActiveCount(activeCount);
         if (status == 204) {
             if (updates != null) {
@@ -189,10 +233,6 @@ public final class AccessGate {
     }
 
     private void show(ViewGroup content) {
-        show(content, false);
-    }
-
-    private void show(ViewGroup content, boolean playIntro) {
         dialog = new Dialog(activity, android.R.style.Theme_Material_NoActionBar);
         dialog.setCancelable(false);
         dialog.setOnKeyListener((ignored, key, event) -> {
@@ -218,13 +258,6 @@ public final class AccessGate {
             scene.addView(loginBackdrop, new FrameLayout.LayoutParams(-1, -1));
             scene.addView(content, new FrameLayout.LayoutParams(-1, -1));
             scene.addView(new LoginLights(activity), new FrameLayout.LayoutParams(-1, -1));
-            if (playIntro && !loginIntroShown) {
-                loginIntroShown = true;
-                if (InterfaceMotion.enabled(activity)
-                        && (android.os.Build.VERSION.SDK_INT < 26 || android.animation.ValueAnimator.areAnimatorsEnabled())) {
-                    scene.addView(new BalconyLoginIntro(activity, content), new FrameLayout.LayoutParams(-1, -1));
-                }
-            }
             dialog.setContentView(scene);
         }
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -361,7 +394,7 @@ public final class AccessGate {
             footer.addView(AccessBranding.authorizationNotice(activity));
             panel.addView(footer);
         }
-        show(panel, !account && LOGIN.equals(path));
+        show(panel);
         web.loadUrl(ORIGIN + path);
     }
 }
