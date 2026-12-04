@@ -24,7 +24,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 from urllib.request import Request as HttpRequest, urlopen
 from zoneinfo import ZoneInfo
 
@@ -515,9 +515,58 @@ def gemini_photo(photo, api_key, prompt, schema):
     return json.loads(answer)
 
 
+def gmail_settings():
+    fields = ('CLIENT_ID', 'CLIENT_SECRET', 'REFRESH_TOKEN', 'FROM')
+    return {field: os.getenv(f'PROFILX_GMAIL_{field}', '').strip() for field in fields}
+
+
+def gmail_access_token(settings):
+    token_request = HttpRequest(
+        'https://oauth2.googleapis.com/token',
+        data=urlencode({'grant_type': 'refresh_token', 'client_id': settings['CLIENT_ID'],
+                        'client_secret': settings['CLIENT_SECRET'], 'refresh_token': settings['REFRESH_TOKEN']}).encode(),
+        headers={'Content-Type': 'application/x-www-form-urlencoded'}, method='POST')
+    with urlopen(token_request, timeout=8) as response:
+        token_result = json.load(response)
+    token = token_result.get('access_token') if isinstance(token_result, dict) else None
+    if not isinstance(token, str) or not token:
+        raise OSError('Google did not return a Gmail access token.')
+    return token
+
+
+def send_code_via_gmail(settings, token, email, subject, body):
+    message = EmailMessage()
+    message['From'] = settings['FROM']
+    message['To'] = email
+    message['Subject'] = subject
+    message.set_content(body)
+    raw = base64.urlsafe_b64encode(message.as_bytes()).decode('ascii')
+    request = HttpRequest(
+        'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',
+        data=json.dumps({'raw': raw}).encode(),
+        headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token},
+        method='POST')
+    with urlopen(request, timeout=8) as response:
+        if response.status != 200:
+            raise OSError('Gmail did not accept the email.')
+
+
 def send_code(email, code):
     subject = 'ProfilX kayıt doğrulama kodu'
     body = f'ProfilX doğrulama kodun: {code}\nBu kod 15 dakika geçerlidir.'
+    if os.getenv('PROFILX_EMAIL_PROVIDER') == 'gmail':
+        settings = gmail_settings()
+        if all(settings.values()):
+            try:
+                token = gmail_access_token(settings)
+            except (OSError, ValueError) as exc:
+                logging.warning('Gmail token refresh failed (%s); using the existing mail provider.',
+                                type(exc).__name__)
+            else:
+                send_code_via_gmail(settings, token, email, subject, body)
+                return
+        else:
+            logging.warning('Gmail credentials are incomplete; using the existing mail provider.')
     api_key = os.getenv('PROFILX_BREVO_API_KEY')
     if api_key:
         message = json.dumps({
@@ -1610,7 +1659,9 @@ if __name__ == '__main__':
     database_url = os.getenv('PROFILX_DATABASE_URL')
     bind = os.getenv('PROFILX_BIND', '127.0.0.1')
     port = int(os.getenv('PROFILX_PORT') or os.getenv('PORT', '8787'))
-    cloud_configured = all((database_url, os.getenv('PROFILX_BREVO_API_KEY'), os.getenv('PROFILX_BREVO_FROM')))
+    brevo_configured = bool(os.getenv('PROFILX_BREVO_API_KEY') and os.getenv('PROFILX_BREVO_FROM'))
+    gmail_configured = os.getenv('PROFILX_EMAIL_PROVIDER') == 'gmail' and all(gmail_settings().values())
+    cloud_configured = bool(database_url) and (brevo_configured or gmail_configured)
     if os.getenv('PROFILX_REQUIRE_CLOUD') == '1' and not cloud_configured:
         if args.action != 'serve':
             parser.error('Bulut veritabanı ve e-posta ayarları eksik.')
