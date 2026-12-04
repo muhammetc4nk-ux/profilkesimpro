@@ -114,7 +114,8 @@ class AccessPlanTest(unittest.TestCase):
         with patch.dict(os.environ, settings):
             self.app = server.Access(self.path, self.origin, self.owner, mailer=mail.__setitem__)
         revision = self.app.registration_revision
-        data = {'email': 'new@gmail.com', 'password': self.password, 'app': 'android'}
+        data = {'email': 'new@gmail.com', 'password': self.password,
+                'password_repeat': self.password, 'app': 'android'}
         with self.http() as port:
             def request(method, path, form=None, cookie=''):
                 headers = {'Origin': self.origin, 'Content-Type': 'application/x-www-form-urlencoded', 'Cookie': cookie}
@@ -130,6 +131,18 @@ class AccessPlanTest(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertIn(f'name="privacy_ack" value="{revision}" required', page)
             self.assertIn('ProfilX Test &amp; Co', page)
+            self.assertIn('name="password_repeat"', page)
+            self.assertIn('aria-controls="auth-password"', page)
+            self.assertIn('aria-controls="auth-password-repeat"', page)
+            self.assertIn('<dialog class="registration-dialog"', page)
+
+            for repeat in ('', self.password + ' '):
+                status, cookie, page = request('POST', '/register',
+                                               {**data, 'password_repeat': repeat, 'privacy_ack': revision})
+                self.assertEqual(status, 400)
+                self.assertIsNone(cookie)
+                self.assertIn(server.REGISTRATION_PASSWORD_MISMATCH, page)
+                self.assertNotIn(self.password, page)
             for submitted in (data, {**data, 'privacy_ack': 'old-revision'}):
                 status, cookie, page = request('POST', '/register', submitted)
                 self.assertEqual(status, 400)

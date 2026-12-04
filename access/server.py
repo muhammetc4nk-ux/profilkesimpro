@@ -76,6 +76,7 @@ def grant_for(db, email):
                          FROM approvals a LEFT JOIN access_plans p ON p.email=a.email
                          WHERE a.email=?''', (email,)).fetchone()
 PASSWORD_SLOTS = threading.BoundedSemaphore(2)
+REGISTRATION_PASSWORD_MISMATCH = 'Şifreler eşleşmiyor. Aynı şifreyi tekrar gir.'
 REGISTRATION_NOTICE_REQUIRED = 'Kayıt için KVKK aydınlatma metnini oku ve okuduğunu belirt.'
 REGISTRATION_UNAVAILABLE = 'Kayıt şu anda kullanılamıyor. Daha sonra yeniden dene.'
 STYLE = """*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;background:#0b1724;color:#eef6fa;font:16px system-ui;line-height:1.5}
@@ -187,6 +188,17 @@ h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;mar
   background:linear-gradient(110deg,#ffca86,#ffad67);color:#2c1908;font-size:1rem;font-weight:750
 }
 .auth-form .auth-submit:hover { background:#ffdcad }
+.auth-form .password-toggle[hidden] { display:none }
+.auth-form .password-toggle { background:#31485d;color:#e5f7fa;margin:.35rem 0 0 }
+.registration-dialog:not([open]) { display:none }
+.auth-form .registration-dialog {
+  color:#eef6fa;background:#132739;border:1px solid #52677a;border-radius:.85rem;
+  box-sizing:border-box;width:min(36rem,calc(100% - 2rem));max-height:85vh;padding:1rem;overflow:auto
+}
+.registration-dialog::backdrop { background:#030b14c9 }
+.registration-dialog h2 { margin:0 0 .65rem }
+.registration-dialog .dialog-actions { display:flex;flex-wrap:wrap;gap:.5rem }
+.auth-form .registration-dialog button { margin:0 }
 .auth-privacy { margin:.15rem 0 1rem;padding:.8rem;border:1px solid #52677a;border-radius:.85rem;background:#0b212f }
 .auth-privacy summary { cursor:pointer;color:#ffdcad;font-weight:700 }
 .auth-privacy summary:focus-visible { outline:2px solid #ffc681;outline-offset:4px }
@@ -1150,6 +1162,66 @@ LOGIN_NOTICE = '''<footer class="login-notice">
 </footer>'''
 
 
+REGISTRATION_SCRIPT = '''<script>
+(() => {
+  const form = document.querySelector('form[action="/register"]');
+  const password = form.elements.password;
+  const repeat = form.elements.password_repeat;
+  const acknowledgement = form.elements.privacy_ack;
+  const notice = form.querySelector('.registration-notice');
+  const dialog = form.querySelector('dialog');
+  const cancel = dialog.querySelector('[data-cancel]');
+  const finalSubmit = dialog.querySelector('button[type="submit"]');
+  const supportsDialog = typeof dialog.showModal === 'function';
+
+  for (const button of form.querySelectorAll('[data-password-toggle]')) {
+    const field = document.getElementById(button.getAttribute('aria-controls'));
+    button.hidden = false;
+    button.addEventListener('click', () => {
+      const show = field.type === 'password';
+      field.type = show ? 'text' : 'password';
+      button.textContent = show ? button.dataset.hideLabel : button.dataset.showLabel;
+    });
+  }
+
+  for (const field of [password, repeat]) {
+    field.addEventListener('input', () => repeat.setCustomValidity(''));
+  }
+
+  if (supportsDialog) {
+    dialog.querySelector('h2').after(notice);
+    notice.querySelector('details').open = true;
+    acknowledgement.required = false;
+    finalSubmit.disabled = true;
+    acknowledgement.addEventListener('change', () => {
+      finalSubmit.disabled = !acknowledgement.checked;
+    });
+    cancel.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => {
+      acknowledgement.checked = false;
+      acknowledgement.required = false;
+      finalSubmit.disabled = true;
+    });
+  }
+
+  form.addEventListener('submit', event => {
+    if (password.value !== repeat.value) {
+      event.preventDefault();
+      repeat.setCustomValidity('Şifreler eşleşmiyor. Aynı şifreyi tekrar gir.');
+      repeat.reportValidity();
+      return;
+    }
+    if (supportsDialog && !dialog.open) {
+      event.preventDefault();
+      acknowledgement.required = true;
+      dialog.showModal();
+      dialog.scrollTop = 0;
+    }
+  });
+})();
+</script>'''
+
+
 class Request(BaseHTTPRequestHandler):
     timeout = 20
 
@@ -1250,6 +1322,7 @@ class Request(BaseHTTPRequestHandler):
         tabs = (f'<nav class="auth-tabs" aria-label="Hesap işlemleri">'
                 f'<a href="/login{login_tail}"{login_tab}>Giriş yap</a>'
                 f'<a href="/register{tail}"{register_tab}>Kayıt ol</a></nav>')
+        privacy_dialog = script = ''
         if mode == 'verify':
             fields = '<label>Gmail doğrulama kodu<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" placeholder="8 haneli kod" required></label>'
             title = 'E-postanı doğrula'
@@ -1263,18 +1336,33 @@ class Request(BaseHTTPRequestHandler):
             password_hint = ' aria-describedby="auth-password-hint"' if new else ''
             fields = (f'<label>Gmail adresi<input type="email" name="email" value="{esc(selected)}" autocomplete="username" '
                       'maxlength="254" placeholder="ornek@gmail.com" required></label>'
-                      f'<label>Şifre<input type="password" name="password" autocomplete="{complete}" minlength="12" '
-                      f'maxlength="128"{password_hint} required></label>')
+                      f'<label for="auth-password">Şifre<input id="auth-password" type="password" name="password" '
+                      f'autocomplete="{complete}" minlength="12" maxlength="128"{password_hint} required></label>')
             if new:
-                fields += '<p class="auth-hint" id="auth-password-hint">Şifren 12–128 karakter olmalı.</p>'
+                fields += ('<button type="button" class="password-toggle" data-password-toggle hidden '
+                           'aria-controls="auth-password" data-show-label="Şifreyi göster" data-hide-label="Şifreyi gizle">Şifreyi göster</button>'
+                           '<p class="auth-hint" id="auth-password-hint">Şifren 12–128 karakter olmalı.</p>'
+                           '<label for="auth-password-repeat">Aynı şifreyi tekrar gir'
+                           '<input id="auth-password-repeat" type="password" name="password_repeat" '
+                           'autocomplete="new-password" maxlength="128" required></label>'
+                           '<button type="button" class="password-toggle" data-password-toggle hidden '
+                           'aria-controls="auth-password-repeat" data-show-label="Şifre tekrarını göster" data-hide-label="Şifre tekrarını gizle">Şifre tekrarını göster</button>')
                 revision = self.app.registration_revision
                 if revision:
-                    fields = (f'<details class="auth-privacy" open><summary>KVKK aydınlatma metni</summary>'
-                              f'<div class="privacy-copy">{self.app.registration_notice}'
-                              f'<p class="privacy-revision">Sürüm {revision[:12]}</p></div></details>'
-                              f'<label class="privacy-check"><input type="checkbox" name="privacy_ack" '
-                              f'value="{revision}" required>'
-                              '<span>ProfilX KVKK Aydınlatma Metni’ni okudum.</span></label>') + fields
+                    privacy = (f'<div class="registration-notice"><details class="auth-privacy" open>'
+                               '<summary>KVKK aydınlatma metni</summary>'
+                               f'<div class="privacy-copy">{self.app.registration_notice}'
+                               f'<p class="privacy-revision">Sürüm {revision[:12]}</p></div></details>'
+                               f'<label class="privacy-check"><input type="checkbox" name="privacy_ack" '
+                               f'value="{revision}" required>'
+                               '<span>ProfilX KVKK Aydınlatma Metni’ni okudum.</span></label></div>')
+                    privacy_dialog = ('<dialog class="registration-dialog" aria-labelledby="registration-dialog-title">'
+                                      '<h2 id="registration-dialog-title">KVKK Aydınlatma Metni</h2>'
+                                      '<div class="dialog-actions">'
+                                      '<button type="button" class="access-secondary" data-cancel autofocus>Geri dön</button>'
+                                      '<button type="submit">Kaydı tamamla</button></div></dialog>')
+                    fields += privacy
+                    script = REGISTRATION_SCRIPT
         chooser = ''
         if mode == 'login':
             recent = self.app.recent_accounts(self.cookie('device'))
@@ -1297,7 +1385,7 @@ class Request(BaseHTTPRequestHandler):
             status = 503
         notice = f'<p class="auth-message" role="status">{esc(message)}</p>' if message else ''
         auth_form = (f'<form class="auth-form" method="post" action="/{mode}">{platform}{fields}'
-                     f'<button class="auth-submit">{title}</button></form>') if available else ''
+                     f'<button type="submit" class="auth-submit">{title}</button>{privacy_dialog}</form>{script}') if available else ''
         privacy_link = (f'<a class="privacy-request-link" href="/kvkk/basvuru{tail}">KVKK başvurusu</a>'
                         if self.app.privacy_requests_enabled else '')
         panel = (f'<div class="auth-card"><header class="auth-heading">'
@@ -1826,12 +1914,16 @@ class Request(BaseHTTPRequestHandler):
             self.reply(404)
             return
         notice_revision = form.get('privacy_ack', '')
+        password = form.get('password', '')
         if path == '/register':
             if not self.app.registration_revision:
                 self.form('register', mobile, status=503)
                 return
+            if not password or password != form.get('password_repeat', ''):
+                self.form('register', mobile, REGISTRATION_PASSWORD_MISMATCH, selected=form.get('email', ''), status=400)
+                return
             if notice_revision != self.app.registration_revision:
-                self.form('register', mobile, REGISTRATION_NOTICE_REQUIRED, status=400)
+                self.form('register', mobile, REGISTRATION_NOTICE_REQUIRED, selected=form.get('email', ''), status=400)
                 return
         if path == '/login' and 'pick' in form:
             current,cookies = self.authenticated()
@@ -1872,13 +1964,12 @@ class Request(BaseHTTPRequestHandler):
         if not self.app.rate(mode+':ip:'+self.client_ip(),60,900) or not self.app.rate(mode+':email:'+email,maximum,window):
             self.form(mode,mobile,'Çok fazla deneme. Bir süre sonra tekrar dene.')
             return
-        password = form.get('password','')
         if mode == 'register':
             token,message = self.app.register(email,password,notice_revision=notice_revision)
             if token:
                 self.form('verify',mobile,'Gmail adresine doğrulama kodu gönderildi.',cookies=[('verify',token,CHALLENGE_SECONDS)])
             else:
-                self.form(mode,mobile,message)
+                self.form(mode,mobile,message,selected=email)
             return
         existing = self.cookie('device')
         device = existing or secrets.token_urlsafe(32)
