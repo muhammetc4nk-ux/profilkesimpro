@@ -106,13 +106,21 @@ class AccessPlanTest(unittest.TestCase):
 
     def test_registration_requires_current_notice_and_keeps_receipt(self):
         mail = {}
+        notifications = []
+
+        def notice_mailer(recipient, subject, body):
+            notifications.append((recipient, subject, body))
+            if len(notifications) == 1:
+                raise OSError('temporary email transport failure')
+
         settings = {
             'PROFILX_KVKK_CONTROLLER': 'ProfilX Test & Co',
             'PROFILX_KVKK_CONTACT': 'Test application address',
             'PROFILX_KVKK_TRANSFERS': 'No external transfer in this test.',
         }
         with patch.dict(os.environ, settings):
-            self.app = server.Access(self.path, self.origin, self.owner, mailer=mail.__setitem__)
+            self.app = server.Access(self.path, self.origin, self.owner, mailer=mail.__setitem__,
+                                     notice_mailer=notice_mailer)
         revision = self.app.registration_revision
         data = {'email': 'new@gmail.com', 'password': self.password,
                 'password_repeat': self.password, 'app': 'android'}
@@ -158,10 +166,33 @@ class AccessPlanTest(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertTrue(cookie.startswith('__Host-px-verify='))
             self.now = 110
-            status, _, page = request('POST', '/verify', {'code': mail[data['email']], 'app': 'android'},
-                                      cookie.split(';', 1)[0])
+            verify_cookie = cookie.split(';', 1)[0]
+            self.assertFalse(self.app.deliver_notice_email())
+            wrong_code = f"{(int(mail[data['email']]) + 1) % 10**8:08d}"
+            _, _, page = request('POST', '/verify', {'code': wrong_code, 'app': 'android'}, verify_cookie)
+            self.assertIn('Kod hatalı', page)
+            self.assertFalse(self.app.deliver_notice_email())
+
+            verified = {'code': mail[data['email']], 'app': 'android'}
+            status, _, page = request('POST', '/verify', verified, verify_cookie)
             self.assertEqual(status, 200)
             self.assertIn('Gmail doğrulandı', page)
+            _, _, page = request('POST', '/verify', verified, verify_cookie)
+            self.assertIn('Kod hatalı', page)
+
+        self.assertFalse(notifications)
+        with self.assertLogs(level='WARNING'):
+            self.assertTrue(self.app.deliver_notice_email())
+        self.assertFalse(self.app.deliver_notice_email())
+        self.now += server.NOTICE_EMAIL_RETRY_SECONDS
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(lambda _: self.app.deliver_notice_email(), range(2)))
+        self.assertCountEqual(outcomes, [True, False])
+        self.assertEqual(notifications, [
+            (self.owner, 'ProfilX KVKK bildirim e-postası',
+             'new@gmail.com KVKK Aydınlatma Metni’ni okuduğunu onayladı.')
+        ] * 2)
+        self.assertFalse(self.app.deliver_notice_email())
 
         with self.app.db() as db:
             receipt = db.execute('SELECT revision, acknowledged FROM account_notice_acknowledgements WHERE email=?',

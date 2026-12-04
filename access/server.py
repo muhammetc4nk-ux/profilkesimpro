@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parent
 SESSION_SECONDS = 90 * 24 * 3600
 DEVICE_SECONDS = 10 * 365 * 24 * 3600
 CHALLENGE_SECONDS = 15 * 60
+NOTICE_EMAIL_RETRY_SECONDS = 5 * 60
 RECENT_ACCOUNTS = 6
 COOKIE_NAMES = ('session', 'device', 'verify', 'privacy')
 ACCESS_ZONE = ZoneInfo('Europe/Istanbul')
@@ -545,8 +546,11 @@ def gemini_photo(photo, api_key, prompt, schema):
 
 
 def send_code(email, code):
-    subject = 'ProfilX doğrulama kodu'
-    body = f'ProfilX doğrulama kodun: {code}\nBu kod 15 dakika geçerlidir.'
+    send_email(email, 'ProfilX doğrulama kodu',
+               f'ProfilX doğrulama kodun: {code}\nBu kod 15 dakika geçerlidir.')
+
+
+def send_email(email, subject, body):
     api_key = os.getenv('PROFILX_BREVO_API_KEY')
     if api_key:
         message = json.dumps({
@@ -560,7 +564,7 @@ def send_code(email, code):
                               method='POST')
         with urlopen(request, timeout=12) as response:
             if response.status != 201:
-                raise OSError('Brevo did not accept the verification email.')
+                raise OSError('Brevo did not accept the email.')
         return
     host = os.environ['PROFILX_SMTP_HOST']
     sender = os.environ['PROFILX_SMTP_FROM']
@@ -595,7 +599,7 @@ class PostgresConnection:
 
 
 class Access:
-    def __init__(self, database, origin, owner, *, database_url=None, mailer=send_code, dev=False):
+    def __init__(self, database, origin, owner, *, database_url=None, mailer=send_code, notice_mailer=send_email, dev=False):
         self.database = database
         self.database_url = database_url
         self.origin = origin.rstrip('/')
@@ -605,6 +609,7 @@ class Access:
         self.secure = url.scheme == 'https'
         self.owner = canonical_gmail(owner)
         self.mailer = mailer
+        self.notice_mailer = notice_mailer
         key = os.getenv('PROFILX_KVKK_REQUEST_KEY', '').strip()
         self.privacy_cipher = None
         if key:
@@ -652,6 +657,9 @@ class Access:
                 '''CREATE TABLE IF NOT EXISTS account_notice_acknowledgements (
                    email TEXT PRIMARY KEY REFERENCES accounts(email) ON DELETE CASCADE,
                    revision TEXT NOT NULL REFERENCES registration_notices(revision), acknowledged BIGINT NOT NULL)''',
+                '''CREATE TABLE IF NOT EXISTS notice_email_queue (
+                   email TEXT PRIMARY KEY REFERENCES account_notice_acknowledgements(email) ON DELETE CASCADE,
+                   next_attempt BIGINT NOT NULL)''',
                 '''CREATE TABLE IF NOT EXISTS privacy_request_sessions (
                    id TEXT PRIMARY KEY, address BYTEA NOT NULL, code TEXT NOT NULL,
                    expires BIGINT NOT NULL, remaining INTEGER NOT NULL, verified INTEGER NOT NULL)''',
@@ -762,8 +770,41 @@ class Access:
             if created.rowcount == 1:
                 db.execute('INSERT INTO account_notice_acknowledgements VALUES (?,?,?)',
                            (row['email'], row['revision'], row['acknowledged']))
+                db.execute('INSERT INTO notice_email_queue VALUES (?,?)', (row['email'], timestamp()))
             db.execute('DELETE FROM challenges WHERE email=?', (row['email'],))
             return created.rowcount == 1
+
+    def deliver_notice_email(self):
+        now = timestamp()
+        retry_at = now + NOTICE_EMAIL_RETRY_SECONDS
+        with self.db(serialize=True) as db:
+            pending = db.execute('''SELECT q.email FROM notice_email_queue q
+                                    WHERE q.next_attempt<=? ORDER BY q.next_attempt, q.email LIMIT 1''',
+                                 (now,)).fetchone()
+            if pending is None:
+                return False
+            email = pending['email']
+            db.execute('UPDATE notice_email_queue SET next_attempt=? WHERE email=?', (retry_at, email))
+
+        try:
+            self.notice_mailer(self.owner, 'ProfilX KVKK bildirim e-postası',
+                               f'{email} KVKK Aydınlatma Metni’ni okuduğunu onayladı.')
+        except (OSError, smtplib.SMTPException, KeyError, ValueError) as error:
+            logging.warning('ProfilX KVKK notice email will be retried: %s', type(error).__name__)
+        else:
+            with self.db() as db:
+                db.execute('DELETE FROM notice_email_queue WHERE email=? AND next_attempt=?',
+                           (email, retry_at))
+        return True
+
+    def run_notice_email_queue(self):
+        while True:
+            try:
+                if self.deliver_notice_email():
+                    continue
+            except Exception as error:
+                logging.warning('ProfilX KVKK notice email queue unavailable: %s', type(error).__name__)
+            time.sleep(15)
 
     def privacy_request_session(self, secret):
         with self.db() as db:
@@ -989,7 +1030,8 @@ def registration_notice(*, online=False):
 <h3>İşlenen veriler, toplama yöntemi ve amaç</h3>
 <p>Kayıt formuna girdiğiniz Gmail adresi ve şifre, hesabınızı oluşturmak ve doğrulamak için
 elektronik ortamda otomatik olarak alınır. Şifrenin kendisi yerine şifrenin tek yönlü özeti saklanır.
-Aydınlatma metninin okunduğuna ilişkin beyan, metnin sürümü ve beyan zamanı kayıt işlemini belgelemek için saklanır.</p>
+Aydınlatma metninin okunduğuna ilişkin beyan, metnin sürümü ve beyan zamanı kayıt işlemini belgelemek için saklanır.
+Doğrulanmış Gmail adresiniz ve okundu beyanınız, kayıt takibi için ProfilX yöneticisine e-postayla bildirilir.</p>
 <p>Oturum ve cihaz tanımlayıcıları, IP adresi, erişim tarihleri, cihaz limiti ve hesap etkinliği
 oturumu doğrulamak, erişimi yönetmek ve kötüye kullanım girişimlerini sınırlamak için işlenir.
 Hesabınıza kaydettiğiniz çalışma projeleri, talep ettiğiniz kaydetme ve eşitleme işlevleri için işlenir.</p>
@@ -2040,4 +2082,6 @@ if __name__ == '__main__':
         access.change_access(email,args.action)
         print('İzin listesi güncellendi.')
         raise SystemExit
-    build_server(access, bind, port).serve_forever()
+    with build_server(access, bind, port) as server:
+        threading.Thread(target=access.run_notice_email_queue, name='kvkk-notice-email', daemon=True).start()
+        server.serve_forever()
