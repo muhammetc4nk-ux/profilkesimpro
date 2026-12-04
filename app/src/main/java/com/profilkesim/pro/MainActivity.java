@@ -110,6 +110,7 @@ public class MainActivity extends Activity {
  static final int PICK_IMAGE=41,TAKE_PHOTO=42;
  private static final int PICK_GEMINI_IMAGE=124;
  private static final int PICK_OPENING_MUSIC=125;
+ private boolean importingOpeningMusic;
  private PhotoResult<Uri> pendingGeminiImage;
  int navy=0xff173447,teal=0xff087e89;
  int dp(int n){return (int)(n*getResources().getDisplayMetrics().density);}
@@ -338,19 +339,20 @@ public class MainActivity extends Activity {
   button.setText("Açılış müziği");
   WorkshopActions.style(this, button, WorkshopActions.Tone.DOCUMENT);
   button.setOnClickListener(view -> {
+   if (importingOpeningMusic) return;
    android.app.AlertDialog.Builder dialog = new android.app.AlertDialog.Builder(this)
     .setTitle("Açılış müziği")
     .setMessage(WorkshopMusic.hasPersonalTrack(this)
-     ? "Bu cihazda seçtiğin ses dosyası çalıyor."
+     ? "Bu cihazda kişisel açılış müziği ayarlandı."
      : "Bu cihazda çalacak bir ses dosyası seç.");
    dialog.setPositiveButton("Dosya seç", (window, choice) -> {
     Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*")
      .addCategory(Intent.CATEGORY_OPENABLE)
-     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
     startActivityForResult(picker, PICK_OPENING_MUSIC);
    });
    if (WorkshopMusic.hasPersonalTrack(this)) {
-    dialog.setNeutralButton("Varsayılana dön", (window, choice) -> WorkshopMusic.setPersonalTrack(this, null));
+    dialog.setNeutralButton("Varsayılana dön", (window, choice) -> WorkshopMusic.clearPersonalTrack(this));
    }
    dialog.setNegativeButton("Kapat", null).show();
   });
@@ -1387,12 +1389,25 @@ public class MainActivity extends Activity {
   super.onActivityResult(request, result, data);
   if (request == PICK_OPENING_MUSIC) {
    if (result == RESULT_OK && data != null && data.getData() != null) {
-    try {
-     WorkshopMusic.setPersonalTrack(this, data.getData());
-     Toast.makeText(this, "Kişisel açılış müziği kaydedildi.", Toast.LENGTH_SHORT).show();
-    } catch (SecurityException error) {
-     Toast.makeText(this, "Dosyaya erişilemedi. Bir ses dosyası seç.", Toast.LENGTH_LONG).show();
-    }
+    Uri source = data.getData();
+    importingOpeningMusic = true;
+    new Thread(() -> {
+     boolean imported;
+     try {
+      WorkshopMusic.importPersonalTrack(getApplicationContext(), source);
+      imported = true;
+     } catch (java.io.IOException error) {
+      imported = false;
+     }
+     final boolean saved = imported;
+     runOnUiThread(() -> {
+      importingOpeningMusic = false;
+      if (isFinishing() || isDestroyed()) return;
+      if (saved) WorkshopMusic.reload(this);
+      Toast.makeText(this, saved ? "Kişisel açılış müziği kaydedildi."
+       : "Ses dosyası kaydedilemedi. Başka bir dosya seç.", Toast.LENGTH_LONG).show();
+     });
+    }, "profilx-opening-music-import").start();
    }
    return;
   }

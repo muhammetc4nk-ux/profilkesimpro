@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.media.AudioAttributes;
 import android.media.MediaMetadata;
+import android.media.MediaMetadataRetriever;
 import android.media.MediaPlayer;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
@@ -16,7 +17,11 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.SystemClock;
+import android.system.ErrnoException;
+import android.system.Os;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 
@@ -26,7 +31,6 @@ public final class WorkshopMusic extends Service {
  private static final String ARTIST = "Robbero ft. Donnie Ozone";
  private static final String STOP = "com.profilkesim.pro.STOP_MUSIC";
  private static final String RELOAD = "com.profilkesim.pro.RELOAD_MUSIC";
- private static final String TRACK_URI = "personal_track_uri";
  private static WorkshopMusic current;
  private MediaPlayer player;
  private MediaSession session;
@@ -49,31 +53,50 @@ public final class WorkshopMusic extends Service {
  }
 
  static boolean hasPersonalTrack(Context context) {
-  return personalTrack(context) != null;
+  return personalTrack(context).isFile();
  }
 
- private static Uri personalTrack(Context context) {
-  String uri = context.getSharedPreferences(CHANNEL, MODE_PRIVATE).getString(TRACK_URI, null);
-  return uri == null ? null : Uri.parse(uri);
+ private static File personalTrack(Context context) {
+  return new File(context.getNoBackupFilesDir(), "profilx-opening-music.mp3");
  }
 
- static void setPersonalTrack(Context context, Uri uri) {
-  Uri previous = personalTrack(context);
-  if (uri != null) {
-   context.getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-  }
-  context.getSharedPreferences(CHANNEL, MODE_PRIVATE).edit()
-   .putString(TRACK_URI, uri == null ? null : uri.toString()).apply();
-  if (previous != null && !previous.equals(uri)) {
+ static void importPersonalTrack(Context context, Uri source) throws IOException {
+  File target = personalTrack(context);
+  File temporary = File.createTempFile("opening-music-", ".mp3", target.getParentFile());
+  try {
+   try (InputStream input = context.getContentResolver().openInputStream(source);
+        FileOutputStream output = new FileOutputStream(temporary)) {
+    if (input == null) throw new IOException("Unable to open selected track");
+    byte[] buffer = new byte[16384];
+    for (int read; (read = input.read(buffer)) != -1;) output.write(buffer, 0, read);
+   }
+   MediaMetadataRetriever metadata = new MediaMetadataRetriever();
    try {
-    context.getContentResolver().releasePersistableUriPermission(previous, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-   } catch (SecurityException ignored) { }
+    metadata.setDataSource(temporary.getAbsolutePath());
+    if (!"yes".equals(metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO))) {
+     throw new IOException("Selected file has no audio");
+    }
+   } finally {
+    metadata.release();
+   }
+   Os.rename(temporary.getAbsolutePath(), target.getAbsolutePath());
+  } catch (ErrnoException | RuntimeException error) {
+   throw new IOException("Unable to import opening music", error);
+  } finally {
+   temporary.delete();
   }
-  if (enabled(context)) {
-   Intent service = new Intent(context, WorkshopMusic.class).setAction(RELOAD);
-   if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(service);
-   else context.startService(service);
-  }
+ }
+
+ static void clearPersonalTrack(Context context) {
+  personalTrack(context).delete();
+  reload(context);
+ }
+
+ static void reload(Context context) {
+  if (!enabled(context)) return;
+  Intent service = new Intent(context, WorkshopMusic.class).setAction(RELOAD);
+  if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(service);
+  else context.startService(service);
  }
 
  static void startForOpening(Context context) {
@@ -108,11 +131,12 @@ public final class WorkshopMusic extends Service {
   }
   if (player != null && (intent == null || !RELOAD.equals(intent.getAction()))) return START_NOT_STICKY;
   releasePlayback();
-  Uri personal = personalTrack(this);
+  File personal = personalTrack(this);
+  boolean custom = personal.isFile();
   AudioAttributes attributes = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
-  String title = personal == null ? TITLE : "Kişisel açılış müziği";
-  String artist = personal == null ? ARTIST : "Cihazdan seçildi";
+  String title = !custom ? TITLE : "Kişisel açılış müziği";
+  String artist = !custom ? ARTIST : "Cihazdan seçildi";
   NotificationManager manager = getSystemService(NotificationManager.class);
   if (Build.VERSION.SDK_INT >= 26) {
    manager.createNotificationChannel(new NotificationChannel(CHANNEL, "ProfilX müzik", NotificationManager.IMPORTANCE_LOW));
@@ -142,12 +166,12 @@ public final class WorkshopMusic extends Service {
    .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause, "Şarkıyı kapat", stop).build())
    .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0))
    .build());
-  if (personal == null) {
+  if (!custom) {
    energy = readEnergy();
    player = MediaPlayer.create(this, R.raw.workshop_track, attributes, 0);
   } else {
    try {
-    player = MediaPlayer.create(this, personal);
+    player = MediaPlayer.create(this, Uri.fromFile(personal));
    } catch (SecurityException ignored) { }
    if (player == null) {
     android.widget.Toast.makeText(this, "Açılış müziği açılamadı. Dosyayı yeniden seç.", android.widget.Toast.LENGTH_LONG).show();
@@ -158,7 +182,7 @@ public final class WorkshopMusic extends Service {
    return START_NOT_STICKY;
   }
   player.setOnErrorListener((failed, what, extra) -> {
-   stopSelf();
+   if (player == failed) stopSelf();
    return true;
   });
   player.setLooping(true);
