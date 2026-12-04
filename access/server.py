@@ -24,7 +24,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 from urllib.request import Request as HttpRequest, urlopen
 from zoneinfo import ZoneInfo
 
@@ -552,14 +552,49 @@ def send_code(email, code):
 
 def cloud_email_config():
     provider = os.getenv('PROFILX_EMAIL_PROVIDER', 'brevo')
-    if provider not in ('brevo', 'sendix'):
-        raise ValueError('PROFILX_EMAIL_PROVIDER must be brevo or sendix.')
-    prefix = 'PROFILX_' + provider.upper()
-    return provider, os.getenv(prefix + '_API_KEY'), os.getenv(prefix + '_FROM')
+    if provider not in ('brevo', 'sendix', 'gmail'):
+        raise ValueError('PROFILX_EMAIL_PROVIDER must be brevo, sendix, or gmail.')
+    prefix = 'PROFILX_' + provider.upper() + '_'
+    fields = ('CLIENT_ID', 'CLIENT_SECRET', 'REFRESH_TOKEN', 'FROM') if provider == 'gmail' else ('API_KEY', 'FROM')
+    return provider, {field: os.getenv(prefix + field) for field in fields}
+
+
+def send_email_via_gmail(settings, email, subject, body):
+    if not all(settings.values()):
+        raise ValueError('The Gmail API needs OAuth credentials and a sender address.')
+    token_request = HttpRequest(
+        'https://oauth2.googleapis.com/token',
+        data=urlencode({'grant_type': 'refresh_token', 'client_id': settings['CLIENT_ID'],
+                        'client_secret': settings['CLIENT_SECRET'], 'refresh_token': settings['REFRESH_TOKEN']}).encode(),
+        headers={'Content-Type': 'application/x-www-form-urlencoded'}, method='POST')
+    with urlopen(token_request, timeout=8) as response:
+        token_result = json.load(response)
+    token = token_result.get('access_token') if isinstance(token_result, dict) else None
+    if not isinstance(token, str) or not token:
+        raise OSError('Google did not return a Gmail access token.')
+
+    message = EmailMessage()
+    message['From'] = settings['FROM']
+    message['To'] = email
+    message['Subject'] = subject
+    message.set_content(body)
+    raw = base64.urlsafe_b64encode(message.as_bytes()).decode('ascii')
+    request = HttpRequest(
+        'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',
+        data=json.dumps({'raw': raw}).encode(),
+        headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token},
+        method='POST')
+    with urlopen(request, timeout=8) as response:
+        if response.status != 200:
+            raise OSError('Gmail did not accept the email.')
 
 
 def send_email(email, subject, body):
-    provider, api_key, sender = cloud_email_config()
+    provider, settings = cloud_email_config()
+    if provider == 'gmail':
+        send_email_via_gmail(settings, email, subject, body)
+        return
+    api_key, sender = settings['API_KEY'], settings['FROM']
     if provider == 'sendix' or api_key:
         if not api_key or not sender:
             raise ValueError('The selected email provider is missing its API key or sender.')
@@ -2075,8 +2110,8 @@ if __name__ == '__main__':
     database_url = os.getenv('PROFILX_DATABASE_URL')
     bind = os.getenv('PROFILX_BIND', '127.0.0.1')
     port = int(os.getenv('PROFILX_PORT') or os.getenv('PORT', '8787'))
-    _, cloud_email_key, cloud_email_sender = cloud_email_config()
-    cloud_configured = all((database_url, cloud_email_key, cloud_email_sender))
+    _, email_settings = cloud_email_config()
+    cloud_configured = bool(database_url) and all(email_settings.values())
     if os.getenv('PROFILX_REQUIRE_CLOUD') == '1' and not cloud_configured:
         if args.action != 'serve':
             parser.error('Bulut veritabanı ve e-posta ayarları eksik.')

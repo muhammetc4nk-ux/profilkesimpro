@@ -1,5 +1,7 @@
+import base64
 import hashlib
 import http.client
+import io
 import json
 import os
 import re
@@ -7,10 +9,12 @@ import tempfile
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from email import policy
+from email.parser import BytesParser
 from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode
 
 import server
 
@@ -280,6 +284,40 @@ class AccessPlanTest(unittest.TestCase):
             self.assertNotIn(data['identity'].encode(), row['payload'])
             self.assertNotIn(email.encode(), row['payload'])
             self.assertEqual(db.execute('SELECT count(*) FROM privacy_request_sessions').fetchone()[0], 0)
+
+    def test_gmail_dispatch_exchanges_refresh_token_and_sends_message(self):
+        settings = {'PROFILX_EMAIL_PROVIDER': 'gmail',
+                    'PROFILX_GMAIL_CLIENT_ID': 'test-client',
+                    'PROFILX_GMAIL_CLIENT_SECRET': 'test-secret',
+                    'PROFILX_GMAIL_REFRESH_TOKEN': 'test-refresh',
+                    'PROFILX_GMAIL_FROM': self.owner}
+        with patch.dict(os.environ, settings, clear=True), patch.object(server, 'urlopen') as transport:
+            token_response = io.BytesIO(b'{"access_token":"test-access"}')
+            send_response = io.BytesIO()
+            send_response.status = 200
+            transport.side_effect = [token_response, send_response]
+            server.send_email(self.member, 'KVKK bildirimi', 'ProfilX deneme bildirimi.')
+            token_request, send_request = (call.args[0] for call in transport.call_args_list)
+            self.assertEqual(token_request.full_url, 'https://oauth2.googleapis.com/token')
+            self.assertEqual(parse_qs(token_request.data.decode()), {
+                'grant_type': ['refresh_token'], 'client_id': ['test-client'],
+                'client_secret': ['test-secret'], 'refresh_token': ['test-refresh']
+            })
+            self.assertEqual(send_request.full_url, 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send')
+            self.assertEqual(send_request.get_header('Authorization'), 'Bearer test-access')
+            raw = base64.urlsafe_b64decode(json.loads(send_request.data)['raw'])
+            message = BytesParser(policy=policy.default).parsebytes(raw)
+            self.assertEqual(message['From'], self.owner)
+            self.assertEqual(message['To'], self.member)
+            self.assertEqual(message['Subject'], 'KVKK bildirimi')
+            self.assertEqual(message.get_content().strip(), 'ProfilX deneme bildirimi.')
+            self.assertNotIn(b'test-secret', raw)
+
+            transport.reset_mock()
+            del os.environ['PROFILX_GMAIL_REFRESH_TOKEN']
+            with self.assertRaises(ValueError):
+                server.send_code(self.member, '12345678')
+            transport.assert_not_called()
 
     def test_sendix_dispatch_preserves_brevo_default_and_avoids_fallback(self):
         settings = {'PROFILX_EMAIL_PROVIDER': 'sendix',
