@@ -68,12 +68,15 @@ final class AccessBranding extends LinearLayout {
         slogan.setBackground(banner);
         addView(slogan, new LayoutParams(-1, -2));
         TextView track = label(context, "", 11, 0xffb9ccd7);
-        track.setText(Html.fromHtml("<a href=\"https://ccmixter.org/files/Robbero/48909\">This Beat</a>"
+        track.setText(Html.fromHtml("Varsayılan: <a href=\"https://ccmixter.org/files/Robbero/48909\">This Beat</a>"
                 + " · Robbero ft. Donnie Ozone · <a href=\"https://creativecommons.org/licenses/by/3.0/\">CC BY 3.0</a>"
                 + " · Bas düzenlemesi"));
         track.setMovementMethod(LinkMovementMethod.getInstance());
         track.setPadding(0, dp(4), 0, 0);
         addView(track, new LayoutParams(-1, -2));
+        if (context instanceof MainActivity) {
+            addView(((MainActivity) context).openingMusicButton(), new LayoutParams(-1, dp(44)));
+        }
         addView(new InterfaceMotion.BeatStrip(context), new LayoutParams(-1, dp(22)));
     }
 

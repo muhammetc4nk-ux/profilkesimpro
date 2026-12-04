@@ -45,9 +45,83 @@
 
   const track = brand.querySelector('audio');
   const toggle = brand.querySelector('button');
+  const defaultSource = track.getAttribute('src');
+  const credit = brand.querySelector('.login-music-credit');
+  const chooser = document.createElement('input');
+  chooser.type = 'file';
+  chooser.accept = '.mp3,audio/mpeg';
+  chooser.hidden = true;
+  const selectTrack = document.createElement('button');
+  selectTrack.type = 'button';
+  selectTrack.textContent = 'Açılış müziği seç';
+  const resetTrack = document.createElement('button');
+  resetTrack.type = 'button';
+  resetTrack.textContent = 'Varsayılana dön';
+  resetTrack.hidden = true;
+  const status = document.createElement('small');
+  status.setAttribute('role', 'status');
+  toggle.after(selectTrack, resetTrack, chooser, status);
+  let personalUrl = '';
   let energy;
   let frame = 0;
   let manualToggle = false;
+
+  function storedTrack(file) {
+    return new Promise((resolve, reject) => {
+      const open = indexedDB.open('profilx-local-opening-music', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('settings');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const database = open.result;
+        const reading = file === undefined;
+        const transaction = database.transaction('settings', reading ? 'readonly' : 'readwrite');
+        const store = transaction.objectStore('settings');
+        const request = reading ? store.get('track')
+          : file === null ? store.delete('track') : store.put(file, 'track');
+        transaction.oncomplete = () => {
+          database.close();
+          resolve(request.result);
+        };
+        transaction.onabort = () => {
+          database.close();
+          reject(transaction.error);
+        };
+      };
+    });
+  }
+
+  function setTrack(file) {
+    track.pause();
+    if (personalUrl) URL.revokeObjectURL(personalUrl);
+    personalUrl = file ? URL.createObjectURL(file) : '';
+    track.src = personalUrl || defaultSource;
+    if (credit) credit.style.display = file ? 'none' : '';
+    resetTrack.hidden = !file;
+    status.textContent = file ? 'Kişisel müzik: ' + file.name : '';
+  }
+
+  async function saveTrack(file) {
+    selectTrack.disabled = true;
+    resetTrack.disabled = true;
+    try {
+      await storedTrack(file);
+      setTrack(file);
+      playTrack();
+    } catch {
+      status.textContent = 'Müzik bu tarayıcıya kaydedilemedi.';
+    } finally {
+      selectTrack.disabled = false;
+      resetTrack.disabled = false;
+    }
+  }
+
+  selectTrack.addEventListener('click', () => chooser.click());
+  resetTrack.addEventListener('click', () => saveTrack(null));
+  chooser.addEventListener('change', () => {
+    const file = chooser.files[0];
+    chooser.value = '';
+    if (file) saveTrack(file);
+  });
 
   function clearAutoplayRetry() {
     window.removeEventListener('click', playTrack, true);
@@ -55,7 +129,7 @@
   }
 
   function playTrack(event) {
-    if (event?.key === 'Escape' || event?.target === toggle) return;
+    if (event?.key === 'Escape' || [toggle, selectTrack, resetTrack, chooser].includes(event?.target)) return;
     track.play().catch(error => {
       if (error.name === 'NotAllowedError' && !manualToggle) {
         window.addEventListener('click', playTrack, true);
@@ -68,7 +142,7 @@
 
   function updateBeat() {
     const position = Math.floor(track.currentTime * 20);
-    const bass = (energy?.[position] ?? 0) / 255;
+    const bass = personalUrl ? 0 : (energy?.[position] ?? 0) / 255;
     document.body.style.setProperty('--bass', Math.pow(bass, 0.73));
     frame = requestAnimationFrame(updateBeat);
   }
@@ -76,7 +150,7 @@
   track.addEventListener('play', () => {
     clearAutoplayRetry();
     toggle.textContent = 'Müziği kapat';
-    if (!energy) {
+    if (!personalUrl && !energy) {
       fetch('/login-assets/energy.bin')
         .then(response => response.ok ? response.arrayBuffer() : null)
         .then(buffer => { if (buffer) energy = new Uint8Array(buffer); })
@@ -102,5 +176,15 @@
     playTrack();
   });
 
-  playTrack();
+  selectTrack.disabled = true;
+  toggle.disabled = true;
+  storedTrack().then(file => {
+    if (file) setTrack(file);
+  }).catch(() => {
+    status.textContent = 'Kişisel müzik ayarına erişilemedi.';
+  }).finally(() => {
+    selectTrack.disabled = false;
+    toggle.disabled = false;
+    playTrack();
+  });
 })();

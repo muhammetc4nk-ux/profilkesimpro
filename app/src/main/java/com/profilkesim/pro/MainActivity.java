@@ -109,6 +109,8 @@ public class MainActivity extends Activity {
  }
  static final int PICK_IMAGE=41,TAKE_PHOTO=42;
  private static final int PICK_GEMINI_IMAGE=124;
+ private static final int PICK_OPENING_MUSIC=125;
+ private boolean importingOpeningMusic;
  private PhotoResult<Uri> pendingGeminiImage;
  int navy=0xff173447,teal=0xff087e89;
  int dp(int n){return (int)(n*getResources().getDisplayMetrics().density);}
@@ -305,6 +307,7 @@ public class MainActivity extends Activity {
   guide.setOnClickListener(view -> openUsageGuide(""));
   InterfaceMotion.buttonFeedback(guide);
   appIdentity.addView(guide, new LinearLayout.LayoutParams(-1, dp(48)));
+  appIdentity.addView(openingMusicButton(), new LinearLayout.LayoutParams(-1, dp(48)));
 
   LinearLayout clockPanel = new LinearLayout(this);
   clockPanel.setOrientation(LinearLayout.VERTICAL);
@@ -328,6 +331,32 @@ public class MainActivity extends Activity {
   });
   updateMusicButton();
   updateHomeClock();
+ }
+
+ Button openingMusicButton() {
+  Button button = new Button(this);
+  button.setAllCaps(false);
+  button.setText("Açılış müziği");
+  WorkshopActions.style(this, button, WorkshopActions.Tone.DOCUMENT);
+  button.setOnClickListener(view -> {
+   if (importingOpeningMusic) return;
+   android.app.AlertDialog.Builder dialog = new android.app.AlertDialog.Builder(this)
+    .setTitle("Açılış müziği")
+    .setMessage(WorkshopMusic.hasPersonalTrack(this)
+     ? "Bu cihazda kişisel açılış müziği ayarlandı."
+     : "Bu cihazda çalacak bir ses dosyası seç.");
+   dialog.setPositiveButton("Dosya seç", (window, choice) -> {
+    Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*")
+     .addCategory(Intent.CATEGORY_OPENABLE)
+     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    startActivityForResult(picker, PICK_OPENING_MUSIC);
+   });
+   if (WorkshopMusic.hasPersonalTrack(this)) {
+    dialog.setNeutralButton("Varsayılana dön", (window, choice) -> WorkshopMusic.clearPersonalTrack(this));
+   }
+   dialog.setNegativeButton("Kapat", null).show();
+  });
+  return button;
  }
 
  private void updateMusicButton() {
@@ -1358,6 +1387,30 @@ public class MainActivity extends Activity {
 
  @Override protected void onActivityResult(int request, int result, Intent data) {
   super.onActivityResult(request, result, data);
+  if (request == PICK_OPENING_MUSIC) {
+   if (result == RESULT_OK && data != null && data.getData() != null) {
+    Uri source = data.getData();
+    importingOpeningMusic = true;
+    new Thread(() -> {
+     boolean imported;
+     try {
+      WorkshopMusic.importPersonalTrack(getApplicationContext(), source);
+      imported = true;
+     } catch (java.io.IOException error) {
+      imported = false;
+     }
+     final boolean saved = imported;
+     runOnUiThread(() -> {
+      importingOpeningMusic = false;
+      if (isFinishing() || isDestroyed()) return;
+      if (saved) WorkshopMusic.reload(this);
+      Toast.makeText(this, saved ? "Kişisel açılış müziği kaydedildi."
+       : "Ses dosyası kaydedilemedi. Başka bir dosya seç.", Toast.LENGTH_LONG).show();
+     });
+    }, "profilx-opening-music-import").start();
+   }
+   return;
+  }
   if (request == PICK_GEMINI_IMAGE) {
    PhotoResult<Uri> selected = pendingGeminiImage;
    pendingGeminiImage = null;
