@@ -2,10 +2,11 @@
   const intro = document.querySelector('.balcony-login-intro');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   if (!intro || motion.matches) return;
-  try {
-    if (sessionStorage.getItem('profilx-login-intro')) return;
-    sessionStorage.setItem('profilx-login-intro', '1');
-  } catch (_) {}
+  const previousPage = document.referrer && new URL(document.referrer);
+  const navigation = performance.getEntriesByType('navigation')[0];
+  if (intro.closest('[data-workspace-opening]') && navigation?.type === 'navigate'
+      && previousPage?.origin === location.origin
+      && /^(\/|\/login|\/account|\/app\/.*)$/.test(previousPage.pathname)) return;
 
   const duration = 30000;
   const main = intro.closest('main');
@@ -39,13 +40,31 @@
 })();
 
 (() => {
-  const brand = document.querySelector('.login-brand');
+  const brand = document.querySelector('.login-brand, [data-opening-music]');
   if (!brand) return;
 
   const track = brand.querySelector('audio');
   const toggle = brand.querySelector('button');
   let energy;
   let frame = 0;
+  let manualToggle = false;
+
+  function clearAutoplayRetry() {
+    window.removeEventListener('click', playTrack, true);
+    window.removeEventListener('keydown', playTrack, true);
+  }
+
+  function playTrack(event) {
+    if (event?.key === 'Escape' || event?.target === toggle) return;
+    track.play().catch(error => {
+      if (error.name === 'NotAllowedError' && !manualToggle) {
+        window.addEventListener('click', playTrack, true);
+        window.addEventListener('keydown', playTrack, true);
+      } else {
+        toggle.textContent = 'Müziği tekrar dene';
+      }
+    });
+  }
 
   function updateBeat() {
     const position = Math.floor(track.currentTime * 20);
@@ -55,6 +74,7 @@
   }
 
   track.addEventListener('play', () => {
+    clearAutoplayRetry();
     toggle.textContent = 'Müziği kapat';
     if (!energy) {
       fetch('/login-assets/energy.bin')
@@ -73,10 +93,14 @@
   });
 
   toggle.addEventListener('click', () => {
+    manualToggle = true;
+    clearAutoplayRetry();
     if (!track.paused) {
       track.pause();
       return;
     }
-    track.play().catch(() => { toggle.textContent = 'Müziği tekrar dene'; });
+    playTrack();
   });
+
+  playTrack();
 })();

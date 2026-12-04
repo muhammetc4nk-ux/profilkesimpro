@@ -1436,7 +1436,15 @@ class Request(BaseHTTPRequestHandler):
                 self.reply(404)
                 return
             kind = mimetypes.guess_type(target.name)[0] or 'application/octet-stream'
-            self.reply(200,target.read_bytes(),kind,cookies=cookies)
+            content = target.read_bytes()
+            if target.name == 'ProfilX-PC.html':
+                opening = f'<div data-workspace-opening>{LOGIN_INTRO}</div>'
+                music = ('<div data-opening-music>'
+                         '<audio src="/login-assets/track.mp3" preload="none" loop></audio>'
+                         '<button type="button">Müziği aç</button></div>')
+                player = '<script src="/login-assets/player.js" defer></script>'
+                content = content.replace(b'<main>', f'<main>{opening}{music}{player}'.encode('utf-8'), 1)
+            self.reply(200,content,kind,cookies=cookies)
         else:
             self.reply(404)
 

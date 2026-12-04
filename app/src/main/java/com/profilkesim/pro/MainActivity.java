@@ -120,7 +120,6 @@ public class MainActivity extends Activity {
  private boolean screenResumed;
  private TextView homeTime, homeDate, homeTimeSource;
  private Button musicButton;
- private boolean musicStarted;
  private final android.os.Handler clockHandler = new android.os.Handler(android.os.Looper.getMainLooper());
  private final Runnable clockTick = this::updateHomeClock;
 
@@ -467,10 +466,6 @@ public class MainActivity extends Activity {
  @Override protected void onResume() {
   super.onResume();
   AccessGate.resume(this);
-  if (!musicStarted && WorkshopMusic.enabled(this)) {
-   musicStarted = true;
-   WorkshopMusic.setEnabled(this, true);
-  }
   updateMusicButton();
   screenResumed = true;
   clock.refresh();
@@ -493,6 +488,10 @@ public class MainActivity extends Activity {
   if (mastheadTrace != null) mastheadTrace.setActive(false);
   if (savePhotoReview != null) savePhotoReview.run();
   super.onPause();
+ }
+ @Override protected void onStop() {
+  AccessGate.stop(this);
+  super.onStop();
  }
  @Override protected void onDestroy() {
   AccessGate.destroy(this);
