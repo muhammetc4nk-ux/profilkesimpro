@@ -1,0 +1,27 @@
+name: ProfilX Gmail delivery test
+
+on:
+  push:
+    branches: [profilx-gmail-test]
+
+permissions:
+  contents: read
+
+jobs:
+  gmail-test:
+    if: github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    environment: profilx-gmail-test
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Test using only the configured sender's mailbox
+        env:
+          PROFILX_EMAIL_PROVIDER: gmail
+          PROFILX_GMAIL_CLIENT_ID: ${{ secrets.PROFILX_GMAIL_CLIENT_ID }}
+          PROFILX_GMAIL_CLIENT_SECRET: ${{ secrets.PROFILX_GMAIL_CLIENT_SECRET }}
+          PROFILX_GMAIL_REFRESH_TOKEN: ${{ secrets.PROFILX_GMAIL_REFRESH_TOKEN }}
+          PROFILX_GMAIL_FROM: ${{ secrets.PROFILX_GMAIL_FROM }}
+        run: python3 access/check-gmail-delivery.py
