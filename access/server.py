@@ -185,6 +185,8 @@ h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;mar
   background:linear-gradient(110deg,#ffca86,#ffad67);color:#2c1908;font-size:1rem;font-weight:750
 }
 .auth-form .auth-submit:hover { background:#ffdcad }
+.auth-form .password-toggle[hidden] { display:none }
+.auth-form .password-toggle { background:#31485d;color:#e5f7fa;margin:.35rem 0 0 }
 .auth-hint { color:var(--auth-muted);font-size:.81rem;margin:.4rem 0 -.12rem }
 .auth-message { margin:.8rem 0;padding:.72rem .84rem;border:1px solid #9b7042;border-radius:.75rem;background:#302539;color:#ffe3bd;font-size:.91rem }
 .auth-card .recent-accounts,.auth-card .auth-session { padding:.75rem .85rem;margin:.8rem 0;border-color:#3c576a;background:#152d3e;box-shadow:none }
@@ -984,6 +986,38 @@ LOGIN_NOTICE = '''<footer class="login-notice">
 </footer>'''
 
 
+REGISTRATION_SCRIPT = '''<script>
+(() => {
+  const form = document.querySelector('form[action="/register"]');
+  const password = form.elements.password;
+  const repeat = form.elements.password_repeat;
+
+  for (const button of form.querySelectorAll('[data-password-toggle]')) {
+    const field = document.getElementById(button.getAttribute('aria-controls'));
+    button.hidden = false;
+    button.addEventListener('click', () => {
+      const show = field.type === 'password';
+      field.type = show ? 'text' : 'password';
+      button.textContent = show ? button.dataset.hideLabel : button.dataset.showLabel;
+    });
+  }
+
+  for (const field of [password, repeat]) {
+    field.addEventListener('input', () => repeat.setCustomValidity(''));
+  }
+
+  form.addEventListener('submit', event => {
+    if (password.value !== repeat.value) {
+      event.preventDefault();
+      repeat.setCustomValidity('Şifreler eşleşmiyor. Aynı şifreyi tekrar gir.');
+      repeat.reportValidity();
+      return;
+    }
+  });
+})();
+</script>'''
+
+
 class Request(BaseHTTPRequestHandler):
     timeout = 20
 
@@ -1084,6 +1118,7 @@ class Request(BaseHTTPRequestHandler):
         tabs = (f'<nav class="auth-tabs" aria-label="Hesap işlemleri">'
                 f'<a href="/login{login_tail}"{login_tab}>Giriş yap</a>'
                 f'<a href="/register{tail}"{register_tab}>Kayıt ol</a></nav>')
+        script = ''
         if mode == 'verify':
             fields = '<label>Gmail doğrulama kodu<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" placeholder="8 haneli kod" required></label>'
             title = 'E-postanı doğrula'
@@ -1097,10 +1132,18 @@ class Request(BaseHTTPRequestHandler):
             password_hint = ' aria-describedby="auth-password-hint"' if new else ''
             fields = (f'<label>Gmail adresi<input type="email" name="email" value="{esc(selected)}" autocomplete="username" '
                       'maxlength="254" placeholder="ornek@gmail.com" required></label>'
-                      f'<label>Şifre<input type="password" name="password" autocomplete="{complete}" minlength="12" '
-                      f'maxlength="128"{password_hint} required></label>')
+                      f'<label for="auth-password">Şifre<input id="auth-password" type="password" name="password" '
+                      f'autocomplete="{complete}" minlength="12" maxlength="128"{password_hint} required></label>')
             if new:
-                fields += '<p class="auth-hint" id="auth-password-hint">Şifren 12–128 karakter olmalı.</p>'
+                fields += ('<button type="button" class="password-toggle" data-password-toggle hidden '
+                           'aria-controls="auth-password" data-show-label="Şifreyi göster" data-hide-label="Şifreyi gizle">Şifreyi göster</button>'
+                           '<p class="auth-hint" id="auth-password-hint">Şifren 12–128 karakter olmalı.</p>'
+                           '<label for="auth-password-repeat">Aynı şifreyi tekrar gir'
+                           '<input id="auth-password-repeat" type="password" name="password_repeat" '
+                           'autocomplete="new-password" maxlength="128" required></label>'
+                           '<button type="button" class="password-toggle" data-password-toggle hidden '
+                           'aria-controls="auth-password-repeat" data-show-label="Şifre tekrarını göster" data-hide-label="Şifre tekrarını gizle">Şifre tekrarını göster</button>')
+                script = REGISTRATION_SCRIPT
         chooser = ''
         if mode == 'login':
             recent = self.app.recent_accounts(self.cookie('device'))
@@ -1122,7 +1165,7 @@ class Request(BaseHTTPRequestHandler):
                  f'<span class="auth-kicker">Profil<span>X</span></span>'
                  f'<h1>{title}</h1><p>{description}</p></header>{tabs}{notice}{chooser}'
                  f'<form class="auth-form" method="post" action="/{mode}">{platform}{fields}'
-                 f'<button class="auth-submit">{title}</button></form></div>')
+                 f'<button type="submit" class="auth-submit">{title}</button></form>{script}</div>')
         theme = 'embedded-login' if mobile else 'pc-login'
         self.html(title, f'{intro}<div class="auth-layout">{panel}{branding}</div>{footer}',
                   cookies=cookies, theme=f'{theme} auth-page', show_heading=False)
@@ -1502,11 +1545,14 @@ class Request(BaseHTTPRequestHandler):
             self.reply(303,where='/admin?app=android' if mobile else '/admin')
             return
         mode = path[1:]
+        password = form.get('password','')
+        if mode == 'register' and (not password or password != form.get('password_repeat', '')):
+            self.form(mode,mobile,'Şifreler eşleşmiyor. Aynı şifreyi tekrar gir.',selected=email)
+            return
         maximum,window = (4,1800) if mode=='register' else (8,900)
         if not self.app.rate(mode+':ip:'+self.client_ip(),60,900) or not self.app.rate(mode+':email:'+email,maximum,window):
             self.form(mode,mobile,'Çok fazla deneme. Bir süre sonra tekrar dene.')
             return
-        password = form.get('password','')
         if mode == 'register':
             token,message = self.app.register(email,password)
             if token:
