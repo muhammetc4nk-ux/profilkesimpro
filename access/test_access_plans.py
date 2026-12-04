@@ -102,9 +102,11 @@ class AccessPlanTest(unittest.TestCase):
                 service.shutdown()
                 thread.join()
 
-    def test_registration_requires_matching_passwords_before_email(self):
+    def test_registration_requires_matching_passwords_and_notice_before_email(self):
         sent = {}
+        notices = []
         self.app.mailer = sent.__setitem__
+        self.app.registration_notifier = lambda *notice: notices.append(notice)
 
         with self.http() as port:
             def request(method, path, data=None):
@@ -122,6 +124,9 @@ class AccessPlanTest(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertIn('name="password_repeat"', page)
                 self.assertIn('data-password-toggle', page)
+                self.assertIn('KVKK Aydınlatma Metni', page)
+                self.assertIn(f'name="registration_notice" value="{server.REGISTRATION_NOTICE_VERSION}" required', page)
+                self.assertNotIn('name="registration_notice" checked', page)
 
             form = {'email': 'new@gmail.com', 'password': self.password, 'app': 'android'}
             for submitted in (form, {**form, 'password_repeat': self.password + ' '}):
@@ -130,11 +135,45 @@ class AccessPlanTest(unittest.TestCase):
                 self.assertIn('Şifreler eşleşmiyor', page)
                 self.assertNotIn(self.password, page)
             self.assertFalse(sent)
+            self.assertFalse(notices)
 
-            _, cookie, page = request('POST', '/register', {**form, 'password_repeat': self.password})
+            matched = {**form, 'password_repeat': self.password}
+            for submitted in (matched, {**matched, 'registration_notice': 'previous-version'}):
+                _, cookie, page = request('POST', '/register', submitted)
+                self.assertIsNone(cookie)
+                self.assertIn('KVKK aydınlatma metnini oku ve kutuyu işaretle.', page)
+            self.assertFalse(sent)
+            self.assertFalse(notices)
+            with self.app.db() as db:
+                self.assertIsNone(db.execute('SELECT 1 FROM challenges').fetchone())
+
+            _, cookie, page = request('POST', '/register', {
+                **matched, 'registration_notice': server.REGISTRATION_NOTICE_VERSION,
+            })
             self.assertTrue(cookie.startswith('__Host-px-verify='))
             self.assertIn('E-postanı doğrula', page)
-            self.assertEqual(list(sent), [form['email']])
+            self.assertRegex(sent[form['email']], r'^[0-9]{8}$')
+            self.assertEqual(notices, [(self.owner, form['email'], self.now)])
+
+    def test_registration_notification_omits_code_and_does_not_replace_verification(self):
+        with patch.object(server, 'send_mail') as mail:
+            server.send_registration_notice(self.owner, 'new@gmail.com', self.now)
+            to, subject, body = mail.call_args.args
+            self.assertEqual(to, self.owner)
+            self.assertIn('KVKK', subject)
+            self.assertIn('new@gmail.com', body)
+            self.assertIn(server.REGISTRATION_NOTICE_VERSION, body)
+            self.assertNotIn(self.password, body)
+        self.app.mailer = lambda email, code: None
+        with patch.object(self.app, 'registration_notifier', side_effect=OSError), self.assertLogs(level='WARNING'):
+            token, _ = self.app.register('new@gmail.com', self.password,
+                                         notice_version=server.REGISTRATION_NOTICE_VERSION)
+        self.assertIsNotNone(token)
+        with patch.object(self.app, 'mailer', side_effect=OSError), patch.object(self.app, 'registration_notifier') as notice:
+            token, _ = self.app.register('other@gmail.com', self.password,
+                                         notice_version=server.REGISTRATION_NOTICE_VERSION)
+            self.assertIsNone(token)
+            notice.assert_not_called()
 
     def test_admin_http_authorization_validation_and_renewal(self):
         start, end, _ = server.access_window('2026-12-03','2026-12-03','1')

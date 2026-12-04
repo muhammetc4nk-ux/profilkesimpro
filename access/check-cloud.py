@@ -6,21 +6,24 @@ import threading
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
-from server import Access, SESSION_SECONDS, build_server, digest, scan_auto_photo, scan_cut_photo, scan_drawing_cuts, send_code, timestamp, validate_drawing_output
+from server import Access, REGISTRATION_NOTICE_VERSION, SESSION_SECONDS, build_server, digest, scan_auto_photo, scan_cut_photo, scan_drawing_cuts, send_code, timestamp, validate_drawing_output
 
 mail = {}
+notices = []
 settings = ('https://profilx-ci.example.invalid', 'owner@gmail.com')
 database = os.environ['TEST_DATABASE_URL']
-app = Access(None, *settings, database_url=database, mailer=mail.__setitem__)
+app = Access(None, *settings, database_url=database, mailer=mail.__setitem__,
+             registration_notifier=lambda *notice: notices.append(notice))
 email = 'client@gmail.com'
 password = 'profilx-ci-password'
-challenge, error = app.register(email, password)
+challenge, error = app.register(email, password, notice_version=REGISTRATION_NOTICE_VERSION)
 assert challenge, error
 assert app.verify(challenge, mail[email])
+assert notices[0][:2] == (settings[1], email)
 assert not app.login(email, password, 'device-one')[0]
 app.change_access(email, 'approve')
 owner = settings[1]
-owner_challenge, error = app.register(owner, password)
+owner_challenge, error = app.register(owner, password, notice_version=REGISTRATION_NOTICE_VERSION)
 assert owner_challenge, error
 assert app.verify(owner_challenge, mail[owner])
 legacy_device = 'l' * 43
@@ -48,7 +51,7 @@ assert restarted.session(owner_token, owner_device)[0] == owner
 assert restarted.session(second_owner_token, second_owner_device)[0] == owner
 assert not restarted.session(second_owner_token, owner_device)[0]
 pending = 'pending@gmail.com'
-challenge, error = app.register(pending, password)
+challenge, error = app.register(pending, password, notice_version=REGISTRATION_NOTICE_VERSION)
 assert challenge, error
 assert restarted.verify(challenge, mail[pending])
 assert 'onayı bekleniyor' in restarted.login(pending, password, device)[1]
