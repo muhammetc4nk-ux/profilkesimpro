@@ -11,6 +11,7 @@ on:
       - 'access/**'
       - scripts/package-access-desktop.py
       - scripts/package-desktop-ocr.py
+      - scripts/workshop-music.sha256
       - 'app/src/main/assets/**'
       - 'app/src/main/res/raw/workshop_*'
       - app/src/main/res/raw/balcony_seascape.mp4
@@ -23,6 +24,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Verify the pinned ProfilX opening music
+        working-directory: app/src/main/res/raw
+        run: sha256sum --check ../../../../../scripts/workshop-music.sha256
       - name: Check timed access and device limits
         run: python3 -m unittest discover -s access -p test_access_plans.py
       - name: Build server and desktop workspace
