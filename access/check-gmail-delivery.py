@@ -5,6 +5,7 @@ import os
 import secrets
 import tempfile
 import threading
+from hashlib import sha256
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -39,6 +40,10 @@ def run(sender):
             except (ValueError, OSError):
                 payload = {}
             detail = payload.get('error') if isinstance(payload, dict) else None
+            if detail == 'unauthorized_client':
+                _, settings = server.cloud_email_config()
+                client_fingerprint = sha256(settings['CLIENT_ID'].encode()).hexdigest()[:12]
+                print(f'OAuth client ID fingerprint: {client_fingerprint}', flush=True)
             if isinstance(detail, str) and detail in {
                 'invalid_client', 'invalid_grant', 'invalid_scope', 'unauthorized_client',
                 'access_denied', 'invalid_request',
