@@ -5,22 +5,30 @@ import os
 import threading
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
+from cryptography.fernet import Fernet
 
 from server import Access, SESSION_SECONDS, build_server, digest, scan_auto_photo, scan_cut_photo, scan_drawing_cuts, send_code, timestamp, validate_drawing_output
 
 mail = {}
 settings = ('https://profilx-ci.example.invalid', 'owner@gmail.com')
 database = os.environ['TEST_DATABASE_URL']
-app = Access(None, *settings, database_url=database, mailer=mail.__setitem__)
+notice_settings = {
+    'PROFILX_KVKK_CONTROLLER': 'ProfilX Test Controller',
+    'PROFILX_KVKK_CONTACT': 'Test application address',
+    'PROFILX_KVKK_TRANSFERS': 'Local test service. No external transfer.',
+    'PROFILX_KVKK_REQUEST_KEY': Fernet.generate_key().decode(),
+}
+with patch.dict(os.environ, notice_settings):
+    app = Access(None, *settings, database_url=database, mailer=mail.__setitem__)
 email = 'client@gmail.com'
 password = 'profilx-ci-password'
-challenge, error = app.register(email, password)
+challenge, error = app.register(email, password, notice_revision=app.registration_revision)
 assert challenge, error
 assert app.verify(challenge, mail[email])
 assert not app.login(email, password, 'device-one')[0]
 app.change_access(email, 'approve')
 owner = settings[1]
-owner_challenge, error = app.register(owner, password)
+owner_challenge, error = app.register(owner, password, notice_revision=app.registration_revision)
 assert owner_challenge, error
 assert app.verify(owner_challenge, mail[owner])
 legacy_device = 'l' * 43
@@ -41,14 +49,24 @@ token, error = app.login(email, password, device)
 assert token, error
 
 # Recreating the service must preserve both approval and the device binding.
-restarted = Access(None, *settings, database_url=database)
+with patch.dict(os.environ, notice_settings):
+    restarted = Access(None, *settings, database_url=database)
+public_email = 'request@example.test'
+privacy_session = app.begin_privacy_request(public_email, '')
+assert restarted.verify_privacy_request(privacy_session, mail[public_email])
+reference = restarted.submit_privacy_request(privacy_session, {'request': 'Synthetic request'})
+assert reference and restarted.submit_privacy_request(privacy_session, {}) is None
+with restarted.db() as db:
+    stored = db.execute('SELECT payload FROM privacy_requests WHERE reference=?', (reference,)).fetchone()['payload']
+    assert public_email.encode() not in stored
+    assert json.loads(restarted.privacy_cipher.decrypt(stored))['email'] == public_email
 assert restarted.session(token, device)[0] == email
 assert restarted.session(legacy_token, legacy_device)[0] == owner
 assert restarted.session(owner_token, owner_device)[0] == owner
 assert restarted.session(second_owner_token, second_owner_device)[0] == owner
 assert not restarted.session(second_owner_token, owner_device)[0]
 pending = 'pending@gmail.com'
-challenge, error = app.register(pending, password)
+challenge, error = app.register(pending, password, notice_revision=app.registration_revision)
 assert challenge, error
 assert restarted.verify(challenge, mail[pending])
 assert 'onayı bekleniyor' in restarted.login(pending, password, device)[1]
