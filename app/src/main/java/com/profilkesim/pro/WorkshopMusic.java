@@ -21,8 +21,8 @@ import java.io.InputStream;
 
 public final class WorkshopMusic extends Service {
  private static final String CHANNEL = "workshop_music";
- private static final String TITLE = "This Beat";
- private static final String ARTIST = "Robbero ft. Donnie Ozone";
+ static final String TITLE = "Nirvana (Mert Hakan & Ilkay Sencan Remix)";
+ static final String ARTIST = "INNA";
  private static final String STOP = "com.profilkesim.pro.STOP_MUSIC";
  private static WorkshopMusic current;
  private MediaPlayer player;

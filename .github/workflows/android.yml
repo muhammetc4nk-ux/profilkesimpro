@@ -18,6 +18,10 @@ jobs:
       - name: Download project
         uses: actions/checkout@v4
 
+      - name: Verify the pinned ProfilX opening music
+        working-directory: app/src/main/res/raw
+        run: sha256sum --check ../../../../../scripts/workshop-music.sha256
+
       - name: Install Java
         uses: actions/setup-java@v4
         with:
