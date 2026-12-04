@@ -22,7 +22,7 @@ def package(destination):
   </style>
   <nav class="profilx-account-bar" aria-label="ProfilX hesabı"><a href="/account">Hesabım</a><a href="/logout">Hesaptan çık</a></nav>
   <script src="/app/ProfilX-Access.js" defer></script>'''
-    (destination / 'ProfilX-PC.html').write_text(editor.replace(header, account + '\\n' + header, 1), encoding='utf-8')
+    (destination / 'ProfilX-PC.html').write_text(editor.replace(header, account + '\n' + header, 1), encoding='utf-8')
     for asset in sorted(assets.iterdir()):
         if asset.is_file() and asset.suffix in ('.js', '.webp'):
             shutil.copyfile(asset, destination / asset.name)

@@ -32,6 +32,9 @@ final class CompositeWorkspace extends WebView {
   super(app);
   this.app = app;
   String html = readAsset("ProfilX-Kompozit.html");
+  if (!InterfaceMotion.enabled(app)) {
+   html = html.replace("<html lang=\"tr\">", "<html lang=\"tr\" data-motion=\"off\">");
+  }
   for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-ExtraSections.js", "ProfilX-ProjectTools.js", "ProfilX-ShopTools.js", "ProfilX-Workshop.js"}) {
    html = html.replace("<script src=\"" + script + "\"></script>", "<script>\n" + readAsset(script) + "\n</script>");
   }
