@@ -155,10 +155,38 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
  .shop-print-page p{margin:0 0 1mm;color:#111;font:8pt sans-serif}
  .shop-print-page svg{display:block;max-width:none;border:0}
 }
+
+.measure-tool{--measure-accent:#7ce2eb;--measure-border:#325468;display:grid;gap:12px}
+.measure-tool h3,.measure-tool h4,.measure-hint{margin:0}
+.measure-tool .measure-card{min-width:0;padding:clamp(10px,2vw,18px);border:1px solid var(--measure-border);border-radius:12px;background:#102435}
+.measure-tool summary{cursor:pointer}
+.measure-tool .measure-fields,.measure-tool .measure-inspector{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin-top:10px}
+.measure-tool .measure-fields label,.measure-tool .measure-inspector label{display:grid;gap:4px;flex:1 1 185px;min-width:0}
+.measure-tool [hidden]{display:none!important}
+.measure-tool :is(input,select,textarea){width:100%;min-width:0;padding:7px 9px;color:#edfaff;background:#0a1926;border:1px solid var(--measure-border);border-radius:6px;font:inherit}
+.measure-tool textarea{resize:vertical}
+.measure-tool [aria-invalid="true"]{border-color:#ff9c8a}
+.measure-tool input[type=color]{width:70px;min-height:38px;padding:3px}
+.measure-tool .measure-toolbar,.measure-tool .measure-swatches{display:flex;flex-wrap:wrap;gap:6px;margin:9px 0}
+.measure-tool button{min-height:38px}
+.measure-tool button[aria-pressed=true]{border-color:var(--measure-accent);color:var(--measure-accent);background:#183d50}
+.measure-tool button:disabled{opacity:.5;cursor:default}
+.measure-tool .measure-swatches button{display:inline-flex;flex-direction:row-reverse;align-items:center;gap:7px;text-align:left}
+.measure-tool .measure-sample{width:18px;height:18px;flex:none;border:1px solid #a5b5c0;border-radius:4px}
+.measure-tool .measure-hint{color:#adc8d8;font-size:.88rem}
+.measure-tool .measure-viewport{overflow:auto;margin-top:8px;max-height:min(68vh,650px);border:1px solid #688e9d;border-radius:8px;background:#dce6ed;overscroll-behavior:contain}
+#shopTools .measure-tool .measure-viewport svg{width:100%;height:auto;max-height:none;min-width:300px;display:block;touch-action:none;user-select:none;font-family:system-ui,sans-serif;cursor:crosshair}
+.measure-tool svg[data-mode=select]{cursor:default}
+.measure-tool svg[data-mode=select] [data-measure-shape]{cursor:move}
+#shopTools .measure-tool .measure-viewport svg[data-mode=pan]{touch-action:pan-x pan-y;cursor:grab}
+.measure-tool svg[data-mode=select] [data-measure-vertex]{cursor:crosshair}
+.measure-tool .measure-editor>.measure-hint[role=status]{margin:10px 0}
+@media(max-width:540px){.measure-tool .measure-fields label{flex-basis:135px}.measure-tool .measure-viewport{max-height:55vh}}
 </style>
 <script src="ProfilX-Sections.js"></script>
 <script src="ProfilX-ExtraSections.js"></script>
 <script src="ProfilX-ProjectTools.js"></script>
+<script src="ProfilX-Measure.js"></script>
 <script src="ProfilX-ShopTools.js"></script>
 <script src="ProfilX-Workshop.js"></script>
 <main>
@@ -925,7 +953,7 @@ $('compositeModels').onclick=showCompositeModels;
 Workshop.init((type,models,choose)=>showModels(
  type==='balcony'?'Cam balkon modelleri':'Doğrama modelleri',
  models.map(model=>({...model,parts:panelGrid(model.w,model.h,model.c,model.r,model.mask)})),choose,()=>{}));
-ShopTools.mount($('shopToolsBody'),()=>activeWorkshop?Workshop.projectContext():null,Workshop.catalogProfiles);
+ShopTools.mount($('shopToolsBody'),Workshop.catalogProfiles);
 window.setProfilXPresence=count=>{
  const text=String(count);
  const label=/^\d+$/.test(text)?text+' aktif':'— aktif';

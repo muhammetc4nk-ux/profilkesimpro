@@ -1500,7 +1500,10 @@ class Request(BaseHTTPRequestHandler):
                          '<audio src="/login-assets/track.mp3" preload="none" loop></audio>'
                          '<button type="button">Müziği aç</button></div>')
                 player = '<script src="/login-assets/player.js" defer></script>'
-                content = content.replace(b'<main>', f'<main>{opening}{music}{player}'.encode('utf-8'), 1)
+                draft_scope = hashlib.sha256(email.encode('utf-8')).hexdigest()[:32]
+                content = content.replace(
+                    b'<main>', f'<main data-measure-draft-scope="{draft_scope}">{opening}{music}{player}'.encode('utf-8'), 1
+                )
             self.reply(200,content,kind,cookies=cookies)
         else:
             self.reply(404)
