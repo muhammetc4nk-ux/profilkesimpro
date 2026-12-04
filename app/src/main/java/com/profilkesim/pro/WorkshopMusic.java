@@ -12,6 +12,7 @@ import android.media.MediaMetadata;
 import android.media.MediaPlayer;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
+import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.SystemClock;
@@ -24,6 +25,8 @@ public final class WorkshopMusic extends Service {
  private static final String TITLE = "This Beat";
  private static final String ARTIST = "Robbero ft. Donnie Ozone";
  private static final String STOP = "com.profilkesim.pro.STOP_MUSIC";
+ private static final String RELOAD = "com.profilkesim.pro.RELOAD_MUSIC";
+ private static final String TRACK_URI = "personal_track_uri";
  private static WorkshopMusic current;
  private MediaPlayer player;
  private MediaSession session;
@@ -40,6 +43,34 @@ public final class WorkshopMusic extends Service {
   Intent service = new Intent(context, WorkshopMusic.class);
   if (!enabled) context.stopService(service);
   else if (current == null) {
+   if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(service);
+   else context.startService(service);
+  }
+ }
+
+ static boolean hasPersonalTrack(Context context) {
+  return personalTrack(context) != null;
+ }
+
+ private static Uri personalTrack(Context context) {
+  String uri = context.getSharedPreferences(CHANNEL, MODE_PRIVATE).getString(TRACK_URI, null);
+  return uri == null ? null : Uri.parse(uri);
+ }
+
+ static void setPersonalTrack(Context context, Uri uri) {
+  Uri previous = personalTrack(context);
+  if (uri != null) {
+   context.getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+  }
+  context.getSharedPreferences(CHANNEL, MODE_PRIVATE).edit()
+   .putString(TRACK_URI, uri == null ? null : uri.toString()).apply();
+  if (previous != null && !previous.equals(uri)) {
+   try {
+    context.getContentResolver().releasePersistableUriPermission(previous, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+   } catch (SecurityException ignored) { }
+  }
+  if (enabled(context)) {
+   Intent service = new Intent(context, WorkshopMusic.class).setAction(RELOAD);
    if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(service);
    else context.startService(service);
   }
@@ -75,7 +106,13 @@ public final class WorkshopMusic extends Service {
    setEnabled(this, false);
    return START_NOT_STICKY;
   }
-  if (player != null) return START_NOT_STICKY;
+  if (player != null && (intent == null || !RELOAD.equals(intent.getAction()))) return START_NOT_STICKY;
+  releasePlayback();
+  Uri personal = personalTrack(this);
+  AudioAttributes attributes = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+   .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
+  String title = personal == null ? TITLE : "Kişisel açılış müziği";
+  String artist = personal == null ? ARTIST : "Cihazdan seçildi";
   NotificationManager manager = getSystemService(NotificationManager.class);
   if (Build.VERSION.SDK_INT >= 26) {
    manager.createNotificationChannel(new NotificationChannel(CHANNEL, "ProfilX müzik", NotificationManager.IMPORTANCE_LOW));
@@ -86,8 +123,8 @@ public final class WorkshopMusic extends Service {
    @Override public void onPause() { onStop(); }
   });
   session.setMetadata(new MediaMetadata.Builder()
-   .putString(MediaMetadata.METADATA_KEY_TITLE, TITLE)
-   .putString(MediaMetadata.METADATA_KEY_ARTIST, ARTIST).build());
+   .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+   .putString(MediaMetadata.METADATA_KEY_ARTIST, artist).build());
   session.setPlaybackState(new PlaybackState.Builder()
    .setActions(PlaybackState.ACTION_STOP | PlaybackState.ACTION_PAUSE)
    .setState(PlaybackState.STATE_PLAYING, 0, 1).build());
@@ -100,19 +137,30 @@ public final class WorkshopMusic extends Service {
   Notification.Builder notification = Build.VERSION.SDK_INT >= 26
    ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
   startForeground(1702, notification.setSmallIcon(android.R.drawable.ic_media_play)
-   .setContentTitle(TITLE).setContentText(ARTIST).setContentIntent(open)
+   .setContentTitle(title).setContentText(artist).setContentIntent(open)
    .setVisibility(Notification.VISIBILITY_PUBLIC).setOngoing(true)
    .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause, "Şarkıyı kapat", stop).build())
    .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0))
    .build());
-  energy = readEnergy();
-  player = MediaPlayer.create(this, R.raw.workshop_track,
-   new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build(), 0);
+  if (personal == null) {
+   energy = readEnergy();
+   player = MediaPlayer.create(this, R.raw.workshop_track, attributes, 0);
+  } else {
+   try {
+    player = MediaPlayer.create(this, personal);
+   } catch (SecurityException ignored) { }
+   if (player == null) {
+    android.widget.Toast.makeText(this, "Açılış müziği açılamadı. Dosyayı yeniden seç.", android.widget.Toast.LENGTH_LONG).show();
+   }
+  }
   if (player == null) {
    stopSelf();
    return START_NOT_STICKY;
   }
+  player.setOnErrorListener((failed, what, extra) -> {
+   stopSelf();
+   return true;
+  });
   player.setLooping(true);
   player.start();
   current = this;
@@ -130,10 +178,19 @@ public final class WorkshopMusic extends Service {
   }
  }
 
- @Override public void onDestroy() {
+ private void releasePlayback() {
   if (current == this) current = null;
   if (player != null) player.release();
   if (session != null) session.release();
+  player = null;
+  session = null;
+  energy = null;
+  nextRead = 0;
+  strength = 0;
+ }
+
+ @Override public void onDestroy() {
+  releasePlayback();
   if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE);
   else stopForeground(true);
   super.onDestroy();
