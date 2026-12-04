@@ -1,5 +1,6 @@
 """Exercise registration and the owner notice with an isolated database and mailbox."""
 import http.client
+import json
 import os
 import secrets
 import tempfile
@@ -28,8 +29,43 @@ def run(sender):
 
     def send_code(recipient, code):
         assert recipient == sender
-        server.send_email(recipient, 'ProfilX test doğrulama kodu',
-                          f'Bu bir test e-postasıdır. ProfilX doğrulama kodu: {code}')
+        try:
+            server.send_email(recipient, 'ProfilX test doğrulama kodu',
+                              f'Bu bir test e-postasıdır. ProfilX doğrulama kodu: {code}')
+        except HTTPError as error:
+            diagnostic = f'HTTP {error.code}'
+            try:
+                payload = json.load(error)
+            except (ValueError, OSError):
+                payload = {}
+            detail = payload.get('error') if isinstance(payload, dict) else None
+            if isinstance(detail, str) and detail in {
+                'invalid_client', 'invalid_grant', 'invalid_scope', 'unauthorized_client',
+                'access_denied', 'invalid_request',
+            }:
+                diagnostic += f' ({detail})'
+            elif isinstance(detail, dict):
+                status = detail.get('status')
+                if isinstance(status, str) and status in {
+                    'PERMISSION_DENIED', 'UNAUTHENTICATED', 'INVALID_ARGUMENT',
+                    'FAILED_PRECONDITION', 'RESOURCE_EXHAUSTED',
+                }:
+                    diagnostic += f' ({status})'
+                errors = detail.get('errors')
+                if isinstance(errors, list):
+                    for entry in errors:
+                        reason = entry.get('reason') if isinstance(entry, dict) else None
+                        if isinstance(reason, str) and reason in {
+                            'accessNotConfigured', 'insufficientPermissions', 'authError',
+                            'forbidden', 'rateLimitExceeded', 'userRateLimitExceeded',
+                        }:
+                            diagnostic += f' ({reason})'
+                            break
+            print('Google rejected the registration email request: ' + diagnostic, flush=True)
+            raise
+        except (OSError, ValueError) as error:
+            print('Registration email failed with ' + type(error).__name__, flush=True)
+            raise
         delivered['code'] = code
 
     def send_notice(recipient, subject, body):
