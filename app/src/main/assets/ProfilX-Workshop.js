@@ -784,5 +784,5 @@ const Workshop = (() => {
    url:'https://www.albertgenau.com/upload/Node/28583/files/Dimension_Chart_23_AG%2B1.pdf'
   }];
  }
- return {open,init,importSize,catalogProfiles,projectContext:()=>active?{title:current.title}:null};
+ return {open,init,importSize,pack,catalogProfiles,projectContext:()=>active?{title:current.title}:null};
 })();

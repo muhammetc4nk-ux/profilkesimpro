@@ -96,6 +96,10 @@ final class CutVisionClient {
   return result.withSketch(new DrawingDimensions.Sketch(layout.optInt("frame_count"), records, panels));
  }
 
+ static JSONObject scanSliding(Bitmap image, String cookies) throws IOException, JSONException {
+  return request(image, cookies, "sliding");
+ }
+
  private static JSONObject request(Bitmap original, String cookies, String mode) throws IOException, JSONException {
   if (original == null) throw new IOException("Fotoğraf açılamadı.");
   byte[] image;
@@ -135,7 +139,7 @@ final class CutVisionClient {
   } finally { connection.disconnect(); }
  }
 
- private static Bitmap sectionIcon(Bitmap image, JSONArray bounds) {
+ static Bitmap sectionIcon(Bitmap image, JSONArray bounds) {
   if (bounds == null || bounds.length() != 4) return null;
   int top = bounds.optInt(0, -1), left = bounds.optInt(1, -1);
   int bottom = bounds.optInt(2, -1), right = bounds.optInt(3, -1);

@@ -32,7 +32,7 @@ final class CompositeWorkspace extends WebView {
   super(app);
   this.app = app;
   String html = readAsset("ProfilX-Kompozit.html");
-  for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-ExtraSections.js", "ProfilX-ProjectTools.js", "ProfilX-ShopTools.js", "ProfilX-Workshop.js"}) {
+  for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-ExtraSections.js", "ProfilX-ProjectTools.js", "ProfilX-ShopTools.js", "ProfilX-Sliding.js", "ProfilX-Workshop.js"}) {
    html = html.replace("<script src=\"" + script + "\"></script>", "<script>\n" + readAsset(script) + "\n</script>");
   }
   html = html.replace("</html>", "<script>window.openProfilXWorkspace(" + org.json.JSONObject.quote(mode) + ");</script></html>");
@@ -119,6 +119,78 @@ final class CompositeWorkspace extends WebView {
    });
   }
 
+  @JavascriptInterface public void scanSliding(boolean ai) {
+   app.runOnUiThread(() -> {
+    if (!isAttachedToWindow() || !AccessGate.isUnlocked(app)) return;
+    app.pickGeminiPhoto(uri -> {
+     if (ai) app.prepareGeminiImage(uri, null, (photo, cookies) -> scanSlidingPhoto(photo, cookies, true));
+     else new Thread(() -> {
+      try { scanSlidingPhoto(app.decodeSampledPhoto(uri), null, false); }
+      catch (IOException error) { deliverSliding(null, error.getMessage()); }
+     }, "ProfilX sliding photo").start();
+    });
+   });
+  }
+
+  private void scanSlidingPhoto(android.graphics.Bitmap photo, String cookies, boolean ai) {
+   Runnable scan = () -> {
+    try {
+     if (photo == null) throw new IOException("Fotoğraf açılamadı.");
+     org.json.JSONObject report;
+     if (ai) {
+      report = CutVisionClient.scanSliding(photo, cookies);
+      org.json.JSONArray rows = report.getJSONArray("rows");
+      for (int n = 0; n < rows.length(); n++) {
+       org.json.JSONObject row = rows.getJSONObject(n);
+       attachSlidingSection(row, CutVisionClient.sectionIcon(photo, row.optJSONArray("section_box")));
+      }
+     } else try (com.google.mlkit.vision.text.TextRecognizer recognizer =
+       com.google.mlkit.vision.text.TextRecognition.getClient(
+        com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)) {
+      com.google.mlkit.vision.common.InputImage image = com.google.mlkit.vision.common.InputImage.fromBitmap(photo, 0);
+      CutPhotoReader.Result parsed = CutPhotoReader.scan(photo, image, null, recognizer);
+      org.json.JSONArray rows = new org.json.JSONArray();
+      for (MainActivity.CutRow cut : parsed.rows) {
+       org.json.JSONObject row = new org.json.JSONObject();
+       row.put("code", cut.code).put("name", cut.name).put("length_tenths_mm", cut.length < 0 ? org.json.JSONObject.NULL : cut.length)
+        .put("quantity", cut.qty < 0 ? org.json.JSONObject.NULL : cut.qty).put("note", cut.readNote);
+       attachSlidingSection(row, cut.icon);
+       rows.put(row);
+      }
+      String text = com.google.android.gms.tasks.Tasks.await(recognizer.process(image)).getText();
+      report = new org.json.JSONObject().put("rows", rows).put("local_text", text);
+      if (parsed.drawing != null) report.put("width_tenths_mm", parsed.drawing.width)
+       .put("height_tenths_mm", parsed.drawing.height);
+     }
+     deliverSliding(report, "");
+    } catch (InterruptedException error) {
+     Thread.currentThread().interrupt();
+     deliverSliding(null, "Fotoğraf taraması kesildi.");
+    } catch (Exception error) {
+     deliverSliding(null, error instanceof IOException ? error.getMessage() : "Fotoğraf okunamadı. Daha net bir rapor fotoğrafı deneyin.");
+    }
+   };
+   if (ai) new Thread(scan, "ProfilX sliding Gemini").start();
+   else scan.run();
+  }
+
+  private void attachSlidingSection(org.json.JSONObject row, android.graphics.Bitmap image) throws org.json.JSONException {
+   if (image == null) return;
+   android.graphics.Bitmap preview = CutPhotoReader.thumbnail(image, 140);
+   ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+   if (preview.compress(android.graphics.Bitmap.CompressFormat.JPEG, 74, bytes))
+    row.put("section", "data:image/jpeg;base64," + android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP));
+   if (preview != image) preview.recycle();
+  }
+
+  private void deliverSliding(org.json.JSONObject report, String error) {
+   String payload = report == null ? "null" : report.toString();
+   app.runOnUiThread(() -> {
+    if (isAttachedToWindow()) evaluateJavascript("window.receiveProfilXSliding(" + payload + ","
+     + org.json.JSONObject.quote(error == null ? "" : error) + ")", null);
+   });
+  }
+
   @JavascriptInterface public void scanDrawing(String target) {
    if (target == null || !target.matches("pvc|balcony|thermal")) return;
    app.runOnUiThread(() -> {
@@ -153,6 +225,7 @@ final class CompositeWorkspace extends WebView {
     switch (name == null ? "" : name) {
      case "ProfilX Kompozit Kesim Planı":
      case "ProfilX Kompozit İmalat Raporu":
+     case "Albert Genau Sürme İmalat Raporu":
      case "ProfilX 1-1 Şablon":
      case "ProfilX Cam Balkon":
      case "ProfilX PVC Doğrama":
