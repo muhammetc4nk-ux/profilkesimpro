@@ -36,6 +36,7 @@ RECENT_ACCOUNTS = 6
 COOKIE_NAMES = ('session', 'device', 'verify')
 ACCESS_ZONE = ZoneInfo('Europe/Istanbul')
 MAX_DEVICES = 100
+REGISTRATION_NOTICE_VERSION = '2026-12-04.1'
 
 
 def access_window(start, end, device_limit):
@@ -179,6 +180,11 @@ h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;mar
   background:#081725;color:#f8fbff;font-size:1rem
 }
 .auth-form input::placeholder { color:#9ab0c0 }
+.registration-notice { margin:.9rem 0;padding:.7rem .8rem;border:1px solid #435e73;border-radius:.72rem }
+.registration-notice summary { cursor:pointer;color:#8fe8d7;font-weight:650 }
+.registration-notice p { margin:.6rem 0 0;color:var(--auth-muted);font-size:.84rem;line-height:1.5;overflow-wrap:anywhere }
+.auth-form .registration-acknowledgement { display:flex;align-items:flex-start;gap:.6rem;cursor:pointer }
+.auth-form .registration-acknowledgement input { width:1.15rem;min-height:0;height:1.15rem;flex:none;margin:.08rem 0 0;padding:0;accent-color:#ffca86 }
 .auth-page :is(a,button,input):focus-visible { outline:2px solid #ffc681;outline-offset:3px }
 .auth-form .auth-submit {
   width:100%;min-height:45px;margin:.55rem 0 0;padding:.6rem .8rem;border-radius:.75rem;
@@ -534,7 +540,7 @@ def gmail_access_token(settings):
     return token
 
 
-def send_code_via_gmail(settings, token, email, subject, body):
+def send_mail_via_gmail(settings, token, email, subject, body):
     message = EmailMessage()
     message['From'] = settings['FROM']
     message['To'] = email
@@ -551,9 +557,7 @@ def send_code_via_gmail(settings, token, email, subject, body):
             raise OSError('Gmail did not accept the email.')
 
 
-def send_code(email, code):
-    subject = 'ProfilX kayıt doğrulama kodu'
-    body = f'ProfilX doğrulama kodun: {code}\nBu kod 15 dakika geçerlidir.'
+def send_mail(email, subject, body):
     if os.getenv('PROFILX_EMAIL_PROVIDER') == 'gmail':
         settings = gmail_settings()
         if all(settings.values()):
@@ -563,7 +567,7 @@ def send_code(email, code):
                 logging.warning('Gmail token refresh failed (%s); using the existing mail provider.',
                                 type(exc).__name__)
             else:
-                send_code_via_gmail(settings, token, email, subject, body)
+                send_mail_via_gmail(settings, token, email, subject, body)
                 return
         else:
             logging.warning('Gmail credentials are incomplete; using the existing mail provider.')
@@ -580,7 +584,7 @@ def send_code(email, code):
                               method='POST')
         with urlopen(request, timeout=12) as response:
             if response.status != 201:
-                raise OSError('Brevo did not accept the verification email.')
+                raise OSError('Brevo did not accept the email.')
         return
     host = os.environ['PROFILX_SMTP_HOST']
     sender = os.environ['PROFILX_SMTP_FROM']
@@ -606,6 +610,20 @@ def send_code(email, code):
             smtp.send_message(message)
 
 
+def send_code(email, code):
+    send_mail(email, 'ProfilX kayıt doğrulama kodu',
+              f'ProfilX doğrulama kodun: {code}\nBu kod 15 dakika geçerlidir.')
+
+
+def send_registration_notice(owner, email, acknowledged_at):
+    time_label = datetime.fromtimestamp(acknowledged_at, ACCESS_ZONE).strftime('%d.%m.%Y %H:%M %Z')
+    send_mail(owner, 'ProfilX · Yeni kayıt talebi ve KVKK bildirimi',
+              f'Kayıt talebinde belirtilen Gmail adresi: {email}\n'
+              f'KVKK aydınlatma metni sürümü: {REGISTRATION_NOTICE_VERSION}\n'
+              f'Okudum beyanı alındı: {time_label}\n'
+              'Bu bildirim kayıt talebine aittir. Gmail adresinin doğrulandığını veya erişim onayı verildiğini göstermez.')
+
+
 class PostgresConnection:
     def __init__(self, connection):
         self.connection = connection
@@ -615,7 +633,8 @@ class PostgresConnection:
 
 
 class Access:
-    def __init__(self, database, origin, owner, *, database_url=None, mailer=send_code, dev=False):
+    def __init__(self, database, origin, owner, *, database_url=None, mailer=send_code,
+                 registration_notifier=send_registration_notice, dev=False):
         self.database = database
         self.database_url = database_url
         self.origin = origin.rstrip('/')
@@ -625,6 +644,7 @@ class Access:
         self.secure = url.scheme == 'https'
         self.owner = canonical_gmail(owner)
         self.mailer = mailer
+        self.registration_notifier = registration_notifier
         self.behind_proxy = os.getenv('PROFILX_PROXY_CLIENT_IP') == '1'
         if not self.database_url:
             with self.db() as db:
@@ -712,7 +732,9 @@ class Access:
                            DO UPDATE SET time=excluded.time, count=excluded.count''', (key,start,count))
             return count <= maximum
 
-    def register(self, email, password):
+    def register(self, email, password, *, notice_version=None):
+        if notice_version != REGISTRATION_NOTICE_VERSION:
+            return None, 'Devam etmek için KVKK aydınlatma metnini oku ve kutuyu işaretle.'
         if not 12 <= len(password) <= 128 or len(password.encode()) > 512:
             return None, '12–128 karakter uzunluğunda bir şifre oluştur.'
         with self.db() as db:
@@ -723,16 +745,22 @@ class Access:
         code = f'{secrets.randbelow(10**8):08d}'
         salt = secrets.token_bytes(16)
         hashed = digest_password(password, salt)
+        acknowledged_at = timestamp()
         with self.db() as db:
-            db.execute('DELETE FROM challenges WHERE expires<?', (timestamp(),))
+            db.execute('DELETE FROM challenges WHERE expires<?', (acknowledged_at,))
             db.execute('INSERT INTO challenges VALUES (?,?,?,?,?,?,5)',
-                       (digest(secret), email, salt, hashed, digest(secret + code), timestamp() + CHALLENGE_SECONDS))
+                       (digest(secret), email, salt, hashed, digest(secret + code),
+                        acknowledged_at + CHALLENGE_SECONDS))
         try:
             self.mailer(email, code)
         except (OSError, smtplib.SMTPException, KeyError, ValueError):
             with self.db() as db:
                 db.execute('DELETE FROM challenges WHERE id=?', (digest(secret),))
             return None, 'Doğrulama e-postası gönderilemedi. Daha sonra tekrar dene.'
+        try:
+            self.registration_notifier(self.owner, email, acknowledged_at)
+        except (OSError, smtplib.SMTPException, KeyError, ValueError) as exc:
+            logging.warning('Registration notice email could not be sent (%s).', type(exc).__name__)
         return secret, ''
 
     def verify(self, secret, code):
@@ -1035,6 +1063,34 @@ LOGIN_NOTICE = '''<footer class="login-notice">
 </footer>'''
 
 
+def registration_notice(version):
+    return f'''<details class="registration-notice">
+      <summary>KVKK Aydınlatma Metni</summary>
+      <p><strong>Veri sorumlusu ve iletişim.</strong> Muhammet Can Kapısız (CANNURYAPI),
+      <a href="tel:+905302668452">0530 266 84 52</a>. Metin sürümü {esc(version)}.</p>
+      <p><strong>Toplama yöntemi ve amaç.</strong> Kayıt formu üzerinden Gmail adresin ve şifren alınır.
+      Şifre, doğrulama kodu ve oturum belirteçleri özetlenmiş biçimde saklanır. Gmail adresi hesap açma,
+      doğrulama kodunu gönderme, kayıt talebini yöneticiye bildirme ve erişim yetkisini yönetme amacıyla
+      işlenir. Oturum ve istek bilgileri hesabı korumak ve kötüye kullanımı sınırlamak için işlenir.</p>
+      <p><strong>Hukuki sebepler.</strong> Hesap oluşturma ve hizmete erişim için 6698 sayılı Kanun’un
+      5/2-c maddesindeki sözleşmenin kurulması veya ifasıyla doğrudan ilgili olma,
+      güvenlik ve kötüye kullanımın önlenmesi için 5/2-f maddesindeki meşru menfaat işleme şartları esas alınır.</p>
+      <p><strong>Verilerin alıcıları.</strong> Kayıt adresi ve metnin okunduğu bilgisi erişimi yönetmek için
+      ProfilX yöneticisine bildirilir. Hesap altyapısı ve iletilerin teslimi için gerekli veriler hizmetin
+      barındırma, veritabanı ve e-posta sağlayıcıları (Render, Neon, yapılandırmaya göre Google veya Brevo)
+      tarafından işlenebilir.</p>
+      <p><strong>Hakların.</strong> Kanun’un 11. maddesi uyarınca verilerinin işlenip işlenmediğini ve
+      işleme amacını öğrenme, bilgi isteme, alıcıları öğrenme, düzeltilmesini veya silinmesini isteme,
+      bu işlemlerin alıcılara bildirilmesini isteme, otomatik değerlendirmeye itiraz etme ve hukuka
+      aykırı işleme nedeniyle uğradığın zararın giderilmesini isteme taleplerini yukarıdaki
+      destek hattından öğrenebileceğin başvuru kanalları üzerinden veri sorumlusuna iletebilirsin.</p>
+    </details>
+    <label class="registration-acknowledgement">
+      <input type="checkbox" name="registration_notice" value="{esc(version)}" required>
+      KVKK aydınlatma metnini okudum.
+    </label>'''
+
+
 REGISTRATION_SCRIPT = '''<script>
 (() => {
   const form = document.querySelector('form[action="/register"]');
@@ -1192,6 +1248,7 @@ class Request(BaseHTTPRequestHandler):
                            'autocomplete="new-password" maxlength="128" required></label>'
                            '<button type="button" class="password-toggle" data-password-toggle hidden '
                            'aria-controls="auth-password-repeat" data-show-label="Şifre tekrarını göster" data-hide-label="Şifre tekrarını gizle">Şifre tekrarını göster</button>')
+                fields += registration_notice(REGISTRATION_NOTICE_VERSION)
                 script = REGISTRATION_SCRIPT
         chooser = ''
         if mode == 'login':
@@ -1611,11 +1668,11 @@ class Request(BaseHTTPRequestHandler):
             self.form(mode,mobile,'Çok fazla deneme. Bir süre sonra tekrar dene.')
             return
         if mode == 'register':
-            token,message = self.app.register(email,password)
+            token,message = self.app.register(email,password,notice_version=form.get('registration_notice'))
             if token:
                 self.form('verify',mobile,'Gmail adresine doğrulama kodu gönderildi.',cookies=[('verify',token,CHALLENGE_SECONDS)])
             else:
-                self.form(mode,mobile,message)
+                self.form(mode,mobile,message,selected=email)
             return
         existing = self.cookie('device')
         device = existing or secrets.token_urlsafe(32)
