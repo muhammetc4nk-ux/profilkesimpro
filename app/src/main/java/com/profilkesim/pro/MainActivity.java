@@ -929,6 +929,91 @@ public class MainActivity extends Activity {
   }
  }
 
+ org.json.JSONArray studioDrawingOptions() throws org.json.JSONException {
+  org.json.JSONArray choices = new org.json.JSONArray();
+  for (OperationHistory entry : historyEntries()) {
+   try {
+    android.os.Bundle data = entry.data();
+    if (!isStudioDrawing(entry, data)) continue;
+    choices.put(new org.json.JSONObject().put("id", entry.id).put("name", entry.folderName())
+     .put("detail", entry.kind + " · " + historyDate(entry)));
+   } catch (RuntimeException ignored) {
+    // Skip incomplete history records while populating the drawing chooser.
+   }
+  }
+  return choices;
+ }
+
+ private boolean isStudioDrawing(OperationHistory entry, android.os.Bundle data) {
+  String mode = data.getString("workspaceMode", "");
+  return mode.matches("balcony|pvc|thermal|draw")
+   || ("Tam Balkon çizimi".equals(entry.kind) && data.containsKey("position"))
+   || (data.containsKey("temaDraft") && studioDrawingSeries(entry.kind) != null);
+ }
+
+ private TemaCatalog.Series studioDrawingSeries(String kind) {
+  for (TemaCatalog.Series series : TemaCatalog.Series.values()) if (series.label.equals(kind)) return series;
+  return null;
+ }
+
+ void importStudioDrawing(String id, PhotoResult<org.json.JSONObject> success, PhotoResult<String> failure) {
+  try {
+   String stored = historySync().entries().get(id);
+   if (stored == null) throw new IllegalArgumentException("Bu çizim hesabınızda bulunamadı.");
+   OperationHistory entry = OperationHistory.read(id, stored);
+   android.os.Bundle data = entry.data();
+   if (!isStudioDrawing(entry, data)) throw new IllegalArgumentException("Bu kayıt bir çizim içermiyor.");
+   String mode = data.getString("workspaceMode", "");
+   if (!mode.isEmpty()) {
+    success.accept(new org.json.JSONObject().put("drawingMode", mode).put("name", entry.folderName())
+     .put("snapshot", new org.json.JSONObject(data.getString("workspaceSnapshot"))));
+    return;
+   }
+   if ("Tam Balkon çizimi".equals(entry.kind)) {
+    String account = historyAccount();
+    verifyStudioDealer(() -> {
+     try {
+      if (account == null || !account.equals(historyAccount())) {
+       failure.accept("ProfilX hesabınız değişti. Çizimi yeniden seçin.");
+       return;
+      }
+      success.accept(tamBalkon().projectDrawing(data));
+     } catch (org.json.JSONException | RuntimeException error) {
+      failure.accept("Tam Balkon çizimi okunamadı.");
+     }
+    }, () -> failure.accept("Çizim aktarımı iptal edildi."));
+    return;
+   }
+   TemaCatalog.Series series = studioDrawingSeries(entry.kind);
+   success.accept(new TemaWorkshop(this, series, false).projectDrawing(data, entry.folderName()));
+  } catch (org.json.JSONException | RuntimeException error) {
+   failure.accept(error instanceof IllegalArgumentException && error.getMessage() != null
+    ? error.getMessage() : "Çizim okunamadı.");
+  }
+ }
+
+ private void verifyStudioDealer(Runnable accept, Runnable cancel) {
+  EditText password = new EditText(this);
+  password.setSingleLine(true);
+  password.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+  password.setHint("Bayi şifresi");
+  password.setSaveEnabled(false);
+  if (android.os.Build.VERSION.SDK_INT >= 26) password.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+  AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Tam Balkon çizimi").setView(password)
+   .setNegativeButton("Vazgeç", (ignored, button) -> cancel.run()).setPositiveButton("Çizimi aktar", null).create();
+  dialog.setOnCancelListener(ignored -> cancel.run());
+  dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+   if (!AlbertDealerAccess.accepts(password.getText(), BuildConfig.FOLDER_GATE_SHA256)) {
+    password.setError("Şifre hatalı.");
+    return;
+   }
+   password.setText("");
+   dialog.dismiss();
+   accept.run();
+  }));
+  dialog.show();
+ }
+
  void openProjectStudio(String project, Runnable back) {
   openDrawingWorkspace("Projeler ve montaj", "project", back, project);
  }

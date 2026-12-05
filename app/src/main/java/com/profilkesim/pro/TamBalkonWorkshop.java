@@ -325,28 +325,37 @@ final class TamBalkonWorkshop {
 
  private void startProject(TamBalkon.Position position, Runnable back) {
   try {
-   JSONArray profiles = new JSONArray(), glass = new JSONArray();
-   for (int i = 0; i < TamBalkon.PROFILES.size(); i++) {
-    TamBalkon.Profile row = TamBalkon.PROFILES.get(i);
-    if (row.quantity == 0 || row.stock == 0) continue;
-    int stockLength = row.stock < 0 ? stock : row.stock;
-    profiles.put(new JSONObject().put("code", row.code).put("name", row.title())
-     .put("length", position.cut(i)).put("qty", row.quantity).put("stock", stockLength));
-   }
-   for (int i = 0; i < TamBalkon.GLASS_NAMES.length; i++) {
-    glass.put(new JSONObject().put("name", TamBalkon.GLASS_NAMES[i] + " · " + TamBalkon.GLASS_TYPES[i])
-     .put("width", position.glassWidth(i)).put("height", position.glassHeight(i)).put("qty", 1));
-   }
-   JSONObject data = new JSONObject().put("name", position.name).put("system", "tam")
-    .put("series", "Vertiflex Clean Twin").put("customer", customer)
-    .put("width", position.width).put("height", position.height).put("panels", 3)
-    .put("color", String.format(java.util.Locale.ROOT, "#%06x", TamBalkon.SWATCHES[position.color] & 0xffffff))
-    .put("kerf", 5).put("source", "ProfilX Tam Balkon · " + position.name)
-    .put("parts", profiles).put("glass", glass);
-   app.openProjectStudio(data.toString(), back);
+   app.openProjectStudio(projectDrawing(position).toString(), back);
   } catch (JSONException | IllegalArgumentException error) {
    message("Montaj projesi hazırlanamadı.");
   }
+ }
+
+ JSONObject projectDrawing(android.os.Bundle history) throws JSONException {
+  JSONObject drawing = projectDrawing(readPosition(new JSONObject(history.getString("position"))));
+  drawing.remove("customer");
+  return drawing;
+ }
+
+ private JSONObject projectDrawing(TamBalkon.Position position) throws JSONException {
+  JSONArray profiles = new JSONArray(), glass = new JSONArray();
+  for (int i = 0; i < TamBalkon.PROFILES.size(); i++) {
+   TamBalkon.Profile row = TamBalkon.PROFILES.get(i);
+   if (row.quantity == 0 || row.stock == 0) continue;
+   int stockLength = row.stock < 0 ? stock : row.stock;
+   profiles.put(new JSONObject().put("code", row.code).put("name", row.title())
+    .put("length", position.cut(i)).put("qty", row.quantity).put("stock", stockLength));
+  }
+  for (int i = 0; i < TamBalkon.GLASS_NAMES.length; i++) {
+   glass.put(new JSONObject().put("name", TamBalkon.GLASS_NAMES[i] + " · " + TamBalkon.GLASS_TYPES[i])
+    .put("width", position.glassWidth(i)).put("height", position.glassHeight(i)).put("qty", 1));
+  }
+  return new JSONObject().put("name", position.name).put("system", "tam")
+   .put("series", "Vertiflex Clean Twin").put("customer", customer)
+   .put("width", position.width).put("height", position.height).put("panels", 3)
+   .put("color", String.format(java.util.Locale.ROOT, "#%06x", TamBalkon.SWATCHES[position.color] & 0xffffff))
+   .put("kerf", 5).put("source", "ProfilX Tam Balkon · " + position.name).put("drawingName", position.name)
+   .put("parts", profiles).put("glass", glass);
  }
 
  private void accessories(int index) {

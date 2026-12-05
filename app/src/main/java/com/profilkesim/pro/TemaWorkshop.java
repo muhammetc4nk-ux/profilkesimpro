@@ -64,12 +64,16 @@ final class TemaWorkshop {
  private DrawingDimensions recognized = new DrawingDimensions(-1, -1);
 
  TemaWorkshop(MainActivity app, TemaCatalog.Series series) {
+  this(app, series, true);
+ }
+
+ TemaWorkshop(MainActivity app, TemaCatalog.Series series, boolean loadSavedPositions) {
   this.app = app;
   this.series = series;
   preferences = app.getPreferences(Activity.MODE_PRIVATE);
   stockText = preferences.getString(batchKey("stock"), "6000");
   kerfText = preferences.getString(batchKey("kerf"), String.valueOf(MainActivity.DEFAULT_KERF));
-  loadPositions();
+  if (loadSavedPositions) loadPositions();
   selectDefaultProfiles();
  }
 
@@ -361,6 +365,7 @@ final class TemaWorkshop {
    draft.put("balconyLeft", left.isChecked() ? "1" : "0");
    position.drawing = snapshotDraft();
    savePositions();
+   if (outline[0] != null) recordDrawing(position);
   };
   AlertDialog dialog = new AlertDialog.Builder(app).setTitle(position.name + " · " + series.displayTitle())
    .setView(scroll).setNegativeButton("Taslağı kaydet", null).setPositiveButton("Çizimi PDF al", null).create();
@@ -2082,8 +2087,10 @@ final class TemaWorkshop {
  }
 
  private void positionOptions(TemaPosition position) {
+  String[] options = position.drawing == null ? new String[]{"Poz adını değiştir", "Pozu kaldır"}
+   : new String[]{"Poz adını değiştir", "Pozu kaldır", "Montaj projesine aktar"};
   new AlertDialog.Builder(app).setTitle(position.name)
-   .setItems(new String[]{"Poz adını değiştir", "Pozu kaldır"}, (dialog, index) -> {
+   .setItems(options, (dialog, index) -> {
     if (index == 0) {
      positionName("Poz adı", position.name, position, name -> {
       position.name = name;
@@ -2091,6 +2098,13 @@ final class TemaWorkshop {
       if (position.drawing != null) recordDrawing(position);
       open();
      });
+    } else if (index == 2) {
+     try {
+      TemaWorkshop reader = new TemaWorkshop(app, series, false);
+      app.openProjectStudio(reader.projectDrawing(position.drawing, position.name).toString(), this::open);
+     } catch (org.json.JSONException | IllegalArgumentException error) {
+      toast("Çizim montaj projesine aktarılamadı.");
+     }
     } else {
      new AlertDialog.Builder(app).setMessage(position.name + " pozunun çizimi ve kesimleri kaldırılsın mı?")
       .setNegativeButton("Vazgeç", null).setPositiveButton("Kaldır", (confirm, which) -> {
@@ -2191,6 +2205,85 @@ final class TemaWorkshop {
  String historyPositionName(String id) {
   for (TemaPosition position : positions) if (position.id.equals(id)) return position.name;
   return "";
+ }
+
+ org.json.JSONObject projectDrawing(Bundle saved, String name) throws org.json.JSONException {
+  loadDraft(saved);
+  int width = mm("width", "Dış en"), height = mm("height", "Dış yükseklik");
+  String system = series.balcony != null ? "folding" : series.pvc != null ? "pvc"
+   : series.insulated ? "thermal" : series.name().contains("ALDOKS") || series.name().contains("AL45") ? "aldox" : "c60";
+  org.json.JSONArray glass = new org.json.JSONArray(), profiles = new org.json.JSONArray();
+  org.json.JSONObject result = new org.json.JSONObject().put("name", name).put("system", system)
+   .put("series", series.displayTitle()).put("width", projectMm(width)).put("height", projectMm(height))
+   .put("source", series.displayTitle() + " · " + name).put("drawingName", name)
+   .put("parts", profiles).put("glass", glass).put("panels", 1);
+  try {
+   int stock = ShopDimensions.tenths(stockText, "Stok boyu");
+   result.put("kerf", projectMm(ShopDimensions.tenths(kerfText, "Testere payı")));
+   if (series.balcony != null) {
+    BalconyPlan plan = balconyPlan(series.balcony, value("width"), value("height"),
+     value("balconyPanels"), "1".equals(value("balconyLeft")));
+    result.put("panels", plan.panels);
+    if (plan.glassWidth > 0 && plan.glassHeight > 0)
+     glass.put(glassRow("Cam panel", plan.glassWidth, plan.glassHeight, plan.panels));
+    for (BalconyPlan.Cut cut : plan.cuts)
+     profiles.put(projectCut(cut.code, cut.part, cut.length, cut.quantity, stock));
+   } else if (series.pvc != null && series.pvc != PvcCutPlan.Rules.OUTLINE) {
+    TemaJoinery.Order order = createOrder();
+    if (order.layout == null) order.layout = TemaJoinery.gridPlan(order).layout;
+    result.put("panels", Math.min(48, Math.max(1, order.layout.bays.size())));
+    List<TemaCutBatch.Line> cuts = new ArrayList<>();
+    for (PvcCutPlan.Row row : PvcCutPlan.calculate(series.pvc, order, cuts)) {
+     if (row.glassWidth > 0 && row.glassHeight > 0)
+      glass.put(glassRow(row.part, projectMm(row.glassWidth), projectMm(row.glassHeight), order.quantity));
+    }
+    for (TemaCutBatch.Line cut : cuts) {
+     if (cut.length > 0 && cut.quantity > 0)
+      profiles.put(projectCut(cut.key, cut.label + (cut.ends == null || cut.ends.isEmpty() ? "" : " · " + cut.ends),
+       projectMm(cut.length), cut.quantity * order.quantity, stock));
+    }
+   } else if (!series.insulated && series.pvc == null) {
+    TemaJoinery.Order order = createOrder();
+    TemaJoinery.Plan plan = buildPlan(order);
+    result.put("panels", Math.min(48, Math.max(1, plan.layout.bays.size())));
+    if (plan.angled == null) {
+     for (TemaJoinery.Pane pane : plan.panes)
+      glass.put(glassRow("Bölme " + pane.number, projectMm(pane.width), projectMm(pane.height), order.quantity));
+    } else {
+     for (TemaAngledLayout.Glass pane : plan.angled.glass) {
+      org.json.JSONArray outline = new org.json.JSONArray();
+      for (TemaAngledLayout.Point point : pane.outline.p)
+       outline.put(new org.json.JSONArray().put(projectMm(point.x - pane.outline.minX()))
+        .put(projectMm(point.y - pane.outline.minY())));
+      glass.put(new org.json.JSONObject().put("name", "Bölme " + pane.number + " · Şekilli cam")
+       .put("qty", order.quantity).put("outline", outline));
+     }
+    }
+    for (TemaCutBatch.Line cut : planLines(plan)) {
+     if (cut.length > 0 && cut.quantity > 0)
+      profiles.put(projectCut(cut.key, cut.label + (cut.ends == null || cut.ends.isEmpty() ? "" : " · " + cut.ends),
+       projectMm(cut.length), cut.quantity, stock));
+    }
+   }
+  } catch (IllegalArgumentException error) {
+   result.put("drawingWarning", error.getMessage());
+  }
+  if (glass.length() == 0 && !result.has("drawingWarning"))
+   result.put("drawingWarning", "Bu çizimde siparişe hazır net cam ölçüsü yok. Cam satırlarını doğrulanmış ölçülerle doldurun.");
+  return result;
+ }
+
+ private static double projectMm(double tenths) { return tenths / ShopDimensions.PER_MM; }
+
+ private static org.json.JSONObject glassRow(String name, double width, double height, int qty)
+  throws org.json.JSONException {
+  return new org.json.JSONObject().put("name", name).put("width", width).put("height", height).put("qty", qty);
+ }
+
+ private static org.json.JSONObject projectCut(String code, String name, double length, int qty, int stock)
+  throws org.json.JSONException {
+  return new org.json.JSONObject().put("code", code).put("name", name).put("length", length)
+   .put("qty", qty).put("stock", projectMm(stock));
  }
 
  void restoreHistory(Bundle in) {
