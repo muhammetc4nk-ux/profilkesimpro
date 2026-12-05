@@ -101,8 +101,12 @@ const ProfilXProjects = (() => {
   ctx.clearRect(0,0,W,H);
   if(!options.transparent){ctx.fillStyle='#0d2531';ctx.fillRect(0,0,W,H);}
   const {w,h,d,x:bx,y:by}=projectBounds(),angle=options.angle??drawAngle,c=Math.cos(angle),s=Math.sin(angle);
-  const projectPoint=options.front?([x,y,z])=>[x-bx,by-y,z]:
-   ([x,y,z])=>[c*(x-bx-w/2)-s*(z-d/2),-.82*(y-by)+.48*(s*(x-bx-w/2)+c*(z-d/2)),s*x+c*z];
+  const interior=isTwin();
+  const projectPoint=([x,y,depth])=>{
+   const z=interior?d-depth:depth;
+   return options.front?[x-bx,by-y,z]:
+    [c*(x-bx-w/2)-s*(z-d/2),-.82*(y-by)+.48*(s*(x-bx-w/2)+c*(z-d/2)),s*x+c*z];
+  };
   const all=boxes(frame);
   const capture=canvas.id==='studioModel';
   const outside=options.front?[]:all.filter(box=>box.layer||box.profile).flatMap(box=>vertices(box).map(projectPoint));
@@ -148,7 +152,10 @@ const ProfilXProjects = (() => {
     const [[x,y,z],[a,b,c],[d,e,f]]=face.corners;
     const nx=(b-y)*(f-z)-(c-z)*(e-y),ny=(c-z)*(d-x)-(a-x)*(f-z);
     const nz=(a-x)*(e-y)-(b-y)*(d-x),length=Math.hypot(nx,ny,nz);
-    if(length){ctx.fillStyle=`rgba(255,255,255,${.04+.22*Math.abs((nx*.35+ny*.55+nz*.76)/length)})`;ctx.fill();}
+    if(length){
+     const light=Math.abs((nx*.35+ny*.55+nz*.76)/length);
+     ctx.fillStyle=`rgba(255,255,255,${face.color?.035*light:.04+.22*light})`;ctx.fill();
+    }
     continue;
    }
    const selected=capture&&face.profile&&face.profile===selectedProfile;
@@ -783,10 +790,8 @@ const ProfilXProjects = (() => {
      for(let axis=0;axis<3;axis++){min[axis]=Math.min(min[axis],point[axis]);max[axis]=Math.max(max[axis],point[axis]);}
      coords.push(...point);
     }
-    for(const [a,b,c,d] of box.faces||faces){
-     indices.push(offset+a,offset+b,offset+c);
-     if(d!==undefined)indices.push(offset+a,offset+c,offset+d);
-    }
+    for(const face of box.faces||faces)for(let i=1;i<face.length-1;i++)
+     indices.push(offset+face[0],offset+face[i],offset+face[i+1]);
    }
    const position=accessors.push({bufferView:view(new Float32Array(coords),34962),componentType:5126,count:coords.length/3,type:'VEC3',min,max})-1;
    const index=accessors.push({bufferView:view(new Uint16Array(indices),34963),componentType:5123,count:indices.length,type:'SCALAR'})-1;
@@ -1025,7 +1030,8 @@ const ProfilXProjects = (() => {
    const select=el('select',null,el('label','Hareket biçimi ',card));
    for(const key of ProfilXMontage.options(project.system))el('option',ProfilXMontage.labels[key],select).value=key;
    select.value=panel.motion;
-   select.disabled=isTwin()&&panel.row===panel.rows-1;
+   select.disabled=isTwin()&&panel.row>0;
+   if(isTwin()&&panel.row===1)el('p','Orta cam üst panelin kenetine bağlı hareket eder.',card);
    select.onchange=()=>changePanel(panel.id,select.value,panel.blind);
    const label=el('label',null,card), input=el('input',null,label);
    input.type='checkbox';input.checked=panel.blind;input.disabled=!ProfilXMontage.supportsBlind(project);
@@ -1048,8 +1054,8 @@ const ProfilXProjects = (() => {
   let items;
   try{items=panels();}catch(error){return;}
   for(const panel of items){
-   if(panel.motion!=='fixed'){
-    const button=el('button','P'+panel.id+' '+((motion.open[panel.id]??0)>.5?'kapat':'aç'),target);
+   if(panel.motion!=='fixed'&&(!isTwin()||panel.id===1)){
+    const button=el('button',(isTwin()?'Twin panellerini':'P'+panel.id)+' '+((motion.open[panel.id]??0)>.5?'kapat':'aç'),target);
     button.type='button';button.title=panel.label;
     button.onclick=()=>perform(()=>togglePanel(panel.id));
    }
@@ -1089,22 +1095,17 @@ const ProfilXProjects = (() => {
  function twinPanelDuration(id,fraction=1){
   return ProfilXVertiflexTwin.motorDuration(Math.abs(fraction)*ProfilXVertiflexTwin.travel(dims().h,id-1));
  }
+ function setTwinOpening(frame,upper,height){
+  frame.open[1]=upper;
+  frame.open[2]=ProfilXVertiflexTwin.linkedOpen(height,upper);
+  frame.open[3]=0;
+ }
  function moveTwinPanels(ids,to){
-  const custom=project.motionOrder==='custom';
-  const ordered=custom?ProfilXMontage.motionSequence(ids.map(id=>({id,key:'panel:'+id})),project.motionSequence).map(item=>item.id):ids;
-  if(custom&&!to)ordered.reverse();
-  const moves=ordered.map(id=>({id,from:motion.open[id]||0})).filter(item=>Math.abs(to-item.from)>.001)
-   .map(item=>({...item,duration:twinPanelDuration(item.id,to-item.from),start:0}));
-  if(!moves.length)return;
-  const longest=Math.max(...moves.map(move=>move.duration));
-  let total=custom?0:longest;
-  for(const move of moves){
-   move.start=custom?total:to?longest-move.duration:0;
-   if(custom)total+=move.duration;
-  }
-  animate(total,t=>moves.forEach(({id,from,duration,start})=>{
-   motion.open[id]=from+(to-from)*ProfilXVertiflexTwin.motorProgress(t*total-start,duration);
-  }));
+  if(!ids.length)return;
+  const from=motion.open[1]||0;
+  if(Math.abs(to-from)<.001)return;
+  const height=dims().h,duration=twinPanelDuration(1,to-from);
+  animate(duration,t=>setTwinOpening(motion,from+(to-from)*ProfilXVertiflexTwin.motorProgress(t*duration,duration),height));
  }
  function movePanels(ids,to){
   checkClip();
@@ -1131,7 +1132,7 @@ const ProfilXProjects = (() => {
    $('studioMeasureStatus').textContent='P'+id+' sabit panel.';
    return;
   }
-  movePanels([id],(motion.open[id]||0)>.5?0:1);
+  movePanels([id],(motion.open[isTwin()?1:id]||0)>.5?0:1);
  }
  function setBlind(ids,tilt=false){
   checkClip();
@@ -1143,8 +1144,8 @@ const ProfilXProjects = (() => {
  }
  function orderedMotion(){
   const scope=project.motionScope;
-  const items=(scope==='layers'?[]:panels().filter(item=>item.motion!=='fixed'||item.blind)
-   .map(item=>({key:'panel:'+item.id,label:item.label+(item.motion==='fixed'?' · Jaluzi':'')})))
+  const items=(scope==='layers'?[]:panels().filter(item=>(item.motion!=='fixed'||item.blind)&&(!isTwin()||item.id===1))
+   .map(item=>({key:'panel:'+item.id,label:isTwin()?'Twin üst ve orta cam':item.label+(item.motion==='fixed'?' · Jaluzi':'')})))
    .concat(scope==='base'?[]:visibleLayers().filter(layer=>layer.direction!=='fixed')
     .map(layer=>({key:'layer:'+layer.id,label:accessoryName(layer)})));
   return ProfilXMontage.motionSequence(items,project.motionSequence);
@@ -1253,9 +1254,10 @@ const ProfilXProjects = (() => {
   return plan;
  }
  function twinCycleTiming(panelsForVideo,layersForVideo,plan){
-  const panels=panelsForVideo.filter(panel=>panel.motion!=='fixed').map(panel=>({key:'panel:'+panel.id,duration:twinPanelDuration(panel.id),start:0,motor:true}));
+  const driver=panelsForVideo.find(panel=>panel.id===1&&panel.motion!=='fixed');
+  const panels=driver?[{key:'panel:1',duration:twinPanelDuration(1),start:0,motor:true}]:[];
   const layers=layersForVideo.filter(layer=>layer.direction!=='fixed').map(layer=>({key:'layer:'+layer.id,duration:950,start:0,motor:false}));
-  const longest=Math.max(...panels.map(item=>item.duration)),layerTime=layers.length?950:0;
+  const longest=panels[0]?.duration??0,layerTime=layers.length?950:0;
   let open=Math.max(longest,layerTime);
   if(plan.order==='custom'){
    open=0;
@@ -1266,7 +1268,7 @@ const ProfilXProjects = (() => {
    if(plan.order==='baseFirst')for(const item of layers)item.start=longest;
    if(plan.order!=='together')open=longest+layerTime;
   }
-  return {open,items:new Map([...panels,...layers].map(item=>[item.key,item]))};
+  return {open,height:dims().h,items:new Map([...panels,...layers].map(item=>[item.key,item]))};
  }
  function cycleState(t,plan,frame=motion){
   const loop=value=>{
@@ -1288,6 +1290,7 @@ const ProfilXProjects = (() => {
    return index===undefined?0:ProfilXMontage.sequenceProgress(t,index,plan.sequence.size);
   };
   for(const layer of visibleLayers())frame.layers[layer.id]=layer.direction==='fixed'||!plan.layerIds.has(layer.id)?0:fractionFor('layer:'+layer.id,layers);
+  if(plan.twinTiming){setTwinOpening(frame,fractionFor('panel:1',0),plan.twinTiming.height);return;}
   for(const panel of panels()){
    const fraction=plan.panelIds.has(panel.id)?fractionFor('panel:'+panel.id,base):0;
    frame.open[panel.id]=panel.motion==='fixed'?0:fraction;

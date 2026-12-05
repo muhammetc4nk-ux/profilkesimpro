@@ -30,8 +30,9 @@ const ProfilXMontage = (() => {
   const result=[];
   for(let row=0;row<rows;row++)for(let col=0;col<columns;col++){
    const id=row*columns+col+1, saved=project.panelSetup?.[id];
-   const fixedTwinBottom=system==='vertiflexTwin'&&row===rows-1;
-   const motion=fixedTwinBottom?'fixed':modes.includes(saved?.motion)?saved.motion:defaultMotion(system,row,col,rows);
+   const twinFollower=system==='vertiflexTwin'&&row>0;
+   const motion=twinFollower?(row===1?result[0].motion:'fixed'):
+    modes.includes(saved?.motion)?saved.motion:defaultMotion(system,row,col,rows);
    result.push({id,row,col,rows,columns,motion,blind:supportsBlind(project)&&Boolean(saved?.blind),
     label:roof?'Panel '+id:'Panel '+id+' · '+(row+1)+'. sıra, '+(col+1)+'. sütun'});
   }

@@ -17,8 +17,12 @@ const ProfilXVertiflexTwin = (() => {
  const planLeft = 148.013606, planOutside = 1480.418764;
  const sectionOutside = 223.510550, sectionTop = 1107.480771;
  const fixedBottom = 565.158044;
+ const glassBase = .1113;
+ const stackBottom = [.026,.040];
+ const sealColor = '#24292b';
  const names = {'137x127':'Motor kapağı','11x116':'Yan dikme','19x84':'Tekli kanal',
-  '61x74':'İkili kanal','18x50':'Panel profili','35x34':'Çektirme profili','117x28':'Trabzan profili'};
+  '61x74':'İkili kanal','18x50':'Panel profili','35x34':'Kenet / çektirme profili',
+  '117x28':'Trabzan profili',seal:'Siyah conta ve fırçalar',handle:'Yan kollar'};
  let cachedWidth, cachedHeight, cached;
 
  function motorProgress(time,duration){
@@ -27,9 +31,15 @@ const ProfilXVertiflexTwin = (() => {
   if(t>duration-soft)return 1-(duration-t)**2/(2*soft*(duration-soft));
   return (t-soft/2)/(duration-soft);
  }
+ const panePitch=height=>(height-.136958-.0636-glassBase)/3;
  function travel(height,index){
-  const base=.1113, pitch=(height-.136958-.0636-base)/3;
-  return index<2?base+(2-index)*pitch-.026:0;
+  return index<2?glassBase+(2-index)*panePitch(height)-stackBottom[index]:0;
+ }
+ function linkedOpen(height,upper){
+  const driving=travel(height,0), middle=travel(height,1);
+  if(middle<=0)return 0;
+  const contactGap=driving-middle;
+  return Math.max(0,Math.min(1,(driving*upper-contactGap)/middle));
  }
  const motorDuration=distance=>Math.max(1,distance/motorSpeed*1000+ramp);
 
@@ -53,6 +63,25 @@ const ProfilXVertiflexTwin = (() => {
    return [reverse?w-x:x,y,(planOutside-anchorY-s*u*scale-c*v)/1000];
   },panel);
  }
+ function detail(x,y,z,a,c,e,cadKey='seal',color=sealColor,panel){
+  return {x,y,z,a,c,e,cadKey,color,material:0,panel};
+ }
+ function handlePlate(x,y,z,w,h,thickness,corner,color){
+  const shape=[[corner,0],[w-corner,0],[w,corner],[w,h-corner],[w-corner,h],[corner,h],[0,h-corner],[0,corner]];
+  const points=[z,z+thickness].flatMap(d=>shape.map(([u,v])=>[x+u,y+v,d]));
+  return {mesh:points,faces:[[0,1,2,3,4,5,6,7],[15,14,13,12,11,10,9,8],
+   ...shape.map((_,i)=>{const n=(i+1)%shape.length;return [i,n,n+8,i+8];})],cadKey:'handle',color,material:0};
+ }
+ function sideHardware(w,h){
+  const middle=Math.min(.43,h*.27), plate=.024;
+  const items=[];
+  for(const x of [.022,w-.022-plate]){
+   items.push(handlePlate(x,middle-.047,.117,plate,.094,.004,.005,'#252a2d'));
+   items.push(handlePlate(x+.004,middle-.039,.121,plate-.008,.078,.003,.0035,'#171b1e'));
+   items.push(handlePlate(x+.007,middle-.029,.124,plate-.014,.058,.004,.0025,'#3b4245'));
+  }
+  return items;
+ }
  function build(w,h){
   if(w<=.172||h<=.35)throw Error('Vertiflex Twin çizimi için daha büyük dış ölçü girin.');
   const housing=h-sectionTop/1000;
@@ -61,20 +90,23 @@ const ProfilXVertiflexTwin = (() => {
    section('137x127',w,280.517951,974.323080,housing,0),
    section('137x127',w,316.471212,1103.730418,housing,Math.PI)
   ];
-  for(const reverse of [false,true])stationary.push(
+  for(const reverse of [false,true]){
+   stationary.push(
    upright('11x116',w,148.013606,1422.226250,0,trackTop,reverse),
    upright('61x74',w,159.613606,1414.051572,0,trackTop,reverse),
    upright('19x84',w,192.013606,1364.188764,0,trackTop,reverse),
    upright('19x84',w,192.013606,1480.418764,0,trackTop,reverse,Math.PI,-1)
-  );
+   );
+   for(const z of [.007,.045,.083,.113])stationary.push(detail(reverse?w-.062:.058,.006,z,.004,trackTop-.006,.004));
+  }
+  stationary.push(...sideHardware(w,h));
+  for(const z of [.013,.051,.089,.112])stationary.push(detail(.008,.003,z,w-.016,.006,.004));
   // The catalogue's cutaway shortens the glazing. Keep the profile offsets and
   // track spacing from the DWG, then fit the panes to the project's opening.
-  const closedTopGlass=trackTop-.0636;
-  const fixedGlassBase=.1113;
-  const pitch=(closedTopGlass-fixedGlassBase)/3;
+  const pitch=panePitch(h);
   const panes=[];
   for(let row=0;row<3;row++){
-   const id=row+1, bottom=fixedGlassBase+(2-row)*pitch;
+   const id=row+1, bottom=glassBase+(2-row)*pitch;
    const top=bottom+pitch;
    const z=(19.981493+38.15*row)/1000;
    const topOrigin=top-[923.161439,812.657842,702.154245][row]/1000;
@@ -92,6 +124,9 @@ const ProfilXVertiflexTwin = (() => {
    }
    for(const layer of [0,.017])members.push({x:.0705,y:row===2?.034896:bottom,z:z-.011+layer,
     a:w-.141,c:row===2?top-.034896:pitch,e:.005,material:1,panel:id});
+   // The rubber edge follows its mating aluminium profile with the pane.
+   members.push(detail(.068,top-.004,z+.010,w-.136,.0035,.003,'seal',sealColor,id));
+   members.push(detail(.068,row===2?.032:bottom+.001,z+.010,w-.136,.004,.003,'seal',sealColor,id));
    panes.push({members,travel:-travel(h,row)});
   }
   return {stationary,panes};
@@ -106,5 +141,5 @@ const ProfilXVertiflexTwin = (() => {
    return amount?members.map(member=>({...member,motion:{dy:travel*amount}})):members;
   })];
  }
- return {depth,names,geometry,travel,motorDuration,motorProgress};
+ return {depth,names,geometry,travel,linkedOpen,motorDuration,motorProgress};
 })();
