@@ -1526,7 +1526,9 @@ class Request(BaseHTTPRequestHandler):
                     self.reply(413)
                     return
                 details = json.dumps({'title': title.strip(), 'system': system.strip(), 'width': width,
-                                      'height': height, 'depth': depth}, ensure_ascii=False)
+                                      'height': height, 'depth': depth,
+                                      'description': self.project_description(body.get('description')),
+                                      'quote': self.project_quote(body.get('quote'))}, ensure_ascii=False)
                 kind, ttl = 'approval', 30 * 86400
             else:
                 media = base64.b64decode(body.get('model', ''), validate=True)
@@ -1556,6 +1558,63 @@ class Request(BaseHTTPRequestHandler):
         path = '/project-share/' + token if kind == 'approval' else '/project-model/' + token + '.glb'
         self.project_share_json({'token': token, 'url': self.app.origin + path,
                                  'status': 'pending', 'expiresAt': now + ttl}, cookies)
+
+    @staticmethod
+    def project_description(value):
+        if value is None:
+            return []
+        if not isinstance(value, list) or len(value) > 70:
+            raise ValueError('project description')
+        if any(not isinstance(line, str) or len(line) > 500 for line in value):
+            raise ValueError('project description row')
+        return [line.strip() for line in value if line.strip()]
+
+    @staticmethod
+    def project_quote(value):
+        if value is None:
+            return None
+        if not isinstance(value, dict) or value.get('currency') not in ('TRY', 'EUR', 'USD'):
+            raise ValueError('quote currency')
+        rate, included, lines = value.get('rate'), value.get('included'), value.get('lines')
+        if type(rate) is not int or not 0 <= rate <= 10000 or type(included) is not bool:
+            raise ValueError('quote VAT')
+        if not isinstance(lines, list) or not 1 <= len(lines) <= 33:
+            raise ValueError('quote lines')
+        result = []
+        for item in lines:
+            if not isinstance(item, dict):
+                raise ValueError('quote row')
+            name, description = item.get('name'), item.get('description')
+            qty, price = item.get('qty'), item.get('price')
+            if (not isinstance(name, str) or not 1 <= len(name.strip()) <= 120
+                    or not isinstance(description, str) or len(description) > 500
+                    or type(qty) is not int or not 1 <= qty <= 999
+                    or type(price) is not int or not 0 <= price <= 1000000000):
+                raise ValueError('quote row')
+            result.append(dict(name=name.strip(), description=description.strip(), qty=qty, price=price))
+        sub = sum(item['qty'] * item['price'] for item in result)
+        vat = (sub - (sub * 10000 + (10000 + rate) // 2) // (10000 + rate)
+               if included else (sub * rate + 5000) // 10000)
+        return dict(currency=value['currency'], rate=rate, included=included, lines=result,
+                    net=sub - vat if included else sub, vat=vat, total=sub if included else sub + vat)
+
+    @staticmethod
+    def project_quote_html(quote):
+        if not quote:
+            return ''
+        def money(value):
+            return f"{value // 100:,}".replace(',', '.') + f",{value % 100:02d} " + esc(quote['currency'])
+        rows = ''.join(
+            f"<tr><th scope=\"row\">{esc(item['name'])}</th><td>{esc(item['description'])}</td>"
+            f"<td>{item['qty']}</td><td>{money(item['price'])}</td><td>{money(item['qty'] * item['price'])}</td></tr>"
+            for item in quote['lines']
+        )
+        return (f"<h2>Fiyat teklifi</h2><p>KDV %{quote['rate'] / 100:g} · "
+                + ('Birim fiyatlar KDV dahil' if quote['included'] else 'Birim fiyatlar KDV hariç')
+                + '</p><div class="quote-scroll"><table><thead><tr><th>Sistem / kalem</th><th>Ölçü ve malzeme</th><th>Adet</th>'
+                '<th>Birim fiyat</th><th>Tutar</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+                + f"<p>Matrah {money(quote['net'])} · KDV {money(quote['vat'])} · "
+                + f"<strong>Genel toplam {money(quote['total'])}</strong></p>")
 
     @staticmethod
     def validate_project_size(value, maximum):
@@ -1614,6 +1673,8 @@ class Request(BaseHTTPRequestHandler):
         size = f'{details["width"]:g} × {details["height"]:g} mm'
         if details['depth'] is not None:
             size += f' · Açılım {details["depth"]:g} mm'
+        description = ''.join('<li>' + esc(line) + '</li>' for line in details.get('description', []))
+        quote_html = self.project_quote_html(details.get('quote'))
         decision = row['decision']
         if decision == 'pending':
             approval = f'''<form method="post" action="/project-share/{token}">
@@ -1630,11 +1691,13 @@ class Request(BaseHTTPRequestHandler):
           <style>body{{background:#102332;color:#e9f5fc;font:17px system-ui;margin:24px}}
           main{{max-width:720px;margin:auto}}img{{width:100%;border-radius:10px}}
           button{{padding:12px 16px;margin:5px 4px 0 0;border:0;border-radius:7px;background:#8ae5d3;color:#102332;font:inherit}}
-          button.secondary{{background:#e1edf6}}</style>
+          button.secondary{{background:#e1edf6}}.quote-scroll{{overflow-x:auto}}
+          table{{border-collapse:collapse;width:100%}}th,td{{padding:8px;text-align:left;border-bottom:1px solid #536e7c}}</style>
           <main><p>ProfilX · Müşteri onayı</p><h1>{esc(details['title'])}</h1>
           <p>{esc(details['system'])} · {esc(size)}</p>
           <img src="/project-share/{token}/preview" alt="Paylaşılan montaj önizlemesi">
-          {approval}</main></html>'''
+          {'<h2>Sistem ve malzeme</h2><ul>' + description + '</ul>' if description else ''}
+          {quote_html}{approval}</main></html>'''
         self.reply(200, page.encode())
 
     def do_GET(self):

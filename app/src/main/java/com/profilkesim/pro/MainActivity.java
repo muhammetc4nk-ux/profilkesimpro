@@ -845,6 +845,10 @@ public class MainActivity extends Activity {
    0xff70eadd, () -> openDrawingWorkspace("Katalog ve Atölye Araçları", "tools", this::home));
   homeButton("Projeler ve montaj", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.PRIMARY,
    0xff70e7e0, () -> openProjectStudio(null, this::home));
+  homeButton("Sineklik çizimi", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.DOCUMENT,
+   0xff8fddd0, () -> openDrawingWorkspace("Sineklik çizimi", "screen-project", this::home));
+  homeButton("ZIP perde çizimi", android.R.drawable.ic_menu_gallery, WorkshopActions.Tone.DOCUMENT,
+   0xffb9a7f1, () -> openDrawingWorkspace("ZIP perde çizimi", "zip-project", this::home));
   homeButton("Son işlemler", android.R.drawable.ic_menu_recent_history, WorkshopActions.Tone.NAVIGATION, 0xffa9c4e1, this::history);
   temaMenu(TemaCatalog.Series.ALDOKS);
   temaMenu(TemaCatalog.Series.C60);
@@ -944,10 +948,20 @@ public class MainActivity extends Activity {
   for (OperationHistory entry : historyEntries()) {
    try {
     android.os.Bundle data = entry.data();
+    if ("project".equals(data.getString("workspaceMode", ""))) {
+     org.json.JSONArray layers = new org.json.JSONObject(data.getString("workspaceSnapshot", "{}")).optJSONArray("layers");
+     if (layers != null && choices.length() < 120) for (int i = 0; i < layers.length(); i++) {
+      org.json.JSONObject layer = layers.optJSONObject(i);
+      if (layer == null || !layer.optString("id").matches("[0-9a-f-]{36}")) continue;
+      choices.put(new org.json.JSONObject().put("id", entry.id + "|" + layer.optString("id"))
+       .put("name", entry.folderName() + " · " + layer.optString("name", "Sineklik / ZIP perde"))
+       .put("accessory", true));
+     }
+    }
     if (!isStudioDrawing(entry, data)) continue;
     choices.put(new org.json.JSONObject().put("id", entry.id).put("name", entry.folderName())
      .put("detail", entry.kind + " · " + historyDate(entry)));
-   } catch (RuntimeException ignored) {
+   } catch (org.json.JSONException | RuntimeException ignored) {
     // Skip incomplete history records while populating the drawing chooser.
    }
   }
@@ -968,10 +982,25 @@ public class MainActivity extends Activity {
 
  void importStudioDrawing(String id, PhotoResult<org.json.JSONObject> success, PhotoResult<String> failure) {
   try {
-   String stored = historySync().entries().get(id);
+   int separator = id.indexOf('|');
+   String entryId = separator < 0 ? id : id.substring(0, separator);
+   String stored = historySync().entries().get(entryId);
    if (stored == null) throw new IllegalArgumentException("Bu çizim hesabınızda bulunamadı.");
-   OperationHistory entry = OperationHistory.read(id, stored);
+   OperationHistory entry = OperationHistory.read(entryId, stored);
    android.os.Bundle data = entry.data();
+   if (separator >= 0) {
+    if (!"project".equals(data.getString("workspaceMode", ""))) throw new IllegalArgumentException("Bu kayıt bir montaj projesi içermiyor.");
+    String layerId = id.substring(separator + 1);
+    org.json.JSONArray layers = new org.json.JSONObject(data.getString("workspaceSnapshot", "{}")).optJSONArray("layers");
+    if (layers != null) for (int i = 0; i < layers.length(); i++) {
+     org.json.JSONObject layer = layers.optJSONObject(i);
+     if (layer != null && layerId.equals(layer.optString("id"))) {
+      success.accept(new org.json.JSONObject().put("layer", layer));
+      return;
+     }
+    }
+    throw new IllegalArgumentException("Sineklik veya ZIP perde çizimi bulunamadı.");
+   }
    if (!isStudioDrawing(entry, data)) throw new IllegalArgumentException("Bu kayıt bir çizim içermiyor.");
    String mode = data.getString("workspaceMode", "");
    if (!mode.isEmpty()) {
