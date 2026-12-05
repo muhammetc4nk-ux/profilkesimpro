@@ -2,7 +2,9 @@
 const ProfilXFabrication = (() => {
  const fenestra='https://fenestra.si/wp-content/uploads/2024/11/Repromaterial-Komarniki-2022-EN.pdf#page=127';
  const rollease='https://device.report/m/b057bade39c03b0387a1621cb76808fa1137ece79daf8cb8e2e6e7dcc1137c07.pdf#page=6';
- const ferrini='https://ferrini.com/en/zip-perde-profil-aksesuar.php';
+ const ferrini='https://ferrini.com/zip-perde-profil-aksesuar.php';
+ const extreme='https://www.rolleaseacmedacontract.com/wp-content/uploads/2022/10/s100-zipscreen-extreme_ps_gl_v2-05a5e8c91b1e86477b58fff00006709da.pdf';
+ const demarco='https://www.process.com.tr/upload/12661-Demarco-Outdoor-Aluminum-Architectural-Systems-September-2025.pdf#page=38';
  const windhager='https://www.windhager.eu/en/Products/ai_asset_download/213474#page=2';
  const rail=(code,name,shape,axis,allowance,qty=1)=>({code,name,shape,axis,allowance,qty});
  const manuals=[
@@ -19,10 +21,28 @@ const ProfilXFabrication = (() => {
    reference:'Dış ölçü. Kesitler katalogdan, kesim ve tül payları montaj föyünden.',modes:['left','right','up','down','fixed'],
    parts:[rail('1940','Yatay kasa profili','track','w',null,2),rail('1941','Dikey kılavuz profili','guide','h',null,2)]},
   {id:'rollease',kind:'zip',brand:'Rollease Acmeda',model:'Zipscreen Box 120 · Ø78 · F56',source:rollease,
-   reference:'Dış en W ve toplam düşey boy D. Kutu içi montaj / yan sabitleme; Ultra-Lock hariç. v4.4 s. 6. Boru, kumaş ve motor kapasitesini seçilen donanımın tablosundan doğrulayın.',modes:['up'],
+   reference:'Dış en W ve toplam düşey boy D. Kutu içi montaj / yan sabitleme. Ultra-Lock hariç, v4.4 s. 6. Boru, kumaş ve motor kapasitesini seçilen donanımın tablosundan doğrulayın.',modes:['up'],fabricWidth:82,fabricHeight:-250,
    parts:[rail('RE01-0101','120 mm kutu arka parça','corner','w',66),rail('RE01-0102','120 mm kutu ön kapak','cover','w',66),
     rail('SB04-0701','ZIP iç ray','track','h',143,2),rail('SB04-0702','U montaj rayı','guide','h',125,2),
     rail('RE01-0377','Ø78 sarım borusu','round','w',118),rail('RE15-0101','F56 alt ağırlık profili','grip','w',89)]},
+  {id:'rollease190',kind:'zip',brand:'Rollease Acmeda',model:'Zipscreen Extreme Box 190 · Ø110 · Önden montaj',source:extreme+'#page=17',
+   reference:'Nisan 2018 Box 190 önden montaj, s. 6.1. Boru, ray, etek ve kumaş eni tablodan gelir. Üst kutu ve kumaş boyu için donanım föyündeki toplam payı girin.',
+   modes:['up'],fabricWidth:88,
+   parts:[rail('RE01-0106','190 mm arka kutu','corner','w',null,2),rail('RE01-0107','190 mm ön kapak','cover','w',null),
+    rail('SB04-0701','ZIP iç ray','track','h',203,2),rail('SB04-0702','U montaj rayı','guide','h',185,2),
+    rail('SB04-0704','Önden sabitleme rayı','corner','h',191,2),rail('RB93-0110','Ø110 sarım borusu','round','w',130),
+    rail('RE15-0111','F72 HD etek profili','grip','w',128)]},
+  {id:'demarco',kind:'zip',brand:'Process / Demarco',model:'Düşey ZIP perde',source:demarco,
+   reference:'Dış ölçü. Profil kodları üreticinin teknik kataloğundan. Kaset, ray ve kumaş payları kullanılan montaj tipine göre imalat föyünden girilir.',
+   modes:['up'],
+   parts:[rail('7150','Üst kasa profili','corner','w',null),rail('7151','Üst kasa kapağı','cover','w',null),
+    rail('251','Yan kasa profili','guide','h',null,2),rail('252','Yan kasa kapağı','cover','h',null,2),
+    rail('250','Hareketli etek profili','grip','w',null),rail('ZP 13','Sac tambur borusu','round','w',null)]},
+  {id:'isotraZip',kind:'zip',brand:'ISOTRA',model:'SCREEN ZIP C 105 · Motorlu',source:'https://www.isotra.com/screen-zip',
+   reference:'Bitmiş dış en ve kutu dahil boy. Üreticinin yayımladığı profil adları kullanılır. Montaja ait imalat paylarını girin.',
+   modes:['up'],
+   bounds:{minW:800,maxW:4500,minH:500,maxH:3000},parts:[rail('C 105','Üst kasa','cassette','w',null),
+    rail('GS 40','Yan kılavuz','guide','h',null,2),rail('FZ 47','Alt profil','grip','w',null),rail('MR 024/1','Sarım borusu','round','w',null)]},
   {id:'ferrini',kind:'zip',brand:'Ferrini',model:'Zipline Neo · Düşey',source:ferrini,
    reference:'Dış ölçü. Ferrini kesim paylarını bayi portalında yayımlıyor. Kendi imalat föyünüzden kodları ve payları girin.',modes:['up'],
    parts:[rail('','110 mm kasa','cassette','w',null),rail('','43 × 43 mm yan kılavuz','guide','h',null,2),
@@ -68,6 +88,10 @@ const ProfilXFabrication = (() => {
    number(w,'Windhager net en',450,960);number(h,'Windhager net boy',450,1160);
   }
   if(spec.id==='ferrini'&&(w>7000||w*h>16000000))throw Error('Zipline Neo için katalog sınırı 7000 mm en ve 16 m².');
+  if(spec.bounds){
+   number(w,'Katalog dış eni',spec.bounds.minW,spec.bounds.maxW);
+   number(h,'Katalog dış boyu',spec.bounds.minH,spec.bounds.maxH);
+  }
   const partList=spec.parts.flatMap((part,index)=>{
    const selected=layer.parts?.[index]||{};
    if(selected.use===false)return [];
@@ -79,12 +103,11 @@ const ProfilXFabrication = (() => {
    return [{code,name:part.name,length,qty:part.qty*qty,stock,shape:part.shape,color:layer.profileColor,
     source:spec.brand+' '+spec.model}];
   });
-  const fixedFabric=spec.id==='rollease';
   const fenestraKit=spec.id==='fenestra';
   if(spec.id==='windhager')return {partList,fabric:{w:null,h:null,qty},
    note:'Hazır plise kaseti. Tutamak rayının iki ucundan '+round((970-w)/2)+' mm kısaltılır.'};
-  const fabricW=fixedFabric?w-82:fenestraKit?null:w-number(layer.fabricW,'Tül/kumaş en payı',-1000,2000);
-  const fabricH=fixedFabric?h+250:fenestraKit?h-23:h-number(layer.fabricH,'Tül/kumaş boy payı',-1000,2000);
+  const fabricW=fenestraKit?null:w-(spec.fabricWidth??number(layer.fabricW,'Tül/kumaş en payı',-1000,2000));
+  const fabricH=fenestraKit?h-23:h-(spec.fabricHeight??number(layer.fabricH,'Tül/kumaş boy payı',-1000,2000));
   if(fabricW!=null)number(fabricW,'Tül/kumaş kesim eni',.1,12000);
   number(fabricH,'Tül/kumaş kesim boyu',.1,12000);
   return {partList,fabric:{w:fabricW==null?null:round(fabricW),h:round(fabricH),qty},
@@ -93,7 +116,7 @@ const ProfilXFabrication = (() => {
  function geometry(layer,d,open,stack){
   const w=Number(layer.width)/1000,h=Number(layer.height)/1000,x=Number(layer.x)/1000,y=Number(layer.y)/1000;
   if(!(w>0&&w<=10&&h>0&&h<=10&&Number.isFinite(x)&&Number.isFinite(y)))return [];
-  const z=-.055-stack*.065, t=Math.min(layer.kind==='zip'?.045:.025,w/10,h/10);
+  const z=(Number(layer.z)||0)/1000-.055-stack*.065, t=Math.min(layer.kind==='zip'?.045:.025,w/10,h/10);
   const result=[];
   const add=(X,Y,Z,a,c,e,cloth=false)=>{
    if(a>0&&c>0)result.push({x:X,y:Y,z:Z,a,c,e,material:0,

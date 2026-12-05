@@ -16,6 +16,7 @@ const ProfilXCustomers = (() => {
   400:'Ad ve telefon bilgilerini kontrol edin.',
   401:'Kayıtlara erişmek için ProfilX hesabınızla giriş yapın.',
   403:'ProfilX oturumu doğrulanamadı.',
+  404:'Kayıtlı müşteri bulunamadı.',
   409:'Kayıt başka bir cihazda güncellendi. Listeyi yenileyip yeniden açın.',
   413:'Kayıt bilgileri çok uzun.',
   429:'Çok sık kayıt yapıldı. Bir süre sonra tekrar deneyin.',
@@ -201,5 +202,7 @@ const ProfilXCustomers = (() => {
   visible=false;++listTicket;clearTimeout(searchTimer);cancel();
   $('customerList').replaceChildren();
  }
- return {init,open,leave,response};
+ function findCustomers(search=''){return endpoint({action:'list',directory:'customers',search,offset:0});}
+ function getCustomer(id){return endpoint({action:'get',directory:'customers',id}).then(result=>result.customer);}
+ return {init,open,leave,response,findCustomers,getCustomer};
 })();

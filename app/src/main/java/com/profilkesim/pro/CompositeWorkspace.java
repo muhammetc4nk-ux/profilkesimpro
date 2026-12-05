@@ -310,10 +310,16 @@ final class CompositeWorkspace extends WebView {
   }
 
   @JavascriptInterface public void openCustomerWhatsApp(String digits) {
-   if (digits == null || !digits.matches("[1-9][0-9]{7,14}")) return;
+   openCustomerQuoteWhatsApp(digits, "");
+  }
+
+  @JavascriptInterface public void openCustomerQuoteWhatsApp(String digits, String message) {
+   if (digits == null || !digits.matches("[1-9][0-9]{7,14}") || message == null || message.length() > 1800) return;
+   Uri.Builder target = new Uri.Builder().scheme("https").authority("wa.me").appendPath(digits);
+   if (!message.isEmpty()) target.appendQueryParameter("text", message);
    app.runOnUiThread(() -> {
     if (isAttachedToWindow() && AccessGate.isUnlocked(app)) {
-     openExternal(Uri.parse("https://wa.me/" + digits));
+     openExternal(target.build());
     }
    });
   }
@@ -394,6 +400,7 @@ final class CompositeWorkspace extends WebView {
    switch (code) {
     case 400: return "Ad ve telefon bilgilerini kontrol edin.";
     case 401: case 403: return "ProfilX oturumu doğrulanamadı.";
+    case 404: return "Kayıtlı müşteri bulunamadı.";
     case 409: return "Kayıt başka bir cihazda güncellendi. Listeyi yenileyip yeniden açın.";
     case 413: return "Kayıt bilgileri çok uzun.";
     case 429: return "Çok sık kayıt yapıldı. Bir süre sonra tekrar deneyin.";

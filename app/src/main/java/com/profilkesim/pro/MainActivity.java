@@ -840,15 +840,7 @@ public class MainActivity extends Activity {
   historyRestore = null;
   page(getApplicationInfo().loadLabel(getPackageManager()).toString(), true);
   body.addView(new InterfaceMotion.BeatStrip(this), new LinearLayout.LayoutParams(-1, dp(22)));
-  homeSearch();
-  homeButton("Katalog ve Atölye Araçları", android.R.drawable.ic_menu_manage, WorkshopActions.Tone.NAVIGATION,
-   0xff70eadd, () -> openDrawingWorkspace("Katalog ve Atölye Araçları", "tools", this::home));
-  homeButton("Projeler ve montaj", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.PRIMARY,
-   0xff70e7e0, () -> openProjectStudio(null, this::home));
-  homeButton("Sineklik çizimi", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.DOCUMENT,
-   0xff8fddd0, () -> openDrawingWorkspace("Sineklik çizimi", "screen-project", this::home));
-  homeButton("ZIP perde çizimi", android.R.drawable.ic_menu_gallery, WorkshopActions.Tone.DOCUMENT,
-   0xffb9a7f1, () -> openDrawingWorkspace("ZIP perde çizimi", "zip-project", this::home));
+
   homeButton("Müşterilerimiz", android.R.drawable.ic_menu_myplaces, WorkshopActions.Tone.PRIMARY,
    0xff78ddae, () -> openDrawingWorkspace("Müşterilerimiz", "customers", this::home));
   homeButton("Cam Firmalarımız", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.DOCUMENT,
@@ -859,6 +851,15 @@ public class MainActivity extends Activity {
    0xff78ddae, () -> openDrawingWorkspace("Sineklik Firmalarımız", "screen-firms", this::home));
   homeButton("Bayilerimiz", android.R.drawable.ic_menu_myplaces, WorkshopActions.Tone.DOCUMENT,
    0xff78ddae, () -> openDrawingWorkspace("Bayilerimiz", "dealers", this::home));
+  homeSearch();
+  homeButton("Katalog ve Atölye Araçları", android.R.drawable.ic_menu_manage, WorkshopActions.Tone.NAVIGATION,
+   0xff70eadd, () -> openDrawingWorkspace("Katalog ve Atölye Araçları", "tools", this::home));
+  homeButton("Projeler ve montaj", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.PRIMARY,
+   0xff70e7e0, () -> openProjectStudio(null, this::home));
+  homeButton("Sineklik çizimi", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.DOCUMENT,
+   0xff8fddd0, () -> openDrawingWorkspace("Sineklik çizimi", "screen-project", this::home));
+  homeButton("ZIP perde çizimi", android.R.drawable.ic_menu_gallery, WorkshopActions.Tone.DOCUMENT,
+   0xffb9a7f1, () -> openDrawingWorkspace("ZIP perde çizimi", "zip-project", this::home));
   homeButton("Son işlemler", android.R.drawable.ic_menu_recent_history, WorkshopActions.Tone.NAVIGATION, 0xffa9c4e1, this::history);
   temaMenu(TemaCatalog.Series.ALDOKS);
   temaMenu(TemaCatalog.Series.C60);

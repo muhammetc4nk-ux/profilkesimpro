@@ -37,7 +37,7 @@ const ProfilXProjects = (() => {
   return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
  };
  const defaults = () => ({
-  id: newId(), name: '', customer: '', system: 'folding', series: '', width: 3000,
+  id: newId(), name: '', customer: '', customerId:'', system: 'folding', series: '', width: 3000,
   height: 2400, depth: 2500, panels: 3, supports: 1, color: '#3e4b53', kerf: 3,
   source: '', drawingName: '', drawingWarning: '', frames: [], glassColor: 'clear',
   glassUnit: 'single', layoutRows: 1, panelSetup: {}, screenSizing: {}, screenMesh: null,
@@ -45,6 +45,7 @@ const ProfilXProjects = (() => {
   quote:{currency:'TRY',vat:0,included:false,prices:{},extras:[]}, approval: null
  });
  let savedAccessoryOptions=[];
+ let customerChoices=new Map(),customerTicket=0,customerTimer,whatsAppPrepared=null;
  let project, image = null, drawAngle = -0.52, dragging = null, requestId = 0, webOwner = null;
  let studioStep=0, motion={open:{},blind:{},tilt:{},layers:{}}, motionFrame=0, selectedPane=0, hitPolygons=[];
  let liveStream=null, liveTicket=0, cameraOffset=[0,0], cameraDrag=null, clipUrl='', clipBlob=null, clipJob=null;
@@ -98,7 +99,8 @@ const ProfilXProjects = (() => {
   const all=boxes(frame);
   const outside=options.front?[]:visibleLayers().flatMap(layer=>{
    const x=Number(layer.x)/1000,y=Number(layer.y)/1000,w=Number(layer.width)/1000,h=Number(layer.height)/1000;
-   return Number.isFinite(x+y+w+h)?vertices({x,y,z:-.055,a:w,c:h,e:.045}).map(projectPoint):[];
+   const z=(Number(layer.z)||0)/1000-.055;
+   return Number.isFinite(x+y+w+h+z)?vertices({x,y,z,a:w,c:h,e:.045}).map(projectPoint):[];
   });
   const outline=vertices({x:bx,y:by,z:0,a:w,c:h,e:d}).map(projectPoint).concat(outside);
   const xs=outline.map(p=>p[0]),ys=outline.map(p=>p[1]);
@@ -242,9 +244,20 @@ const ProfilXProjects = (() => {
   const {approval,...data}=project;
   return JSON.stringify(data);
  }
+ function drawingSystemLabel(){
+  if(!project.accessoryOnly)return systems[project.system];
+  if(project.layers.length&&project.layers.every(layer=>layer.kind==='zip'))return 'ZIP perde';
+  if(project.layers.length&&project.layers.every(layer=>layer.kind==='screen'))return 'Sineklik';
+  return 'Sineklik ve ZIP perde';
+ }
  function refresh(){
   const isRoof=roofs.has(project.system);
   $('studioDepthGroup').hidden=$('studioSupportsGroup').hidden=!isRoof;
+  $('studioBaseMeasure').hidden=$('studioBaseDrawing').hidden=project.accessoryOnly;
+  const accessoryKind=project.accessoryOnly&&drawingSystemLabel();
+  $('studioAccessoryTitle').textContent=(accessoryKind||'Sineklik ve ZIP perde')+' çizimi';
+  $('studioAccessoryHelp').textContent=project.accessoryOnly?'Marka, seri ve dış ölçüleri seçin. Bir ana sistem de eklemek için aşağıdaki kutunun işaretini kaldırın.':'Sineklik veya ZIP perde çizimini ana montaja ekleyin.';
+  if(document.body.dataset.route==='project')$('pageTitle').textContent=accessoryKind?accessoryKind+' çizimi':'Projeler ve montaj';
   $('studioPanelLabel').textContent=isRoof?'Panel / lamel sayısı':'Kanat / bölüm sayısı';
   try{renderPreviews();$('studioMeasureStatus').textContent='';}
   catch(error){$('studioMeasureStatus').textContent=error.message;}
@@ -254,6 +267,9 @@ const ProfilXProjects = (() => {
   }[current.status]||'Bağlantı hazır.') : project.approval ? 'Proje değişti. Bu sürüm için yeni müşteri bağlantısı oluşturun.' : 'Müşteriye göndermek için bu sürüme bağlantı oluşturun.';
   const link=$('studioApprovalLink');link.hidden=!current;link.value=current?.url||'';
   $('studioShare').disabled=$('studioCheck').disabled=!current;
+  const ready=$('studioWhatsAppLink');
+  ready.hidden=!whatsAppPrepared||whatsAppPrepared.approval!==current?.token||whatsAppPrepared.recipient!==project.customerId;
+  if(ready.hidden)ready.removeAttribute('href');
   const screen=isScreen(project.system)||project.accessoryOnly;
   $('studioGlass').closest('.studio-scroll').hidden=screen;
   $('studioGlassColor').closest('label').hidden=screen;
@@ -296,7 +312,7 @@ const ProfilXProjects = (() => {
  function open(state){
   const {approval:legacyApproval,...legacyFields}=state||{};
   const preserveApproval=(state?.glassColor===undefined||state?.panelSetup===undefined)
-   ||state?.layers===undefined;
+   ||state?.layers===undefined||state?.customerId===undefined;
   const restoreApproval=preserveApproval&&legacyApproval?.fingerprint===JSON.stringify(legacyFields);
   project={...defaults(),...(state||{})};
   if(!/^#[0-9a-f]{6}$/i.test(project.color))project.color='#3e4b53';
@@ -311,6 +327,10 @@ const ProfilXProjects = (() => {
    fabricColor:/^#[0-9a-f]{6}$/i.test(layer.fabricColor)?layer.fabricColor:'#42494e'
   })):[];
   if(!project.layers.length)project.accessoryOnly=false;
+  if(!/^[0-9a-f-]{36}$/.test(project.customerId||''))project.customerId='';
+  customerTicket++;clearTimeout(customerTimer);customerChoices=new Map();whatsAppPrepared=null;
+  $('studioCustomerSearch').value='';
+  $('studioMotionScope').value='all';$('studioMotionOrder').value='together';
   if(!project.quote?.prices||!Array.isArray(project.quote.extras))project.quote=defaults().quote;
   if(restoreApproval)project.approval={...legacyApproval,fingerprint:fingerprint()};
   leave();clearClip();resetMotion();selectedPane=0;
@@ -372,7 +392,7 @@ const ProfilXProjects = (() => {
   const root=$('studioPrint');root.replaceChildren();
   el('h1',titles[type],root);el('h2',project.name,root);
   if(project.customer.trim())el('p','Müşteri · '+project.customer,root);
-  const label=project.accessoryOnly?'Sineklik ve ZIP perde':systems[project.system];
+  const label=drawingSystemLabel();
   el('p',label+(!project.accessoryOnly&&project.series?' · '+project.series:'')+' · '+sizeCaption()+' '+projectSize(),root);
   if(!project.accessoryOnly&&!isScreen(project.system))el('p',baseSummary(),root);
   if(!project.accessoryOnly)drawFrameTable(root);
@@ -457,7 +477,7 @@ const ProfilXProjects = (() => {
    if(series.length>48)descriptions.push('Diğer cam kombinasyonları imalat PDF’sinde yer alır.');
   }
   const result=await request('publish',{
-   title:project.name.trim(),system:project.accessoryOnly?'Sineklik ve ZIP perde':systems[project.system],
+   title:project.name.trim(),system:drawingSystemLabel(),
    width:bounds.w*1000,height:bounds.h*1000,depth:!project.accessoryOnly&&roofs.has(project.system)?bounds.d*1000:null,
    preview,description:descriptions.map(line=>line.slice(0,500)),quote
   });
@@ -465,6 +485,7 @@ const ProfilXProjects = (() => {
   // Keep the content fingerprint separate from the mutable approval status.
   project.approval={...result,fingerprint:key};
   await save();refresh();status('Müşteri bağlantısı hazır.');
+  return approvalState();
  }
  async function check(){
   const current=approvalState();
@@ -478,6 +499,71 @@ const ProfilXProjects = (() => {
   if(!project.approval)return;
   await request('revoke',{token:project.approval.token});
   project.approval=null;await save();refresh();status('Müşteri bağlantısı kapatıldı.');
+ }
+ function renderCustomerChoices(){
+  const select=$('studioCustomerSelect'),selected=project.customerId;
+  select.replaceChildren();el('option','Müşteri seçin',select).value='';
+  if(selected&&!customerChoices.has(selected))el('option',project.customer||'Seçili müşteri',select).value=selected;
+  for(const customer of customerChoices.values()){
+   const name=[customer.firstName,customer.lastName].filter(Boolean).join(' ');
+   el('option',name+(customer.phone?' · '+customer.phone:' · telefon eksik'),select).value=customer.id;
+  }
+  select.value=selected;
+ }
+ async function refreshCustomerChoices(){
+  const ticket=++customerTicket,owner=project,search=$('studioCustomerSearch').value.trim();
+  const notice=$('studioCustomerPickerStatus');
+  notice.textContent='Müşteriler yükleniyor…';
+  try{
+   const data=await ProfilXCustomers.findCustomers(search);
+   if(ticket!==customerTicket||owner!==project||studioStep!==3)return;
+   customerChoices=new Map(data.customers.map(customer=>[customer.id,customer]));
+   renderCustomerChoices();
+   notice.textContent=data.more?'İlk 30 kayıt gösteriliyor. Diğer müşteriler için ad veya telefonla arayın.':
+    data.customers.length?'':'Aramaya uygun müşteri yok. Önce Müşterilerimiz bölümüne müşteri ekleyebilirsiniz.';
+  }catch(error){
+   if(ticket===customerTicket&&owner===project&&studioStep===3)notice.textContent=error.message;
+  }
+ }
+ function chooseCustomer(){
+  const value=$('studioCustomerSelect').value, customer=customerChoices.get(value);
+  project.customerId=value;
+  if(customer){
+   project.customer=[customer.firstName,customer.lastName].filter(Boolean).join(' ');
+   $('studioCustomer').value=project.customer;
+  }
+  whatsAppPrepared=null;refresh();
+ }
+ async function shareCustomerWhatsApp(){
+  const id=project.customerId;
+  if(!id)throw Error('Önce Müşterilerimiz listesinden alıcıyı seçin.');
+  if(!project.name.trim())throw Error('Proje / klasör adı girin.');
+  const quote=quoteData(false), owner=project, key=fingerprint();
+  const useNative=Boolean(window.ProfilX?.openCustomerQuoteWhatsApp);
+  const tab=useNative?null:window.open('about:blank','_blank');
+  if(tab)tab.opener=null;
+  try{
+   const customer=await ProfilXCustomers.getCustomer(id);
+   if(owner!==project||studioStep!==3||project.customerId!==id||fingerprint()!==key)
+    throw Error('Proje veya müşteri değişti. Paylaşımı yeniden başlatın.');
+   if(!/^\+[1-9][0-9]{7,14}$/.test(customer.phone||''))
+    throw Error('Seçilen müşterinin WhatsApp için kayıtlı bir telefon numarası yok.');
+   const item=approvalState()||await publish();
+   if(!item||owner!==project||project.customerId!==id||studioStep!==3||fingerprint()!==key)
+    throw Error('Onay bağlantısı hazır değil. Paylaşımı yeniden başlatın.');
+   const details=quote?'\nKDV dahil teklif toplamı: '+currency(ProfilXFabrication.totals(quote.lines,quote.rate,quote.included).total,quote.currency)+'.':'';
+   const message='Merhaba '+customer.firstName+',\n'+project.name.trim()+' projenizin montaj önizlemesi ve onay bağlantısı:'+details+'\n'+item.url;
+   const digits=customer.phone.slice(1),url='https://wa.me/'+digits+'?text='+encodeURIComponent(message);
+   whatsAppPrepared={approval:item.token,recipient:id};
+   $('studioWhatsAppLink').href=url;
+   refresh();
+   if(useNative)window.ProfilX.openCustomerQuoteWhatsApp(digits,message);
+   else if(tab)tab.location.replace(url);
+   status(tab||useNative?'WhatsApp mesajı hazır. Sohbetten gönderebilirsiniz.':'Hazır mesajı WhatsApp’ta açmak için bağlantıya dokunun.');
+  }catch(error){
+   if(tab&&!tab.closed)tab.close();
+   throw error;
+  }
  }
  function share(){
   const item=approvalState();
@@ -658,7 +744,7 @@ const ProfilXProjects = (() => {
   const data=drawingData(record);
   number(data.width,'Çizim eni',100,100000);
   number(data.height,'Çizim boyu',100,100000);
-  const keep={id:project.id,name:project.name.trim()||data.name,customer:project.customer.trim()||data.customer||'',
+  const keep={id:project.id,name:project.name.trim()||data.name,customer:project.customer.trim()||data.customer||'',customerId:project.customerId,
    glassColor:project.glassColor,photo:project.photo,corners:[],approval:project.approval};
   project={...project,...data,...keep,frames:data.frames||[],parts:data.parts||[],glass:data.glass||[],
    drawingName:data.drawingName||data.name,drawingWarning:data.drawingWarning||'',panelSetup:{},
@@ -681,9 +767,11 @@ const ProfilXProjects = (() => {
     number(layer.height,accessoryName(layer)+' boyu',100,10000);
     number(layer.x,accessoryName(layer)+' yatay konumu',-50000,50000);
     number(layer.y,accessoryName(layer)+' düşey konumu',-50000,50000);
+    number(layer.z??0,accessoryName(layer)+' derinlik konumu',-50000,50000);
    }
   }
   if(studioStep===2&&step!==2)leave();
+  if(studioStep===3&&step!==3){customerTicket++;clearTimeout(customerTimer);}
   studioStep=step;
   for(const page of document.querySelectorAll('[data-studio-page]'))page.hidden=Number(page.dataset.studioPage)!==step;
   for(const button of document.querySelectorAll('[data-studio-step]')){
@@ -693,7 +781,7 @@ const ProfilXProjects = (() => {
   $('studioPrevious').hidden=step===0;$('studioNext').hidden=step===4;
   if(step===1){renderPanelSetup();renderLayerPlacement();}
   if(step===2){renderPanelControls();renderLayerMotion();renderPreviews();}
-  if(step===3)renderQuote();
+  if(step===3){renderQuote();renderCustomerChoices();refreshCustomerChoices();}
   if(step===4){const cuts=$('studioLayerCut');cuts.replaceChildren();project.layers.forEach(layer=>appendLayerCut(cuts,layer));}
  }
  function renderPanelSetup(){
@@ -800,19 +888,34 @@ const ProfilXProjects = (() => {
   const target=start.some(value=>value>.55)?0:1;
   animate(630,t=>ids.forEach((id,i)=>{state[id]=start[i]+(target-start[i])*ease(t);}));
  }
- function cycleState(t,items){
-  const fraction=t<.37?ease(t/.37):t<.57?1:1-ease((t-.57)/.43);
-  for(const layer of visibleLayers())motion.layers[layer.id]=layer.direction==='fixed'?0:fraction;
-  for(const panel of items){
+ function videoMotion(){
+  const scope=$('studioMotionScope').value;
+  const panelsForVideo=scope==='layers'?[]:panels();
+  const layersForVideo=scope==='base'?[]:visibleLayers();
+  const baseActive=panelsForVideo.some(item=>item.motion!=='fixed'||item.blind);
+  const layersActive=layersForVideo.some(item=>item.direction!=='fixed');
+  if(!baseActive&&!layersActive)throw Error('Seçilen video kapsamında hareketli sistem bulunmuyor.');
+  const order=baseActive&&layersActive?$('studioMotionOrder').value:'together';
+  return {panelIds:new Set(panelsForVideo.map(item=>item.id)),layerIds:new Set(layersForVideo.map(item=>item.id)),order};
+ }
+ function cycleState(t,plan){
+  const loop=value=>{
+   const v=Math.max(0,Math.min(1,value));
+   return v<.37?ease(v/.37):v<.57?1:1-ease((v-.57)/.43);
+  };
+  const base=loop(plan.order==='baseFirst'?t*2:plan.order==='layersFirst'?t*2-1:t);
+  const layers=loop(plan.order==='layersFirst'?t*2:plan.order==='baseFirst'?t*2-1:t);
+  for(const layer of visibleLayers())motion.layers[layer.id]=layer.direction==='fixed'||!plan.layerIds.has(layer.id)?0:layers;
+  for(const panel of panels()){
+   const fraction=plan.panelIds.has(panel.id)?base:0;
    motion.open[panel.id]=panel.motion==='fixed'?0:fraction;
    if(panel.blind){motion.blind[panel.id]=1-.84*fraction;motion.tilt[panel.id]=fraction;}
   }
  }
  function playCycle(){
   checkClip();
-  const items=panels();
-  if(!items.some(item=>item.motion!=='fixed'||item.blind)&&!visibleLayers().some(layer=>layer.direction!=='fixed'))throw Error('Önce hareketli panel, jaluzi, sineklik veya ZIP perde ekleyin.');
-  animate(4400,t=>cycleState(t,items));
+  const plan=videoMotion();
+  animate(plan.order==='together'?4400:6200,t=>cycleState(t,plan));
  }
  function perform(fn){
   try{fn();}catch(error){status(error.message);}
@@ -879,8 +982,7 @@ const ProfilXProjects = (() => {
  }
  async function recordClip(){
   checkClip();
-  const items=panels(),selection=$('studioClipMode').value;
-  if(!items.some(item=>item.motion!=='fixed'||item.blind)&&!visibleLayers().some(layer=>layer.direction!=='fixed'))throw Error('Önce hareketli panel, jaluzi, sineklik veya ZIP perde ekleyin.');
+  const plan=videoMotion(),selection=$('studioClipMode').value;
   if(selection==='photo'&&(!image||project.corners.length!==4))throw Error('Montaj fotoğrafını seçip dört köşeyi işaretleyin.');
   if(selection==='camera'&&!liveStream){
    try{await startLiveCamera();}catch(error){throw Error(error.message);}
@@ -907,7 +1009,7 @@ const ProfilXProjects = (() => {
    }
    renderModel(canvas);
   }
-  cycleState(0,items);draw();
+  cycleState(0,plan);draw();
   const stream=canvas.captureStream(24);
   let recorder;
   try{recorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:2400000});}
@@ -936,7 +1038,7 @@ const ProfilXProjects = (() => {
   recorder.onstop=()=>finish(false);
   try{recorder.start();}catch(error){finish(true);return;}
   button.disabled=true;
-  animate(4500,t=>{cycleState(t,items);draw();},readyClip);
+  animate(plan.order==='together'?4500:6300,t=>{cycleState(t,plan);draw();},readyClip);
  }
  async function saveClipFile(){
   if(!clipBlob||!window.ProfilX?.saveStudioClip)throw Error('Önce videoyu oluşturun.');
@@ -1050,10 +1152,16 @@ const ProfilXProjects = (() => {
    layer.name=value;$('studioLayerSelect').selectedOptions[0].textContent=accessoryName(layer);
    update();
   });
-  control(grid,'Marka ve seri',layer.catalog,value=>{
-   layer.catalog=value;layer.parts={};layer.direction=ProfilXFabrication.get(value).modes[0];
+  function changeCatalogue(value){
+   layer.catalog=value;layer.parts={};layer.fabricW='';layer.fabricH='';
+   layer.direction=ProfilXFabrication.get(value).modes[0];
    renderLayerEditor();refresh();
-  },options.map(item=>[item.id,item.brand+' · '+item.model]));
+  }
+  control(grid,'Marka',spec.brand,brand=>changeCatalogue(options.find(item=>item.brand===brand).id),
+   optionPairs([...new Set(options.map(item=>item.brand))]));
+  control(grid,'Seri / montaj',layer.catalog,changeCatalogue,
+   options.filter(item=>item.brand===spec.brand).map(item=>[item.id,item.model]));
+  el('p',spec.reference,group);
   control(grid,spec.id==='windhager'?'Net açıklık eni (mm)':'Dış en (mm)',layer.width,value=>{layer.width=value;update();},null,'number');
   control(grid,spec.id==='windhager'?'Net açıklık boyu (mm)':'Dış boy (mm)',layer.height,value=>{layer.height=value;update();},null,'number');
   for(const [key,label] of [['qty','Adet'],['stock','Profil stok boyu (mm)']])
@@ -1066,9 +1174,9 @@ const ProfilXProjects = (() => {
    control(grid,'Kit eni (mm)',layer.kit,value=>{layer.kit=value;update();},optionPairs(['1000','1300','1600','1900','2200']));
    for(const [key,label] of [['side','Yan braket sayısı'],['top','Üst/alt braket sayısı']])
     control(grid,label,layer[key],value=>{layer[key]=value;update();},optionPairs(['0','1','2']));
-  }else if(!['rollease','windhager'].includes(spec.id)){
-   control(grid,'Tül/kumaş toplam en payı (mm)',layer.fabricW,value=>{layer.fabricW=value;update();},null,'number');
-   control(grid,'Tül/kumaş toplam boy payı (mm)',layer.fabricH,value=>{layer.fabricH=value;update();},null,'number');
+  }else if(spec.id!=='windhager'){
+   if(spec.fabricWidth==null)control(grid,'Tül/kumaş toplam en payı (mm)',layer.fabricW,value=>{layer.fabricW=value;update();},null,'number');
+   if(spec.fabricHeight==null)control(grid,'Tül/kumaş toplam boy payı (mm)',layer.fabricH,value=>{layer.fabricH=value;update();},null,'number');
   }
   const partGrid=el('div',null,group);partGrid.className='grid';
   spec.parts.forEach((part,i)=>{
@@ -1081,6 +1189,7 @@ const ProfilXProjects = (() => {
    checkbox.onchange=()=>change('use',checkbox.checked);
    if(!part.code)control(row,'Profil kodu',config.code,value=>change('code',value));
    if(part.allowance==null)control(row,'Toplam kesim payı (mm)',config.allowance,value=>change('allowance',value),null,'number');
+   else el('small','Katalog · '+(part.axis==='w'?'En':'Boy')+' − '+fmt(part.allowance)+' mm',row);
   });
   const actions=el('div',null,group);actions.className='actions';
   const duplicate=el('button','Çizimi çoğalt',actions);duplicate.type='button';duplicate.onclick=()=>perform(()=>addLayer(layer.kind,layer));
@@ -1101,8 +1210,8 @@ const ProfilXProjects = (() => {
   for(const layer of project.layers){
    const g=el('fieldset',null,target);g.className='studio-accessory';el('legend',accessoryName(layer),g);
    const grid=el('div',null,g);grid.className='grid';
-   for(const [key,label] of [['x','Sol kenardan (mm)'],['y','Alt kenardan (mm)']])
-    control(grid,label,layer[key],v=>{layer[key]=v;refresh();},null,'number');
+   for(const [key,label] of [['x','Sol kenardan (mm)'],['y','Alt kenardan (mm)'],['z','Önden arkaya (mm)']])
+    control(grid,label,layer[key]??0,v=>{layer[key]=v;refresh();},null,'number');
    const spec=ProfilXFabrication.get(layer.catalog);
    control(grid,'Toplanma yönü',layer.direction,v=>{layer.direction=v;refresh();},
     spec.modes.map(mode=>[mode,ProfilXFabrication.motionLabels[mode]]));
@@ -1297,6 +1406,7 @@ const ProfilXProjects = (() => {
     project[key]=value;renderState();return;
    }
    project[key]=value;
+   if(key==='customer'&&project.customerId){project.customerId='';whatsAppPrepared=null;}
    if(studioStep===1)renderPanelSetup();
    refresh();
   };
@@ -1352,6 +1462,7 @@ const ProfilXProjects = (() => {
    project.quote.extras.push({id:newId(),name:'',description:'',qty:1});renderQuote();
   });
   action('studioQuotePdf',()=>print('quote'));
+  action('studioToQuote',()=>setStep(3));
   action('studioSave',save);
   $('studioDrawing').onfocus=()=>drawingOptions().catch(error=>{$('studioDrawingStatus').textContent=error.message;});
   action('studioImportDrawing',importDrawing);
@@ -1411,6 +1522,12 @@ const ProfilXProjects = (() => {
   action('studioProposal',()=>print('proposal'));
   action('studioGlassPdf',()=>print('glass'));
   action('studioProductionPdf',()=>print('parts'));
+  $('studioCustomerSearch').oninput=()=>{
+   customerTicket++;clearTimeout(customerTimer);
+   customerTimer=setTimeout(refreshCustomerChoices,250);
+  };
+  $('studioCustomerSelect').onchange=chooseCustomer;
+  action('studioWhatsApp',shareCustomerWhatsApp);
   action('studioPublish',publish);action('studioCheck',check);action('studioShare',share);action('studioRevoke',revoke);action('studioAr',ar);
   $('studioAr').hidden=!window.ProfilX?.openStudioAr;
   window.addEventListener('afterprint',()=>document.body.classList.remove('studio-print'));
@@ -1419,5 +1536,5 @@ const ProfilXProjects = (() => {
   if(!base64||!project)return;
   project.photo='data:image/jpeg;base64,'+base64;project.corners=[];setPhoto();
  }
- return {init,open,response,photo,saveWebDrawing,leave,startAccessory(kind){addLayer(kind);project.accessoryOnly=true;renderLayerList();refresh();}};
+ return {init,open,response,photo,saveWebDrawing,leave,startAccessory(kind){open(null);project.accessoryOnly=true;addLayer(kind);refresh();}};
 })();
