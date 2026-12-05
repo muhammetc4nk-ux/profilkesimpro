@@ -242,6 +242,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
     <label><span id="studioPanelLabel">Kanat / bölüm sayısı</span><input id="studioPanels" type="number" step="1"></label>
     <label id="studioSupportsGroup">Modül sayısı<input id="studioSupports" type="number" step="1"></label>
     <label>Profil rengi<input id="studioColor" type="color"></label>
+    <label>Cam rengi<select id="studioGlassColor"></select></label>
    </div>
    <div class="actions"><button id="studioSave" class="primary" type="button">Projeyi kaydet</button><button id="studioNew" type="button">Yeni proje</button></div>
    <label id="studioSavedLabel" hidden>Kayıtlı proje<select id="studioSaved"></select></label>
@@ -277,11 +278,16 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
   </section>
   <section class="controls studio-section">
    <h2>İmalat ve cam siparişi</h2>
-   <p>Üretici föyündeki net cam ve kesim ölçülerini girin. Proje dış ölçülerini doğrudan imalat ölçüsü olarak kullanmayın.</p>
    <div class="grid">
-    <label>Katalog / imalat föyü kaynağı<input id="studioSource" maxlength="180"></label>
+    <label>Kayıtlı çizim<select id="studioDrawing"><option value="">Çizim seçin</option></select></label>
     <label>Testere payı (mm / kesim)<input id="studioKerf" type="number" min="0" step="0.1"></label>
    </div>
+   <div class="actions">
+    <button id="studioImportDrawing" class="primary" type="button">Ölçüleri ve cam listesini aktar</button>
+    <button id="studioUnlinkDrawing" type="button" hidden>Çizim bağlantısını kaldır</button>
+   </div>
+   <p id="studioDrawingStatus" role="status"></p>
+   <div id="studioDrawingMeasures" class="studio-scroll"></div>
    <div class="studio-scroll"><table><thead><tr><th>Profil kodu</th><th>Profil</th><th>Kesim (mm)</th><th>Adet</th><th>Stok (mm)</th><th></th></tr></thead><tbody id="studioProfiles"></tbody></table></div>
    <div class="actions"><button id="studioAddProfile" type="button">Profil kesimi ekle</button></div>
    <div class="studio-scroll"><table><thead><tr><th>Cam tipi / işaret</th><th>Net en (mm)</th><th>Net boy (mm)</th><th>Adet</th><th></th></tr></thead><tbody id="studioGlass"></tbody></table></div>
@@ -733,7 +739,9 @@ $('gridApply').onclick=()=>{
  }catch(error){$('gridStatus').textContent=error.message;}
 };
 const nativeWorkspace=Boolean(window.ProfilX);
-for(const id of ['optFolderLabel','drawFolderLabel','saveDrawingHistory','workshopHistoryActions'])$(id).hidden=!nativeWorkspace;
+for(const id of ['optFolderLabel','drawFolderLabel','saveDrawingHistory'])$(id).hidden=!nativeWorkspace;
+$('workshopHistoryActions').hidden=false;
+if(!nativeWorkspace)$('saveWorkshopHistory').textContent='Kayıtlı çizimlere ekle';
 const routeTitles={project:'Projeler ve montaj',tools:'Katalog ve Atölye Araçları',modules:'ProfilX · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
  draw:'Kompozit Çizimi',balcony:'Cam Balkon Çizimi',pvc:'PVC Doğrama Çizimi',thermal:'Isı Yalıtımlı Doğrama'};
 function showRoute(route) {

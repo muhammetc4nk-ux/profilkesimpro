@@ -8,7 +8,15 @@ final class PvcCutPlan {
 
  static final class Row {
   final String part, measure;
-  Row(String part, String measure) { this.part = part; this.measure = measure; }
+  final int glassWidth, glassHeight;
+  Row(String part, String measure) { this(part, measure, 0, 0); }
+
+  Row(String part, String measure, int glassWidth, int glassHeight) {
+   this.part = part;
+   this.measure = measure;
+   this.glassWidth = glassWidth;
+   this.glassHeight = glassHeight;
+  }
  }
 
  private PvcCutPlan() {}
@@ -88,7 +96,8 @@ final class PvcCutPlan {
   int width = span(layout, cell[0], cell[2], false) - x;
   int height = span(layout, cell[1], cell[3], true) - y;
   rows.add(new Row(label + " · en −" + mm(x) + " / boy −" + mm(y),
-   mm(width) + " × " + mm(height) + (profile ? " · 2 yatay, 2 dikey" : " · 1 adet")));
+   mm(width) + " × " + mm(height) + (profile ? " · 2 yatay, 2 dikey" : " · 1 adet"),
+   profile ? 0 : width, profile ? 0 : height));
   return new int[]{width, height};
  }
 

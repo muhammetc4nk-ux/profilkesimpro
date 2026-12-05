@@ -236,6 +236,27 @@ final class CompositeWorkspace extends WebView {
    });
   }
 
+  @JavascriptInterface public void studioDrawingOptions(String request) {
+   if (request == null || !request.matches("[0-9]{1,12}")) return;
+   app.runOnUiThread(() -> {
+    if (!isAttachedToWindow() || !AccessGate.isUnlocked(app)) return;
+    try {
+     deliverProjectResult(request, app.studioDrawingOptions().toString(), null);
+    } catch (org.json.JSONException error) {
+     deliverProjectResult(request, "null", "Kayıtlı çizimler okunamadı.");
+    }
+   });
+  }
+
+  @JavascriptInterface public void studioDrawingImport(String request, String id) {
+   if (request == null || !request.matches("[0-9]{1,12}") || id == null) return;
+   app.runOnUiThread(() -> {
+    if (!isAttachedToWindow() || !AccessGate.isUnlocked(app)) return;
+    app.importStudioDrawing(id, drawing -> deliverProjectResult(request, drawing.toString(), null),
+     message -> deliverProjectResult(request, "null", message));
+   });
+  }
+
   @JavascriptInterface public void projectRequest(String id, String raw) {
    if (id == null || !id.matches("[0-9]{1,12}") || raw == null) return;
    byte[] request = raw.getBytes(StandardCharsets.UTF_8);

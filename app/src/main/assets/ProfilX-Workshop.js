@@ -760,8 +760,11 @@ const Workshop = (() => {
    }
   };
   const saveToHistory=()=>{
-   if(current?.frames?.length&&window.ProfilX?.saveOperation)
-    window.ProfilX.saveOperation(module,current.title,JSON.stringify(current));
+   if(!current?.frames?.length)return;
+   if(window.ProfilX?.saveOperation)window.ProfilX.saveOperation(module,current.title,JSON.stringify(current));
+   else ProfilXProjects.saveWebDrawing(module,current).catch(error=>{
+    const status=$('workshopStatus');status.hidden=false;status.textContent=error.message;
+   });
   };
   $('saveWorkshopHistory').onclick=saveToHistory;
   $('workshopPdf').onclick=()=>{
@@ -789,5 +792,29 @@ const Workshop = (() => {
    url:'https://www.albertgenau.com/upload/Node/28583/files/Dimension_Chart_23_AG%2B1.pdf'
   }];
  }
- return {open,init,importSize,catalogProfiles,projectContext:()=>active?{title:current.title}:null};
+ function projectDrawing(type,state,name=''){
+  if(!systems[type]||!Array.isArray(state?.frames)||!state.frames.length)throw Error('Bu çizim okunamadı.');
+  const system=systems[type].find(item=>item.id===state.brand);
+  const frames=[],parts=[],glass=[],warnings=[];
+  state.frames.forEach((frame,i)=>{
+   const d=dimensions(frame,type,system), label='Kasa '+(i+1);
+   frames.push({name:label,width:d.w,height:d.h,rightHeight:round(d.rightH),turn:d.turn,columns:d.c,rows:d.r});
+   try{
+    const result=calculate(frame,type,system,d);
+    for(const pane of result.glasses)
+     glass.push({name:label+' · Cam '+pane.id,width:pane.w,height:pane.h,qty:1});
+    for(const cut of result.pieces.filter(item=>item.material==='profile')){
+     const angles=cut.angles?.filter(value=>value!==''&&value!=null).map(value=>value+'°').join(' / ');
+     parts.push({code:cut.code,name:label+' · '+cut.label+(angles?' · '+angles:''),length:cut.l,
+      qty:cut.qty,stock:state.stock||system?.stock||''});
+    }
+    if(!result.glasses.length)warnings.push(label+' için siparişe hazır cam ölçüsü bulunmuyor.');
+   }catch(error){warnings.push(label+' · '+error.message);}
+  });
+  const first=frames[0],title=name||state.title||labels[type];
+  return {name:title,system:type==='balcony'?'folding':type,series:system?.title||'',drawingName:title,
+   source:title+(system?' · '+system.title:''),width:first.width,height:first.height,panels:first.columns,
+   kerf:state.kerf??3,frames,parts,glass,drawingWarning:warnings.join(' ')};
+ }
+ return {open,init,importSize,catalogProfiles,projectDrawing,projectContext:()=>active?{title:current.title}:null};
 })();
