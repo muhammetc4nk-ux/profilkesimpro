@@ -1521,6 +1521,18 @@ class Request(BaseHTTPRequestHandler):
             directory = body.get('directory', 'customers')
             if directory not in ('customers', 'glass-firms', 'zip-firms', 'screen-firms', 'dealers'):
                 raise ValueError('contact directory')
+            if body.get('action') == 'get':
+                key = body.get('id')
+                if not isinstance(key, str) or not re.fullmatch(r'[0-9a-f-]{36}', key):
+                    raise ValueError('customer id')
+                with self.app.db() as db:
+                    row = db.execute('SELECT * FROM customers WHERE email=? AND directory=? AND id=?',
+                                     (email, directory, key)).fetchone()
+                if row is None:
+                    self.reply(404)
+                else:
+                    self.project_share_json(dict(customer=self.customer_record(row)), cookies)
+                return
             if body.get('action') == 'list':
                 search, offset = body.get('search', ''), body.get('offset', 0)
                 if not isinstance(search, str) or len(search) > 100 or type(offset) is not int or not 0 <= offset <= 10000:

@@ -138,6 +138,11 @@ class AccessPlanTest(unittest.TestCase):
             self.assertEqual(saved['phone'], '+905321234567')
             self.assertEqual(saved['workNote'], initial['workNote'])
             self.assertEqual(saved['revision'], 1)
+            details = {'action': 'get', 'id': initial['id']}
+            self.assertEqual(request(details, owner), (200, result))
+            self.assertEqual(request(details, member)[0], 404)
+            self.assertEqual(request({**details, 'directory': 'glass-firms'}, owner)[0], 404)
+            self.assertEqual(request({**details, 'id': 'bad'}, owner)[0], 400)
             self.assertEqual(request(initial, owner), (200, result))
             self.assertEqual(request({'action': 'list'}, member)[1]['customers'], [])
             self.assertEqual(request({**initial, 'revision': 1}, member)[0], 409)

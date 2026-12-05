@@ -246,6 +246,13 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
 #customerForm textarea{width:100%;min-height:65px;resize:vertical;box-sizing:border-box}
 #customerForm textarea[name=workNote]{min-height:110px}
 #customerForm label[hidden]{display:none!important}
+
+#workspaceDirectoryNav{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0 2px}
+#workspaceDirectoryNav button{flex:1 1 auto;min-height:40px;padding:6px 9px;border:1px solid #3c6575}
+#workspaceDirectoryNav button[aria-current=page]{background:#1d5863;border-color:#73dcca}
+#studioBaseMeasure[hidden],#studioBaseDrawing[hidden]{display:none!important}
+#studioCustomerPicker{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px}
+@media print{#workspaceDirectoryNav{display:none!important}}
 </style>
 <script src="ProfilX-Sections.js"></script>
 <script src="ProfilX-ExtraSections.js"></script>
@@ -266,6 +273,13 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    <div class="profilx-presence" role="status"><span aria-hidden="true">●</span><span id="profilxActiveCount">— aktif</span></div>
   </div>
   <div class="rail" aria-hidden="true"></div>
+  <nav id="workspaceDirectoryNav" aria-label="Müşteri, firma ve bayi rehberleri">
+  <button id="customersTab" type="button">Müşterilerimiz</button>
+  <button id="glassFirmsTab" type="button">Cam Firmalarımız</button>
+  <button id="zipFirmsTab" type="button">ZIP Perde Firmalarımız</button>
+  <button id="screenFirmsTab" type="button">Sineklik Firmalarımız</button>
+  <button id="dealersTab" type="button">Bayilerimiz</button>
+  </nav>
   <nav id="compositeNav" class="tabs" aria-label="Kompozit araçları" hidden>
    <button id="optTab" aria-selected="true">Levha kesim planı</button>
    <button id="drawTab" aria-selected="false">Kompozit çizim yap</button>
@@ -278,11 +292,6 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
   <button id="pvcTab" type="button">PVC Doğrama</button>
   <button id="thermalTab" type="button">Isı Yalıtımlı Doğrama</button>
   <button id="projectTab" type="button">Projeler ve montaj</button>
-  <button id="customersTab" type="button">Müşterilerimiz</button>
-  <button id="glassFirmsTab" type="button">Cam Firmalarımız</button>
-  <button id="zipFirmsTab" type="button">ZIP Perde Firmalarımız</button>
-  <button id="screenFirmsTab" type="button">Sineklik Firmalarımız</button>
-  <button id="dealersTab" type="button">Bayilerimiz</button>
   <button id="screenProjectTab" type="button">Sineklik çizimi</button>
   <button id="zipProjectTab" type="button">ZIP perde çizimi</button>
  </nav>
@@ -320,10 +329,10 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
  </div>
  <div id="project" hidden>
   <nav id="studioSteps" class="studio-steps controls" aria-label="Montaj adımları">
-   <button type="button" data-studio-step="0">1. Ölçü</button>
+   <button type="button" data-studio-step="0">1. Çizim ve ölçü</button>
    <button type="button" data-studio-step="1">2. Panel ve jaluzi</button>
-   <button type="button" data-studio-step="2">3. Önizleme</button>
-   <button type="button" data-studio-step="3">4. Müşteri onayı</button>
+   <button type="button" data-studio-step="2">3. 3B video</button>
+   <button type="button" data-studio-step="3">4. Teklif ve onay</button>
    <button type="button" data-studio-step="4">5. İmalat</button>
   </nav>
   <p id="studioStatus" class="status" role="status" aria-live="polite"></p>
@@ -331,6 +340,8 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    <div class="grid">
     <label>Proje / klasör adı<input id="studioName" maxlength="140"></label>
     <label>Müşteri (isteğe bağlı)<input id="studioCustomer" maxlength="140"></label>
+   </div>
+   <div id="studioBaseMeasure" class="grid">
     <label>Sistem<select id="studioSystem"></select></label>
     <label>Marka / seri<input id="studioSeries" maxlength="120"></label>
     <label>Genişlik (mm)<input id="studioWidth" type="number" step="0.1"></label>
@@ -343,6 +354,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    </div>
    <div class="actions"><button id="studioSave" class="primary" type="button">Projeyi kaydet</button><button id="studioNew" type="button">Yeni proje</button></div>
    <label id="studioSavedLabel" hidden>Kayıtlı proje<select id="studioSaved"></select></label>
+   <div id="studioBaseDrawing">
    <div class="grid studio-section">
     <label>Kayıtlı çizim<select id="studioDrawing"><option value="">Çizim seçin</option></select></label>
    </div>
@@ -352,8 +364,10 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    </div>
    <p id="studioDrawingStatus" role="status"></p>
    <div id="studioDrawingMeasures" class="studio-scroll"></div>
+   </div>
    <section class="studio-section" aria-labelledby="studioAccessoryTitle">
     <h2 id="studioAccessoryTitle">Sineklik ve ZIP perde çizimi</h2>
+    <p id="studioAccessoryHelp" class="studio-print-note"></p>
     <label><input id="studioAccessoryOnly" type="checkbox"> Yalnızca eklediğim sineklik ve ZIP perdeleri çiz</label>
     <div class="actions">
      <button id="studioAddScreen" type="button">Sineklik çiz</button>
@@ -383,7 +397,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    <div id="studioLayerPlacement"></div>
   </section>
   <section class="controls studio-section" data-studio-page="2" hidden>
-   <h2>Montaj önizlemesi</h2>
+   <h2>Birleşik montaj ve 3B video</h2>
    <p id="studioMeasureStatus" class="status" role="status"></p>
    <canvas id="studioModel" width="760" height="460" aria-label="Döndürülebilir proje modeli"></canvas>
    <div class="actions">
@@ -396,6 +410,14 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    </div>
    <div id="studioPanelControls" class="studio-panel-controls"></div>
    <div id="studioLayerMotion" class="actions"></div>
+   <div class="grid">
+    <label>Videoda hareket edecek sistemler<select id="studioMotionScope">
+     <option value="all">Ana sistem, sineklik ve ZIP perde</option><option value="base">Yalnızca ana sistem ve jaluzi</option><option value="layers">Yalnızca sineklik ve ZIP perde</option>
+    </select></label>
+    <label>Hareket sırası<select id="studioMotionOrder">
+     <option value="together">Aynı anda</option><option value="baseFirst">Önce ana sistem</option><option value="layersFirst">Önce sineklik ve ZIP perde</option>
+    </select></label>
+   </div>
    <div class="actions">
     <button id="studioLiveStart" type="button">Kamerada göster</button>
     <button id="studioLiveStop" type="button" hidden>Kamerayı kapat</button>
@@ -424,10 +446,19 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    <p id="studioClipStatus" class="status" role="status"></p>
    <video id="studioClip" class="studio-clip" aria-label="Montaj animasyonu videosu" controls playsinline hidden></video>
    <a id="studioClipDownload" download="ProfilX-montaj.webm" hidden>Videoyu indir</a>
+   <button id="studioToQuote" type="button">Teklif ve onaya geç</button>
    <button id="studioSaveClip" type="button" hidden>Videoyu dosyaya kaydet</button>
   </section>
   <section class="controls studio-section" data-studio-page="3" hidden>
-   <h2>Müşteri onayı</h2>
+   <h2>Teklif ve müşteri onayı</h2>
+   <fieldset class="studio-accessory">
+    <legend>Müşterilerimizden seç</legend>
+    <div id="studioCustomerPicker">
+     <label>Müşteri ara<input type="search" id="studioCustomerSearch" maxlength="100" placeholder="Ad, soyad veya telefon"></label>
+     <label>Kayıtlı müşteri<select id="studioCustomerSelect"><option value="">Müşteri seçin</option></select></label>
+    </div>
+    <p id="studioCustomerPickerStatus" role="status"></p>
+   </fieldset>
    <fieldset class="studio-accessory">
     <legend>Fiyat teklifi</legend>
     <div class="grid">
@@ -443,6 +474,8 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    <div class="actions">
     <button id="studioPublish" class="primary" type="button">Onay bağlantısı oluştur</button>
     <button id="studioShare" type="button">Bağlantıyı paylaş</button>
+    <button id="studioWhatsApp" type="button">Teklif ve onayı WhatsApp’ta aç</button>
+    <a id="studioWhatsAppLink" target="_blank" rel="noopener noreferrer" hidden>Hazır mesajı WhatsApp’ta aç</a>
     <button id="studioCheck" type="button">Durumu kontrol et</button>
     <button id="studioRevoke" type="button">Bağlantıyı kapat</button>
    </div>
@@ -962,12 +995,13 @@ $('compositeTab').onclick=()=>tab(false);
 $('projectTab').onclick=()=>openProject();
 ProfilXCustomers.init();
 function openCustomers(directory){activeWorkshop=null;showRoute('customers');ProfilXCustomers.open(directory);}
+$('workspaceDirectoryNav').hidden=nativeWorkspace;
 $('customersTab').onclick=()=>openCustomers('customers');
 $('glassFirmsTab').onclick=()=>openCustomers('glass-firms');
 $('zipFirmsTab').onclick=()=>openCustomers('zip-firms');
 $('screenFirmsTab').onclick=()=>openCustomers('screen-firms');
 $('dealersTab').onclick=()=>openCustomers('dealers');
-function openAccessoryProject(kind){openProject();ProfilXProjects.startAccessory(kind);}
+function openAccessoryProject(kind){activeWorkshop=null;showRoute('project');ProfilXProjects.startAccessory(kind);}
 $('screenProjectTab').onclick=()=>openAccessoryProject('screen');
 $('zipProjectTab').onclick=()=>openAccessoryProject('zip');
 function openProject(state){activeWorkshop=null;showRoute('project');ProfilXProjects.open(state);}
