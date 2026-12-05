@@ -478,6 +478,7 @@ public class MainActivity extends Activity {
   clock.refresh();
   if (state != null) {
    String cachedPdf = state.getString("pendingTemaPdf");
+   pendingWorkspacePdfName = state.getString("pendingWorkspacePdfName");
    if (cachedPdf != null && cachedPdf.startsWith("tema_pdf_") && cachedPdf.equals(new java.io.File(cachedPdf).getName())) {
     java.io.File candidate = new java.io.File(getCacheDir(), cachedPdf);
     if (candidate.isFile()) pendingTemaPdf = candidate;
@@ -498,7 +499,10 @@ public class MainActivity extends Activity {
  @Override protected void onSaveInstanceState(Bundle out) {
   super.onSaveInstanceState(out);
   out.putBoolean("openingIntroShown", openingIntroShown);
-  if (pendingTemaPdf != null) out.putString("pendingTemaPdf", pendingTemaPdf.getName());
+  if (pendingTemaPdf != null) {
+   out.putString("pendingTemaPdf", pendingTemaPdf.getName());
+   out.putString("pendingWorkspacePdfName", pendingWorkspacePdfName);
+  }
   for (Map.Entry<TemaCatalog.Series, TemaWorkshop> entry : temaWorkshops.entrySet()) {
    Bundle workshop = new Bundle();
    entry.getValue().saveState(workshop);
@@ -580,6 +584,21 @@ public class MainActivity extends Activity {
   String current = sync.account();
   if (current != null && !current.equals(account)) home();
   sync.bind(account);
+  if (account != null) openPendingFeedback();
+ }
+
+ @Override protected void onNewIntent(Intent intent) {
+  super.onNewIntent(intent);
+  setIntent(intent);
+  openPendingFeedback();
+ }
+
+ private void openPendingFeedback() {
+  Intent intent = getIntent();
+  if (intent != null && intent.getBooleanExtra(FeedbackNotifications.OPEN_FEEDBACK, false) && AccessGate.isUnlocked(this)) {
+   intent.removeExtra(FeedbackNotifications.OPEN_FEEDBACK);
+   openDrawingWorkspace("Bildirimler", "feedback", this::home);
+  }
  }
 
  void saveHistory(String kind, android.os.Bundle data) {
@@ -1750,6 +1769,12 @@ public class MainActivity extends Activity {
 
  @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
   super.onRequestPermissionsResult(request, permissions, results);
+  if (request == FeedbackNotifications.PERMISSION_REQUEST) {
+   if (results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+    FeedbackNotifications.bind(this, historyAccount());
+   }
+   return;
+  }
   if (request != CAMERA_PERMISSION_REQUEST) return;
   java.util.function.Consumer<Boolean> callback = cameraPermissionResult;
   cameraPermissionResult = null;
@@ -1909,7 +1934,15 @@ public class MainActivity extends Activity {
   pendingTemaPdf = null;
   if (file == null) return;
   Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
-  if (uri == null) { file.delete(); ((android.app.NotificationManager)getSystemService(NOTIFICATION_SERVICE)).cancel(48); return; }
+  if (uri == null) {
+   file.delete();
+   ((android.app.NotificationManager)getSystemService(NOTIFICATION_SERVICE)).cancel(48);
+   if (pendingWorkspacePdfView != null) pendingWorkspacePdfView.pdfStatus("PDF kaydetme iptal edildi.", false, false);
+   pendingWorkspacePdfName = null;
+   pendingWorkspacePdfView = null;
+   return;
+  }
+  final String documentName = pendingWorkspacePdfName == null ? "" : pendingWorkspacePdfName;
   preparingTemaPdf = true;
   new Thread(() -> {
    boolean saved = false;
@@ -1925,8 +1958,80 @@ public class MainActivity extends Activity {
    } finally {
     file.delete();
    }
-   completePdfWrite(saved, "", false, uri);
+   completePdfWrite(saved, documentName, false, uri);
   }, "tema-pdf-save").start();
+ }
+
+ private String pendingWorkspacePdfName;
+ private CompositeWorkspace pendingWorkspacePdfView;
+
+ void saveWorkspacePdf(String name, String encoded, CompositeWorkspace workspace) {
+  if (preparingTemaPdf || pendingTemaPdf != null) {
+   workspace.pdfStatus("Önce açık PDF kaydetme işlemini tamamlayın.", false, true);
+   return;
+  }
+  if (name == null || !name.startsWith("ZIP perde - ") || name.length() > 104 || !name.endsWith(".pdf")
+       || !name.equals(new java.io.File(name).getName()) || name.indexOf('\\') >= 0
+       || encoded == null || encoded.length() > 23 * 1024 * 1024) {
+   workspace.pdfStatus("PDF adı veya dosya boyutu geçersiz.", false, true);
+   return;
+  }
+  preparingTemaPdf = true;
+  pendingWorkspacePdfName = name;
+  pendingWorkspacePdfView = workspace;
+  workspace.pdfStatus("PDF indiriliyor…", true, false);
+  pdfNotification("PDF indiriliyor…", name, true, null);
+  new Thread(() -> {
+   Uri download = null;
+   java.io.File pending = null;
+   try {
+    byte[] pdf = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT);
+    if (pdf.length < 50 || pdf.length > 16 * 1024 * 1024
+        || !new String(pdf, 0, 5, java.nio.charset.StandardCharsets.US_ASCII).equals("%PDF-")) {
+     throw new java.io.IOException("Invalid PDF");
+    }
+    if (android.os.Build.VERSION.SDK_INT >= 29) {
+     android.content.ContentValues values = new android.content.ContentValues();
+     values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+     values.put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf");
+     values.put(MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
+     values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+     download = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+     if (download == null) throw new java.io.IOException("Download folder unavailable");
+     try (java.io.OutputStream output = getContentResolver().openOutputStream(download)) {
+      if (output == null) throw new java.io.IOException("PDF destination unavailable");
+      output.write(pdf);
+     }
+     values.clear();
+     values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+     if (getContentResolver().update(download, values, null, null) != 1) throw new java.io.IOException("PDF incomplete");
+     completePdfWrite(true, name, true, download);
+    } else {
+     pending = java.io.File.createTempFile("tema_pdf_", ".pdf", getCacheDir());
+     try (java.io.OutputStream output = new java.io.FileOutputStream(pending)) { output.write(pdf); }
+     java.io.File legacyPdf = pending;
+     runOnUiThread(() -> {
+      pendingTemaPdf = legacyPdf;
+      preparingTemaPdf = false;
+      try {
+       Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/pdf")
+        .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, name);
+       startActivityForResult(save, SAVE_TEMA_PDF);
+      } catch (RuntimeException error) {
+       pendingTemaPdf = null;
+       legacyPdf.delete();
+       completePdfWrite(false, name, false);
+      }
+     });
+    }
+   } catch (java.io.IOException | RuntimeException error) {
+    if (pending != null) pending.delete();
+    if (download != null) {
+     try { getContentResolver().delete(download, null, null); } catch (RuntimeException ignored) {}
+    }
+    completePdfWrite(false, name, true);
+   }
+  }, "workspace-pdf-save").start();
  }
 
  private void completePdfWrite(boolean saved, String fileName, boolean downloads) { completePdfWrite(saved, fileName, downloads, null); }
@@ -1934,6 +2039,12 @@ public class MainActivity extends Activity {
   pdfNotification(saved ? "PDF başarıyla indirildi" : "PDF kaydedilemedi", fileName, false, saved ? uri : null);
   runOnUiThread(() -> {
    preparingTemaPdf = false;
+   if (pendingWorkspacePdfView != null) {
+    pendingWorkspacePdfView.pdfStatus(saved ? (downloads ? "PDF İndirilenler’e kaydedildi" : "PDF kaydedildi") + " · " + fileName
+     : "PDF kaydedilemedi.", false, !saved);
+   }
+   pendingWorkspacePdfView = null;
+   pendingWorkspacePdfName = null;
    pdfMessage(saved ? downloads ? "İndirilenler’e kaydedildi · " + fileName : "PDF kaydedildi."
     : "PDF kaydedilemedi. Çizimi yeniden dışa aktarın.");
   });

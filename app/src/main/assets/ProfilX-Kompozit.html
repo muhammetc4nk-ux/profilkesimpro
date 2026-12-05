@@ -227,6 +227,9 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
 .studio-accessory legend{padding:0 8px;font-weight:700}
 .studio-accessory td input[type=checkbox],.studio-accessory input[type=checkbox]{width:auto;min-height:0}
 .studio-section .studio-profile-thumb{display:block;width:54px;height:36px;object-fit:contain;margin:auto;background:#f6fafc;border:1px solid #a4bdcb;border-radius:4px}
+#pdfStatus{position:fixed;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 26px);z-index:9500;padding:11px 16px;border-radius:10px;border:1px solid #6497a8;background:#102e40;color:#fff;box-shadow:0 4px 18px #0008;pointer-events:none}
+#pdfStatus[data-error="true"]{background:#6a2434;border-color:#df8b99}
+@media print{#pdfStatus{display:none!important}}
 #studioPrint .studio-profile-thumb{width:44px;height:30px;margin:0 auto}
 .studio-bar{break-inside:avoid;margin:2mm 0 4mm}
 .studio-bar-track{display:flex;height:11px;border:1px solid #567;overflow:hidden}
@@ -269,6 +272,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
 <script src="ProfilX-Workshop.js"></script>
 <script src="ProfilX-Montage.js"></script>
 <script src="ProfilX-Fabrication.js"></script>
+<script src="ProfilX-ZipPdf.js"></script>
 <script src="ProfilX-Projects.js"></script>
 <script src="ProfilX-Customers.js"></script>
 <main>
@@ -535,6 +539,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    <button id="studioNext" class="primary" type="button">Sonraki adım</button>
   </div>
  </div>
+ <div id="pdfStatus" role="status" aria-live="polite" hidden></div>
  <section id="studioPrint" aria-label="Proje çıktısı"></section>
  <div id="opt" hidden>
   <section class="controls">
@@ -1071,7 +1076,18 @@ for(const button of document.querySelectorAll('.catalog')){
   if(window.ProfilX)ProfilX.catalog(url);else window.open(url,'_blank','noopener,noreferrer');
  };
 }
-function printReport(name){if(window.ProfilX)ProfilX.print(name);else window.print();}
+let pdfStatusTimer=0;
+window.showProfilXPdfStatus=(message,running=false,failed=false)=>{
+ const label=$('pdfStatus');clearTimeout(pdfStatusTimer);
+ label.textContent=message;label.dataset.error=String(failed);label.hidden=!message;
+ if(message&&!running)pdfStatusTimer=setTimeout(()=>{label.hidden=true;},6500);
+};
+window.printProfilXReport=name=>{
+ window.showProfilXPdfStatus('PDF hazırlanıyor…',true);
+ if(window.ProfilX)ProfilX.print(name);
+ else {window.print();window.showProfilXPdfStatus('');}
+};
+function printReport(name){window.printProfilXReport(name);}
 $('optPdf').onclick=()=>printReport('ProfilX Kompozit Kesim Planı');
 $('drawPdf').onclick=()=>{
  if(draft)saveCompositeHistory('draw');

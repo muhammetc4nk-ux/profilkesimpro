@@ -31,11 +31,16 @@ final class CompositeWorkspace extends WebView {
   }
  };
 
+ void pdfStatus(String message, boolean running, boolean failed) {
+  if (isAttachedToWindow()) evaluateJavascript("window.showProfilXPdfStatus && window.showProfilXPdfStatus("
+   + org.json.JSONObject.quote(message) + "," + running + "," + failed + ")", null);
+ }
+
  CompositeWorkspace(MainActivity app, String mode, String snapshot) throws IOException {
   super(app);
   this.app = app;
   String html = readAsset("ProfilX-Kompozit.html");
-  for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-ExtraSections.js", "ProfilX-ProjectTools.js", "ProfilX-ShopTools.js", "ProfilX-Workshop.js", "ProfilX-Montage.js", "ProfilX-Fabrication.js", "ProfilX-Projects.js", "ProfilX-Customers.js"}) {
+  for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-ExtraSections.js", "ProfilX-ProjectTools.js", "ProfilX-ShopTools.js", "ProfilX-Workshop.js", "ProfilX-Montage.js", "ProfilX-Fabrication.js", "ProfilX-ZipPdf.js", "ProfilX-Projects.js", "ProfilX-Customers.js"}) {
    html = html.replace("<script src=\"" + script + "\"></script>", "<script>\n" + readAsset(script) + "\n</script>");
   }
   html = html.replace("</html>", "<script>window.openProfilXWorkspace(" + org.json.JSONObject.quote(mode) + ");</script></html>");
@@ -239,6 +244,7 @@ final class CompositeWorkspace extends WebView {
     if (!isAttachedToWindow()) return;
     PrintManager manager = app.getSystemService(PrintManager.class);
     if (manager == null) {
+     pdfStatus("PDF kaydetme ekranı açılamadı.", false, true);
      Toast.makeText(app, "PDF kaydetme ekranı açılamadı.", Toast.LENGTH_SHORT).show();
      return;
     }
@@ -251,6 +257,7 @@ final class CompositeWorkspace extends WebView {
      case "ProfilX PVC Doğrama":
      case "ProfilX Isı Yalıtımlı Doğrama":
      case "ProfilX Montaj Önizlemesi":
+     case "ProfilX Fiyat Teklifi":
      case "ProfilX Cam Siparişi":
      case "ProfilX İmalat ve Kesim Planı":
       document = name;
@@ -258,6 +265,8 @@ final class CompositeWorkspace extends WebView {
      default:
       document = "ProfilX Kompozit Derz Çizimi";
     }
+    boolean[] finished = {false};
+    try {
     android.print.PrintDocumentAdapter delegate = createPrintDocumentAdapter(document);
     manager.print(document, new android.print.PrintDocumentAdapter() {
      @Override public void onStart() { delegate.onStart(); }
@@ -268,15 +277,30 @@ final class CompositeWorkspace extends WebView {
      }
      @Override public void onWrite(android.print.PageRange[] pages, android.os.ParcelFileDescriptor destination,
        android.os.CancellationSignal signal, WriteResultCallback callback) {
+      pdfStatus("PDF oluşturuluyor…", true, false);
       delegate.onWrite(pages, destination, signal, callback);
      }
      @Override public void onFinish() {
+      finished[0] = true;
       delegate.onFinish();
+      pdfStatus("", false, false);
       evaluateJavascript("window.clearProfilXPrint && window.clearProfilXPrint()", null);
      }
     }, "ProfilX 1-1 Şablon".equals(document)
       ? new android.print.PrintAttributes.Builder()
          .setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4).build() : null);
+    if (!finished[0]) pdfStatus("PDF kaydetme ekranı açıldı.", false, false);
+    } catch (RuntimeException error) {
+     pdfStatus("PDF kaydetme ekranı açılamadı.", false, true);
+     evaluateJavascript("window.clearProfilXPrint && window.clearProfilXPrint()", null);
+    }
+   });
+  }
+
+  @JavascriptInterface public void saveWorkspacePdf(String name, String encoded) {
+   app.runOnUiThread(() -> {
+    if (!isAttachedToWindow() || !AccessGate.isUnlocked(app)) return;
+    app.saveWorkspacePdf(name, encoded, CompositeWorkspace.this);
    });
   }
 
