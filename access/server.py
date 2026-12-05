@@ -1474,12 +1474,12 @@ class Request(BaseHTTPRequestHandler):
         compact = re.sub(r'[ ()-]', '', value)
         if compact.startswith('00'):
             compact = '+' + compact[2:]
-        if re.fullmatch(r'0?[2-5][0-9]{9}', compact):
+        if re.fullmatch(r'0?[2-58][0-9]{9}', compact):
             compact = '+90' + compact[-10:]
-        if re.fullmatch(r'90[2-5][0-9]{9}', compact):
+        if re.fullmatch(r'90[2-58][0-9]{9}', compact):
             compact = '+' + compact
         if (not re.fullmatch(r'\+[1-9][0-9]{7,14}', compact)
-                or compact.startswith('+90') and not re.fullmatch(r'\+90[2-5][0-9]{9}', compact)):
+                or compact.startswith('+90') and not re.fullmatch(r'\+90[2-58][0-9]{9}', compact)):
             raise ValueError('customer phone')
         return compact
 

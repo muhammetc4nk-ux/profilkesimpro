@@ -154,13 +154,13 @@ class AccessPlanTest(unittest.TestCase):
             groups = ('glass-firms', 'zip-firms', 'screen-firms', 'dealers')
             for index, group in enumerate(groups):
                 company = dict(action='save', directory=group, id=f'aa3f3f71-a2fb-4b89-8432-{index:012d}',
-                               revision=0, firstName='Örnek ' + group, phone='0532 111 22 33',
+                               revision=0, firstName='Örnek ' + group, phone='0850 111 22 33',
                                address='Ignored in company directories', workNote='Ignored')
                 status, result = request(company, owner)
                 self.assertEqual(status, 200)
                 self.assertEqual(result['customer']['address'], '')
                 self.assertEqual(result['customer']['workNote'], '')
-                self.assertEqual(result['customer']['phone'], '+905321112233')
+                self.assertEqual(result['customer']['phone'], '+908501112233')
                 self.assertEqual(request(dict(action='list', directory=group), member)[1]['customers'], [])
                 self.assertEqual(request({**company, 'directory': 'customers'}, owner)[0], 409)
             for group in groups:

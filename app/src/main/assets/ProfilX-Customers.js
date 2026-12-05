@@ -29,9 +29,9 @@ const ProfilXCustomers = (() => {
   if(!raw)return '';
   if(!/^[+0-9 ()-]+$/.test(raw))return null;
   let phone=raw.replace(/[ ()-]/g,'').replace(/^00/,'+');
-  if(/^0?[2-5][0-9]{9}$/.test(phone))phone='+90'+phone.slice(-10);
-  if(/^90[2-5][0-9]{9}$/.test(phone))phone='+'+phone;
-  return /^\+[1-9][0-9]{7,14}$/.test(phone)&&(!phone.startsWith('+90')||/^\+90[2-5][0-9]{9}$/.test(phone))?phone:null;
+  if(/^0?[2-58][0-9]{9}$/.test(phone))phone='+90'+phone.slice(-10);
+  if(/^90[2-58][0-9]{9}$/.test(phone))phone='+'+phone;
+  return /^\+[1-9][0-9]{7,14}$/.test(phone)&&(!phone.startsWith('+90')||/^\+90[2-58][0-9]{9}$/.test(phone))?phone:null;
  }
  function make(tag,text,parent,className) {
   const node=document.createElement(tag);
