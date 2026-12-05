@@ -825,12 +825,42 @@ public class MainActivity extends Activity {
    button("Albert Genau – Güncel Sistem", () -> {
     page("Albert Genau – Güncel Sistem");
     note("Yalnız uyumlu motor modellerinde uygulayın; hareket alanını boş tutun.");
-    button("Kumanda tanıtma", () -> new android.app.AlertDialog.Builder(this).setTitle("Kumanda tanıtma").setMessage("1. Elektrik ver.\n\n2. Alt ve üst tuşlara aynı anda bas.\n\n3. Onay sesini bekle.").setPositiveButton("Kapat", null).show());
-    button("Motor yönü", () -> new android.app.AlertDialog.Builder(this).setTitle("Motor yönü").setMessage("1. Yönü kontrol et.\n\n2. Yanlışsa orta tuşa onay sesi gelene kadar bas.\n\n3. Yönü tekrar kontrol et.").setPositiveButton("Kapat", null).show());
-    button("Üst limit", () -> new android.app.AlertDialog.Builder(this).setTitle("Üst limit").setMessage("1. Camı üst noktaya getir.\n\n2. Orta tuşa onay sesi gelene kadar bas.\n\n3. Ses gelmezse P2 tuşuna onay sesi gelene kadar bas.").setPositiveButton("Kapat", null).show());
-    button("Alt limit", () -> new android.app.AlertDialog.Builder(this).setTitle("Alt limit").setMessage("1. Camı alt noktaya getir.\n\n2. Orta tuşa onay sesi gelene kadar bas.\n\n3. Ses gelmezse P2 tuşuna onay sesi gelene kadar bas.").setPositiveButton("Kapat", null).show());
-    button("Sistem kontrolü", () -> new android.app.AlertDialog.Builder(this).setTitle("Sistem kontrolü").setMessage("1. Yönü ve iki limiti kontrol et.").setPositiveButton("Kapat", null).show());
-    button("Üst limit sıfırlama", () -> new android.app.AlertDialog.Builder(this).setTitle("Üst limit sıfırlama").setMessage("1. Üst ve orta tuşa 7 saniye bas.\n\n2. Üst ve alt tuşa 7 saniye bas, onay sesini bekle.\n\n3. Üst noktaya getir.\n\n4. Orta tuşa, ses gelmezse P2 tuşuna onay sesi gelene kadar bas.\n\n5. Üst limiti kontrol et.").setPositiveButton("Kapat", null).show());
+    note("Vertiflex ve Bioklimatik sistemlerde programlamaya paneller açık konumdayken başlayın.");
+    motorGuideTopic("Kumandayı motora tanıtma",
+     "Kumandanın alt ve üst tuşlarına aynı anda 0,5 saniye basın.",
+     "Motorun tepki vermesini bekleyin.");
+    motorGuideTopic("Hareket yönünü kontrol etme",
+     "Kumandanın üst tuşuna basın.",
+     "Sistem yukarı hareket ediyorsa yön doğrudur.",
+     "Sistem aşağı hareket ediyorsa yönü değiştirmek için orta tuşa 2 saniye basın.");
+    motorGuideTopic("Alt limiti ayarlama",
+     "Sistemi durmasını istediğiniz alt noktaya getirin.",
+     "Orta ve üst tuşlara aynı anda 0,5 saniye basın.",
+     "Alt limit kaydedilir ve sistem otomatik olarak yukarı hareket eder.");
+    motorGuideTopic("Üst limiti ayarlama",
+     "Sistemi durmasını istediğiniz üst noktaya getirin.",
+     "Orta ve alt tuşlara aynı anda 0,5 saniye basın.",
+     "Üst limit kaydedilir ve sistem otomatik olarak aşağı hareket eder.");
+    motorGuideTopic("Limitleri onaylama",
+     "Motor yukarı ve aşağı hareket edene kadar orta tuşa yaklaşık 2 saniye basın.",
+     "Motorun bu hareketiyle iki limit onaylanır.");
+    motorGuideTopic("Kumandayı hafızaya alma",
+     "Kumandanın PROG tuşuna 0,5 saniye basın.",
+     "Motor yukarı ve aşağı hareket ederek tepki verir.");
+    motorGuideTopic("Kayıtlı bir limiti değiştirme",
+     "Üst veya alt tuşla sistemi değiştirmek istediğiniz mevcut limite getirin.",
+     "Üst ve alt tuşlara aynı anda basın. Bu adım için kılavuzun metni 5 saniye, şeması 0,5 saniye gösteriyor. Uygulamadan önce motor modelinizin kılavuzundan süreyi doğrulayın.",
+     "Motorun yukarı ve aşağı hareket etmesini bekleyin.",
+     "Üst veya alt tuşla sistemi istediğiniz yeni limit noktasına getirin.",
+     "Yeni limiti kaydetmek için motor tekrar yukarı ve aşağı hareket edene kadar orta tuşa yaklaşık 2 saniye basın.");
+    motorGuideTopic("Motor hafızasını silme",
+     "Motorun elektriğini kesin ve 2 saniye bekleyin.",
+     "Elektriği verin ve 10 saniye bekleyin.",
+     "Elektriği tekrar kesin ve 2 saniye bekleyin.",
+     "Elektriği yeniden verin.",
+     "Motorun tepki vermesini bekleyin. Motor son konumundaysa kısa süre yukarı ve aşağı hareket eder. Başka bir konumdaysa bu hareket yaklaşık 5 saniye sürer.",
+     "Motor iki kez tepki verene kadar PROG tuşuna yaklaşık 7 saniye basılı tutun.",
+     "İkinci tepkiden sonra motor hafızası silinmiş olur.");
    });
    button("Somfy RTS", () -> {
     page("Somfy RTS");
