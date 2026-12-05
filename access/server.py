@@ -2002,6 +2002,20 @@ class Request(BaseHTTPRequestHandler):
                 self.reply(409)
             else:
                 self.reply(204 if os.getenv('PROFILX_GEMINI_API_KEY') else 503)
+        elif path == '/api/android-feedback':
+            if not email:
+                self.reply(401)
+                return
+            since = query.get('since', ['0'])[0]
+            if not re.fullmatch(r'[0-9]{1,12}', since):
+                self.reply(400)
+                return
+            with self.app.db() as db:
+                rows = db.execute('''SELECT token,title,decision,created FROM project_feedback
+                                     WHERE email=? AND seen=0 AND created>=?
+                                     ORDER BY created DESC,token LIMIT 100''', (email, int(since))).fetchall()
+            body = json.dumps({'entries': [dict(row) for row in rows]}, ensure_ascii=False).encode()
+            self.reply(200, body, 'application/json; charset=utf-8', cookies=cookies, account=email)
         elif path == '/session/android':
             count = self.app.active_count(email) if email and self.headers.get('X-ProfilX-Presence') == '1' else None
             self.reply(204 if email else 401,cookies=cookies,account=email,access_seconds=self.access_seconds,active_count=count)

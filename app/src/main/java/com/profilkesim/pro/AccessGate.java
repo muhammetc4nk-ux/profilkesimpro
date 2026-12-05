@@ -195,6 +195,7 @@ public final class AccessGate {
                 CookieManager.getInstance().flush();
             }
             unlocked = true;
+            FeedbackNotifications.bind(activity, account);
             lastVerified = android.os.SystemClock.elapsedRealtime();
             if (!accountPage || returnToApp) closeDialog();
             if (activity instanceof MainActivity) {
@@ -205,6 +206,7 @@ public final class AccessGate {
             handler.postDelayed(poll, 60000);
         } else if (status == 401) {
             unlocked = false;
+            FeedbackNotifications.bind(activity, null);
             if (activity instanceof MainActivity) ((MainActivity) activity).setHistoryAccount(null);
             if (accountPage || web == null) showWeb(LOGIN, false);
         } else if (unlocked && android.os.SystemClock.elapsedRealtime() - lastVerified < 120000) {

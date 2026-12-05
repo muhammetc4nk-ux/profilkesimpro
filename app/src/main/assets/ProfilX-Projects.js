@@ -394,9 +394,50 @@ const ProfilXProjects = (() => {
   headers.forEach(h=>el('th',h,head));
   rows.forEach(row=>{const tr=el('tr',null,b);row.forEach(v=>el('td',typeof v==='number'?fmt(v):v,tr));});
  }
+ function zipOnly(){
+  return project.accessoryOnly&&project.layers.length>0&&project.layers.every(layer=>layer.kind==='zip');
+ }
+ async function downloadZipPdf(){
+  window.showProfilXPdfStatus('ZIP perde PDF’i hazırlanıyor…',true);
+  await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+  try{
+   const cuts=[];
+   const layers=project.layers.map(layer=>{
+    const spec=ProfilXFabrication.get(layer.catalog);
+    const width=number(layer.width,'En (mm)',100,10000),height=number(layer.height,'Boy (mm)',100,10000);
+    const qty=number(layer.qty,'Sistem adedi',1,99,true);
+    const partial=!ProfilXFabrication.complete(spec);
+    const data=partial?null:ProfilXFabrication.calculate(layer);
+    const parts=data?data.partList:ProfilXFabrication.verifiedCuts(layer);
+    if(data)cuts.push(...parts);
+    return {width,height,partial,profileColor:layer.profileColor,fabricColor:layer.fabricColor,
+     title:accessoryName(layer)+' · '+spec.brand+' '+spec.model,
+     details:qty+' adet · Profil '+layer.profileColor.toUpperCase()+' · '+layer.fabric+' '+layer.fabricColor.toUpperCase(),
+     fabric:data?'Kumaş kesimi '+fmt(data.fabric.w)+' × '+fmt(data.fabric.h)+' mm · '+data.fabric.qty+' adet':'',
+     note:data?data.note:'Çizim çıktısı. Tam imalat kesim tablosu doğrulanamadı.',
+     parts:parts.map(part=>({...part,path:ProfilXFabrication.shapes[part.shape]}))};
+   });
+   const blob=ProfilXZipPdf.render({name:project.name,layers,bars:cuts.length?optimize(cuts):[]});
+   if(blob.size>16*1024*1024)throw Error('PDF çok büyük. ZIP perde çizimlerini ayrı ayrı indirin.');
+   const name=('ZIP perde - '+project.name.trim()).replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').slice(0,98)+'.pdf';
+   if(window.ProfilX?.saveWorkspacePdf){
+    const encoded=await new Promise((resolve,reject)=>{
+     const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+     reader.onerror=()=>reject(Error('PDF dosyası okunamadı.'));reader.readAsDataURL(blob);
+    });
+    window.ProfilX.saveWorkspacePdf(name,encoded);
+   }else{
+    const url=URL.createObjectURL(blob),link=el('a',null,document.body);link.href=url;link.download=name;
+    link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),90000);
+    window.showProfilXPdfStatus('PDF indirmesi başlatıldı · '+name);
+   }
+   if(window.ProfilX?.saveOperation)window.ProfilX.saveOperation('project',project.name,JSON.stringify(project));
+  }catch(error){window.showProfilXPdfStatus(error.message,false,true);throw error;}
+ }
  async function print(type){
   dims();
   if(!project.name.trim())throw Error('Proje / klasör adı girin.');
+  if(type==='parts'&&zipOnly())return downloadZipPdf();
   const titles={proposal:'ProfilX Montaj Önizlemesi',quote:'ProfilX Fiyat Teklifi',glass:'ProfilX Cam Siparişi',parts:'ProfilX İmalat ve Kesim Planı'};
   const root=$('studioPrint');root.replaceChildren();
   el('h1',titles[type],root);el('h2',project.name,root);
@@ -447,7 +488,7 @@ const ProfilXProjects = (() => {
   }
   if(window.ProfilX?.saveOperation)window.ProfilX.saveOperation('project',project.name,JSON.stringify(project));
   document.body.classList.add('studio-print');
-  if(window.ProfilX)window.ProfilX.print(titles[type]);else window.print();
+  window.printProfilXReport(titles[type]);
  }
  function request(action, data) {
   if(!window.ProfilX?.projectRequest){
@@ -911,6 +952,7 @@ const ProfilXProjects = (() => {
   if(step===1){renderPanelSetup();renderLayerPlacement();}
   if(step===2){renderPanelControls();renderLayerMotion();renderPreviews();}
   if(step===3){renderQuote();renderCustomerChoices();refreshCustomerChoices();}
+  $('studioProductionPdf').textContent=zipOnly()?'ZIP perde PDF indir':'İmalat ve kesim planı PDF';
   if(step===4){const cuts=$('studioLayerCut');cuts.replaceChildren();project.layers.forEach(layer=>appendLayerCut(cuts,layer));}
  }
  function renderPanelSetup(){

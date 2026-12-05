@@ -468,6 +468,13 @@ class AccessPlanTest(unittest.TestCase):
             result = call('POST', '/api/project-share', member, {'action':'status', 'token':token})
             self.assertEqual(json.loads(result[1])['status'], 'approved')
             self.assertEqual(call('POST', '/api/project-share', data={'action':'feedback'})[0], 401)
+            self.assertEqual(call('GET', '/api/android-feedback')[0], 401)
+            self.assertEqual(json.loads(call('GET', '/api/android-feedback', owner)[1])['entries'], [])
+            android_feedback = json.loads(call('GET', '/api/android-feedback', member)[1])['entries']
+            self.assertEqual([(row['token'], row['decision']) for row in android_feedback], [(token, 'approved')])
+            self.assertEqual(call('GET', '/api/android-feedback?since=invalid', member)[0], 400)
+            later = android_feedback[0]['created'] + 1
+            self.assertEqual(json.loads(call('GET', f'/api/android-feedback?since={later}', member)[1])['entries'], [])
             own_feed = json.loads(call('POST', '/api/project-share', member, {'action':'feedback'})[1])
             self.assertEqual(own_feed['unread'], 1)
             self.assertEqual([row['decision'] for row in own_feed['entries']], ['approved'])
@@ -476,6 +483,7 @@ class AccessPlanTest(unittest.TestCase):
             self.assertEqual(json.loads(call('POST', '/api/project-share', member, {'action':'feedback'})[1])['unread'], 1)
             self.assertEqual(call('POST', '/api/project-share', member, {'action':'feedback-read', 'tokens':[token]})[0], 200)
             self.assertEqual(json.loads(call('POST', '/api/project-share', member, {'action':'feedback'})[1])['unread'], 0)
+            self.assertEqual(json.loads(call('GET', '/api/android-feedback', member)[1])['entries'], [])
             self.assertEqual(call('POST', '/api/project-share', member, {'action':'revoke', 'token':token})[0], 200)
             self.assertEqual(call('GET', path)[0], 404)
             self.assertEqual(call('GET', path + '/video')[0], 404)
