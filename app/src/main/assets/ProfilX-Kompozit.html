@@ -199,6 +199,24 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
  body.studio-print #studioPrint thead{display:table-header-group}
  body.studio-print #studioPrint tr{break-inside:avoid}
 }
+
+.studio-steps{display:flex;gap:7px;overflow:auto;padding:7px 0;scrollbar-width:thin}
+.studio-steps button{white-space:nowrap;flex:0 0 auto;min-height:42px}
+.studio-steps button[aria-current=step],.studio-panel-layout button[aria-pressed=true]{border-color:#66dccd;background:#153d46;color:#f3ffff}
+.studio-panel-layout{display:grid;grid-template-columns:repeat(var(--studio-columns,3),minmax(88px,1fr));gap:6px;overflow:auto;margin:10px 0}
+.studio-panel-layout button{min-height:60px;font-size:.82rem}
+.studio-panel-editors{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:8px}
+.studio-panel-card{display:grid;gap:7px;border:1px solid var(--edge);border-radius:10px;padding:9px}
+.studio-panel-controls{display:flex;gap:5px;overflow:auto;padding:6px 0}
+.studio-panel-controls button{white-space:nowrap;min-height:36px}
+.studio-live{position:relative;aspect-ratio:760/460;overflow:hidden;background:#091625;border-radius:10px;margin:8px auto;max-width:850px}
+.studio-live[hidden],.studio-clip[hidden]{display:none!important}
+.studio-live video,.studio-live canvas{position:absolute;inset:0;width:100%;height:100%;margin:0;border:0;object-fit:cover}
+.studio-live canvas{touch-action:none}
+.studio-clip{width:min(100%,850px);display:block;margin:8px auto;border-radius:10px}
+.studio-step-navigation{justify-content:space-between}
+[data-studio-page][hidden]{display:none!important}
+@media print{.studio-steps,.studio-step-navigation,.studio-live,.studio-clip{display:none!important}}
 </style>
 <script src="ProfilX-Sections.js"></script>
 <script src="ProfilX-ExtraSections.js"></script>
@@ -206,6 +224,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
 <script src="ProfilX-Measure.js"></script>
 <script src="ProfilX-ShopTools.js"></script>
 <script src="ProfilX-Workshop.js"></script>
+<script src="ProfilX-Montage.js"></script>
 <script src="ProfilX-Projects.js"></script>
 <main>
  <header class="header">
@@ -230,7 +249,15 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
   <button id="projectTab" type="button">Projeler ve montaj</button>
  </nav>
  <div id="project" hidden>
-  <section class="controls studio-section">
+  <nav id="studioSteps" class="studio-steps controls" aria-label="Montaj adımları">
+   <button type="button" data-studio-step="0">1. Ölçü</button>
+   <button type="button" data-studio-step="1">2. Panel ve jaluzi</button>
+   <button type="button" data-studio-step="2">3. Önizleme</button>
+   <button type="button" data-studio-step="3">4. Müşteri onayı</button>
+   <button type="button" data-studio-step="4">5. İmalat</button>
+  </nav>
+  <p id="studioStatus" class="status" role="status" aria-live="polite"></p>
+  <section class="controls studio-section" data-studio-page="0">
    <div class="grid">
     <label>Proje / klasör adı<input id="studioName" maxlength="140"></label>
     <label>Müşteri (isteğe bağlı)<input id="studioCustomer" maxlength="140"></label>
@@ -246,13 +273,56 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    </div>
    <div class="actions"><button id="studioSave" class="primary" type="button">Projeyi kaydet</button><button id="studioNew" type="button">Yeni proje</button></div>
    <label id="studioSavedLabel" hidden>Kayıtlı proje<select id="studioSaved"></select></label>
-   <p id="studioStatus" class="status" role="status"></p>
+   <div class="grid studio-section">
+    <label>Kayıtlı çizim<select id="studioDrawing"><option value="">Çizim seçin</option></select></label>
+   </div>
+   <div class="actions">
+    <button id="studioImportDrawing" type="button">Çizim ölçülerini ve cam listesini aktar</button>
+    <button id="studioUnlinkDrawing" type="button" hidden>Çizim bağlantısını kaldır</button>
+   </div>
+   <p id="studioDrawingStatus" role="status"></p>
+   <div id="studioDrawingMeasures" class="studio-scroll"></div>
   </section>
-  <section class="controls studio-section">
+  <section class="controls studio-section" data-studio-page="1" hidden>
+   <h2>Panel yerleşimi</h2>
+   <div class="grid">
+    <label id="studioRowsGroup">Panel sıra sayısı<input id="studioRows" type="number" min="1" max="12" step="1"></label>
+    <label>Cam yapısı<select id="studioGlassUnit"><option value="single">Tek cam</option><option value="insulated">Isıcam</option></select></label>
+   </div>
+   <p id="studioPanelSummary" role="status"></p>
+   <div class="actions">
+    <button id="studioAllFixed" type="button">Tümünü sabit yap</button>
+    <button id="studioResetPanels" type="button">Sistem yerleşimine dön</button>
+    <button id="studioAllBlinds" type="button">Tümüne ısıcam içi jaluzi ekle</button>
+   </div>
+   <p id="studioPanelHint">Her panelin hareketini seçin. Isıcam seçildiğinde panel bazında jaluzi ekleyebilirsiniz.</p>
+   <div id="studioPanelLayout" class="studio-panel-layout"></div>
+   <div id="studioPanelEditors" class="studio-panel-editors"></div>
+  </section>
+  <section class="controls studio-section" data-studio-page="2" hidden>
    <h2>Montaj önizlemesi</h2>
    <p id="studioMeasureStatus" class="status" role="status"></p>
    <canvas id="studioModel" width="760" height="460" aria-label="Döndürülebilir proje modeli"></canvas>
-   <div class="actions"><button id="studioRotate" type="button">Modeli döndür</button><button id="studioAr" type="button">Kamerada göster (AR)</button></div>
+   <div class="actions">
+    <button id="studioRotate" type="button">Modeli döndür</button>
+    <button id="studioOpenAll" type="button">Panelleri aç</button>
+    <button id="studioCloseAll" type="button">Panelleri kapat</button>
+    <button id="studioPlayMotion" class="primary" type="button">Aç / kapa animasyonunu oynat</button>
+    <button id="studioBlindMotion" type="button">Jaluzileri kaldır / indir</button>
+    <button id="studioBlindTilt" type="button">Jaluzi yönünü değiştir</button>
+   </div>
+   <div id="studioPanelControls" class="studio-panel-controls"></div>
+   <div class="actions">
+    <button id="studioLiveStart" type="button">Kamerada göster</button>
+    <button id="studioLiveStop" type="button" hidden>Kamerayı kapat</button>
+    <button id="studioAr" type="button">AR’de yerleştir</button>
+   </div>
+   <div id="studioLiveStage" class="studio-live" hidden>
+    <video id="studioLiveVideo" autoplay playsinline muted></video>
+    <canvas id="studioLiveOverlay" width="760" height="460" aria-label="Canlı kamera üzerindeki 3B model"></canvas>
+   </div>
+   <label id="studioLiveScaleGroup" hidden>Kameradaki model boyutu<input id="studioLiveScale" type="range" min="0.35" max="1.4" step="0.05" value="0.8"></label>
+   <p id="studioCameraStatus" class="status" role="status"></p>
    <div class="actions">
     <button id="studioPhoto" type="button">Montaj fotoğrafı seç</button>
     <button id="studioCamera" type="button">Fotoğraf çek</button>
@@ -262,9 +332,17 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    </div>
    <p>Fotoğrafta sol üstten başlayarak montaj alanının dört köşesine saat yönünde dokunun.</p>
    <canvas id="studioPhotoCanvas" width="760" height="460" aria-label="Fotoğraf üzerindeki montaj önizlemesi" hidden></canvas>
-   <div class="actions"><button id="studioProposal" type="button">Montaj önizlemesi PDF</button></div>
+   <div class="actions">
+    <button id="studioProposal" type="button">Montaj önizlemesi PDF</button>
+    <label>Video görünümü<select id="studioClipMode"><option value="model">3B model</option><option value="photo">Montaj fotoğrafı</option><option value="camera">Canlı kamera</option></select></label>
+    <button id="studioRecordClip" type="button">Açılıp kapanma videosunu oluştur</button>
+   </div>
+   <p id="studioClipStatus" class="status" role="status"></p>
+   <video id="studioClip" class="studio-clip" aria-label="Montaj animasyonu videosu" controls playsinline hidden></video>
+   <a id="studioClipDownload" download="ProfilX-montaj.webm" hidden>Videoyu indir</a>
+   <button id="studioSaveClip" type="button" hidden>Videoyu dosyaya kaydet</button>
   </section>
-  <section class="controls studio-section">
+  <section class="controls studio-section" data-studio-page="3" hidden>
    <h2>Müşteri onayı</h2>
    <label><input id="studioUsePhoto" type="checkbox"> Montaj fotoğrafını müşteri bağlantısına ekle</label>
    <div class="actions">
@@ -276,18 +354,26 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    <p id="studioApprovalResult" role="status"></p>
    <input id="studioApprovalLink" aria-label="Müşteri onay bağlantısı" readonly hidden>
   </section>
-  <section class="controls studio-section">
+  <section class="controls studio-section" data-studio-page="4" hidden>
    <h2>İmalat ve cam siparişi</h2>
-   <div class="grid">
-    <label>Kayıtlı çizim<select id="studioDrawing"><option value="">Çizim seçin</option></select></label>
-    <label>Testere payı (mm / kesim)<input id="studioKerf" type="number" min="0" step="0.1"></label>
-   </div>
-   <div class="actions">
-    <button id="studioImportDrawing" class="primary" type="button">Ölçüleri ve cam listesini aktar</button>
-    <button id="studioUnlinkDrawing" type="button" hidden>Çizim bağlantısını kaldır</button>
-   </div>
-   <p id="studioDrawingStatus" role="status"></p>
-   <div id="studioDrawingMeasures" class="studio-scroll"></div>
+   <div class="grid"><label>Testere payı (mm / kesim)<input id="studioKerf" type="number" min="0" step="0.1"></label></div>
+   <p id="studioMaterialHint"></p>
+   <section id="studioScreenCut" hidden>
+    <h3>Sineklik kasa ve tül hesabı</h3>
+    <p>Seçilen serinin toplam kesim paylarını girin. Ray ve aksesuar ölçülerini seri föyünden profil satırlarına ekleyebilirsiniz.</p>
+    <div class="grid">
+     <label>Yatay kasa profil kodu<input id="studioScreenXCode" maxlength="80"></label>
+     <label>Dikey kasa profil kodu<input id="studioScreenYCode" maxlength="80"></label>
+     <label>Yatay toplam pay (mm)<input id="studioScreenXPay" type="number" step="0.1"></label>
+     <label>Dikey toplam pay (mm)<input id="studioScreenYPay" type="number" step="0.1"></label>
+     <label>Tül en toplam payı (mm)<input id="studioScreenMeshX" type="number" step="0.1"></label>
+     <label>Tül boy toplam payı (mm)<input id="studioScreenMeshY" type="number" step="0.1"></label>
+     <label>Profil stok boyu (mm)<input id="studioScreenStock" type="number" step="0.1"></label>
+     <label>Sineklik adedi<input id="studioScreenQty" type="number" min="1" step="1"></label>
+    </div>
+    <button id="studioScreenCalculate" type="button">Kasa kesimlerini ve tülü hesapla</button>
+    <p id="studioScreenResult" role="status"></p>
+   </section>
    <div class="studio-scroll"><table><thead><tr><th>Profil kodu</th><th>Profil</th><th>Kesim (mm)</th><th>Adet</th><th>Stok (mm)</th><th></th></tr></thead><tbody id="studioProfiles"></tbody></table></div>
    <div class="actions"><button id="studioAddProfile" type="button">Profil kesimi ekle</button></div>
    <div class="studio-scroll"><table><thead><tr><th>Cam tipi / işaret</th><th>Net en (mm)</th><th>Net boy (mm)</th><th>Adet</th><th></th></tr></thead><tbody id="studioGlass"></tbody></table></div>
@@ -297,6 +383,10 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
     <button id="studioProductionPdf" class="primary" type="button">İmalat ve kesim planı PDF</button>
    </div>
   </section>
+  <div class="controls actions studio-step-navigation">
+   <button id="studioPrevious" type="button">Önceki adım</button>
+   <button id="studioNext" class="primary" type="button">Sonraki adım</button>
+  </div>
  </div>
  <section id="studioPrint" aria-label="Proje çıktısı"></section>
  <div id="opt" hidden>
@@ -745,6 +835,7 @@ if(!nativeWorkspace)$('saveWorkshopHistory').textContent='Kayıtlı çizimlere e
 const routeTitles={project:'Projeler ve montaj',tools:'Katalog ve Atölye Araçları',modules:'ProfilX · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
  draw:'Kompozit Çizimi',balcony:'Cam Balkon Çizimi',pvc:'PVC Doğrama Çizimi',thermal:'Isı Yalıtımlı Doğrama'};
 function showRoute(route) {
+ if(route!=='project'&&document.body.dataset.route==='project')ProfilXProjects.leave();
  const composite=route==='opt'||route==='draw';
  document.body.classList.remove('print-combined','drawing-expanded');
  document.body.dataset.route=route;

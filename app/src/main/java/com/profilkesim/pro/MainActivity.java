@@ -111,6 +111,10 @@ public class MainActivity extends Activity {
  private static final int PICK_GEMINI_IMAGE=124;
  private static final int PICK_OPENING_MUSIC=125;
  private static final int CAPTURE_PROJECT_PHOTO=126;
+ private static final int CAMERA_PERMISSION_REQUEST=127;
+ private static final int SAVE_MONTAGE_CLIP=128;
+ private byte[] pendingMontageClip;
+ private java.util.function.Consumer<Boolean> cameraPermissionResult;
  private Uri pendingProjectCamera;
  private PhotoResult<Uri> pendingProjectPhoto;
  private boolean importingOpeningMusic;
@@ -526,6 +530,7 @@ public class MainActivity extends Activity {
   super.onPause();
  }
  @Override protected void onStop() {
+  if (compositeWorkspace != null) compositeWorkspace.stopMontageCamera();
   AccessGate.stop(this);
   super.onStop();
  }
@@ -1683,7 +1688,48 @@ public class MainActivity extends Activity {
   return androidx.core.content.FileProvider.getUriForFile(this, getPackageName() + ".photos", photo);
  }
 
+ void requestMontageCameraPermission(java.util.function.Consumer<Boolean> callback) {
+  if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+   callback.accept(true);
+   return;
+  }
+  if (cameraPermissionResult != null) {
+   callback.accept(false);
+   return;
+  }
+  cameraPermissionResult = callback;
+  requestPermissions(new String[]{android.Manifest.permission.CAMERA}, CAMERA_PERMISSION_REQUEST);
+ }
+
+ @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+  super.onRequestPermissionsResult(request, permissions, results);
+  if (request != CAMERA_PERMISSION_REQUEST) return;
+  java.util.function.Consumer<Boolean> callback = cameraPermissionResult;
+  cameraPermissionResult = null;
+  if (callback != null) callback.accept(results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
+ }
+
  void capturePhoto(Uri uri, int request) {
+  if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+   launchCamera(uri, request);
+   return;
+  }
+  requestMontageCameraPermission(granted -> {
+   if (granted) {
+    try {
+     launchCamera(uri, request);
+     return;
+    } catch (RuntimeException error) {
+     Toast.makeText(this, "Kamera açılamadı. Galeriden fotoğraf seçebilirsiniz.", Toast.LENGTH_LONG).show();
+    }
+   } else {
+    Toast.makeText(this, "Kamera izni verilmedi. Galeriden fotoğraf seçebilirsiniz.", Toast.LENGTH_LONG).show();
+   }
+   onActivityResult(request, RESULT_CANCELED, null);
+  });
+ }
+
+ private void launchCamera(Uri uri, int request) {
   Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
   camera.putExtra(MediaStore.EXTRA_OUTPUT, uri);
   camera.setClipData(android.content.ClipData.newRawUri("Çizim fotoğrafı", uri));
@@ -1865,6 +1911,26 @@ public class MainActivity extends Activity {
 
  @Override protected void onActivityResult(int request, int result, Intent data) {
   super.onActivityResult(request, result, data);
+  if (request == SAVE_MONTAGE_CLIP) {
+   byte[] clip = pendingMontageClip;
+   pendingMontageClip = null;
+   if (result == RESULT_OK && clip != null && data != null && data.getData() != null) {
+    Uri target = data.getData();
+    new Thread(() -> {
+     boolean saved = false;
+     try (java.io.OutputStream out = getContentResolver().openOutputStream(target, "w")) {
+      if (out != null) { out.write(clip); saved = true; }
+     } catch (java.io.IOException | RuntimeException error) {
+      saved = false;
+     }
+     boolean success = saved;
+     runOnUiThread(() -> {
+      if (!isDestroyed()) Toast.makeText(this, success ? "Montaj videosu kaydedildi." : "Montaj videosu kaydedilemedi.", Toast.LENGTH_LONG).show();
+     });
+    }, "ProfilX montage video").start();
+   }
+   return;
+  }
   if (request == CAPTURE_PROJECT_PHOTO) {
    PhotoResult<Uri> callback = pendingProjectPhoto;
    Uri source = pendingProjectCamera;
@@ -2296,6 +2362,23 @@ public class MainActivity extends Activity {
 
  private void prepareGeminiCrop(int number) {
   prepareGeminiImage(photoReview.photoSources.get(number), null, (crop, cookies) -> runCutVision(number, crop, cookies));
+ }
+
+ void saveMontageClip(String type, byte[] clip) {
+  if (pendingMontageClip != null) {
+   Toast.makeText(this, "Önce açık video kaydetme ekranını tamamlayın.", Toast.LENGTH_SHORT).show();
+   return;
+  }
+  pendingMontageClip = clip;
+  String suffix = "video/mp4".equals(type) ? "mp4" : "webm";
+  Intent picker = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(type)
+   .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "ProfilX-montaj." + suffix);
+  try {
+   startActivityForResult(picker, SAVE_MONTAGE_CLIP);
+  } catch (RuntimeException error) {
+   pendingMontageClip = null;
+   Toast.makeText(this, "Video kaydetme ekranı açılamadı.", Toast.LENGTH_LONG).show();
+  }
  }
 
  void captureProjectPhoto(PhotoResult<Uri> callback) {
