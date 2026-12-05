@@ -186,7 +186,14 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
 .studio-section{margin:14px 0}
 .studio-section canvas{display:block;width:min(100%,850px);height:auto;margin:12px auto;border-radius:10px;border:1px solid var(--edge);touch-action:pan-y}
 .studio-section canvas[hidden]{display:none}
-#studioPhotoCanvas{cursor:crosshair}
+#studioPhotoCanvas{cursor:crosshair;touch-action:none;width:min(100%,850px,calc(62vh * var(--studio-photo-ratio,1.65)));height:auto}
+@supports(height:1dvh){#studioPhotoCanvas{width:min(100%,850px,calc(62dvh * var(--studio-photo-ratio,1.65)))}}
+#studioPhotoCanvas[hidden]{display:none!important}
+#studioArLaunch[hidden]{display:none!important}
+#profileFeedback[hidden]{display:none!important}
+.feedback-card{border:1px solid var(--edge);border-radius:10px;padding:12px;margin:8px 0}
+.feedback-card time{display:block;color:#aed4e1}
+.feedback-card.is-unread{border-left:4px solid #7ee3cc}
 .studio-scroll{overflow:auto}
 .studio-scroll table{min-width:590px}
 .studio-scroll input{min-width:73px;width:100%}
@@ -270,6 +277,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    <h1 id="pageTitle">ProfilX</h1>
    <button id="moduleHome" type="button" hidden>Modüller</button>
    <button id="nativeBack" type="button" hidden>Geri</button>
+   <button id="feedbackNav" type="button">Bildirimler <span id="feedbackCount"></span></button>
    <div class="profilx-presence" role="status"><span aria-hidden="true">●</span><span id="profilxActiveCount">— aktif</span></div>
   </div>
   <div class="rail" aria-hidden="true"></div>
@@ -295,6 +303,13 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
   <button id="screenProjectTab" type="button">Sineklik çizimi</button>
   <button id="zipProjectTab" type="button">ZIP perde çizimi</button>
  </nav>
+ <section id="profileFeedback" class="controls" hidden>
+  <h2>Müşteri geri bildirimleri</h2>
+  <div class="actions"><button type="button" id="feedbackReload">Yenile</button><button type="button" id="feedbackRead">Görünenleri okundu işaretle</button></div>
+  <p id="feedbackStatus" class="status" role="status"></p>
+  <div id="feedbackList"></div>
+  <button type="button" id="feedbackMore" hidden>Daha fazla göster</button>
+ </section>
  <div id="customers" hidden>
   <section class="controls">
    <div class="customer-toolbar">
@@ -422,6 +437,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
     <button id="studioLiveStart" type="button">Kamerada göster</button>
     <button id="studioLiveStop" type="button" hidden>Kamerayı kapat</button>
     <button id="studioAr" type="button">AR’de yerleştir</button>
+    <a id="studioArLaunch" hidden>AR uygulamasını aç</a>
    </div>
    <div id="studioLiveStage" class="studio-live" hidden>
     <video id="studioLiveVideo" autoplay playsinline muted></video>
@@ -436,8 +452,8 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
     <button id="studioResetCorners" type="button">Köşeleri yeniden işaretle</button>
     <button id="studioClearPhoto" type="button">Fotoğrafı kaldır</button>
    </div>
-   <p>Fotoğrafta sol üstten başlayarak montaj alanının dört köşesine saat yönünde dokunun.</p>
-   <canvas id="studioPhotoCanvas" width="760" height="460" aria-label="Fotoğraf üzerindeki montaj önizlemesi" hidden></canvas>
+   <p id="studioPhotoInstructions">Fotoğrafta montaj alanının sol üst, sağ üst, sağ alt ve sol alt köşesine dokunun. Dört köşeyi işaretledikten sonra noktaları sürükleyerek hizalayabilirsiniz.</p>
+   <canvas id="studioPhotoCanvas" width="760" height="460" aria-label="Fotoğraf üzerindeki montaj önizlemesi" aria-describedby="studioPhotoInstructions" hidden></canvas>
    <div class="actions">
     <button id="studioProposal" type="button">Montaj önizlemesi PDF</button>
     <label>Video görünümü<select id="studioClipMode"><option value="model">3B model</option><option value="photo">Montaj fotoğrafı</option><option value="camera">Canlı kamera</option></select></label>
@@ -471,6 +487,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
     <p id="studioQuoteTotal" role="status"></p>
    </fieldset>
    <label><input id="studioUsePhoto" type="checkbox"> Montaj fotoğrafını müşteri bağlantısına ekle</label>
+   <label><input id="studioPublishVideo" type="checkbox" checked> Müşteri bağlantısına oynatılabilir 3B video ekle</label>
    <div class="actions">
     <button id="studioPublish" class="primary" type="button">Onay bağlantısı oluştur</button>
     <button id="studioShare" type="button">Bağlantıyı paylaş</button>
@@ -962,11 +979,12 @@ const nativeWorkspace=Boolean(window.ProfilX);
 for(const id of ['optFolderLabel','drawFolderLabel','saveDrawingHistory'])$(id).hidden=!nativeWorkspace;
 $('workshopHistoryActions').hidden=false;
 if(!nativeWorkspace)$('saveWorkshopHistory').textContent='Kayıtlı çizimlere ekle';
-const routeTitles={customers:'Müşterilerimiz',project:'Projeler ve montaj',tools:'Katalog ve Atölye Araçları',modules:'ProfilX · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
+const routeTitles={feedback:'Bildirimler',customers:'Müşterilerimiz',project:'Projeler ve montaj',tools:'Katalog ve Atölye Araçları',modules:'ProfilX · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
  draw:'Kompozit Çizimi',balcony:'Cam Balkon Çizimi',pvc:'PVC Doğrama Çizimi',thermal:'Isı Yalıtımlı Doğrama'};
 function showRoute(route) {
  if(route!=='project'&&document.body.dataset.route==='project')ProfilXProjects.leave();
  if(route!=='customers'&&document.body.dataset.route==='customers')ProfilXCustomers.leave();
+ if(route!=='feedback'&&document.body.dataset.route==='feedback')ProfilXProjects.leaveFeedback();
  const composite=route==='opt'||route==='draw';
  document.body.classList.remove('print-combined','drawing-expanded');
  document.body.dataset.route=route;
@@ -976,10 +994,11 @@ function showRoute(route) {
  $('compositeNav').hidden=!composite;
  $('pageTitle').textContent=routeTitles[route];
  $('opt').hidden=route!=='opt';$('draw').hidden=route!=='draw';
- $('joinery').hidden=composite||route==='modules'||route==='tools'||route==='project'||route==='customers';
+ $('joinery').hidden=composite||route==='modules'||route==='tools'||route==='project'||route==='customers'||route==='feedback';
+ $('profileFeedback').hidden=route!=='feedback';
  $('customers').hidden=route!=='customers';
  $('project').hidden=route!=='project';
- $('shopTools').hidden=route==='project'||route==='customers';
+ $('shopTools').hidden=route==='project'||route==='customers'||route==='feedback';
  if(route==='tools')$('shopTools').open=true;
  $('optTab').setAttribute('aria-selected',String(route==='opt'));
  $('drawTab').setAttribute('aria-selected',String(route==='draw'));
@@ -993,6 +1012,8 @@ function tab(toDraw){
 $('optTab').onclick=()=>tab(false);$('drawTab').onclick=()=>tab(true);
 $('compositeTab').onclick=()=>tab(false);
 $('projectTab').onclick=()=>openProject();
+function openFeedback(){activeWorkshop=null;showRoute('feedback');ProfilXProjects.openFeedback();}
+$('feedbackNav').onclick=openFeedback;
 ProfilXCustomers.init();
 function openCustomers(directory){activeWorkshop=null;showRoute('customers');ProfilXCustomers.open(directory);}
 $('workspaceDirectoryNav').hidden=nativeWorkspace;
@@ -1341,6 +1362,7 @@ window.restoreProfilXHistory = (mode,json)=>{
 };
 window.openProfilXWorkspace = type=>{
  if(type==='project')openProject();
+ else if(type==='feedback')openFeedback();
  else if(['customers','glass-firms','zip-firms','screen-firms','dealers'].includes(type))openCustomers(type);
  else if(type==='screen-project'||type==='zip-project')openAccessoryProject(type==='screen-project'?'screen':'zip');
  else if(type==='tools')showRoute('tools');

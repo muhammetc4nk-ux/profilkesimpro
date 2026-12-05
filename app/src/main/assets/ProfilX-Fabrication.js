@@ -64,7 +64,33 @@ const ProfilXFabrication = (() => {
   cover:'M40 8H35V33H8V38H40Z M35 10H28V14H35',
   round:'M24 7A17 17 0 1 1 24 41A17 17 0 1 1 24 7Z M24 12A12 12 0 1 1 24 36A12 12 0 1 1 24 12Z M17 9L19 14 M29 34L31 39'
  };
+ const published120=manuals.find(item=>item.id==='rollease');
+ const fixedVariants=[
+  ['rollease160','Zipscreen Box 160 · Ø78 · F56',true,false],
+  ['rollease120lock','Zipscreen Box 120 · Ø78 · Ultra-Lock V2',false,true],
+  ['rollease160lock','Zipscreen Box 160 · Ø78 · Ultra-Lock V2',true,true]
+ ];
+ for(const [id,model,bigger,lock] of fixedVariants){
+  const parts=published120.parts.map(part=>{
+   if(bigger&&part.code==='RE01-0101')return {...part,code:'RE01-0111',name:'160 mm kutu arka parça'};
+   if(bigger&&part.code==='RE01-0102')return {...part,code:'RE01-0113',name:'160 mm kutu ön kapak'};
+   if(lock&&part.code==='SB04-0701')return {...part,allowance:210};
+   return {...part};
+  });
+  manuals.push({...published120,id,model,parts,
+   reference:'Yan / gömme montaj, Ø78 boru. Montaj kılavuzu v4.4 s. 6.'+
+    (bigger?' Üreticinin Box 160 duyurusuna göre Ø78 donanım payları Box 120 ile aynı.':'')+
+    (lock?' Ultra-Lock V2 için iç ray düşümü 67 mm artırılır.':' Ultra-Lock hariç.')});
+ }
  const get=id=>manuals.find(item=>item.id===id);
+ const complete=spec=>spec.kind!=='zip'||(spec.fabricWidth!=null&&spec.fabricHeight!=null&&spec.parts.every(part=>part.code&&part.allowance!=null));
+ function verifiedCuts(layer){
+  const spec=get(layer.catalog),w=Number(layer.width),h=Number(layer.height),qty=Number(layer.qty);
+  if(!(w>0&&h>0&&qty>0))return [];
+  return spec.parts.filter((part,i)=>part.code&&part.allowance!=null&&layer.parts?.[i]?.use!==false).map(part=>({
+   ...part,length:round((part.axis==='w'?w:h)-part.allowance),qty:part.qty*qty,stock:layer.stock,color:layer.profileColor
+  })).filter(part=>part.length>0);
+ }
  const round=n=>Math.round((n+Number.EPSILON)*100)/100;
  function number(value,label,min,max,whole=false){
   const n=Number(value);
@@ -74,6 +100,7 @@ const ProfilXFabrication = (() => {
  }
  function calculate(layer){
   const spec=get(layer.catalog);
+  if(!complete(spec))throw Error('Bu seri için üreticinin açık montaj föyünde tam kesim tablosu doğrulanamadı.');
   const width=number(layer.width,'En (mm)',100,10000),height=number(layer.height,'Boy (mm)',100,10000);
   const stock=number(layer.stock,'Profil stok boyu',100,50000);
   const qty=number(layer.qty,'Sistem adedi',1,99,true);
@@ -116,7 +143,9 @@ const ProfilXFabrication = (() => {
  function geometry(layer,d,open,stack){
   const w=Number(layer.width)/1000,h=Number(layer.height)/1000,x=Number(layer.x)/1000,y=Number(layer.y)/1000;
   if(!(w>0&&w<=10&&h>0&&h<=10&&Number.isFinite(x)&&Number.isFinite(y)))return [];
-  const z=(Number(layer.z)||0)/1000-.055-stack*.065, t=Math.min(layer.kind==='zip'?.045:.025,w/10,h/10);
+  const offset=(Number(layer.z)||0)/1000;
+  const z=layer.kind==='zip'&&!d.accessoryOnly?d.d+.035+Math.max(0,offset)+stack*.065:offset-.055-stack*.065;
+  const t=Math.min(layer.kind==='zip'?.045:.025,w/10,h/10);
   const result=[];
   const add=(X,Y,Z,a,c,e,cloth=false)=>{
    if(a>0&&c>0)result.push({x:X,y:Y,z:Z,a,c,e,material:0,
@@ -153,8 +182,58 @@ const ProfilXFabrication = (() => {
     (a[1]+(b[1]*(1+g)-a[1])*u+(d[1]*(1+h)-a[1])*v)/den];
   };
  }
+ let photoGpu;
+ function inverseProjection(points){
+  const at=projection(points),a=at(0,0),b=at(1,0),c=at(1,1),d=at(0,1);
+  const sx=a[0]-b[0]+c[0]-d[0],sy=a[1]-b[1]+c[1]-d[1];
+  const x1=b[0]-c[0],x2=d[0]-c[0],y1=b[1]-c[1],y2=d[1]-c[1],det=x1*y2-x2*y1;
+  const G=(sx*y2-x2*sy)/det,H=(x1*sy-sx*y1)/det;
+  const A=b[0]*(1+G)-a[0],B=d[0]*(1+H)-a[0],C=a[0],D=b[1]*(1+G)-a[1],E=d[1]*(1+H)-a[1],F=a[1];
+  return [[E-F*H,C*H-B,B*F-C*E],[F*G-D,A-C*G,C*D-A*F],[D*H-E*G,B*G-A*H,A*E-B*D]];
+ }
+ function newPhotoGpu(){
+  if(typeof document==='undefined')return null;
+  const canvas=document.createElement('canvas'),gl=canvas.getContext('webgl',{alpha:true,premultipliedAlpha:false,preserveDrawingBuffer:true});
+  if(!gl||!gl.createShader)return null;
+  const compile=(kind,code)=>{
+   const shader=gl.createShader(kind);gl.shaderSource(shader,code);gl.compileShader(shader);
+   if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error('Projection shader');
+   return shader;
+  };
+  const vertex=compile(gl.VERTEX_SHADER,'attribute vec2 vertex; varying vec2 pixel; void main(){ gl_Position=vec4(vertex,0.0,1.0); pixel=vec2((vertex.x+1.0)*.5,(1.0-vertex.y)*.5); }');
+  const fragment=compile(gl.FRAGMENT_SHADER,'precision highp float; varying vec2 pixel; uniform vec3 a,b,c; uniform sampler2D model; void main(){ vec3 p=vec3(pixel,1.0); vec2 uv=vec2(dot(a,p),dot(b,p))/dot(c,p); if(uv.x<0.0||uv.x>1.0||uv.y<0.0||uv.y>1.0) discard; gl_FragColor=texture2D(model,uv); }');
+  const program=gl.createProgram();gl.attachShader(program,vertex);gl.attachShader(program,fragment);gl.linkProgram(program);
+  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error('Projection program');
+  gl.useProgram(program);
+  const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+  const vertexLocation=gl.getAttribLocation(program,'vertex');
+  gl.enableVertexAttribArray(vertexLocation);gl.vertexAttribPointer(vertexLocation,2,gl.FLOAT,false,0,0);
+  const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  return {canvas,gl,uniforms:['a','b','c'].map(key=>gl.getUniformLocation(program,key))};
+ }
+ function photoGpuWarp(ctx,source,points){
+  try{
+   if(photoGpu===undefined)photoGpu=newPhotoGpu();
+   if(!photoGpu||photoGpu.gl.isContextLost())return false;
+   const {canvas,gl,uniforms}=photoGpu,w=ctx.canvas.width,h=ctx.canvas.height;
+   const matrix=inverseProjection(points.map(([x,y])=>[x/w,y/h]));
+   if(canvas.width!==w)canvas.width=w;
+   if(canvas.height!==h)canvas.height=h;
+   gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+   matrix.forEach((row,i)=>gl.uniform3fv(uniforms[i],row));
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,source);
+   gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+   ctx.drawImage(canvas,0,0);
+   return true;
+  }catch(error){photoGpu=null;return false;}
+ }
  function warp(ctx,source,points){
-  const at=projection(points),n=6,stepX=source.width/n,stepY=source.height/n;
+  const at=projection(points);
+  if(photoGpuWarp(ctx,source,points))return;
+  const n=10,stepX=source.width/n,stepY=source.height/n;
   function triangle(x,y,a,b,c,upper){
    ctx.save();ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.lineTo(...c);ctx.closePath();ctx.clip();
    const A=(b[0]-a[0])/stepX,B=(b[1]-a[1])/stepX,C=(c[0]-a[0])/stepY,D=(c[1]-a[1])/stepY;
@@ -174,5 +253,5 @@ const ProfilXFabrication = (() => {
   const vat=included?sub-Math.round(sub*10000/(10000+rate)):Math.round(sub*rate/10000);
   return {net:included?sub-vat:sub,vat,total:included?sub:sub+vat};
  }
- return {manuals,get,motionLabels,screenFabrics,zipFabrics,shapes,calculate,geometry,projection,warp,currencies,totals};
+ return {manuals,get,motionLabels,screenFabrics,zipFabrics,shapes,calculate,complete,verifiedCuts,geometry,projection,inverseProjection,warp,currencies,totals};
 })();
