@@ -27,6 +27,8 @@ final class UsageGuide {
    "Ana menü → Cam Balkon İmalatları\nÇizim ve İmalat ekranında dış ölçüleri ve kasa düzenini gir. Kayıtlı pozlar üzerinden marka ve seri seçip çalışmalarına dön."),
   ALBERT(Folder.DRAWING, "Albert Genau ve Tam Balkon", "albert genau tam balkon tambalkon vertiflex giyotin temizlenebilir poz fitil renk",
    "Ana menü → Albert Genau İmalat Kesim Listesi\nKlasör şifresiyle giriş yap. Tam Balkon bölümünde yeni poz çizebilir, renk kartelasından seçim yapabilir, profil ve cam listeleriyle tekli veya toplu imalat PDF’si hazırlayabilirsin. Fitil ve sarf hesaplarını Aksesuar ve sarf listesinde görürsün."),
+  PROJECT(Folder.DRAWING, "Projeler ve montaj", "proje müşteri onay montaj fotoğraf pergole cam tavan biyoklimatik ar sipariş",
+   "Ana menü → Projeler ve montaj\nÖlçüleri ve sistemi gir, 3B görünüşü veya montaj fotoğrafını hazırla ve müşteri onay bağlantısını paylaş. İmalat föyündeki net kesim ve cam ölçülerini girerek PDF al."),
   PHOTO_LIST(Folder.PHOTO, "Fotoğraftan kesim listesi", "galeri kamera fotoğraf liste tara oku ocr profil ölçü adet resim",
    "Ana menü → Fotoğraftan kesim listesi oku\nFotoğraf veya PDF ekle ya da kameradan çek. Her kaynak için profil kodu, kesim boyu ve adedi kontrol et. Eksik hücreleri doldur. Gerekirse tabloyu kırparak yeniden tara."),
   GEMINI(Folder.PHOTO, "Gemini ile ayrıntılı okuma", "gemini google yapay zekâ yapay zeka ai api çerçeve kırp kota bulut",

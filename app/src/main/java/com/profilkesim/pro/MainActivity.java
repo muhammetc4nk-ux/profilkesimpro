@@ -110,6 +110,9 @@ public class MainActivity extends Activity {
  static final int PICK_IMAGE=41,TAKE_PHOTO=42;
  private static final int PICK_GEMINI_IMAGE=124;
  private static final int PICK_OPENING_MUSIC=125;
+ private static final int CAPTURE_PROJECT_PHOTO=126;
+ private Uri pendingProjectCamera;
+ private PhotoResult<Uri> pendingProjectPhoto;
  private boolean importingOpeningMusic;
  private PhotoResult<Uri> pendingGeminiImage;
  int navy=0xff173447,teal=0xff087e89;
@@ -811,6 +814,9 @@ public class MainActivity extends Activity {
     case "draw":
      snapshot.put("drawFolder", entry.folder);
      break;
+    case "project":
+     snapshot.put("name", entry.folder);
+     break;
     default:
      snapshot.put("title", entry.folder);
    }
@@ -827,6 +833,8 @@ public class MainActivity extends Activity {
   homeSearch();
   homeButton("Katalog ve Atölye Araçları", android.R.drawable.ic_menu_manage, WorkshopActions.Tone.NAVIGATION,
    0xff70eadd, () -> openDrawingWorkspace("Katalog ve Atölye Araçları", "tools", this::home));
+  homeButton("Projeler ve montaj", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.PRIMARY,
+   0xff70e7e0, () -> openProjectStudio(null, this::home));
   homeButton("Son işlemler", android.R.drawable.ic_menu_recent_history, WorkshopActions.Tone.NAVIGATION, 0xffa9c4e1, this::history);
   temaMenu(TemaCatalog.Series.ALDOKS);
   temaMenu(TemaCatalog.Series.C60);
@@ -909,6 +917,7 @@ public class MainActivity extends Activity {
    case PVC: openPvcSystems(); break;
    case BALCONY: openBalconySystems(); break;
    case ALBERT: openDealerGate(); break;
+   case PROJECT: openProjectStudio(null, this::home); break;
    case PHOTO_LIST: case GEMINI: case EXPORT: showPhotoActions(generalReview, this::home); break;
    case STOCK: opt(); break;
    case COMPOSITE: openCompositeWorkspace(); break;
@@ -918,6 +927,10 @@ public class MainActivity extends Activity {
    case ACCESS: AccessGate.accountAction(this).run(); break;
    case MUSIC: home(); break;
   }
+ }
+
+ void openProjectStudio(String project, Runnable back) {
+  openDrawingWorkspace("Projeler ve montaj", "project", back, project);
  }
 
  private void openCompositeWorkspace() {
@@ -1767,6 +1780,14 @@ public class MainActivity extends Activity {
 
  @Override protected void onActivityResult(int request, int result, Intent data) {
   super.onActivityResult(request, result, data);
+  if (request == CAPTURE_PROJECT_PHOTO) {
+   PhotoResult<Uri> callback = pendingProjectPhoto;
+   Uri source = pendingProjectCamera;
+   pendingProjectPhoto = null;
+   pendingProjectCamera = null;
+   if (result == RESULT_OK && source != null && callback != null) callback.accept(source);
+   return;
+  }
   if (request == PICK_OPENING_MUSIC) {
    if (result == RESULT_OK && data != null && data.getData() != null) {
     Uri source = data.getData();
@@ -2190,6 +2211,19 @@ public class MainActivity extends Activity {
 
  private void prepareGeminiCrop(int number) {
   prepareGeminiImage(photoReview.photoSources.get(number), null, (crop, cookies) -> runCutVision(number, crop, cookies));
+ }
+
+ void captureProjectPhoto(PhotoResult<Uri> callback) {
+  if (pendingProjectPhoto != null) return;
+  try {
+   pendingProjectCamera = cameraFile();
+   pendingProjectPhoto = callback;
+   capturePhoto(pendingProjectCamera, CAPTURE_PROJECT_PHOTO);
+  } catch (java.io.IOException | RuntimeException error) {
+   pendingProjectCamera = null;
+   pendingProjectPhoto = null;
+   pdfMessage("Kamera açılamadı. Galeriden fotoğraf seçebilirsiniz.");
+  }
  }
 
  void pickGeminiPhoto(PhotoResult<Uri> onPhoto) {

@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import http.client
 import json
@@ -325,6 +326,60 @@ class AccessPlanTest(unittest.TestCase):
                              [{'id': 'work-1', 'revision': 2, 'ok': False, 'entry': None}])
             self.assertEqual(sync(self.member, fresh)[1]['entries'],
                              [{'id': 'work-1', 'revision': 2, 'entry': None}])
+
+
+    def test_project_share_preserves_snapshot_and_owner(self):
+        self.app.history_available = True
+        self.app.change_access(self.member, 'approve')
+        member_token, _ = self.login(self.devices[0])
+        owner_token, _ = self.login(self.devices[1], self.owner)
+        member = f'__Host-px-session={member_token}; __Host-px-device={self.devices[0]}'
+        owner = f'__Host-px-session={owner_token}; __Host-px-device={self.devices[1]}'
+        preview = base64.b64encode(bytes.fromhex('ffd8ffe0ffd9')).decode()
+        model_config = {'asset': {'version': '2.0'}, 'buffers': [{'byteLength': 4}]}
+        chunk = json.dumps(model_config).encode()
+        chunk += b' ' * (-len(chunk) % 4)
+        little = lambda n: n.to_bytes(4, 'little')
+        model = (b'glTF' + little(2) + little(32 + len(chunk)) + little(len(chunk)) +
+                 b'JSON' + chunk + little(4) + b'BIN\x00' + b'\x00' * 4)
+
+        with self.http() as port:
+            def call(method, path, cookie='', data=None, form=False, origin=self.origin):
+                headers = {'Cookie': cookie, 'Origin': origin,
+                           'Content-Type': 'application/x-www-form-urlencoded' if form else 'application/json'}
+                conn = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
+                try:
+                    payload = (urlencode(data) if form else json.dumps(data)).encode() if data is not None else None
+                    conn.request(method, path, payload, headers)
+                    response = conn.getresponse()
+                    return response.status, response.read()
+                finally:
+                    conn.close()
+
+            info = {'action': 'publish', 'title': 'Teras <projesi>', 'system': 'Pergole',
+                    'width': 3200, 'height': 2500, 'depth': 2400, 'preview': preview}
+            self.assertEqual(call('POST', '/api/project-share', data=info)[0], 401)
+            status, payload = call('POST', '/api/project-share', member, info)
+            self.assertEqual(status, 200)
+            token = json.loads(payload)['token']
+            path = '/project-share/' + token
+            self.assertIn(b'Teras &lt;projesi&gt;', call('GET', path)[1])
+            self.assertEqual(call('POST', '/api/project-share', owner, {'action':'status', 'token':token})[0], 404)
+            self.assertEqual(call('POST', path, data={'decision':'approved'}, form=True, origin='https://elsewhere.test')[0], 403)
+            self.assertEqual(call('POST', path, data={'decision':'approved'}, form=True)[0], 303)
+            self.assertEqual(call('POST', path, data={'decision':'changes'}, form=True)[0], 303)
+            result = call('POST', '/api/project-share', member, {'action':'status', 'token':token})
+            self.assertEqual(json.loads(result[1])['status'], 'approved')
+            self.assertEqual(call('POST', '/api/project-share', member, {'action':'revoke', 'token':token})[0], 200)
+            self.assertEqual(call('GET', path)[0], 404)
+
+            result = call('POST', '/api/project-share', member,
+                          {'action':'model', 'model':base64.b64encode(model).decode()})
+            self.assertEqual(result[0], 200)
+            model_path = '/project-model/' + json.loads(result[1])['token'] + '.glb'
+            self.assertEqual(call('GET', model_path), (200, model))
+            self.now += 3601
+            self.assertEqual(call('GET', model_path)[0], 404)
 
 
 if __name__ == '__main__':

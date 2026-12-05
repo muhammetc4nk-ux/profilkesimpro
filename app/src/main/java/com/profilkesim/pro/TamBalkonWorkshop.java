@@ -308,6 +308,7 @@ final class TamBalkonWorkshop {
  private void detail(int index) {
   TamBalkon.Position p = positions.get(index);
   showPosition(p, this::open);
+  app.button("Montaj projesi oluştur", () -> startProject(p, () -> detail(index)));
   app.button("Profil kesim ölçüleri ve paylar", () -> cuts(index));
   app.button("Aksesuar ve sarf listesi", () -> accessories(index));
   app.button("Bu pozun PDF’sini önizle", () -> report(Collections.singletonList(p)));
@@ -320,6 +321,32 @@ final class TamBalkonWorkshop {
     catch (IllegalStateException error) { message(error.getMessage()); }
    }).show());
   app.button("Pozlara dön", this::open);
+ }
+
+ private void startProject(TamBalkon.Position position, Runnable back) {
+  try {
+   JSONArray profiles = new JSONArray(), glass = new JSONArray();
+   for (int i = 0; i < TamBalkon.PROFILES.size(); i++) {
+    TamBalkon.Profile row = TamBalkon.PROFILES.get(i);
+    if (row.quantity == 0 || row.stock == 0) continue;
+    int stockLength = row.stock < 0 ? stock : row.stock;
+    profiles.put(new JSONObject().put("code", row.code).put("name", row.title())
+     .put("length", position.cut(i)).put("qty", row.quantity).put("stock", stockLength));
+   }
+   for (int i = 0; i < TamBalkon.GLASS_NAMES.length; i++) {
+    glass.put(new JSONObject().put("name", TamBalkon.GLASS_NAMES[i] + " · " + TamBalkon.GLASS_TYPES[i])
+     .put("width", position.glassWidth(i)).put("height", position.glassHeight(i)).put("qty", 1));
+   }
+   JSONObject data = new JSONObject().put("name", position.name).put("system", "tam")
+    .put("series", "Vertiflex Clean Twin").put("customer", customer)
+    .put("width", position.width).put("height", position.height).put("panels", 3)
+    .put("color", String.format(java.util.Locale.ROOT, "#%06x", TamBalkon.SWATCHES[position.color] & 0xffffff))
+    .put("kerf", 5).put("source", "ProfilX Tam Balkon · " + position.name)
+    .put("parts", profiles).put("glass", glass);
+   app.openProjectStudio(data.toString(), back);
+  } catch (JSONException | IllegalArgumentException error) {
+   message("Montaj projesi hazırlanamadı.");
+  }
  }
 
  private void accessories(int index) {

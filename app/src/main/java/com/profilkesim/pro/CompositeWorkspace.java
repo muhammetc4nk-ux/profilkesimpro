@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 final class CompositeWorkspace extends WebView {
  private static final String ORIGIN = "https://composite.profilx.invalid/";
  private final MainActivity app;
+ private static final java.util.concurrent.ExecutorService PROJECT_REQUESTS = java.util.concurrent.Executors.newSingleThreadExecutor();
  private int activeCount = -1;
  private final Runnable animate = new Runnable() {
   @Override public void run() {
@@ -32,7 +33,7 @@ final class CompositeWorkspace extends WebView {
   super(app);
   this.app = app;
   String html = readAsset("ProfilX-Kompozit.html");
-  for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-ExtraSections.js", "ProfilX-ProjectTools.js", "ProfilX-ShopTools.js", "ProfilX-Workshop.js"}) {
+  for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-ExtraSections.js", "ProfilX-ProjectTools.js", "ProfilX-ShopTools.js", "ProfilX-Workshop.js", "ProfilX-Projects.js"}) {
    html = html.replace("<script src=\"" + script + "\"></script>", "<script>\n" + readAsset(script) + "\n</script>");
   }
   html = html.replace("</html>", "<script>window.openProfilXWorkspace(" + org.json.JSONObject.quote(mode) + ");</script></html>");
@@ -105,6 +106,7 @@ final class CompositeWorkspace extends WebView {
  private String historyKind(String mode) {
   if (mode == null) return null;
   switch (mode) {
+   case "project": return "Proje ve montaj";
    case "opt": return "Kompozit optimizasyonu";
    case "draw": return "Kompozit çizimi";
    case "balcony": return "Cam balkon çizimi";
@@ -118,22 +120,31 @@ final class CompositeWorkspace extends WebView {
   @JavascriptInterface public void saveOperation(String mode, String folder, String snapshot) {
    String kind = historyKind(mode);
    if (kind == null || snapshot == null) return;
-   try { new org.json.JSONObject(snapshot); }
-   catch (org.json.JSONException error) { return; }
+   final String historyId;
+   try {
+    org.json.JSONObject state = new org.json.JSONObject(snapshot);
+    String id = state.optString("id");
+    if ("project".equals(mode) && !id.matches("[0-9a-f-]{36}")) return;
+    historyId = "project".equals(mode) ? "project:" + id : null;
+   } catch (org.json.JSONException error) { return; }
    app.runOnUiThread(() -> {
     if (!isAttachedToWindow() || !AccessGate.isUnlocked(app)) return;
     android.os.Bundle state = new android.os.Bundle();
     state.putString("workspaceMode", mode);
     state.putString("workspaceSnapshot", snapshot);
-    app.saveNamedHistory(null, kind, folder == null ? "" : folder, state);
+    app.saveNamedHistory(historyId, kind, folder == null ? "" : folder, state);
     Toast.makeText(app, "Son işlemlere kaydedildi.", Toast.LENGTH_SHORT).show();
    });
   }
 
-  @JavascriptInterface public void pickShopPhoto() {
+  @JavascriptInterface public void pickShopPhoto() { choosePhoto(false, false); }
+  @JavascriptInterface public void pickStudioPhoto() { choosePhoto(true, false); }
+  @JavascriptInterface public void captureStudioPhoto() { choosePhoto(true, true); }
+
+  private void choosePhoto(boolean studio, boolean camera) {
    app.runOnUiThread(() -> {
     if (!isAttachedToWindow() || !AccessGate.isUnlocked(app)) return;
-    app.pickGeminiPhoto(uri -> new Thread(() -> {
+    MainActivity.PhotoResult<Uri> picked = uri -> new Thread(() -> {
      String result = "null";
      try {
       android.graphics.Bitmap photo = app.decodeSampledPhoto(uri);
@@ -148,9 +159,12 @@ final class CompositeWorkspace extends WebView {
      }
      String payload = result;
      app.runOnUiThread(() -> {
-      if (isAttachedToWindow()) evaluateJavascript("window.loadProfilXShopPhoto(" + payload + ")", null);
+      if (isAttachedToWindow()) evaluateJavascript((studio ? "ProfilXProjects.photo(" : "window.loadProfilXShopPhoto(")
+       + payload + ")", null);
      });
-    }, "ProfilX shop photo").start());
+    }, "ProfilX project photo").start();
+    if (camera) app.captureProjectPhoto(picked);
+    else app.pickGeminiPhoto(picked);
    });
   }
 
@@ -192,6 +206,9 @@ final class CompositeWorkspace extends WebView {
      case "ProfilX Cam Balkon":
      case "ProfilX PVC Doğrama":
      case "ProfilX Isı Yalıtımlı Doğrama":
+     case "ProfilX Montaj Önizlemesi":
+     case "ProfilX Cam Siparişi":
+     case "ProfilX İmalat ve Kesim Planı":
       document = name;
       break;
      default:
@@ -217,6 +234,112 @@ final class CompositeWorkspace extends WebView {
       ? new android.print.PrintAttributes.Builder()
          .setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4).build() : null);
    });
+  }
+
+  @JavascriptInterface public void projectRequest(String id, String raw) {
+   if (id == null || !id.matches("[0-9]{1,12}") || raw == null) return;
+   byte[] request = raw.getBytes(StandardCharsets.UTF_8);
+   app.runOnUiThread(() -> {
+    if (!isAttachedToWindow() || !AccessGate.isUnlocked(app)) return;
+    String account = app.historyAccount();
+    String origin = BuildConfig.ACCESS_ORIGIN;
+    String endpoint = origin + "/api/project-share";
+    String cookies = android.webkit.CookieManager.getInstance().getCookie(endpoint);
+    if (account == null || cookies == null) {
+     deliverProjectResult(id, "null", "ProfilX hesabınızla giriş yapın.");
+     return;
+    }
+    if (request.length > 350 * 1024) {
+     deliverProjectResult(id, "null", "Önizleme dosyası çok büyük.");
+     return;
+    }
+    PROJECT_REQUESTS.execute(() -> {
+     javax.net.ssl.HttpsURLConnection connection = null;
+     String data = "null", error = null;
+     try {
+      connection = (javax.net.ssl.HttpsURLConnection) new java.net.URL(endpoint).openConnection();
+      connection.setInstanceFollowRedirects(false);
+      connection.setConnectTimeout(10000);
+      connection.setReadTimeout(75000);
+      connection.setRequestMethod("POST");
+      connection.setDoOutput(true);
+      connection.setFixedLengthStreamingMode(request.length);
+      connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+      connection.setRequestProperty("Origin", origin);
+      connection.setRequestProperty("Cookie", cookies);
+      connection.setRequestProperty("X-ProfilX-Account", account);
+      try (java.io.OutputStream output = connection.getOutputStream()) { output.write(request); }
+      int code = connection.getResponseCode();
+      if (code == 200) {
+       try (InputStream input = connection.getInputStream(); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+        byte[] buffer = new byte[4096];
+        for (int n; (n = input.read(buffer)) != -1;) {
+         if (bytes.size() + n > 8192) throw new IOException("Project response too large");
+         bytes.write(buffer, 0, n);
+        }
+        data = new org.json.JSONObject(bytes.toString("UTF-8")).toString();
+       }
+      } else {
+       switch (code) {
+        case 401: case 403: error = "ProfilX oturumu doğrulanamadı."; break;
+        case 404: error = "Bağlantı bulunamadı veya süresi doldu."; break;
+        case 413: error = "Önizleme dosyası çok büyük."; break;
+        case 429: error = "Çok sık bağlantı oluşturuldu."; break;
+        case 507: error = "Aktif bağlantı kotası doldu."; break;
+        default: error = "Proje bağlantısı hazırlanamadı.";
+       }
+      }
+     } catch (IOException | org.json.JSONException | RuntimeException problem) {
+      error = "Proje sunucusuna ulaşılamadı.";
+     } finally {
+      if (connection != null) connection.disconnect();
+     }
+     String result = data, message = error;
+     app.runOnUiThread(() -> {
+      if (account.equals(app.historyAccount())) deliverProjectResult(id, result, message);
+     });
+    });
+   });
+  }
+
+  private void deliverProjectResult(String id, String json, String error) {
+   if (!isAttachedToWindow()) return;
+   evaluateJavascript("ProfilXProjects.response(" + org.json.JSONObject.quote(id) + "," + json
+    + "," + (error == null ? "null" : org.json.JSONObject.quote(error)) + ")", null);
+  }
+
+  @JavascriptInterface public void shareStudioLink(String url) {
+   if (!validProjectUrl(url, "/project-share/[A-Za-z0-9_-]{32}")) return;
+   app.runOnUiThread(() -> {
+    if (!isAttachedToWindow() || !AccessGate.isUnlocked(app)) return;
+    Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
+     .putExtra(Intent.EXTRA_TEXT, url);
+    app.startActivity(Intent.createChooser(send, "Proje onay bağlantısını paylaş"));
+   });
+  }
+
+  @JavascriptInterface public void openStudioAr(String url) {
+   if (!validProjectUrl(url, "/project-model/[A-Za-z0-9_-]{32}\\.glb")) return;
+   app.runOnUiThread(() -> {
+    if (!isAttachedToWindow() || !AccessGate.isUnlocked(app)) return;
+    Uri viewer = new Uri.Builder().scheme("https").authority("arvr.google.com")
+     .path("/scene-viewer/1.0").appendQueryParameter("mode", "ar_preferred")
+     .appendQueryParameter("file", url).build();
+    try {
+     app.startActivity(new Intent(Intent.ACTION_VIEW, viewer).setPackage("com.google.android.googlequicksearchbox"));
+    } catch (ActivityNotFoundException unavailable) {
+     Toast.makeText(app, "Kamera görünümü için Google Scene Viewer gerekir. 3B önizleme uygulamada açık.", Toast.LENGTH_LONG).show();
+    }
+   });
+  }
+
+  private boolean validProjectUrl(String url, String pattern) {
+   if (url == null) return false;
+   Uri origin = Uri.parse(BuildConfig.ACCESS_ORIGIN), target = Uri.parse(url);
+   String path = target.getPath();
+   return "https".equals(target.getScheme()) && java.util.Objects.equals(origin.getAuthority(), target.getAuthority())
+    && target.getUserInfo() == null && target.getQuery() == null && target.getFragment() == null
+    && path != null && path.matches(pattern);
   }
 
   @JavascriptInterface public void serviceManual(String url) {
