@@ -275,6 +275,8 @@ public class MainActivity extends Activity {
   root.addView(header, headerSize);
   mastheadTrace.setActive(screenResumed && InterfaceMotion.enabled(this));
 
+  if (home) addHomeDirectoryBar();
+
   ScrollView scroll=new ScrollView(this);
   scroll.setFillViewport(true);
   root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -290,6 +292,35 @@ public class MainActivity extends Activity {
   }
   if (!home) reveal(body, 0);
  }
+ private void addHomeDirectoryBar() {
+  String[] labels = {"Müşterilerimiz", "Bayilerimiz", "Cam Firmalarımız", "ZIP Perde Firmalarımız", "Sineklik Firmalarımız"};
+  String[] routes = {"customers", "dealers", "glass-firms", "zip-firms", "screen-firms"};
+  LinearLayout shortcuts = new LinearLayout(this);
+  shortcuts.setOrientation(LinearLayout.VERTICAL);
+  shortcuts.setPadding(dp(5), dp(3), dp(5), dp(3));
+  shortcuts.setBackground(rgbPanel(0xff122b3d, 0xff223c56, 0xff6b919b));
+  for (int start = 0; start < labels.length; start += 3) {
+   LinearLayout row = new LinearLayout(this);
+   for (int index = start; index < Math.min(labels.length, start + 3); index++) {
+    String label = labels[index], route = routes[index];
+    Button link = new Button(this);
+    link.setText(label);
+    link.setAllCaps(false);
+    link.setTextSize(12);
+    WorkshopActions.style(this, link, WorkshopActions.Tone.DOCUMENT);
+    link.setPadding(dp(4), 0, dp(4), 0);
+    link.setOnClickListener(view -> openDrawingWorkspace(label, route, this::home));
+    LinearLayout.LayoutParams buttonSize = new LinearLayout.LayoutParams(0, dp(48), 1f);
+    buttonSize.setMargins(dp(2), dp(2), dp(2), dp(2));
+    row.addView(link, buttonSize);
+   }
+   shortcuts.addView(row, new LinearLayout.LayoutParams(-1, -2));
+  }
+  LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, -2);
+  size.setMargins(dp(10), 0, dp(10), dp(4));
+  root.addView(shortcuts, size);
+ }
+
  private void buildHomeIdentity(String title) {
   LinearLayout card = planCard(body, 0xf5102440, 0xfa145562, 0xff8bd9d1);
   lightPanel(card);
@@ -862,16 +893,6 @@ public class MainActivity extends Activity {
 
   homeButton("Bildirimler", android.R.drawable.ic_dialog_info, WorkshopActions.Tone.PRIMARY,
    0xff7be3d6, () -> openDrawingWorkspace("Bildirimler", "feedback", this::home));
-  homeButton("Müşterilerimiz", android.R.drawable.ic_menu_myplaces, WorkshopActions.Tone.PRIMARY,
-   0xff78ddae, () -> openDrawingWorkspace("Müşterilerimiz", "customers", this::home));
-  homeButton("Cam Firmalarımız", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.DOCUMENT,
-   0xff78ddae, () -> openDrawingWorkspace("Cam Firmalarımız", "glass-firms", this::home));
-  homeButton("ZIP Perde Firmalarımız", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.DOCUMENT,
-   0xff78ddae, () -> openDrawingWorkspace("ZIP Perde Firmalarımız", "zip-firms", this::home));
-  homeButton("Sineklik Firmalarımız", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.DOCUMENT,
-   0xff78ddae, () -> openDrawingWorkspace("Sineklik Firmalarımız", "screen-firms", this::home));
-  homeButton("Bayilerimiz", android.R.drawable.ic_menu_myplaces, WorkshopActions.Tone.DOCUMENT,
-   0xff78ddae, () -> openDrawingWorkspace("Bayilerimiz", "dealers", this::home));
   homeSearch();
   homeButton("Katalog ve Atölye Araçları", android.R.drawable.ic_menu_manage, WorkshopActions.Tone.NAVIGATION,
    0xff70eadd, () -> openDrawingWorkspace("Katalog ve Atölye Araçları", "tools", this::home));

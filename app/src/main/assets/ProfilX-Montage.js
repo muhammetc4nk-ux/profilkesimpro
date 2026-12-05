@@ -130,5 +130,40 @@ const ProfilXMontage = (() => {
    return [X,Y,Z];
   });
  }
- return {labels,options,supportsBlind,panels,geometry,vertices};
+ function motionSequence(items, preferred){
+  const byId=new Map(items.map(item=>[item.key,item]));
+  const sorted=[];
+  for(const key of preferred){
+   if(!byId.has(key))continue;
+   sorted.push(byId.get(key));byId.delete(key);
+  }
+  return sorted.concat([...byId.values()]);
+ }
+ function sequenceProgress(t,index,count){
+  const clamp=value=>Math.min(1,Math.max(0,value));
+  const ease=value=>value*value*(3-2*value);
+  const part=.4/count;
+  const opening=clamp((t-.035-index*part)/part);
+  const closing=clamp((t-.565-(count-1-index)*part)/part);
+  return ease(opening)*(1-ease(closing));
+ }
+ function profileGeometry(item){
+  const {axis,shape,color,id}=item;
+  const origin=[item.x/1000,item.y/1000,item.z/1000];
+  const length=item.length/1000,w=item.width/1000,h=item.height/1000;
+  const t=Math.min(w,h)*.19;
+  const wall=(u,v,uu,vv)=>{
+   const offsets=axis==='horizontal'?[0,u,v]:axis==='depth'?[u,v,0]:[u,0,v];
+   const sizes=axis==='horizontal'?[length,uu,vv]:axis==='depth'?[uu,vv,length]:[uu,length,vv];
+   const [x,y,z]=origin.map((value,i)=>value+offsets[i]);
+   return {x,y,z,a:sizes[0],c:sizes[1],e:sizes[2],color,material:0,profile:id};
+  };
+  if(shape==='solid')return [wall(0,0,w,h)];
+  const base=wall(0,0,w,t),left=wall(0,t,t,h-t);
+  if(shape==='angle')return [base,left];
+  const right=wall(w-t,t,t,h-t);
+  if(shape==='channel')return [base,left,right];
+  return [base,wall(0,h-t,w,t),wall(0,t,t,h-2*t),wall(w-t,t,t,h-2*t)];
+ }
+ return {labels,options,supportsBlind,panels,geometry,vertices,motionSequence,sequenceProgress,profileGeometry};
 })();
