@@ -332,7 +332,7 @@ final class CompositeWorkspace extends WebView {
      return;
     }
     if (request.length > (customers ? 16384 : 350 * 1024)) {
-     deliverAccountResult(id, "null", customers ? "Müşteri bilgileri çok uzun." : "Önizleme dosyası çok büyük.", customers);
+     deliverAccountResult(id, "null", customers ? "Kayıt bilgileri çok uzun." : "Önizleme dosyası çok büyük.", customers);
      return;
     }
     PROJECT_REQUESTS.execute(() -> {
@@ -374,7 +374,7 @@ final class CompositeWorkspace extends WebView {
        }
       }
      } catch (IOException | org.json.JSONException | RuntimeException problem) {
-      error = customers ? "Müşteri sunucusuna ulaşılamadı." : "Proje sunucusuna ulaşılamadı.";
+      error = customers ? "Kayıt sunucusuna ulaşılamadı." : "Proje sunucusuna ulaşılamadı.";
      } finally {
       if (connection != null) connection.disconnect();
      }
@@ -392,14 +392,14 @@ final class CompositeWorkspace extends WebView {
 
   private String customerRequestError(int code) {
    switch (code) {
-    case 400: return "Müşteri bilgilerini ve telefon numarasını kontrol edin.";
+    case 400: return "Ad ve telefon bilgilerini kontrol edin.";
     case 401: case 403: return "ProfilX oturumu doğrulanamadı.";
-    case 409: return "Bu müşteri başka bir cihazda güncellendi. Listeyi yenileyip kaydı yeniden açın.";
-    case 413: return "Müşteri bilgileri çok uzun.";
+    case 409: return "Kayıt başka bir cihazda güncellendi. Listeyi yenileyip yeniden açın.";
+    case 413: return "Kayıt bilgileri çok uzun.";
     case 429: return "Çok sık kayıt yapıldı. Bir süre sonra tekrar deneyin.";
-    case 503: return "Müşteri kayıt sunucusu şu anda kullanılamıyor.";
-    case 507: return "Hesabınızın müşteri kayıt kapasitesi doldu.";
-    default: return "Müşteri kaydı işlemi tamamlanamadı.";
+    case 503: return "Kayıt sunucusu şu anda kullanılamıyor.";
+    case 507: return "Hesabınızın kayıt kapasitesi doldu.";
+    default: return "Kayıt işlemi tamamlanamadı.";
    }
   }
 
