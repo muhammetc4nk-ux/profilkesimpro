@@ -258,11 +258,14 @@ const ProfilXProjects = (() => {
   $('studioSavedLabel').hidden=select.options.length<2;
  }
  function open(state){
+  const {approval:legacyApproval,...legacyFields}=state||{};
+  const preserveApproval=state?.glassColor===undefined&&legacyApproval?.fingerprint===JSON.stringify(legacyFields);
   project={...defaults(),...(state||{})};
   if(!/^#[0-9a-f]{6}$/i.test(project.color))project.color='#3e4b53';
   project.id=typeof project.id==='string'&&/^[0-9a-f-]{36}$/.test(project.id)?project.id:newId();
   if(!systems[project.system])project.system='folding';
   if(!glazing[project.glassColor])project.glassColor='clear';
+  if(preserveApproval)project.approval={...legacyApproval,fingerprint:fingerprint()};
   drawAngle=-.52;
   renderState();
   status('');
