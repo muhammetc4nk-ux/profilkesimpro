@@ -7,19 +7,20 @@ const ProfilXMontage = (() => {
  };
  const roofs=new Set(['pergola','glassRoof','bio']);
  const screens=new Set(['screenFixed','screenSlide','screenHinged','screenPleated','screenRoll']);
+ const linkedGiyotin=system=>system==='vertiflexTwin'||system==='tam';
  function options(system){
   if(['glassRoof','wind','composite','screenFixed'].includes(system))return ['fixed'];
   if(system==='bio')return ['fixed','tilt','retract'];
   if(system==='pergola')return ['fixed','retract'];
-  if(system==='vertiflexTwin')return ['fixed','down'];
-  if(['guillotine','tam','screenRoll'].includes(system))return ['fixed','up','down'];
+  if(linkedGiyotin(system))return ['fixed','down'];
+  if(['guillotine','screenRoll'].includes(system))return ['fixed','up','down'];
   if(['folding','screenPleated'].includes(system))return ['fixed','foldL','foldR','slideL','slideR'];
   if(['sliding','screenSlide'].includes(system))return ['fixed','slideL','slideR'];
   return ['fixed','swingL','swingR','slideL','slideR'];
  }
  function glaze(system){return !screens.has(system)&&!['pergola','bio','composite'].includes(system);}
  function supportsBlind(project){
-  return project.glassUnit==='insulated'&&glaze(project.system)&&!['glassRoof','vertiflexTwin'].includes(project.system);
+  return project.glassUnit==='insulated'&&glaze(project.system)&&project.system!=='glassRoof'&&!linkedGiyotin(project.system);
  }
  function panels(project,d){
   const system=project.system, modes=options(system);
@@ -30,7 +31,7 @@ const ProfilXMontage = (() => {
   const result=[];
   for(let row=0;row<rows;row++)for(let col=0;col<columns;col++){
    const id=row*columns+col+1, saved=project.panelSetup?.[id];
-   const twinFollower=system==='vertiflexTwin'&&row>0;
+   const twinFollower=linkedGiyotin(system)&&row>0;
    const motion=twinFollower?(row===1?result[0].motion:'fixed'):
     modes.includes(saved?.motion)?saved.motion:defaultMotion(system,row,col,rows);
    result.push({id,row,col,rows,columns,motion,blind:supportsBlind(project)&&Boolean(saved?.blind),
@@ -39,8 +40,8 @@ const ProfilXMontage = (() => {
   return result;
  }
  function defaultMotion(system,row,col,rows){
-  if(system==='vertiflexTwin')return row===rows-1?'fixed':'down';
-  if(system==='tam'||system==='guillotine')return row===rows-1?'fixed':'up';
+  if(linkedGiyotin(system))return row===rows-1?'fixed':'down';
+  if(system==='guillotine')return row===rows-1?'fixed':'up';
   if(system==='screenRoll')return 'up';
   if(system==='folding'||system==='screenPleated')return 'foldL';
   if(system==='sliding'||system==='screenSlide')return col===0?'fixed':'slideL';
@@ -50,7 +51,7 @@ const ProfilXMontage = (() => {
   return options(system).includes('swingL')&&col>0?'swingL':'fixed';
  }
  function geometry(project,d,frame={}){
-  if(project.system==='vertiflexTwin')return ProfilXVertiflexTwin.geometry(d,panels(project,d),frame);
+  if(linkedGiyotin(project.system))return ProfilXVertiflexTwin.geometry(d,panels(project,d),frame,project.system==='tam');
   const {w,h,d:depth,b}=d, system=project.system;
   const roof=roofs.has(system), glass=glaze(system), screen=screens.has(system);
   const t=Math.min(.065,w/12,h/12,depth/3), result=[];
@@ -118,11 +119,15 @@ const ProfilXMontage = (() => {
   }
  }
  function vertices(box){
-  if(box.mesh)return box.motion?box.mesh.map(([x,y,z])=>[x,y+box.motion.dy,z]):box.mesh;
-  return [[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,1],[1,0,1],[1,1,1],[0,1,1]].map(([x,y,z])=>{
-   let X=box.x+x*box.a,Y=box.y+y*box.c,Z=box.z+z*box.e;
-   const move=box.motion;
-   if(move){
+  const points=box.mesh||[[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,1],[1,0,1],[1,1,1],[0,1,1]]
+   .map(([x,y,z])=>[box.x+x*box.a,box.y+y*box.c,box.z+z*box.e]);
+  const move=box.motion;
+  if(!move)return points;
+  return points.map(([X,Y,Z])=>{
+    if(move.zAngle){
+     const ox=X-move.pivotX,oy=Y-move.localPivotY,c=Math.cos(move.zAngle),s=Math.sin(move.zAngle);
+     X=move.pivotX+ox*c-oy*s;Y=move.localPivotY+ox*s+oy*c;
+    }
     if(move.yAngle){
      const ox=X-move.pivotX,oz=Z-move.pivotZ,c=Math.cos(move.yAngle),s=Math.sin(move.yAngle);
      X=move.pivotX+ox*c+oz*s;Z=move.pivotZ-ox*s+oz*c;
@@ -132,7 +137,6 @@ const ProfilXMontage = (() => {
      Y=move.pivotY+oy*c-oz*s;Z=move.pivotZ+oy*s+oz*c;
     }
     X+=move.dx||0;Y+=move.dy||0;Z+=move.dz||0;
-   }
    return [X,Y,Z];
   });
  }
@@ -171,6 +175,6 @@ const ProfilXMontage = (() => {
   if(shape==='channel')return [base,left,right];
   return [base,wall(0,h-t,w,t),wall(0,t,t,h-2*t),wall(w-t,t,t,h-2*t)];
  }
- return {labels,options,supportsBlind,panels,geometry,vertices,motionSequence,sequenceProgress,profileGeometry};
+ return {labels,options,supportsBlind,panels,geometry,vertices,motionSequence,sequenceProgress,profileGeometry,linkedGiyotin};
 })();
 

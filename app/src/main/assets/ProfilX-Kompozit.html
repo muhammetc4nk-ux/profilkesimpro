@@ -379,6 +379,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
     <label id="studioSupportsGroup">Modül sayısı<input id="studioSupports" type="number" step="1"></label>
     <label>Profil rengi<input id="studioColor" type="color"></label>
     <label>Cam rengi<select id="studioGlassColor"></select></label>
+    <label id="studioInitialCustomGlassGroup" hidden>Özel cam rengi<input id="studioInitialCustomGlass" type="color"></label>
    </div>
    <div class="actions"><button id="studioSave" class="primary" type="button">Projeyi kaydet</button><button id="studioNew" type="button">Yeni proje</button></div>
    <label id="studioSavedLabel" hidden>Kayıtlı proje<select id="studioSaved"></select></label>
@@ -442,6 +443,18 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    <div id="studioPanelControls" class="studio-panel-controls"></div>
    <div id="studioLayerMotion" class="actions"></div>
    <label id="studioTwinProfileGroup" hidden>Vertiflex Twin profili<select id="studioTwinProfile"><option value="">Tüm profiller</option></select></label>
+   <div id="studioTambalkonControls" hidden>
+    <div class="actions">
+     <button id="studioCleanOpen" type="button">Temizlik modunu göster</button>
+     <button id="studioCleanClose" type="button">Temizlik modunu kapat</button>
+    </div>
+    <div class="grid">
+     <label>3B profil rengi<input id="studioLiveProfileColor" type="color"></label>
+     <label>3B cam rengi<select id="studioLiveGlassColor"></select></label>
+     <label id="studioCustomGlassGroup" hidden>Özel cam rengi<input id="studioCustomGlassColor" type="color"></label>
+    </div>
+    <label><input id="studioRecordCleaning" type="checkbox" checked> Videoda temizlik hareketini göster</label>
+   </div>
    <div class="grid">
     <label>Videoda hareket edecek sistemler<select id="studioMotionScope">
      <option value="all">Ana sistem, sineklik ve ZIP perde</option><option value="base">Yalnızca ana sistem ve jaluzi</option><option value="layers">Yalnızca sineklik ve ZIP perde</option>

@@ -3,7 +3,7 @@ const ProfilXProjects = (() => {
  const systems = {
   folding: 'Katlanır cam balkon', sliding: 'Sürme cam balkon', guillotine: 'Giyotin cam balkon',
   vertiflexTwin: 'Albert Genau Vertiflex Twin · 3 panel',
-  tam: 'Tam Balkon · Vertiflex Clean Twin', pergola: 'Pergole', glassRoof: 'Cam tavan (sabit)', composite: 'Kompozit çizimi',
+  tam: 'Albert Genau Tambalkon · Temizlenebilir 3 panel', pergola: 'Pergole', glassRoof: 'Cam tavan (sabit)', composite: 'Kompozit çizimi',
   bio: 'Biyoklimatik pergole', aldox: 'Aldox doğrama', c60: 'C60 kapı / pencere',
   pvc: 'PVC doğrama', thermal: 'Isı yalıtımlı doğrama', wind: 'Rüzgâr kırıcı',
   screenFixed: 'Sabit sineklik', screenSlide: 'Sürme sineklik', screenHinged: 'Menteşeli sineklik',
@@ -16,12 +16,16 @@ const ProfilXProjects = (() => {
   bronze: {name:'Bronz',rgb:[.71,.48,.28],alpha:.62}, green: {name:'Yeşil',rgb:[.27,.65,.51],alpha:.58},
   blue: {name:'Mavi',rgb:[.29,.54,.79],alpha:.62}, matte: {name:'Mat',rgb:[.83,.90,.92],alpha:.86}
  };
- const glassFinish = () => glazing[project.glassColor]||glazing.clear;
+ const glassFinish = () => {
+  if(project.glassColor!=='custom')return glazing[project.glassColor]||glazing.clear;
+  const color=project.glassTintColor||'#829597';
+  return {name:'Özel renk',rgb:color.slice(1).match(/../g).map(hex=>parseInt(hex,16)/255),alpha:.45};
+ };
  const glassTint = () => {
   const {rgb,alpha}=glassFinish();
-  const clearTwin=isTwin()&&project.glassColor==='clear';
+  const clearTwin=isLinked()&&project.glassColor==='clear';
   const color=clearTwin?[.72,.79,.80]:rgb;
-  return 'rgba('+color.map(value=>Math.round(value*255)).join(',')+','+(clearTwin?.042:isTwin()?1-Math.pow(1-alpha,.25):alpha)+')';
+  return 'rgba('+color.map(value=>Math.round(value*255)).join(',')+','+(clearTwin?.042:isLinked()?1-Math.pow(1-alpha,.25):alpha)+')';
  };
  const $ = id => document.getElementById(id);
  const el = (tag, text, parent) => {
@@ -73,14 +77,15 @@ const ProfilXProjects = (() => {
    throw Error(label + ' için geçerli bir değer girin.');
   return n;
  };
- const isTwin=()=>project.system==='vertiflexTwin';
+ const isTambalkon=()=>project.system==='tam';
+ const isLinked=()=>ProfilXMontage.linkedGiyotin(project.system);
  const isVertical=()=>['guillotine','tam','screenRoll','vertiflexTwin'].includes(project.system);
  function dims() {
   const result={
    w: number(project.width, 'Genişlik', 100, project.drawingName ? 100000 : 50000) / 1000,
    h: number(project.height, 'Yükseklik', 100, project.drawingName ? 100000 : 15000) / 1000,
-   d: isTwin()?ProfilXVertiflexTwin.depth:roofs.has(project.system) ? number(project.depth, 'Açılım derinliği', 100, 30000) / 1000 : 0.09,
-   n: isTwin()?3:number(project.panels, roofs.has(project.system) ? 'Panel sayısı' : 'Kanat / bölüm sayısı', 1, 48, true),
+   d: isLinked()?ProfilXVertiflexTwin.depth:roofs.has(project.system) ? number(project.depth, 'Açılım derinliği', 100, 30000) / 1000 : 0.09,
+   n: isLinked()?3:number(project.panels, roofs.has(project.system) ? 'Panel sayısı' : 'Kanat / bölüm sayısı', 1, 48, true),
    b: roofs.has(project.system) ? number(project.supports, 'Modül sayısı', 1, 8, true) : 1,
    rows: isVertical()||roofs.has(project.system)?1:number(project.layoutRows,'Panel sıra sayısı',1,12,true)
   };
@@ -101,7 +106,7 @@ const ProfilXProjects = (() => {
   ctx.clearRect(0,0,W,H);
   if(!options.transparent){ctx.fillStyle='#0d2531';ctx.fillRect(0,0,W,H);}
   const {w,h,d,x:bx,y:by}=projectBounds(),angle=options.angle??drawAngle,c=Math.cos(angle),s=Math.sin(angle);
-  const interior=isTwin();
+  const interior=isLinked();
   const projectPoint=([x,y,depth])=>{
    const z=interior?d-depth:depth;
    return options.front?[x-bx,by-y,z]:
@@ -109,7 +114,7 @@ const ProfilXProjects = (() => {
   };
   const all=boxes(frame);
   const capture=canvas.id==='studioModel';
-  const outside=options.front?[]:all.filter(box=>box.layer||box.profile).flatMap(box=>vertices(box).map(projectPoint));
+  const outside=options.front?[]:all.filter(box=>box.layer||box.profile||isTambalkon()&&box.motion?.xAngle).flatMap(box=>vertices(box).map(projectPoint));
   const outline=vertices({x:bx,y:by,z:0,a:w,c:h,e:d}).map(projectPoint).concat(outside);
   const xs=outline.map(p=>p[0]),ys=outline.map(p=>p[1]);
   const right=Math.max(...xs),bottom=Math.max(...ys);
@@ -135,7 +140,7 @@ const ProfilXProjects = (() => {
    ctx.closePath();
    ctx.fillStyle=face.color?(face.cloth?face.color+'a5':face.color):face.material===1?glassTint():face.material===2?'#e4e1d4':face.material===3?'#7b8685a8':project.color;
    ctx.fill();
-   const twinGlass=isTwin()&&face.material===1&&face.panel&&!face.layer;
+   const twinGlass=isLinked()&&face.material===1&&face.panel&&!face.layer;
    if(twinGlass&&project.glassColor==='clear'){
     const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
     const x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x,h=Math.max(...ys)-y;
@@ -278,13 +283,24 @@ const ProfilXProjects = (() => {
   });
  }
  function renderState(){
-  if(isTwin()){project.panels=3;project.glassUnit='insulated';}
+  if(isLinked()){project.panels=3;project.glassUnit='insulated';}
   for(const [key,id] of Object.entries(fields))$(id).value=project[key]??'';
-  $('studioPanels').readOnly=isTwin();
-  $('studioTwinProfileGroup').hidden=!isTwin();
+  $('studioPanels').readOnly=isLinked();
+  $('studioTwinProfileGroup').hidden=!isLinked();
+  $('studioTwinProfile').setAttribute('aria-label',isTambalkon()?'Tambalkon profili':'Vertiflex Twin profili');
+  $('studioTwinProfileGroup').firstChild.textContent=isTambalkon()?'Tambalkon profili':'Vertiflex Twin profili';
+  $('studioTambalkonControls').hidden=!isTambalkon();
+  syncTambalkonColors();
   $('studioTwinProfile').value='';
   for(const [key,id] of Object.entries(screenFields))$(id).value=project.screenSizing?.[key]??(key==='qty'?1:'');
   rows('parts');rows('glass');setPhoto();renderDrawingSource();renderPanelSetup();renderLayerList();refresh();
+ }
+ function syncTambalkonColors(){
+  $('studioLiveProfileColor').value=project.color;
+  $('studioLiveGlassColor').value=project.glassColor;
+  $('studioCustomGlassColor').value=project.glassTintColor||'#829597';
+  $('studioInitialCustomGlass').value=$('studioCustomGlassColor').value;
+  $('studioInitialCustomGlassGroup').hidden=$('studioCustomGlassGroup').hidden=project.glassColor!=='custom';
  }
  function approvalState(){
   const state=project.approval;
@@ -368,7 +384,9 @@ const ProfilXProjects = (() => {
   if(!/^#[0-9a-f]{6}$/i.test(project.color))project.color='#3e4b53';
   project.id=typeof project.id==='string'&&/^[0-9a-f-]{36}$/.test(project.id)?project.id:newId();
   if(!systems[project.system])project.system='folding';
-  if(!glazing[project.glassColor])project.glassColor='clear';
+  if(project.glassColor==='custom'){
+   if(!/^#[0-9a-f]{6}$/i.test(project.glassTintColor??''))project.glassTintColor='#829597';
+  }else if(!glazing[project.glassColor])project.glassColor='clear';
   if(state?.glassUnit===undefined&&(project.system==='tam'||/AB40T|ısıcam/i.test(project.series)))project.glassUnit='insulated';
   if(!project.panelSetup||Array.isArray(project.panelSetup))project.panelSetup={};
   if(!project.screenSizing||Array.isArray(project.screenSizing))project.screenSizing={};
@@ -577,8 +595,8 @@ const ProfilXProjects = (() => {
   const angle=drawAngle;
   function draw(t){
    cycleState(t,plan,scene);
-   if(isTwin()&&image&&project.corners.length===4)drawPhotoInto(canvas,scene,false);
-   else renderModel(canvas,scene,{angle:isTwin()?angle:angle+(plan.hasMotion ? .36 : .92)*Math.sin(t*Math.PI*2)});
+   if(isLinked()&&image&&project.corners.length===4)drawPhotoInto(canvas,scene,false);
+   else renderModel(canvas,scene,{angle:isLinked()?angle:angle+(plan.hasMotion ? .36 : .92)*Math.sin(t*Math.PI*2)});
   }
   draw(0);
   const stream=canvas.captureStream(22);
@@ -1012,7 +1030,7 @@ const ProfilXProjects = (() => {
   const layout=$('studioPanelLayout'),editor=$('studioPanelEditors');
   layout.replaceChildren();editor.replaceChildren();
   $('studioRowsGroup').hidden=isVertical()||roofs.has(project.system);
-  $('studioGlassUnit').disabled=isTwin()||isScreen(project.system)||['pergola','bio','composite'].includes(project.system);
+  $('studioGlassUnit').disabled=isLinked()||isScreen(project.system)||['pergola','bio','composite'].includes(project.system);
   $('studioAllBlinds').disabled=!ProfilXMontage.supportsBlind(project);
   let items;
   try{items=panels();}catch(error){$('studioPanelSummary').textContent=error.message;return;}
@@ -1030,8 +1048,8 @@ const ProfilXProjects = (() => {
    const select=el('select',null,el('label','Hareket biçimi ',card));
    for(const key of ProfilXMontage.options(project.system))el('option',ProfilXMontage.labels[key],select).value=key;
    select.value=panel.motion;
-   select.disabled=isTwin()&&panel.row>0;
-   if(isTwin()&&panel.row===1)el('p','Orta cam üst panelin kenetine bağlı hareket eder.',card);
+   select.disabled=isLinked()&&panel.row>0;
+   if(isLinked()&&panel.row===1)el('p','Orta cam üst panelin kenetine bağlı hareket eder.',card);
    select.onchange=()=>changePanel(panel.id,select.value,panel.blind);
    const label=el('label',null,card), input=el('input',null,label);
    input.type='checkbox';input.checked=panel.blind;input.disabled=!ProfilXMontage.supportsBlind(project);
@@ -1053,9 +1071,11 @@ const ProfilXProjects = (() => {
   const target=$('studioPanelControls');target.replaceChildren();
   let items;
   try{items=panels();}catch(error){return;}
+  $('studioCleanOpen').disabled=items[0]?.motion==='fixed'||(motion.cleaning??0)>=1;
+  $('studioCleanClose').disabled=!(motion.cleaning>0);
   for(const panel of items){
-   if(panel.motion!=='fixed'&&(!isTwin()||panel.id===1)){
-    const button=el('button',(isTwin()?'Twin panellerini':'P'+panel.id)+' '+((motion.open[panel.id]??0)>.5?'kapat':'aç'),target);
+   if(panel.motion!=='fixed'&&(!isLinked()||panel.id===1)){
+    const button=el('button',(isLinked()?'Üst ve orta camı':'P'+panel.id)+' '+((motion.open[panel.id]??0)>.5?'kapat':'aç'),target);
     button.type='button';button.title=panel.label;
     button.onclick=()=>perform(()=>togglePanel(panel.id));
    }
@@ -1093,7 +1113,7 @@ const ProfilXProjects = (() => {
   if(clipJob)throw Error('Video oluşturulurken panel ayarı değiştirilemez.');
  }
  function twinPanelDuration(id,fraction=1){
-  return ProfilXVertiflexTwin.motorDuration(Math.abs(fraction)*ProfilXVertiflexTwin.travel(dims().h,id-1));
+  return ProfilXVertiflexTwin.motorDuration(Math.abs(fraction)*ProfilXVertiflexTwin.travel(dims().h,id-1),isTambalkon());
  }
  function setTwinOpening(frame,upper,height){
   frame.open[1]=upper;
@@ -1102,14 +1122,32 @@ const ProfilXProjects = (() => {
  }
  function moveTwinPanels(ids,to){
   if(!ids.length)return;
+  if(isTambalkon()&&motion.cleaning>0){moveCleaning(0,()=>moveTwinPanels(ids,to));return;}
   const from=motion.open[1]||0;
   if(Math.abs(to-from)<.001)return;
   const height=dims().h,duration=twinPanelDuration(1,to-from);
   animate(duration,t=>setTwinOpening(motion,from+(to-from)*ProfilXVertiflexTwin.motorProgress(t*duration,duration),height));
  }
+ function moveCleaning(to,done){
+  checkClip();
+  if(to&&panels()[0]?.motion!=='down')throw Error('Temizlik önizlemesi için üst panelin aşağı hareketini açın.');
+  const from=motion.cleaning||0, upper=motion.open[1]||0;
+  const height=dims().h;
+  const slide=to&&upper<1?twinPanelDuration(1,1-upper):0;
+  const tilt=Math.max(1,2800*Math.abs(to-from));
+  animate(slide+tilt,t=>{
+   const time=t*(slide+tilt);
+   if(time<slide){setTwinOpening(motion,upper+(1-upper)*ProfilXVertiflexTwin.motorProgress(time,slide),height);return;}
+   if(to)setTwinOpening(motion,1,height);
+   motion.cleaning=from+(to-from)*Math.min(1,(time-slide)/tilt);
+  },()=>{
+   $('studioMeasureStatus').textContent=to?'Temizlik konumu açık.':'Camlar dik konuma döndü.';
+   if(done)done();
+  });
+ }
  function movePanels(ids,to){
   checkClip();
-  if(isTwin()){moveTwinPanels(ids,to);return;}
+  if(isLinked()){moveTwinPanels(ids,to);return;}
   const start=ids.map(id=>motion.open[id]||0);
   if(!ids.length)return;
   if(project.motionOrder==='custom'&&ids.length>1){
@@ -1132,7 +1170,7 @@ const ProfilXProjects = (() => {
    $('studioMeasureStatus').textContent='P'+id+' sabit panel.';
    return;
   }
-  movePanels([id],(motion.open[isTwin()?1:id]||0)>.5?0:1);
+  movePanels([id],(motion.open[isLinked()?1:id]||0)>.5?0:1);
  }
  function setBlind(ids,tilt=false){
   checkClip();
@@ -1144,14 +1182,14 @@ const ProfilXProjects = (() => {
  }
  function orderedMotion(){
   const scope=project.motionScope;
-  const items=(scope==='layers'?[]:panels().filter(item=>(item.motion!=='fixed'||item.blind)&&(!isTwin()||item.id===1))
-   .map(item=>({key:'panel:'+item.id,label:isTwin()?'Twin üst ve orta cam':item.label+(item.motion==='fixed'?' · Jaluzi':'')})))
+  const items=(scope==='layers'?[]:panels().filter(item=>(item.motion!=='fixed'||item.blind)&&(!isLinked()||item.id===1))
+   .map(item=>({key:'panel:'+item.id,label:isLinked()?'Üst ve orta cam':item.label+(item.motion==='fixed'?' · Jaluzi':'')})))
    .concat(scope==='base'?[]:visibleLayers().filter(layer=>layer.direction!=='fixed')
     .map(layer=>({key:'layer:'+layer.id,label:accessoryName(layer)})));
   return ProfilXMontage.motionSequence(items,project.motionSequence);
  }
  function sequenceDuration(plan,together,grouped){
-  if(plan.twinTiming)return plan.twinTiming.open*2+1400;
+  if(plan.twinTiming)return plan.twinTiming.open*2+plan.twinTiming.hold;
   if(plan.order==='custom')return Math.min(18000,Math.max(5600,3600+plan.sequence.size*1050));
   return plan.order==='together'?together:grouped;
  }
@@ -1250,7 +1288,7 @@ const ProfilXProjects = (() => {
   const order=sequence.length>1?'custom':baseActive&&layersActive&&project.motionOrder!=='custom'?project.motionOrder:'together';
   const plan={panelIds:new Set(panelsForVideo.map(item=>item.id)),layerIds:new Set(layersForVideo.map(item=>item.id)),
    sequence:new Map(sequence.map((item,index)=>[item.key,index])),order,hasMotion:baseActive||layersActive};
-  if(isTwin()&&baseActive)plan.twinTiming=twinCycleTiming(panelsForVideo,layersForVideo,plan);
+  if(isLinked()&&baseActive)plan.twinTiming=twinCycleTiming(panelsForVideo,layersForVideo,plan);
   return plan;
  }
  function twinCycleTiming(panelsForVideo,layersForVideo,plan){
@@ -1268,7 +1306,8 @@ const ProfilXProjects = (() => {
    if(plan.order==='baseFirst')for(const item of layers)item.start=longest;
    if(plan.order!=='together')open=longest+layerTime;
   }
-  return {open,height:dims().h,items:new Map([...panels,...layers].map(item=>[item.key,item]))};
+  const clean=Boolean(driver&&isTambalkon()&&$('studioRecordCleaning').checked);
+  return {open,hold:clean?6500:1400,clean,height:dims().h,items:new Map([...panels,...layers].map(item=>[item.key,item]))};
  }
  function cycleState(t,plan,frame=motion){
   const loop=value=>{
@@ -1279,10 +1318,10 @@ const ProfilXProjects = (() => {
   const layers=loop(plan.order==='layersFirst'?t*2:plan.order==='baseFirst'?t*2-1:t);
   const fractionFor=(key,fallback)=>{
    if(plan.twinTiming){
-    const {open,items}=plan.twinTiming,item=items.get(key);
+    const {open,hold,items}=plan.twinTiming,item=items.get(key);
     if(!item)return 0;
-    const elapsed=t*(2*open+1400);
-    const time=Math.min(elapsed,2*open+1400-elapsed)-item.start;
+    const elapsed=t*(2*open+hold);
+    const time=Math.min(elapsed,2*open+hold-elapsed)-item.start;
     return item.motor?ProfilXVertiflexTwin.motorProgress(time,item.duration):ease(Math.max(0,Math.min(1,time/item.duration)));
    }
    if(plan.order!=='custom')return fallback;
@@ -1290,7 +1329,14 @@ const ProfilXProjects = (() => {
    return index===undefined?0:ProfilXMontage.sequenceProgress(t,index,plan.sequence.size);
   };
   for(const layer of visibleLayers())frame.layers[layer.id]=layer.direction==='fixed'||!plan.layerIds.has(layer.id)?0:fractionFor('layer:'+layer.id,layers);
-  if(plan.twinTiming){setTwinOpening(frame,fractionFor('panel:1',0),plan.twinTiming.height);return;}
+  if(plan.twinTiming){
+   const {open,hold,clean,height}=plan.twinTiming;
+   setTwinOpening(frame,fractionFor('panel:1',0),height);
+   const inside=t*(2*open+hold)-open;
+   frame.cleaning=clean?Math.max(0,Math.min(1,inside/2800,(hold-inside)/2800)):0;
+   return;
+  }
+  frame.cleaning=0;
   for(const panel of panels()){
    const fraction=plan.panelIds.has(panel.id)?fractionFor('panel:'+panel.id,base):0;
    frame.open[panel.id]=panel.motion==='fixed'?0:fraction;
@@ -1839,7 +1885,10 @@ const ProfilXProjects = (() => {
    const group=el('optgroup',null,select);group.label=name;
    for(const key of keys)el('option',systems[key],group).value=key;
   }
-  for(const [value,finish] of Object.entries(glazing))el('option',finish.name,$('studioGlassColor')).value=value;
+  for(const target of [$('studioGlassColor'),$('studioLiveGlassColor')]){
+   for(const [value,finish] of Object.entries(glazing))el('option',finish.name,target).value=value;
+   el('option','Özel renk',target).value='custom';
+  }
   for(const [key,name] of Object.entries(ProfilXVertiflexTwin.names))el('option',name,$('studioTwinProfile')).value=key;
   $('studioTwinProfile').onchange=()=>renderPreviews();
   for(const [key,id] of Object.entries(fields))$(id).oninput=()=>{
@@ -1852,13 +1901,14 @@ const ProfilXProjects = (() => {
     project.panelSetup={};project.parts=[];project.glass=[];project.screenSizing={};project.screenMesh=null;
     project.source='';selectedPane=0;resetMotion();
     if(isScreen(value)){project.panels=1;project.layoutRows=1;}
-    if(value==='vertiflexTwin'){
+    if(ProfilXMontage.linkedGiyotin(value)){
      project.panels=3;project.glassUnit='insulated';
-     if(project.color==='#3e4b53')project.color='#a4aeb2';
+     if(value==='vertiflexTwin'&&project.color==='#3e4b53')project.color='#a4aeb2';
     }
     project[key]=value;renderState();return;
    }
    project[key]=value;
+   if(key==='color'||key==='glassColor')syncTambalkonColors();
    if(key==='customer'&&project.customerId){project.customerId='';whatsAppPrepared=null;}
    if(studioStep===1)renderPanelSetup();
    refresh();
@@ -1879,6 +1929,19 @@ const ProfilXProjects = (() => {
   action('studioOpenAll',()=>movePanels(panels().filter(panel=>panel.motion!=='fixed').map(panel=>panel.id),1));
   action('studioCloseAll',()=>movePanels(panels().filter(panel=>panel.motion!=='fixed').map(panel=>panel.id),0));
   action('studioPlayMotion',playCycle);
+  $('studioCleanOpen').onclick=()=>perform(()=>moveCleaning(1));
+  $('studioCleanClose').onclick=()=>perform(()=>moveCleaning(0));
+  $('studioRecordCleaning').onchange=()=>perform(motionSettingsChanged);
+  for(const [id,key] of [['studioLiveProfileColor','color'],['studioLiveGlassColor','glassColor'],
+   ['studioCustomGlassColor','glassTintColor'],['studioInitialCustomGlass','glassTintColor']]){
+   $(id).oninput=()=>perform(()=>{
+    const value=$(id).value;
+    motionSettingsChanged();
+    project[key]=value;
+    if(fields[key])$(fields[key]).value=value;
+    syncTambalkonColors();refresh();
+   });
+  }
   action('studioBlindMotion',()=>setBlind(panels().filter(panel=>panel.blind).map(panel=>panel.id)));
   action('studioBlindTilt',()=>setBlind(panels().filter(panel=>panel.blind).map(panel=>panel.id),true));
   $('studioRecordClip').onclick=()=>recordClip().catch(error=>{$('studioClipStatus').textContent=error.message;});
