@@ -20,6 +20,7 @@ final class CompositeWorkspace extends WebView {
  private final MainActivity app;
  private static final java.util.concurrent.ExecutorService PROJECT_REQUESTS = java.util.concurrent.Executors.newSingleThreadExecutor();
  private int activeCount = -1;
+ private android.webkit.PermissionRequest cameraRequest;
  private final Runnable animate = new Runnable() {
   @Override public void run() {
    if (!isAttachedToWindow() || getWindowVisibility() != VISIBLE) return;
@@ -33,7 +34,7 @@ final class CompositeWorkspace extends WebView {
   super(app);
   this.app = app;
   String html = readAsset("ProfilX-Kompozit.html");
-  for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-ExtraSections.js", "ProfilX-ProjectTools.js", "ProfilX-ShopTools.js", "ProfilX-Workshop.js", "ProfilX-Projects.js"}) {
+  for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-ExtraSections.js", "ProfilX-ProjectTools.js", "ProfilX-ShopTools.js", "ProfilX-Workshop.js", "ProfilX-Montage.js", "ProfilX-Projects.js"}) {
    html = html.replace("<script src=\"" + script + "\"></script>", "<script>\n" + readAsset(script) + "\n</script>");
   }
   html = html.replace("</html>", "<script>window.openProfilXWorkspace(" + org.json.JSONObject.quote(mode) + ");</script></html>");
@@ -43,7 +44,32 @@ final class CompositeWorkspace extends WebView {
   getSettings().setAllowFileAccess(false);
   getSettings().setBlockNetworkLoads(true);
   setBackgroundColor(0xff091625);
-  setWebChromeClient(new WebChromeClient());
+  setWebChromeClient(new WebChromeClient() {
+   @Override public void onPermissionRequest(android.webkit.PermissionRequest request) {
+    app.runOnUiThread(() -> {
+     Uri origin = request.getOrigin();
+     String video = android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE;
+     if (!"project".equals(mode) || !isAttachedToWindow() || !AccessGate.isUnlocked(app)
+      || !"https".equals(origin.getScheme()) || !"composite.profilx.invalid".equals(origin.getAuthority())
+      || request.getResources().length != 1 || !video.equals(request.getResources()[0])
+      || cameraRequest != null) {
+      request.deny();
+      return;
+     }
+     cameraRequest = request;
+     app.requestMontageCameraPermission(granted -> {
+      if (cameraRequest != request) return;
+      cameraRequest = null;
+      if (granted && isAttachedToWindow() && AccessGate.isUnlocked(app)) request.grant(new String[]{video});
+      else request.deny();
+     });
+    });
+   }
+
+   @Override public void onPermissionRequestCanceled(android.webkit.PermissionRequest request) {
+    if (cameraRequest == request) cameraRequest = null;
+   }
+  });
   setWebViewClient(new WebViewClient() {
    private boolean restored;
 
@@ -98,7 +124,15 @@ final class CompositeWorkspace extends WebView {
   if (isAttachedToWindow() && visibility == VISIBLE) post(animate);
  }
 
+ void stopMontageCamera() {
+  if (cameraRequest == null) evaluateJavascript("typeof ProfilXProjects!=='undefined' && ProfilXProjects.leave()", null);
+ }
+
  @Override protected void onDetachedFromWindow() {
+  if (cameraRequest != null) {
+   cameraRequest.deny();
+   cameraRequest = null;
+  }
   removeCallbacks(animate);
   super.onDetachedFromWindow();
  }
@@ -327,6 +361,25 @@ final class CompositeWorkspace extends WebView {
    if (!isAttachedToWindow()) return;
    evaluateJavascript("ProfilXProjects.response(" + org.json.JSONObject.quote(id) + "," + json
     + "," + (error == null ? "null" : org.json.JSONObject.quote(error)) + ")", null);
+  }
+
+  @JavascriptInterface public void saveStudioClip(String mime, String encoded) {
+   if (!("video/webm".equals(mime) || "video/mp4".equals(mime)) || encoded == null || encoded.length() > 20 * 1024 * 1024) {
+    app.runOnUiThread(() -> Toast.makeText(app, "Video biçimi veya dosya boyutu desteklenmiyor.", Toast.LENGTH_LONG).show());
+    return;
+   }
+   try {
+    byte[] clip = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT);
+    boolean valid = clip.length >= 12 && ("video/webm".equals(mime)
+     ? (clip[0] & 255) == 0x1a && (clip[1] & 255) == 0x45 && (clip[2] & 255) == 0xdf && (clip[3] & 255) == 0xa3
+     : clip[4] == 'f' && clip[5] == 't' && clip[6] == 'y' && clip[7] == 'p');
+    if (!valid) throw new IllegalArgumentException("Invalid montage clip");
+    app.runOnUiThread(() -> {
+     if (isAttachedToWindow() && AccessGate.isUnlocked(app)) app.saveMontageClip(mime, clip);
+    });
+   } catch (IllegalArgumentException error) {
+    app.runOnUiThread(() -> Toast.makeText(app, "Video dosyası doğrulanamadı.", Toast.LENGTH_LONG).show());
+   }
   }
 
   @JavascriptInterface public void shareStudioLink(String url) {

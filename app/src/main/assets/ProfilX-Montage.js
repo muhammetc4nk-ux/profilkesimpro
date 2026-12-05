@@ -1,0 +1,134 @@
+/* Layout and animation geometry for the project workspace. Dimensions are in metres. */
+const ProfilXMontage = (() => {
+ const labels={
+  fixed:'Sabit', slideL:'Sola sürülür', slideR:'Sağa sürülür', swingL:'Sol menteşe', swingR:'Sağ menteşe',
+  foldL:'Sola katlanır', foldR:'Sağa katlanır', up:'Yukarı toplanır', down:'Aşağı toplanır',
+  tilt:'Döner lamel', retract:'Derinlikte toplanır'
+ };
+ const roofs=new Set(['pergola','glassRoof','bio']);
+ const screens=new Set(['screenFixed','screenSlide','screenHinged','screenPleated','screenRoll']);
+ function options(system){
+  if(['glassRoof','wind','composite','screenFixed'].includes(system))return ['fixed'];
+  if(system==='bio')return ['fixed','tilt','retract'];
+  if(system==='pergola')return ['fixed','retract'];
+  if(['guillotine','tam','screenRoll'].includes(system))return ['fixed','up','down'];
+  if(['folding','screenPleated'].includes(system))return ['fixed','foldL','foldR','slideL','slideR'];
+  if(['sliding','screenSlide'].includes(system))return ['fixed','slideL','slideR'];
+  return ['fixed','swingL','swingR','slideL','slideR'];
+ }
+ function glaze(system){return !screens.has(system)&&!['pergola','bio','composite'].includes(system);}
+ function supportsBlind(project){
+  return project.glassUnit==='insulated'&&glaze(project.system)&&project.system!=='glassRoof';
+ }
+ function panels(project,d){
+  const system=project.system, modes=options(system);
+  const vertical=['guillotine','tam','screenRoll'].includes(system);
+  const roof=roofs.has(system);
+  const rows=roof?1:vertical?d.n:d.rows;
+  const columns=roof?d.n:vertical?1:d.n;
+  const result=[];
+  for(let row=0;row<rows;row++)for(let col=0;col<columns;col++){
+   const id=row*columns+col+1, saved=project.panelSetup?.[id];
+   const motion=modes.includes(saved?.motion)?saved.motion:defaultMotion(system,row,col,rows);
+   result.push({id,row,col,rows,columns,motion,blind:supportsBlind(project)&&Boolean(saved?.blind),
+    label:roof?'Panel '+id:'Panel '+id+' · '+(row+1)+'. sıra, '+(col+1)+'. sütun'});
+  }
+  return result;
+ }
+ function defaultMotion(system,row,col,rows){
+  if(system==='tam'||system==='guillotine')return row===rows-1?'fixed':'up';
+  if(system==='screenRoll')return 'up';
+  if(system==='folding'||system==='screenPleated')return 'foldL';
+  if(system==='sliding'||system==='screenSlide')return col===0?'fixed':'slideL';
+  if(system==='bio')return 'tilt';
+  if(system==='pergola')return 'retract';
+  if(system==='screenHinged')return 'swingL';
+  return options(system).includes('swingL')&&col>0?'swingL':'fixed';
+ }
+ function geometry(project,d,frame={}){
+  const {w,h,d:depth,b}=d, system=project.system;
+  const roof=roofs.has(system), glass=glaze(system), screen=screens.has(system);
+  const t=Math.min(.065,w/12,h/12,depth/3), result=[];
+  const list=panels(project,d);
+  const add=(x,y,z,a,c,e,material=0,motion=null,panel=null)=>{
+   if(a>0&&c>0&&e>0)result.push({x,y,z,a,c,e,material,motion,panel});
+  };
+  if(roof){
+   for(let i=0;i<=b;i++){
+    const x=Math.min(w-t,w*i/b);
+    add(x,0,0,t,h,t);add(x,0,depth-t,t,h,t);add(x,h-t,0,t,t,depth);
+   }
+   add(0,h-t,0,w,t,t);add(0,h-t,depth-t,w,t,t);
+   const step=(depth-2*t)/list.length;
+   for(const panel of list){
+    const z=t+panel.col*step, open=progress(panel,frame);
+    const move=panel.motion==='tilt'?{xAngle:-1.23*open,pivotY:h,pivotZ:z+step/2}
+     :panel.motion==='retract'?{dz:(depth-t-step-z)*open,dy:(panel.col%3)*t*.22*open}:null;
+    add(t,h-t*.6,z,w-2*t,t*.27,Math.max(step*.88,step-.008),glass?1:0,move,panel.id);
+   }
+  }else{
+   add(0,0,0,w,t,depth);add(0,h-t,0,w,t,depth);add(0,0,0,t,h,depth);add(w-t,0,0,t,h,depth);
+   for(const panel of list){
+    const stepX=(w-2*t)/panel.columns,stepY=(h-2*t)/panel.rows;
+    const x=t+panel.col*stepX,y=t+(panel.rows-panel.row-1)*stepY;
+    const edge=Math.min(t*.53,stepX*.2,stepY*.2);
+    const open=progress(panel,frame), blind=Math.max(0,Math.min(1,frame.blind?.[panel.id]??1));
+    const move=transform(panel,open,x,y,w,h,stepX,stepY,t,depth);
+    const z=depth*.38, thickness=depth*.25;
+    add(x,y,z,stepX,edge,thickness,0,move);
+    add(x,y+stepY-edge,z,stepX,edge,thickness,0,move);
+    add(x,y,z,edge,stepY,thickness,0,move);
+    add(x+stepX-edge,y,z,edge,stepY,thickness,0,move);
+    add(x+edge,y+edge,z+thickness*.25,stepX-2*edge,stepY-2*edge,thickness*.45,glass?1:screen?3:0,move,panel.id);
+    if(panel.blind){
+     const visibleHeight=stepY-2*edge;
+     const count=Math.max(3,Math.min(18,Math.floor(180/list.length),Math.ceil(visibleHeight/.052)));
+     const step=visibleHeight/count, slats=Math.round(count*blind);
+     const tilt=frame.tilt?.[panel.id]??0;
+     for(let i=0;i<slats;i++){
+      const yy=y+stepY-edge-(i+1)*step;
+      add(x+edge,yy,z+thickness*.8,stepX-2*edge,Math.max(.004,step*(.32+.38*tilt)),thickness*.21,2,move);
+     }
+    }
+   }
+  }
+  return result;
+ }
+ function progress(panel,frame) {
+  return panel.motion==='fixed'?0:Math.max(0,Math.min(1,frame.open?.[panel.id]??0));
+ }
+ function transform(p,amount,x,y,w,h,a,c,t,z){
+  if(!amount)return null;
+  const left=t,right=w-t-a,high=h-t-c,low=t;
+  switch(p.motion){
+   case 'slideL': return {dx:(Math.max(left,x-a)-x)*amount,dz:z*.38*amount};
+   case 'slideR': return {dx:(Math.min(right,x+a)-x)*amount,dz:z*.38*amount};
+   case 'foldL': return {dx:(left+p.col*t*.8-x)*amount,yAngle:(p.col%2?-1:1)*1.34*amount,pivotX:x,pivotZ:z*.48};
+   case 'foldR': return {dx:(right-(p.columns-p.col-1)*t*.8-x)*amount,yAngle:(p.col%2?1:-1)*1.34*amount,pivotX:x+a,pivotZ:z*.48};
+   case 'swingL': return {yAngle:-1.40*amount,pivotX:x,pivotZ:z*.48};
+   case 'swingR': return {yAngle:1.40*amount,pivotX:x+a,pivotZ:z*.48};
+   case 'up': return {dy:(high-y)*amount,dz:(p.row+1)*z*.23*amount};
+   case 'down': return {dy:(low-y)*amount,dz:(p.row+1)*z*.23*amount};
+   default: return null;
+  }
+ }
+ function vertices(box){
+  return [[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,1],[1,0,1],[1,1,1],[0,1,1]].map(([x,y,z])=>{
+   let X=box.x+x*box.a,Y=box.y+y*box.c,Z=box.z+z*box.e;
+   const move=box.motion;
+   if(move){
+    if(move.yAngle){
+     const ox=X-move.pivotX,oz=Z-move.pivotZ,c=Math.cos(move.yAngle),s=Math.sin(move.yAngle);
+     X=move.pivotX+ox*c+oz*s;Z=move.pivotZ-ox*s+oz*c;
+    }
+    if(move.xAngle){
+     const oy=Y-move.pivotY,oz=Z-move.pivotZ,c=Math.cos(move.xAngle),s=Math.sin(move.xAngle);
+     Y=move.pivotY+oy*c-oz*s;Z=move.pivotZ+oy*s+oz*c;
+    }
+    X+=move.dx||0;Y+=move.dy||0;Z+=move.dz||0;
+   }
+   return [X,Y,Z];
+  });
+ }
+ return {labels,options,supportsBlind,panels,geometry,vertices};
+})();
