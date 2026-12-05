@@ -700,7 +700,7 @@ public class MainActivity extends Activity {
   String[] keywords = {drawingKeywords + " aldoks al45", drawingKeywords + " rw60",
    scanKeywords + " aldoks al45", scanKeywords + " rw60",
    "liste tarama kamera ocr", "fire stok testere hesap", "cam metrekare alan", "kayıt geçmiş",
-   "motor kumanda somfy limit ayarı", "albert albertgenau bayi kesim listesi motor kumanda limit ayarı ayarları eski yeni güncel"};
+   "motor kumanda somfy mosel limit ayarı", "albert albertgenau bayi kesim listesi motor kumanda limit ayarı ayarları eski yeni güncel"};
   Runnable[] routes = {() -> openSearchTema(TemaCatalog.Series.ALDOKS, false),
    () -> openSearchTema(TemaCatalog.Series.C60, false), () -> openSearchTema(TemaCatalog.Series.ALDOKS, true),
    () -> openSearchTema(TemaCatalog.Series.C60, true), () -> showPhotoActions(generalReview, this::home), this::opt,
@@ -768,6 +768,59 @@ public class MainActivity extends Activity {
    button("Limit tanıtma", () -> new android.app.AlertDialog.Builder(this).setTitle("Limit tanıtma").setMessage("1. Yukarı ve aşağı tuşlarına birlikte bas.\n\n2. Yönü kontrol et.\n\n3. Üst noktaya getir.\n\n4. MY ve aşağı tuşlarına birlikte bas.\n\n5. Alt noktada MY ile durdur.\n\n6. MY ve yukarı tuşlarına birlikte bas.\n\n7. Üst noktada MY tuşuna kısa hareket olana kadar bas.\n\n8. PROG tuşuna kısa bas.").setPositiveButton("Kapat", null).show());
    button("Üst limit değiştirme", () -> new android.app.AlertDialog.Builder(this).setTitle("Üst limit değiştirme").setMessage("1. Mevcut üst limite getir.\n\n2. Yukarı ve aşağı tuşlarına kısa hareket olana kadar bas.\n\n3. Yeni konumu ayarla.\n\n4. MY tuşuna kısa hareket olana kadar bas.").setPositiveButton("Kapat", null).show());
    button("Alt limit değiştirme", () -> new android.app.AlertDialog.Builder(this).setTitle("Alt limit değiştirme").setMessage("1. Mevcut alt limite getir.\n\n2. Yukarı ve aşağı tuşlarına kısa hareket olana kadar bas.\n\n3. Yeni konumu ayarla.\n\n4. MY tuşuna kısa hareket olana kadar bas.").setPositiveButton("Kapat", null).show());
+  });
+  button("Mosel motor kumanda ayarı", () -> {
+   page("Mosel motor kumanda ayarı");
+   pageBack = this::openMotorGuides;
+   note("Farklı Mosel motor ve kumanda modellerinde işlem sırası değişebilir.");
+   motorGuideTopic("Motor ile kumandayı eşleştirme",
+    "Motorun üzerindeki ayar düğmesine basın.",
+    "Kumandanın arkasındaki tanıtma tuşuna iki kez basın.",
+    "Kumandanın ALT veya ÜST tuşuna bir kez basın.",
+    "Motor kısa bir hareket yaptığında kumanda eşleşmiş olur.",
+    "Kumandanın hareket yönlerini kontrol edin.");
+   motorGuideTopic("Motorun dönüş yönünü değiştirme",
+    "ALT tuşu motoru yukarı, ÜST tuşu aşağı hareket ettiriyorsa aşağıdaki adımları uygulayın.",
+    "Motorun üzerindeki ayar düğmesine basın.",
+    "Kumandanın arkasındaki tanıtma tuşuna iki kez basın.",
+    "ÜST tuşuna bir kez basın.",
+    "Motor kısa bir hareket yaptığında dönüş yönü değişir.");
+   motorGuideTopic("Üst limit ayarı",
+    "Arka tanıtma tuşuna bir kez basın.",
+    "ÜST tuşuna bir kez basın.",
+    "Arka tanıtma tuşuna tekrar bir kez basın.",
+    "ÜST tuşuyla motoru istediğiniz üst durma noktasına getirin.",
+    "Kademeli ayara geçmek için sırasıyla ARKA → ÜST → ALT tuşlarına birer kez basın.",
+    "Motor kademeli çalışırken kısa bir hareket yapana kadar orta (STOP) tuşa basılı tutun.",
+    "Üst limit kaydedilir.");
+   motorGuideTopic("Alt limit ayarı",
+    "ALT tuşuyla motoru istediğiniz alt durma noktasına getirin.",
+    "Motoru STOP tuşuyla durdurun.",
+    "Motor kısa bir hareket yapana kadar STOP tuşuna basılı tutun.",
+    "Alt limit kaydedilir.",
+    "Kademeli ayar modundan çıkmak için sırasıyla ARKA → ÜST → ALT tuşlarına birer kez basın.");
+   motorGuideTopic("Alt ve üst limitleri silme",
+    "Arka tanıtma tuşuna bir kez basın.",
+    "ALT tuşuna bir kez basın.",
+    "Arka tanıtma tuşuna tekrar bir kez basın.",
+    "Motor kısa bir hareket yaptığında limit ayarları silinir.");
+   motorGuideTopic("Silinen limitleri yeniden ayarlama",
+    "Sırasıyla ARKA → ÜST → ARKA tuşlarına birer kez basın.",
+    "Motoru üst noktaya getirin ve STOP ile durdurun.",
+    "Motor hareket edene kadar STOP tuşuna basılı tutun. Üst limit kaydedilir.",
+    "Motoru alt noktaya getirin ve STOP ile durdurun.",
+    "Motor hareket edene kadar STOP tuşuna basılı tutun. Alt limit kaydedilir.");
+   motorGuideTopic("Kumandayı tamamen sıfırlama",
+    "Arka tanıtma tuşuna bir kez basın.",
+    "Orta (STOP) tuşa bir kez basın.",
+    "Arka tanıtma tuşuna tekrar bir kez basın.",
+    "Motor kısa bir hareket yaptığında motor ile kumanda arasındaki eşleşme silinir.",
+    "Kumandayı yeniden kullanmak için eşleştirme işlemini tekrarlayın.");
+   note("Önemli notlar");
+   note("• ARKA tuşu, kumandanın arkasındaki tanıtma ve programlama düğmesidir.");
+   note("• ÜST ve ALT tuşları motoru hareket ettirir. STOP tuşu motoru durdurur ve limit kaydında kullanılır.");
+   note("• Motorun kısa hareketi işlemin kabul edildiğini gösterir.");
+   note("• Ayar sırasında hareket alanını boş tutun.");
   });
  }
 
