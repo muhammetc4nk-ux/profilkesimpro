@@ -229,6 +229,22 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
 .studio-print-note{font-size:.9em}
 @media print{body.studio-print #studioPrint img.studio-profile-thumb{max-height:11mm}body.studio-print #studioPrint{font-size:9pt}}
 @media print{.studio-steps,.studio-step-navigation,.studio-live,.studio-clip{display:none!important}}
+
+.customer-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+.customer-toolbar,.customer-contact,.customer-card-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.customer-toolbar label{flex:1 1 220px}
+.customer-toolbar button{align-self:end}
+.customer-card{border:1px solid var(--edge);border-radius:12px;padding:14px;background:#122939;min-width:0}
+.customer-card-head{justify-content:space-between}
+.customer-card h3,.customer-card h4{margin:4px 0;color:#effbff}
+.customer-card h3{overflow-wrap:anywhere}
+.customer-card h4{margin-top:12px;font-size:.86rem}
+.customer-multiline{white-space:pre-wrap;overflow-wrap:anywhere;margin:3px 0;color:#d0e7ef}
+.customer-whatsapp{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:#78efaa;text-decoration:none;font-weight:650}
+.customer-whatsapp svg{width:22px;height:22px;flex:none}
+#customerFormFields{border:0;padding:0;margin:0;min-width:0}
+#customerForm textarea{width:100%;min-height:65px;resize:vertical;box-sizing:border-box}
+#customerForm textarea[name=workNote]{min-height:110px}
 </style>
 <script src="ProfilX-Sections.js"></script>
 <script src="ProfilX-ExtraSections.js"></script>
@@ -239,6 +255,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
 <script src="ProfilX-Montage.js"></script>
 <script src="ProfilX-Fabrication.js"></script>
 <script src="ProfilX-Projects.js"></script>
+<script src="ProfilX-Customers.js"></script>
 <main>
  <header class="header">
   <div class="workspace-title">
@@ -260,9 +277,42 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
   <button id="pvcTab" type="button">PVC Doğrama</button>
   <button id="thermalTab" type="button">Isı Yalıtımlı Doğrama</button>
   <button id="projectTab" type="button">Projeler ve montaj</button>
+  <button id="customersTab" type="button">Müşterilerimiz</button>
   <button id="screenProjectTab" type="button">Sineklik çizimi</button>
   <button id="zipProjectTab" type="button">ZIP perde çizimi</button>
  </nav>
+ <div id="customers" hidden>
+  <section class="controls">
+   <div class="customer-toolbar">
+    <label>Müşteri ara<input id="customerSearch" type="search" maxlength="100" placeholder="Ad, soyad veya telefon" autocomplete="off"></label>
+    <button id="customerAdd" class="primary" type="button">Müşteri ekle</button>
+    <button id="customerRefresh" type="button">Listeyi yenile</button>
+   </div>
+   <p id="customerNotice" role="status"></p>
+  </section>
+  <section id="customerEditor" class="controls" hidden>
+   <h2 id="customerFormTitle">Yeni müşteri</h2>
+   <form id="customerForm" autocomplete="off">
+    <fieldset id="customerFormFields">
+     <div class="grid">
+      <label>Ad<input name="firstName" maxlength="80" required></label>
+      <label>Soyad<input name="lastName" maxlength="80"></label>
+      <label>Telefon / WhatsApp<input name="phone" type="tel" maxlength="32" placeholder="05xx xxx xx xx"></label>
+     </div>
+     <label>Adres<textarea name="address" rows="2" maxlength="500"></textarea></label>
+     <label>Yapılacak iş<textarea name="workNote" rows="4" maxlength="2000" placeholder="Ölçü alınacak, montaj yapılacak…"></textarea></label>
+     <div class="actions">
+      <button type="submit" class="primary">Müşteriyi kaydet</button>
+      <button id="customerCancel" type="button">Vazgeç</button>
+     </div>
+    </fieldset>
+   </form>
+   <p id="customerEditStatus" class="status" role="status"></p>
+  </section>
+  <p id="customerListStatus" class="status" role="status"></p>
+  <div id="customerList" class="customer-grid" aria-label="Müşteri kayıtları"></div>
+  <div class="actions"><button id="customerMore" type="button" hidden>Daha fazla göster</button></div>
+ </div>
  <div id="project" hidden>
   <nav id="studioSteps" class="studio-steps controls" aria-label="Montaj adımları">
    <button type="button" data-studio-step="0">1. Ölçü</button>
@@ -874,10 +924,11 @@ const nativeWorkspace=Boolean(window.ProfilX);
 for(const id of ['optFolderLabel','drawFolderLabel','saveDrawingHistory'])$(id).hidden=!nativeWorkspace;
 $('workshopHistoryActions').hidden=false;
 if(!nativeWorkspace)$('saveWorkshopHistory').textContent='Kayıtlı çizimlere ekle';
-const routeTitles={project:'Projeler ve montaj',tools:'Katalog ve Atölye Araçları',modules:'ProfilX · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
+const routeTitles={customers:'Müşterilerimiz',project:'Projeler ve montaj',tools:'Katalog ve Atölye Araçları',modules:'ProfilX · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
  draw:'Kompozit Çizimi',balcony:'Cam Balkon Çizimi',pvc:'PVC Doğrama Çizimi',thermal:'Isı Yalıtımlı Doğrama'};
 function showRoute(route) {
  if(route!=='project'&&document.body.dataset.route==='project')ProfilXProjects.leave();
+ if(route!=='customers'&&document.body.dataset.route==='customers')ProfilXCustomers.leave();
  const composite=route==='opt'||route==='draw';
  document.body.classList.remove('print-combined','drawing-expanded');
  document.body.dataset.route=route;
@@ -887,9 +938,10 @@ function showRoute(route) {
  $('compositeNav').hidden=!composite;
  $('pageTitle').textContent=routeTitles[route];
  $('opt').hidden=route!=='opt';$('draw').hidden=route!=='draw';
- $('joinery').hidden=composite||route==='modules'||route==='tools'||route==='project';
+ $('joinery').hidden=composite||route==='modules'||route==='tools'||route==='project'||route==='customers';
+ $('customers').hidden=route!=='customers';
  $('project').hidden=route!=='project';
- $('shopTools').hidden=route==='project';
+ $('shopTools').hidden=route==='project'||route==='customers';
  if(route==='tools')$('shopTools').open=true;
  $('optTab').setAttribute('aria-selected',String(route==='opt'));
  $('drawTab').setAttribute('aria-selected',String(route==='draw'));
@@ -903,6 +955,9 @@ function tab(toDraw){
 $('optTab').onclick=()=>tab(false);$('drawTab').onclick=()=>tab(true);
 $('compositeTab').onclick=()=>tab(false);
 $('projectTab').onclick=()=>openProject();
+ProfilXCustomers.init();
+function openCustomers(){activeWorkshop=null;showRoute('customers');ProfilXCustomers.open();}
+$('customersTab').onclick=openCustomers;
 function openAccessoryProject(kind){openProject();ProfilXProjects.startAccessory(kind);}
 $('screenProjectTab').onclick=()=>openAccessoryProject('screen');
 $('zipProjectTab').onclick=()=>openAccessoryProject('zip');
@@ -1243,6 +1298,7 @@ window.restoreProfilXHistory = (mode,json)=>{
 };
 window.openProfilXWorkspace = type=>{
  if(type==='project')openProject();
+ else if(type==='customers')openCustomers();
  else if(type==='screen-project'||type==='zip-project')openAccessoryProject(type==='screen-project'?'screen':'zip');
  else if(type==='tools')showRoute('tools');
  else if(type==='opt'||type==='draw')tab(type==='draw');

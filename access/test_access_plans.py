@@ -103,6 +103,54 @@ class AccessPlanTest(unittest.TestCase):
                 service.shutdown()
                 thread.join()
 
+    def test_customer_cards_follow_their_account_and_preserve_work_notes(self):
+        self.app.history_available = True
+        self.app.change_access(self.member, 'approve', (0, 1000, 2))
+        def cookie(email, device):
+            token, _ = self.login(device, email)
+            return f'__Host-px-session={token}; __Host-px-device={device}'
+        initial = dict(action='save', id='0716bc50-5634-40a4-a8dd-da5ce0b3788e', revision=0,
+                       firstName='Çağrı', lastName='Işık', phone='(0532) 123 45 67',
+                       address='Örnek Mahallesi', workNote='Ölçü al\nMontaja git')
+        with self.http() as port:
+            def request(data, auth='', account=None, origin=self.origin):
+                headers = {'Origin': origin, 'Cookie': auth, 'Content-Type': 'application/json'}
+                if account:
+                    headers['X-ProfilX-Account'] = account
+                connection = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
+                try:
+                    connection.request('POST', '/api/customers', json.dumps(data), headers)
+                    response = connection.getresponse()
+                    body = response.read()
+                    return response.status, json.loads(body) if body else None
+                finally:
+                    connection.close()
+
+            owner = cookie(self.owner, self.devices[0])
+            member = cookie(self.member, self.devices[1])
+            self.assertEqual(request({'action': 'list'})[0], 401)
+            self.assertEqual(request({'action': 'list'}, owner, self.member)[0], 403)
+            self.assertEqual(request({'action': 'list'}, owner, origin='https://other.test')[0], 403)
+            self.assertEqual(request({**initial, 'phone': '5321234567?text=x'}, owner)[0], 400)
+            status, result = request(initial, owner)
+            self.assertEqual(status, 200)
+            saved = result['customer']
+            self.assertEqual(saved['phone'], '+905321234567')
+            self.assertEqual(saved['workNote'], initial['workNote'])
+            self.assertEqual(saved['revision'], 1)
+            self.assertEqual(request(initial, owner), (200, result))
+            self.assertEqual(request({'action': 'list'}, member)[1]['customers'], [])
+            self.assertEqual(request({**initial, 'revision': 1}, member)[0], 409)
+            self.assertEqual(request({**initial, 'workNote': 'Eski kayıt'}, owner)[0], 409)
+            status, changed = request({**initial, 'revision': 1, 'workNote': 'Montaj tamamlandı'}, owner)
+            self.assertEqual(status, 200)
+            self.assertEqual(changed['customer']['revision'], 2)
+            new_session = cookie(self.owner, self.devices[2])
+            for search in ('cagri isik', '05321234567'):
+                self.assertEqual(request({'action': 'list', 'search': search}, new_session)[1]['customers'],
+                                 [changed['customer']])
+            self.assertEqual(request({'action': 'list', 'search': '%'}, owner)[1]['customers'], [])
+
     def test_registration_requires_matching_passwords_and_notice_before_email(self):
         sent = {}
         notices = []

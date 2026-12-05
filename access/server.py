@@ -17,6 +17,7 @@ import sqlite3
 import ssl
 import threading
 import time
+import unicodedata
 from datetime import date, datetime, time as day_start, timedelta
 from email.message import EmailMessage
 from http import HTTPStatus
@@ -693,6 +694,14 @@ class Access:
                    payload BYTEA, PRIMARY KEY (email, id))''',
                 '''CREATE INDEX IF NOT EXISTS operation_history_revision
                    ON operation_history(email, revision)''',
+                '''CREATE TABLE IF NOT EXISTS customers (
+                   email TEXT NOT NULL REFERENCES accounts(email) ON DELETE CASCADE,
+                   id TEXT NOT NULL, revision BIGINT NOT NULL, updated BIGINT NOT NULL,
+                   first_name TEXT NOT NULL, last_name TEXT NOT NULL, phone TEXT NOT NULL,
+                   address TEXT NOT NULL, work_note TEXT NOT NULL, search_text TEXT NOT NULL,
+                   PRIMARY KEY (email, id))''',
+                '''CREATE INDEX IF NOT EXISTS customers_account_order
+                   ON customers(email, updated DESC, id DESC)''',
                 '''CREATE TABLE IF NOT EXISTS project_shares (
                    token TEXT PRIMARY KEY, email TEXT NOT NULL REFERENCES accounts(email) ON DELETE CASCADE,
                    kind TEXT NOT NULL, expires BIGINT NOT NULL, details TEXT NOT NULL, media BYTEA NOT NULL,
@@ -1447,6 +1456,126 @@ class Request(BaseHTTPRequestHandler):
                 revision = None
         self.reply(204 if revision is not None else 409, cookies=cookies, etag=revision)
 
+    @staticmethod
+    def customer_search(value):
+        normalized = unicodedata.normalize('NFKD', value.casefold().replace('ı', 'i'))
+        return ''.join(char for char in normalized if not unicodedata.combining(char))
+
+    @staticmethod
+    def customer_phone(value):
+        if not value:
+            return ''
+        if not re.fullmatch(r'[+0-9 ()-]+', value):
+            raise ValueError('customer phone')
+        compact = re.sub(r'[ ()-]', '', value)
+        if compact.startswith('00'):
+            compact = '+' + compact[2:]
+        if re.fullmatch(r'0?[2-5][0-9]{9}', compact):
+            compact = '+90' + compact[-10:]
+        if re.fullmatch(r'90[2-5][0-9]{9}', compact):
+            compact = '+' + compact
+        if (not re.fullmatch(r'\+[1-9][0-9]{7,14}', compact)
+                or compact.startswith('+90') and not re.fullmatch(r'\+90[2-5][0-9]{9}', compact)):
+            raise ValueError('customer phone')
+        return compact
+
+    @staticmethod
+    def customer_record(row):
+        return dict(id=row['id'], revision=row['revision'], updated=row['updated'],
+                    firstName=row['first_name'], lastName=row['last_name'], phone=row['phone'],
+                    address=row['address'], workNote=row['work_note'])
+
+    def customers_action(self):
+        self.close_connection = True
+        email, cookies = self.authenticated()
+        if not email:
+            self.reply(401)
+            return
+        if self.headers.get('Origin') != self.app.origin or self.headers.get('X-ProfilX-Account', email) != email:
+            self.reply(403)
+            return
+        if not self.app.history_available:
+            self.reply(503)
+            return
+        length = self.headers.get('Content-Length', '')
+        if not length.isdecimal() or len(length) > 5 or self.headers.get('Transfer-Encoding'):
+            self.reply(400)
+            return
+        if self.headers.get_content_type() != 'application/json':
+            self.reply(415)
+            return
+        size = int(length)
+        if not 2 <= size <= 16384:
+            self.reply(413)
+            return
+        self.connection.settimeout(12)
+        try:
+            raw = self.rfile.read(size)
+            body = json.loads(raw)
+            if len(raw) != size or not isinstance(body, dict):
+                raise ValueError('customer request')
+            if body.get('action') == 'list':
+                search, offset = body.get('search', ''), body.get('offset', 0)
+                if not isinstance(search, str) or len(search) > 100 or type(offset) is not int or not 0 <= offset <= 10000:
+                    raise ValueError('customer search')
+                query = self.customer_search(search.strip()).replace('!', '!!').replace('%', '!%').replace('_', '!_')
+                with self.app.db() as db:
+                    rows = db.execute("""SELECT * FROM customers WHERE email=? AND search_text LIKE ? ESCAPE '!'
+                                         ORDER BY updated DESC, id DESC LIMIT 31 OFFSET ?""",
+                                      (email, '%' + query + '%', offset)).fetchall()
+                self.project_share_json(dict(customers=[self.customer_record(row) for row in rows[:30]],
+                                             more=len(rows) > 30), cookies)
+                return
+            if body.get('action') != 'save':
+                raise ValueError('customer action')
+            key, revision = body.get('id'), body.get('revision')
+            if (not isinstance(key, str) or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', key)
+                    or type(revision) is not int or not 0 <= revision < 2**53 - 1):
+                raise ValueError('customer id')
+            limits = {'firstName': 80, 'lastName': 80, 'phone': 32, 'address': 500, 'workNote': 2000}
+            data = {}
+            for field, limit in limits.items():
+                value = body.get(field, '')
+                if (not isinstance(value, str) or len(value) > limit
+                        or any(ord(char) < 32 and char not in '\t\n\r' for char in value)):
+                    raise ValueError('customer fields')
+                data[field] = value.strip()
+            if not data['firstName'] or any(char in data['firstName'] + data['lastName'] for char in '\r\n\t'):
+                raise ValueError('customer name')
+            data['phone'] = self.customer_phone(data['phone'])
+        except (ValueError, TypeError, RecursionError, OSError):
+            self.reply(400)
+            return
+        if not self.app.rate('customers-write:' + email, 300, 3600):
+            self.reply(429)
+            return
+        display = tuple(data.values())
+        search_text = self.customer_search(' '.join((data['firstName'], data['lastName'], data['phone'],
+                                                   data['phone'][-10:], ('0' + data['phone'][-10:]) if data['phone'].startswith('+90') else '')))
+        with self.app.db(serialize=True) as db:
+            current = db.execute('SELECT * FROM customers WHERE email=? AND id=?', (email, key)).fetchone()
+            current_rev = current['revision'] if current else 0
+            if current_rev != revision:
+                if current and current_rev == revision + 1 and all(self.customer_record(current)[field] == value
+                                                                  for field, value in data.items()):
+                    saved = self.customer_record(current)
+                else:
+                    self.reply(409)
+                    return
+            else:
+                if not current and db.execute('SELECT COUNT(*) AS count FROM customers WHERE email=?',
+                                              (email,)).fetchone()['count'] >= 10000:
+                    self.reply(507)
+                    return
+                saved = self.customer_record(db.execute(
+                    '''INSERT INTO customers (email,id,revision,updated,first_name,last_name,phone,address,work_note,search_text)
+                       VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT (email,id) DO UPDATE SET
+                       revision=excluded.revision,updated=excluded.updated,first_name=excluded.first_name,
+                       last_name=excluded.last_name,phone=excluded.phone,address=excluded.address,
+                       work_note=excluded.work_note,search_text=excluded.search_text RETURNING *''',
+                    (email, key, revision + 1, time.time_ns() // 1000000, *display, search_text)).fetchone())
+        self.project_share_json(dict(customer=saved), cookies)
+
     def project_share_action(self):
         self.close_connection = True
         email, cookies = self.authenticated()
@@ -1999,6 +2128,9 @@ class Request(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
+        if path == '/api/customers':
+            self.customers_action()
+            return
         if path == '/api/project-share':
             self.project_share_action()
             return

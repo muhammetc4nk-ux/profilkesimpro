@@ -35,7 +35,7 @@ final class CompositeWorkspace extends WebView {
   super(app);
   this.app = app;
   String html = readAsset("ProfilX-Kompozit.html");
-  for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-ExtraSections.js", "ProfilX-ProjectTools.js", "ProfilX-ShopTools.js", "ProfilX-Workshop.js", "ProfilX-Montage.js", "ProfilX-Fabrication.js", "ProfilX-Projects.js"}) {
+  for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-ExtraSections.js", "ProfilX-ProjectTools.js", "ProfilX-ShopTools.js", "ProfilX-Workshop.js", "ProfilX-Montage.js", "ProfilX-Fabrication.js", "ProfilX-Projects.js", "ProfilX-Customers.js"}) {
    html = html.replace("<script src=\"" + script + "\"></script>", "<script>\n" + readAsset(script) + "\n</script>");
   }
   html = html.replace("</html>", "<script>window.openProfilXWorkspace(" + org.json.JSONObject.quote(mode) + ");</script></html>");
@@ -302,20 +302,37 @@ final class CompositeWorkspace extends WebView {
   }
 
   @JavascriptInterface public void projectRequest(String id, String raw) {
+   accountRequest(id, raw, false);
+  }
+
+  @JavascriptInterface public void customerRequest(String id, String raw) {
+   accountRequest(id, raw, true);
+  }
+
+  @JavascriptInterface public void openCustomerWhatsApp(String digits) {
+   if (digits == null || !digits.matches("[1-9][0-9]{7,14}")) return;
+   app.runOnUiThread(() -> {
+    if (isAttachedToWindow() && AccessGate.isUnlocked(app)) {
+     openExternal(Uri.parse("https://wa.me/" + digits));
+    }
+   });
+  }
+
+  private void accountRequest(String id, String raw, boolean customers) {
    if (id == null || !id.matches("[0-9]{1,12}") || raw == null) return;
    byte[] request = raw.getBytes(StandardCharsets.UTF_8);
    app.runOnUiThread(() -> {
     if (!isAttachedToWindow() || !AccessGate.isUnlocked(app)) return;
     String account = app.historyAccount();
     String origin = BuildConfig.ACCESS_ORIGIN;
-    String endpoint = origin + "/api/project-share";
+    String endpoint = origin + (customers ? "/api/customers" : "/api/project-share");
     String cookies = android.webkit.CookieManager.getInstance().getCookie(endpoint);
     if (account == null || cookies == null) {
-     deliverProjectResult(id, "null", "ProfilX hesabınızla giriş yapın.");
+     deliverAccountResult(id, "null", "ProfilX hesabınızla giriş yapın.", customers);
      return;
     }
-    if (request.length > 350 * 1024) {
-     deliverProjectResult(id, "null", "Önizleme dosyası çok büyük.");
+    if (request.length > (customers ? 16384 : 350 * 1024)) {
+     deliverAccountResult(id, "null", customers ? "Müşteri bilgileri çok uzun." : "Önizleme dosyası çok büyük.", customers);
      return;
     }
     PROJECT_REQUESTS.execute(() -> {
@@ -339,11 +356,13 @@ final class CompositeWorkspace extends WebView {
        try (InputStream input = connection.getInputStream(); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
         byte[] buffer = new byte[4096];
         for (int n; (n = input.read(buffer)) != -1;) {
-         if (bytes.size() + n > 8192) throw new IOException("Project response too large");
+         if (bytes.size() + n > (customers ? 512 * 1024 : 8192)) throw new IOException("Account response too large");
          bytes.write(buffer, 0, n);
         }
         data = new org.json.JSONObject(bytes.toString("UTF-8")).toString();
        }
+      } else if (customers) {
+       error = customerRequestError(code);
       } else {
        switch (code) {
         case 401: case 403: error = "ProfilX oturumu doğrulanamadı."; break;
@@ -355,16 +374,43 @@ final class CompositeWorkspace extends WebView {
        }
       }
      } catch (IOException | org.json.JSONException | RuntimeException problem) {
-      error = "Proje sunucusuna ulaşılamadı.";
+      error = customers ? "Müşteri sunucusuna ulaşılamadı." : "Proje sunucusuna ulaşılamadı.";
      } finally {
       if (connection != null) connection.disconnect();
      }
      String result = data, message = error;
      app.runOnUiThread(() -> {
-      if (account.equals(app.historyAccount())) deliverProjectResult(id, result, message);
+      if (account.equals(app.historyAccount()) && AccessGate.isUnlocked(app)) {
+       deliverAccountResult(id, result, message, customers);
+      } else {
+       deliverAccountResult(id, "null", "ProfilX oturumu değişti. Tekrar giriş yapın.", customers);
+      }
      });
     });
    });
+  }
+
+  private String customerRequestError(int code) {
+   switch (code) {
+    case 400: return "Müşteri bilgilerini ve telefon numarasını kontrol edin.";
+    case 401: case 403: return "ProfilX oturumu doğrulanamadı.";
+    case 409: return "Bu müşteri başka bir cihazda güncellendi. Listeyi yenileyip kaydı yeniden açın.";
+    case 413: return "Müşteri bilgileri çok uzun.";
+    case 429: return "Çok sık kayıt yapıldı. Bir süre sonra tekrar deneyin.";
+    case 503: return "Müşteri kayıt sunucusu şu anda kullanılamıyor.";
+    case 507: return "Hesabınızın müşteri kayıt kapasitesi doldu.";
+    default: return "Müşteri kaydı işlemi tamamlanamadı.";
+   }
+  }
+
+  private void deliverAccountResult(String id, String json, String error, boolean customers) {
+   if (!customers) {
+    deliverProjectResult(id, json, error);
+    return;
+   }
+   if (!isAttachedToWindow()) return;
+   evaluateJavascript("ProfilXCustomers.response(" + org.json.JSONObject.quote(id) + "," + json
+    + "," + (error == null ? "null" : org.json.JSONObject.quote(error)) + ")", null);
   }
 
   private void deliverProjectResult(String id, String json, String error) {
