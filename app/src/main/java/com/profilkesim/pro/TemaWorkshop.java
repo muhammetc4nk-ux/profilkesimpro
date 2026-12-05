@@ -1567,18 +1567,20 @@ final class TemaWorkshop {
   if (imported != null || initializeSavedDrawing) {
    editingPosition.drawing = snapshotDraft();
    savePositions();
+   if (frameAdded[0]) recordDrawing(editingPosition);
   }
   Map<String, String> initial = new LinkedHashMap<>(draft);
   int initialCorner = corner, initialSashCorner = sashCorner, initialContinuous = continuous;
   int[] initialProfiles = profileIndices.clone();
   Runnable saveDraft = () -> {
    capture.run();
-   if (!initial.equals(draft) || initialCorner != corner || initialSashCorner != sashCorner
-    || initialContinuous != continuous || !java.util.Arrays.equals(initialProfiles, profileIndices)) {
-    editingPosition.cuts = java.util.Collections.emptyList();
-   }
+   boolean changed = !initial.equals(draft) || initialCorner != corner || initialSashCorner != sashCorner
+    || initialContinuous != continuous || !java.util.Arrays.equals(initialProfiles, profileIndices);
+   if (changed) editingPosition.cuts = java.util.Collections.emptyList();
+   boolean firstSave = editingPosition.drawing == null;
    editingPosition.drawing = snapshotDraft();
    savePositions();
+   if (frameAdded[0] && (changed || firstSave)) recordDrawing(editingPosition);
   };
   Button pdf = new Button(app);
   pdf.setText("Çizimi PDF al");
@@ -1653,9 +1655,7 @@ final class TemaWorkshop {
     editingPosition.drawing = snapshotDraft();
     editingPosition.cuts = planLines(plan);
     savePositions();
-    Bundle history = new Bundle(editingPosition.drawing);
-    history.putString("temaPositionId", editingPosition.id);
-    app.saveHistory(series.label, history);
+    recordDrawing(editingPosition);
     handled[0] = true;
     saveOpenEditor = null;
     dialog.dismiss();
@@ -2088,6 +2088,7 @@ final class TemaWorkshop {
      positionName("Poz adı", position.name, position, name -> {
       position.name = name;
       savePositions();
+      if (position.drawing != null) recordDrawing(position);
       open();
      });
     } else {
@@ -2180,6 +2181,18 @@ final class TemaWorkshop {
   if (drawingUri != null) out.putString("temaDrawing", drawingUri.toString());
  }
 
+ private void recordDrawing(TemaPosition position) {
+  Bundle data = new Bundle(position.drawing);
+  data.putString("temaPositionId", position.id);
+  data.putString("temaPositionName", position.name);
+  app.saveNamedHistory("tema:" + series.name() + ":" + position.id, series.label, position.name, data);
+ }
+
+ String historyPositionName(String id) {
+  for (TemaPosition position : positions) if (position.id.equals(id)) return position.name;
+  return "";
+ }
+
  void restoreHistory(Bundle in) {
   if (in == null) return;
   String id = in.getString("temaPositionId");
@@ -2188,7 +2201,10 @@ final class TemaWorkshop {
    openPositionSheet(position);
    return;
   }
-  TemaPosition restored = new TemaPosition(nextPositionName(java.util.Collections.emptyList()));
+  String name = in.getString("temaPositionName", "");
+  if (name.isEmpty() || hasPositionName(positions, name, null))
+   name = nextPositionName(java.util.Collections.emptyList());
+  TemaPosition restored = new TemaPosition(name);
   loadDraft(in);
   restored.drawing = snapshotDraft();
   positions.add(restored);
@@ -2796,6 +2812,20 @@ final class TemaWorkshop {
   app.note(android.text.TextUtils.join(" · ", readyCuts().keySet()));
   app.planSummary(stock, kerf, result.barCount, result.pieceCount, result.net, result.remaining, ShopDimensions.PER_MM);
   if (recent != null) app.button(recent.name + " imalat föyünü aç", () -> openPositionSheet(recent));
+  List<MainActivity.ProfileCutPlan> savedProfiles = new ArrayList<>();
+  for (TemaCutBatch.Profile profile : result.profiles.values()) {
+   MainActivity.ProfileCutPlan plan = new MainActivity.ProfileCutPlan(profile.key, profile.label, stock, null);
+   for (TemaCutBatch.Bar bar : profile.bars) plan.pieces.addAll(bar.layout.pieces);
+   savedProfiles.add(plan);
+  }
+  String suggestion = recent == null ? "" : recent.name;
+  EditText folder = app.input("Klasör adı (isteğe bağlı)", suggestion);
+  folder.setSingleLine(true);
+  OperationHistory entry = app.saveOptimizationHistory(savedProfiles, kerf, series.displayTitle(), suggestion);
+  app.button("Klasör adını kaydet", () -> {
+   app.renameSavedOperation(entry, folder.getText().toString());
+   toast("Klasör adı kaydedildi.");
+  });
   int animated = 0;
   for (TemaCutBatch.Profile profile : result.profiles.values()) {
    LinearLayout group = section(cutTitle(profile.key, profile.label));

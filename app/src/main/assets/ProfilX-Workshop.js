@@ -496,7 +496,7 @@ const Workshop = (() => {
    if(chosen?.fixedPanels)state.frames.forEach(f=>{f.c=chosen.fixedPanels;});
    state.frames.forEach(f=>{f.manual=[];});
   });
-  field(project,'Proje adı',state.title,v=>mutate(()=>{state.title=v;},false),{type:'text'});
+  field(project,window.ProfilX?'Proje / klasör adı':'Proje adı',state.title,v=>mutate(()=>{state.title=v;},false),{type:'text'});
   field(project,'Stok boyu (mm)',state.stock,v=>mutate(()=>{state.stock=v;},false),{min:1});
   field(project,'Testere payı (mm / kesim)',state.kerf,v=>mutate(()=>{state.kerf=v;},false),{min:0});
   $('drawingCatalog').disabled=!system;
@@ -674,13 +674,13 @@ const Workshop = (() => {
    }
   }catch(error){named(optimization,'p',error.message).className='fabrication-note';}
  }
- function open(type) {
+ function open(type,saved=null) {
   if(!systems[type])return;
   clearProjectTools();
-  if(active&&type===module){view('drawing',false);drawControls();render();return;}
+  if(active&&type===module&&!saved){view('drawing',false);drawControls();render();return;}
   module=type;active=true;geometry=[];view('drawing',false);resetCamera();
   $('projectionElevation').click();
-  try{current=JSON.parse(localStorage.getItem('profilx-workshop-'+type));}catch(error){current=null;}
+  try{current=saved||JSON.parse(localStorage.getItem('profilx-workshop-'+type));}catch(error){current=null;}
   if(!current?.frames?.length)current=initial(type);
   undo.length=redo.length=0;drawControls();render();
  }
@@ -759,8 +759,13 @@ const Workshop = (() => {
     else window.open(system.url,'_blank','noopener,noreferrer');
    }
   };
+  const saveToHistory=()=>{
+   if(current?.frames?.length&&window.ProfilX?.saveOperation)
+    window.ProfilX.saveOperation(module,current.title,JSON.stringify(current));
+  };
+  $('saveWorkshopHistory').onclick=saveToHistory;
   $('workshopPdf').onclick=()=>{
-   if(window.ProfilX)window.ProfilX.print('ProfilX '+labels[module]);
+   if(window.ProfilX){saveToHistory();window.ProfilX.print('ProfilX '+labels[module]);}
    else window.print();
   };
  }
