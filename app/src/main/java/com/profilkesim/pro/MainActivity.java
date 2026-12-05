@@ -586,8 +586,8 @@ public class MainActivity extends Activity {
   homeButton("Kompozit Fire Optimizasyonu", android.R.drawable.ic_menu_sort_by_size,
    WorkshopActions.Tone.PRIMARY, 0xff70eadd, this::openCompositeWorkspace);
   homeButton("Profil kesim optimizasyonu", android.R.drawable.ic_menu_sort_by_size, WorkshopActions.Tone.PRIMARY, 0xff6bedae, this::opt);
-  homeButton("Motor kumanda tanıtımları", android.R.drawable.ic_lock_lock,
-   WorkshopActions.Tone.DOCUMENT, 0xffffd192, this::openMotorGate);
+  homeButton("Motor kumanda tanıtımları", android.R.drawable.ic_menu_agenda,
+   WorkshopActions.Tone.DOCUMENT, 0xffffd192, this::openMotorGuides);
   homeButton("Cam m² hesaplama", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.EDIT, 0xffd7b7ff, this::glass);
   homeButton("Albert Genau İmalat Kesim Listesi", android.R.drawable.ic_lock_lock, WorkshopActions.Tone.DOCUMENT, 0xffffd192,
    this::openDealerGate);
@@ -658,7 +658,7 @@ public class MainActivity extends Activity {
    case STOCK: opt(); break;
    case COMPOSITE: openCompositeWorkspace(); break;
    case GLASS: glass(); break;
-   case MOTOR: openMotorGate(); break;
+   case MOTOR: openMotorGuides(); break;
    case HISTORY: history(); break;
    case ACCESS: AccessGate.accountAction(this).run(); break;
    case MUSIC: home(); break;
@@ -700,11 +700,11 @@ public class MainActivity extends Activity {
   String[] keywords = {drawingKeywords + " aldoks al45", drawingKeywords + " rw60",
    scanKeywords + " aldoks al45", scanKeywords + " rw60",
    "liste tarama kamera ocr", "fire stok testere hesap", "cam metrekare alan", "kayıt geçmiş",
-   "motor kumanda şifre", "albert bayi kesim listesi"};
+   "motor kumanda somfy limit ayarı", "albert albertgenau bayi kesim listesi motor kumanda limit ayarı ayarları eski yeni güncel"};
   Runnable[] routes = {() -> openSearchTema(TemaCatalog.Series.ALDOKS, false),
    () -> openSearchTema(TemaCatalog.Series.C60, false), () -> openSearchTema(TemaCatalog.Series.ALDOKS, true),
    () -> openSearchTema(TemaCatalog.Series.C60, true), () -> showPhotoActions(generalReview, this::home), this::opt,
-   this::glass, this::history, this::openMotorGate, this::openDealerGate};
+   this::glass, this::history, this::openMotorGuides, this::openDealerGate};
   List<Runnable> matches = new ArrayList<>();
   search.addTextChangedListener(new android.text.TextWatcher() {
    @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -754,125 +754,114 @@ public class MainActivity extends Activity {
   else temaWorkshop.openNewDrawing();
  }
 
- private void openMotorGate() {
+ private void openMotorGuides() {
   page("Motor kumanda tanıtımları");
-  LinearLayout card = planCard(body, 0xff162b40, 0xff24445b, 0xff93daea);
-  planLabel(card, "Kilitli klasör", 23, 0xffe5faff);
-  EditText password = input(card, "Klasör şifresi", "");
-  password.setSingleLine(true);
-  password.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-  password.setSaveEnabled(false);
-  if (android.os.Build.VERSION.SDK_INT >= 26) password.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-  CheckBox visible = new CheckBox(this);
-  visible.setText("Şifreyi göster");
-  visible.setTextColor(0xffe5faff);
-  card.addView(visible);
-  visible.setOnCheckedChangeListener((view, checked) -> {
-   password.setTransformationMethod(checked ? null : android.text.method.PasswordTransformationMethod.getInstance());
-   password.setSelection(password.length());
+  pageBack = this::home;
+  note("Saha notlarıdır. Motor modelini ve resmi üretici kılavuzunu doğrulayın. Hareket alanını boş tutun.");
+  button("Somfy RTS", () -> {
+   page("Somfy RTS");
+   pageBack = this::openMotorGuides;
+   note("Yalnız uyumlu motor modellerinde uygulayın; hareket alanını boş tutun.");
+   button("İlk kurulumda ters yön", () -> new android.app.AlertDialog.Builder(this).setTitle("İlk kurulumda ters yön").setMessage("1. Programlama modunda yukarı tuşuyla yönü kontrol et.\n\n2. Tersse MY tuşuna yaklaşık 2 saniye bas.\n\n3. Kısa hareketten sonra bırak.\n\n4. Yönü kontrol et.").setPositiveButton("Kapat", null).show());
+   button("Sonradan yön değiştirme", () -> new android.app.AlertDialog.Builder(this).setTitle("Sonradan yön değiştirme").setMessage("1. Motoru iki limit arasına getir.\n\n2. Yukarı ve aşağı tuşlarına kısa hareket olana kadar bas.\n\n3. MY tuşuna kısa hareket olana kadar bas.\n\n4. Yönü kontrol et.").setPositiveButton("Kapat", null).show());
+   button("Komple sıfırlama", () -> new android.app.AlertDialog.Builder(this).setTitle("Komple sıfırlama").setMessage("1. Sadece ilgili motorun elektriğini 2 saniye kes.\n\n2. Elektriği ver, 8 saniye bekle.\n\n3. 2 saniye tekrar kes.\n\n4. Elektriği ver.\n\n5. PROG tuşuna yaklaşık 7 saniye bas.\n\n6. İkinci kısa hareketten sonra bırak.").setPositiveButton("Kapat", null).show());
+   button("Limit tanıtma", () -> new android.app.AlertDialog.Builder(this).setTitle("Limit tanıtma").setMessage("1. Yukarı ve aşağı tuşlarına birlikte bas.\n\n2. Yönü kontrol et.\n\n3. Üst noktaya getir.\n\n4. MY ve aşağı tuşlarına birlikte bas.\n\n5. Alt noktada MY ile durdur.\n\n6. MY ve yukarı tuşlarına birlikte bas.\n\n7. Üst noktada MY tuşuna kısa hareket olana kadar bas.\n\n8. PROG tuşuna kısa bas.").setPositiveButton("Kapat", null).show());
+   button("Üst limit değiştirme", () -> new android.app.AlertDialog.Builder(this).setTitle("Üst limit değiştirme").setMessage("1. Mevcut üst limite getir.\n\n2. Yukarı ve aşağı tuşlarına kısa hareket olana kadar bas.\n\n3. Yeni konumu ayarla.\n\n4. MY tuşuna kısa hareket olana kadar bas.").setPositiveButton("Kapat", null).show());
+   button("Alt limit değiştirme", () -> new android.app.AlertDialog.Builder(this).setTitle("Alt limit değiştirme").setMessage("1. Mevcut alt limite getir.\n\n2. Yukarı ve aşağı tuşlarına kısa hareket olana kadar bas.\n\n3. Yeni konumu ayarla.\n\n4. MY tuşuna kısa hareket olana kadar bas.").setPositiveButton("Kapat", null).show());
   });
-  button("Klasörü aç", () -> {
-   if (!AlbertDealerAccess.accepts(password.getText(), BuildConfig.FOLDER_GATE_SHA256)) {
-    password.setError("Şifre yanlış");
-    return;
-   }
-   page("Motor kumanda tanıtımları");
-   note("Saha notlarıdır. Motor modelini ve resmi üretici kılavuzunu doğrulayın. Hareket alanını boş tutun.");
-   button("albertgenau eski motor kumanda limi ayarı", () -> {
-    page("albertgenau eski motor kumanda limi ayarı");
-    note("Yalnız uyumlu motor modellerinde uygulayın; hareket alanını boş tutun.");
-    motorGuideTopic("Kumandayı tanıtma",
-     "Alt ve üst tuşlara aynı anda basılı tutun.",
-     "“Tık tık” sesi duyulunca kumanda tanıtılmış olur.",
-     "Motorun hareket yönünü kontrol edin.");
-    motorGuideTopic("Motorun yönünü değiştirme",
-     "Yön tersse orta (STOP) tuşa “tık tık tık” sesi duyulana kadar basılı tutun.",
-     "Ses duyulunca motorun yönü değişir.",
-     "Yeni yönü onaylamak için alt ve üst tuşlara birlikte basılı tutun.",
-     "“Tık tık” sesiyle yeni yön onaylanır.");
-    motorGuideTopic("Alt limiti ayarlama",
-     "Motoru istediğiniz alt noktaya getirin.",
-     "Orta (STOP) tuşa “tık tık” sesi duyulana kadar basılı tutun.",
-     "Ses duyulunca alt limit kaydedilir.");
-    motorGuideTopic("Üst limiti ayarlama",
-     "Motoru istediğiniz üst noktaya getirin.",
-     "Orta (STOP) tuşa “tık tık” sesi duyulana kadar basılı tutun.",
-     "Ses duyulunca üst limit kaydedilir.");
-    motorGuideTopic("Üçüncü limiti ayarlama",
-     "Sistemi orta konuma getirin ve durdurun.",
-     "Üst ve orta (STOP) tuşlara birlikte, “tık tık” sesi duyulana kadar basılı tutun.",
-     "Ses duyulunca üçüncü limit kaydedilir.");
-    motorGuideTopic("Mevcut alt limiti yeniden ayarlama",
-     "Sistemi en alt noktaya indirin ve motorun kendiliğinden durmasını bekleyin.",
-     "Alt ve üst tuşlara birlikte, “tık tık” sesi duyulana kadar basılı tutun.",
-     "Sistemi yeni alt limit noktasına getirin.",
-     "Orta (STOP) tuşa “tık tık” sesi duyulana kadar basılı tutun.",
-     "Ses duyulunca yeni alt limit kaydedilir.");
-    motorGuideTopic("Mevcut üst limiti yeniden ayarlama",
-     "Sistemi en üst noktaya çıkarın ve motorun kendiliğinden durmasını bekleyin.",
-     "Alt ve üst tuşlara birlikte, “tık tık” sesi duyulana kadar basılı tutun.",
-     "Sistemi yeni üst limit noktasına getirin.",
-     "Orta (STOP) tuşa “tık tık” sesi duyulana kadar basılı tutun.",
-     "Ses duyulunca yeni üst limit kaydedilir.");
-    motorGuideTopic("Kumanda eşleştirmesini ve limitleri silme",
-     "Elektriği kesin ve 10 saniye bekleyin.",
-     "Elektriği yeniden verin.",
-     "Kumandanın üç tuşuna birlikte, “tık tık” sesi duyulana kadar basılı tutun.",
-     "Kumandanın arkasındaki tuşa basılı tutun. “Tık tık” sesinin iki kez gelmesini bekleyin.",
-     "Elektriği kesin, ardından yeniden verin.",
-     "Kumanda eşleştirmesi silinmiş olur.");
-   });
-   button("Albert Genau – Güncel Sistem", () -> {
-    page("Albert Genau – Güncel Sistem");
-    note("Yalnız uyumlu motor modellerinde uygulayın; hareket alanını boş tutun.");
-    note("Vertiflex ve Bioklimatik sistemlerde programlamaya paneller açık konumdayken başlayın.");
-    motorGuideTopic("Kumandayı motora tanıtma",
-     "Kumandanın alt ve üst tuşlarına aynı anda 0,5 saniye basın.",
-     "Motorun tepki vermesini bekleyin.");
-    motorGuideTopic("Hareket yönünü kontrol etme",
-     "Kumandanın üst tuşuna basın.",
-     "Sistem yukarı hareket ediyorsa yön doğrudur.",
-     "Sistem aşağı hareket ediyorsa yönü değiştirmek için orta tuşa 2 saniye basın.");
-    motorGuideTopic("Alt limiti ayarlama",
-     "Sistemi durmasını istediğiniz alt noktaya getirin.",
-     "Orta ve üst tuşlara aynı anda 0,5 saniye basın.",
-     "Alt limit kaydedilir ve sistem otomatik olarak yukarı hareket eder.");
-    motorGuideTopic("Üst limiti ayarlama",
-     "Sistemi durmasını istediğiniz üst noktaya getirin.",
-     "Orta ve alt tuşlara aynı anda 0,5 saniye basın.",
-     "Üst limit kaydedilir ve sistem otomatik olarak aşağı hareket eder.");
-    motorGuideTopic("Limitleri onaylama",
-     "Motor yukarı ve aşağı hareket edene kadar orta tuşa yaklaşık 2 saniye basın.",
-     "Motorun bu hareketiyle iki limit onaylanır.");
-    motorGuideTopic("Kumandayı hafızaya alma",
-     "Kumandanın PROG tuşuna 0,5 saniye basın.",
-     "Motor yukarı ve aşağı hareket ederek tepki verir.");
-    motorGuideTopic("Kayıtlı bir limiti değiştirme",
-     "Üst veya alt tuşla sistemi değiştirmek istediğiniz mevcut limite getirin.",
-     "Üst ve alt tuşlara aynı anda basın. Bu adım için kılavuzun metni 5 saniye, şeması 0,5 saniye gösteriyor. Uygulamadan önce motor modelinizin kılavuzundan süreyi doğrulayın.",
-     "Motorun yukarı ve aşağı hareket etmesini bekleyin.",
-     "Üst veya alt tuşla sistemi istediğiniz yeni limit noktasına getirin.",
-     "Yeni limiti kaydetmek için motor tekrar yukarı ve aşağı hareket edene kadar orta tuşa yaklaşık 2 saniye basın.");
-    motorGuideTopic("Motor hafızasını silme",
-     "Motorun elektriğini kesin ve 2 saniye bekleyin.",
-     "Elektriği verin ve 10 saniye bekleyin.",
-     "Elektriği tekrar kesin ve 2 saniye bekleyin.",
-     "Elektriği yeniden verin.",
-     "Motorun tepki vermesini bekleyin. Motor son konumundaysa kısa süre yukarı ve aşağı hareket eder. Başka bir konumdaysa bu hareket yaklaşık 5 saniye sürer.",
-     "Motor iki kez tepki verene kadar PROG tuşuna yaklaşık 7 saniye basılı tutun.",
-     "İkinci tepkiden sonra motor hafızası silinmiş olur.");
-   });
-   button("Somfy RTS", () -> {
-    page("Somfy RTS");
-    note("Yalnız uyumlu motor modellerinde uygulayın; hareket alanını boş tutun.");
-    button("İlk kurulumda ters yön", () -> new android.app.AlertDialog.Builder(this).setTitle("İlk kurulumda ters yön").setMessage("1. Programlama modunda yukarı tuşuyla yönü kontrol et.\n\n2. Tersse MY tuşuna yaklaşık 2 saniye bas.\n\n3. Kısa hareketten sonra bırak.\n\n4. Yönü kontrol et.").setPositiveButton("Kapat", null).show());
-    button("Sonradan yön değiştirme", () -> new android.app.AlertDialog.Builder(this).setTitle("Sonradan yön değiştirme").setMessage("1. Motoru iki limit arasına getir.\n\n2. Yukarı ve aşağı tuşlarına kısa hareket olana kadar bas.\n\n3. MY tuşuna kısa hareket olana kadar bas.\n\n4. Yönü kontrol et.").setPositiveButton("Kapat", null).show());
-    button("Komple sıfırlama", () -> new android.app.AlertDialog.Builder(this).setTitle("Komple sıfırlama").setMessage("1. Sadece ilgili motorun elektriğini 2 saniye kes.\n\n2. Elektriği ver, 8 saniye bekle.\n\n3. 2 saniye tekrar kes.\n\n4. Elektriği ver.\n\n5. PROG tuşuna yaklaşık 7 saniye bas.\n\n6. İkinci kısa hareketten sonra bırak.").setPositiveButton("Kapat", null).show());
-    button("Limit tanıtma", () -> new android.app.AlertDialog.Builder(this).setTitle("Limit tanıtma").setMessage("1. Yukarı ve aşağı tuşlarına birlikte bas.\n\n2. Yönü kontrol et.\n\n3. Üst noktaya getir.\n\n4. MY ve aşağı tuşlarına birlikte bas.\n\n5. Alt noktada MY ile durdur.\n\n6. MY ve yukarı tuşlarına birlikte bas.\n\n7. Üst noktada MY tuşuna kısa hareket olana kadar bas.\n\n8. PROG tuşuna kısa bas.").setPositiveButton("Kapat", null).show());
-    button("Üst limit değiştirme", () -> new android.app.AlertDialog.Builder(this).setTitle("Üst limit değiştirme").setMessage("1. Mevcut üst limite getir.\n\n2. Yukarı ve aşağı tuşlarına kısa hareket olana kadar bas.\n\n3. Yeni konumu ayarla.\n\n4. MY tuşuna kısa hareket olana kadar bas.").setPositiveButton("Kapat", null).show());
-    button("Alt limit değiştirme", () -> new android.app.AlertDialog.Builder(this).setTitle("Alt limit değiştirme").setMessage("1. Mevcut alt limite getir.\n\n2. Yukarı ve aşağı tuşlarına kısa hareket olana kadar bas.\n\n3. Yeni konumu ayarla.\n\n4. MY tuşuna kısa hareket olana kadar bas.").setPositiveButton("Kapat", null).show());
-   });
+ }
 
+ private static final String ALBERT_MOTOR_GUIDES_TITLE = "Albertgenau Motor Kumanda Limit Ayarları";
+
+ private void openAlbertMotorGuides() {
+  page(ALBERT_MOTOR_GUIDES_TITLE);
+  pageBack = this::openAlbertReports;
+  note("Saha notlarıdır. Motor modelini ve resmi üretici kılavuzunu doğrulayın. Hareket alanını boş tutun.");
+  button("albertgenau eski motor kumanda limi ayarı", () -> {
+   page("albertgenau eski motor kumanda limi ayarı");
+   pageBack = this::openAlbertMotorGuides;
+   note("Yalnız uyumlu motor modellerinde uygulayın; hareket alanını boş tutun.");
+   motorGuideTopic("Kumandayı tanıtma",
+    "Alt ve üst tuşlara aynı anda basılı tutun.",
+    "“Tık tık” sesi duyulunca kumanda tanıtılmış olur.",
+    "Motorun hareket yönünü kontrol edin.");
+   motorGuideTopic("Motorun yönünü değiştirme",
+    "Yön tersse orta (STOP) tuşa “tık tık tık” sesi duyulana kadar basılı tutun.",
+    "Ses duyulunca motorun yönü değişir.",
+    "Yeni yönü onaylamak için alt ve üst tuşlara birlikte basılı tutun.",
+    "“Tık tık” sesiyle yeni yön onaylanır.");
+   motorGuideTopic("Alt limiti ayarlama",
+    "Motoru istediğiniz alt noktaya getirin.",
+    "Orta (STOP) tuşa “tık tık” sesi duyulana kadar basılı tutun.",
+    "Ses duyulunca alt limit kaydedilir.");
+   motorGuideTopic("Üst limiti ayarlama",
+    "Motoru istediğiniz üst noktaya getirin.",
+    "Orta (STOP) tuşa “tık tık” sesi duyulana kadar basılı tutun.",
+    "Ses duyulunca üst limit kaydedilir.");
+   motorGuideTopic("Üçüncü limiti ayarlama",
+    "Sistemi orta konuma getirin ve durdurun.",
+    "Üst ve orta (STOP) tuşlara birlikte, “tık tık” sesi duyulana kadar basılı tutun.",
+    "Ses duyulunca üçüncü limit kaydedilir.");
+   motorGuideTopic("Mevcut alt limiti yeniden ayarlama",
+    "Sistemi en alt noktaya indirin ve motorun kendiliğinden durmasını bekleyin.",
+    "Alt ve üst tuşlara birlikte, “tık tık” sesi duyulana kadar basılı tutun.",
+    "Sistemi yeni alt limit noktasına getirin.",
+    "Orta (STOP) tuşa “tık tık” sesi duyulana kadar basılı tutun.",
+    "Ses duyulunca yeni alt limit kaydedilir.");
+   motorGuideTopic("Mevcut üst limiti yeniden ayarlama",
+    "Sistemi en üst noktaya çıkarın ve motorun kendiliğinden durmasını bekleyin.",
+    "Alt ve üst tuşlara birlikte, “tık tık” sesi duyulana kadar basılı tutun.",
+    "Sistemi yeni üst limit noktasına getirin.",
+    "Orta (STOP) tuşa “tık tık” sesi duyulana kadar basılı tutun.",
+    "Ses duyulunca yeni üst limit kaydedilir.");
+   motorGuideTopic("Kumanda eşleştirmesini ve limitleri silme",
+    "Elektriği kesin ve 10 saniye bekleyin.",
+    "Elektriği yeniden verin.",
+    "Kumandanın üç tuşuna birlikte, “tık tık” sesi duyulana kadar basılı tutun.",
+    "Kumandanın arkasındaki tuşa basılı tutun. “Tık tık” sesinin iki kez gelmesini bekleyin.",
+    "Elektriği kesin, ardından yeniden verin.",
+    "Kumanda eşleştirmesi silinmiş olur.");
+  });
+  button("Albert Genau – Güncel Sistem", () -> {
+   page("Albert Genau – Güncel Sistem");
+   pageBack = this::openAlbertMotorGuides;
+   note("Yalnız uyumlu motor modellerinde uygulayın; hareket alanını boş tutun.");
+   note("Vertiflex ve Bioklimatik sistemlerde programlamaya paneller açık konumdayken başlayın.");
+   motorGuideTopic("Kumandayı motora tanıtma",
+    "Kumandanın alt ve üst tuşlarına aynı anda 0,5 saniye basın.",
+    "Motorun tepki vermesini bekleyin.");
+   motorGuideTopic("Hareket yönünü kontrol etme",
+    "Kumandanın üst tuşuna basın.",
+    "Sistem yukarı hareket ediyorsa yön doğrudur.",
+    "Sistem aşağı hareket ediyorsa yönü değiştirmek için orta tuşa 2 saniye basın.");
+   motorGuideTopic("Alt limiti ayarlama",
+    "Sistemi durmasını istediğiniz alt noktaya getirin.",
+    "Orta ve üst tuşlara aynı anda 0,5 saniye basın.",
+    "Alt limit kaydedilir ve sistem otomatik olarak yukarı hareket eder.");
+   motorGuideTopic("Üst limiti ayarlama",
+    "Sistemi durmasını istediğiniz üst noktaya getirin.",
+    "Orta ve alt tuşlara aynı anda 0,5 saniye basın.",
+    "Üst limit kaydedilir ve sistem otomatik olarak aşağı hareket eder.");
+   motorGuideTopic("Limitleri onaylama",
+    "Motor yukarı ve aşağı hareket edene kadar orta tuşa yaklaşık 2 saniye basın.",
+    "Motorun bu hareketiyle iki limit onaylanır.");
+   motorGuideTopic("Kumandayı hafızaya alma",
+    "Kumandanın PROG tuşuna 0,5 saniye basın.",
+    "Motor yukarı ve aşağı hareket ederek tepki verir.");
+   motorGuideTopic("Kayıtlı bir limiti değiştirme",
+    "Üst veya alt tuşla sistemi değiştirmek istediğiniz mevcut limite getirin.",
+    "Üst ve alt tuşlara aynı anda basın. Bu adım için kılavuzun metni 5 saniye, şeması 0,5 saniye gösteriyor. Uygulamadan önce motor modelinizin kılavuzundan süreyi doğrulayın.",
+    "Motorun yukarı ve aşağı hareket etmesini bekleyin.",
+    "Üst veya alt tuşla sistemi istediğiniz yeni limit noktasına getirin.",
+    "Yeni limiti kaydetmek için motor tekrar yukarı ve aşağı hareket edene kadar orta tuşa yaklaşık 2 saniye basın.");
+   motorGuideTopic("Motor hafızasını silme",
+    "Motorun elektriğini kesin ve 2 saniye bekleyin.",
+    "Elektriği verin ve 10 saniye bekleyin.",
+    "Elektriği tekrar kesin ve 2 saniye bekleyin.",
+    "Elektriği yeniden verin.",
+    "Motorun tepki vermesini bekleyin. Motor son konumundaysa kısa süre yukarı ve aşağı hareket eder. Başka bir konumdaysa bu hareket yaklaşık 5 saniye sürer.",
+    "Motor iki kez tepki verene kadar PROG tuşuna yaklaşık 7 saniye basılı tutun.",
+    "İkinci tepkiden sonra motor hafızası silinmiş olur.");
   });
  }
 
@@ -1022,6 +1011,7 @@ public class MainActivity extends Activity {
  private void openAlbertReports() {
   page(albertReview.title);
   note("ProfilX " + BuildConfig.VERSION_NAME + " · Tam Balkon Çizim ve İmalat");
+  button(ALBERT_MOTOR_GUIDES_TITLE, this::openAlbertMotorGuides);
   button("Tam Balkon · Çizim yap", () -> tamBalkon().startDrawing());
   button("Tam Balkon · Fotoğraftan çizim oku", () -> tamBalkon().pickPhoto());
   button("Tam Balkon · Gemini ile çizim tara", () -> tamBalkon().pickGeminiPhoto());
