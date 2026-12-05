@@ -432,6 +432,7 @@ final class TamBalkonWorkshop {
   preparing = true;
   message("İmalat PDF’si hazırlanıyor…");
   LinearLayout target = app.body;
+  String historyAccount = app.historyAccount();
   new Thread(() -> {
    File file = null;
    try {
@@ -446,7 +447,7 @@ final class TamBalkonWorkshop {
     app.runOnUiThread(() -> {
      preparing = false;
      if (app.isDestroyed()) { prepared.delete(); return; }
-     if (saveHistory) {
+     if (saveHistory && historyAccount != null && historyAccount.equals(app.historyAccount())) {
       android.os.Bundle record = new android.os.Bundle();
       record.putString("positions", storedPlan);
       record.putString("customer", reportCustomer);

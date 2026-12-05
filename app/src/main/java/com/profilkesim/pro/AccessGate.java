@@ -155,6 +155,7 @@ public final class AccessGate {
         String cookies = CookieManager.getInstance().getCookie(SESSION);
         NETWORK.execute(() -> {
             int code = -1, count = -1;
+            String email = null;
             List<String> updates = null;
             HttpsURLConnection connection = null;
             try {
@@ -166,6 +167,7 @@ public final class AccessGate {
                 if (cookies != null) connection.setRequestProperty("Cookie", cookies);
                 connection.setRequestProperty("X-ProfilX-Presence", "1");
                 code = connection.getResponseCode();
+                email = connection.getHeaderField("X-ProfilX-Account");
                 String countHeader = connection.getHeaderField("X-ProfilX-Active-Count");
                 if (countHeader != null) {
                     try { count = Integer.parseInt(countHeader); } catch (NumberFormatException ignored) {}
@@ -181,14 +183,15 @@ public final class AccessGate {
             final int status = code;
             final List<String> cookieUpdates = updates;
             int activeCount = count;
-            handler.post(() -> checked(request, status, cookieUpdates, returnToApp, activeCount));
+            String account = email;
+            handler.post(() -> checked(request, status, cookieUpdates, returnToApp, activeCount, account));
         });
     }
 
-    private void checked(int request, int status, List<String> updates, boolean returnToApp, int activeCount) {
+    private void checked(int request, int status, List<String> updates, boolean returnToApp, int activeCount, String account) {
         if (!active || request != generation || activity.isFinishing()) return;
         if (openingDialog != null) {
-            openingResult = () -> checked(request, status, updates, returnToApp, activeCount);
+            openingResult = () -> checked(request, status, updates, returnToApp, activeCount, account);
             return;
         }
         if (activity instanceof MainActivity) ((MainActivity) activity).setActiveCount(activeCount);
@@ -200,15 +203,21 @@ public final class AccessGate {
             unlocked = true;
             lastVerified = android.os.SystemClock.elapsedRealtime();
             if (!accountPage || returnToApp) closeDialog();
-            if (activity instanceof MainActivity) ((MainActivity) activity).refreshWorkspaceBackdrop();
+            if (activity instanceof MainActivity) {
+                MainActivity main = (MainActivity) activity;
+                main.setHistoryAccount(account);
+                main.refreshWorkspaceBackdrop();
+            }
             handler.postDelayed(poll, 60000);
         } else if (status == 401) {
             unlocked = false;
+            if (activity instanceof MainActivity) ((MainActivity) activity).setHistoryAccount(null);
             if (accountPage || web == null) showWeb(LOGIN, false);
         } else if (unlocked && android.os.SystemClock.elapsedRealtime() - lastVerified < 120000) {
             handler.postDelayed(poll, 12000);
         } else {
             unlocked = false;
+            if (activity instanceof MainActivity) ((MainActivity) activity).setHistoryAccount(null);
             showStatus(true);
         }
     }
@@ -381,6 +390,7 @@ public final class AccessGate {
             @Override public void onReceivedError(WebView view, int code, String description, String url) {
                 if (view == web && trusted(url)) {
                     unlocked = false;
+                    if (activity instanceof MainActivity) ((MainActivity) activity).setHistoryAccount(null);
                     showStatus(true);
                 }
             }
