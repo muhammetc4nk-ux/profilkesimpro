@@ -37,6 +37,9 @@ HISTORY_ITEM_BYTES = 2 * 1024 * 1024
 HISTORY_ACCOUNT_BYTES = 16 * 1024 * 1024
 HISTORY_BATCH_BYTES = 3 * 1024 * 1024
 HISTORY_MAX_ENTRIES = 20000
+PROJECT_SHARE_LIMIT = 180 * 1024
+PROJECT_MODEL_LIMIT = 240 * 1024
+PROJECT_SHARE_TOKEN = r'[A-Za-z0-9_-]{32}'
 COOKIE_NAMES = ('session', 'device', 'verify')
 ACCESS_ZONE = ZoneInfo('Europe/Istanbul')
 MAX_DEVICES = 100
@@ -690,6 +693,12 @@ class Access:
                    payload BYTEA, PRIMARY KEY (email, id))''',
                 '''CREATE INDEX IF NOT EXISTS operation_history_revision
                    ON operation_history(email, revision)''',
+                '''CREATE TABLE IF NOT EXISTS project_shares (
+                   token TEXT PRIMARY KEY, email TEXT NOT NULL REFERENCES accounts(email) ON DELETE CASCADE,
+                   kind TEXT NOT NULL, expires BIGINT NOT NULL, details TEXT NOT NULL, media BYTEA NOT NULL,
+                   decision TEXT NOT NULL, decided BIGINT NOT NULL)''',
+                '''CREATE INDEX IF NOT EXISTS project_shares_owner ON project_shares(email, expires)''',
+                '''CREATE INDEX IF NOT EXISTS project_shares_expiry ON project_shares(expires)''',
                 '''CREATE TABLE IF NOT EXISTS live_accounts (
                    email TEXT PRIMARY KEY REFERENCES accounts(email) ON DELETE CASCADE, seen BIGINT NOT NULL)''',
                 'CREATE TABLE IF NOT EXISTS limits (key TEXT PRIMARY KEY, time BIGINT NOT NULL, count INTEGER NOT NULL)',
@@ -1438,9 +1447,207 @@ class Request(BaseHTTPRequestHandler):
                 revision = None
         self.reply(204 if revision is not None else 409, cookies=cookies, etag=revision)
 
+    def project_share_action(self):
+        self.close_connection = True
+        email, cookies = self.authenticated()
+        if not email:
+            self.reply(401)
+            return
+        if (self.headers.get('Origin') != self.app.origin
+                or self.headers.get('X-ProfilX-Account', email) != email):
+            self.reply(403)
+            return
+        length = self.headers.get('Content-Length', '')
+        if not length.isdecimal() or len(length) > 7 or self.headers.get('Transfer-Encoding'):
+            self.reply(400)
+            return
+        if self.headers.get_content_type() != 'application/json':
+            self.reply(415)
+            return
+        size = int(length)
+        if not 2 <= size <= 350 * 1024:
+            self.reply(413)
+            return
+        self.connection.settimeout(15)
+        try:
+            raw = self.rfile.read(size)
+            body = json.loads(raw)
+            if len(raw) != size or not isinstance(body, dict):
+                raise ValueError('invalid request')
+            action = body.get('action')
+        except (ValueError, RecursionError, OSError):
+            self.reply(400)
+            return
+        if action == 'identity':
+            self.project_share_json({'owner': hashlib.sha256(email.encode()).hexdigest()}, cookies)
+            return
+        if not self.app.history_available:
+            self.reply(503)
+            return
+        now = timestamp()
+        if action in ('status', 'revoke'):
+            token = body.get('token')
+            if not isinstance(token, str) or not re.fullmatch(PROJECT_SHARE_TOKEN, token):
+                self.reply(400)
+                return
+            with self.app.db(serialize=action == 'revoke') as db:
+                if action == 'revoke':
+                    row = db.execute('DELETE FROM project_shares WHERE token=? AND email=? AND kind=? RETURNING token',
+                                     (token, email, 'approval')).fetchone()
+                else:
+                    row = db.execute('''SELECT decision,decided,expires FROM project_shares
+                                        WHERE token=? AND email=? AND kind=? AND expires>?''',
+                                     (token, email, 'approval', now)).fetchone()
+            if not row:
+                self.reply(404)
+            else:
+                self.project_share_json({'status': row['decision'], 'decidedAt': row['decided'],
+                                         'expiresAt': row['expires']} if action == 'status' else {'revoked': True}, cookies)
+            return
+        if action not in ('publish', 'model'):
+            self.reply(400)
+            return
+        try:
+            if action == 'publish':
+                title, system = body.get('title'), body.get('system')
+                width, height, depth = body.get('width'), body.get('height'), body.get('depth')
+                self.validate_project_size(width, 50000)
+                self.validate_project_size(height, 15000)
+                if depth is not None:
+                    self.validate_project_size(depth, 30000)
+                if not isinstance(title, str) or not 1 <= len(title.strip()) <= 140:
+                    raise ValueError('title')
+                if not isinstance(system, str) or not 1 <= len(system.strip()) <= 100:
+                    raise ValueError('system')
+                media = base64.b64decode(body.get('preview', ''), validate=True)
+                if not media.startswith(b'\xff\xd8\xff') or not media.endswith(b'\xff\xd9'):
+                    raise ValueError('invalid preview image')
+                if len(media) > PROJECT_SHARE_LIMIT:
+                    self.reply(413)
+                    return
+                details = json.dumps({'title': title.strip(), 'system': system.strip(), 'width': width,
+                                      'height': height, 'depth': depth}, ensure_ascii=False)
+                kind, ttl = 'approval', 30 * 86400
+            else:
+                media = base64.b64decode(body.get('model', ''), validate=True)
+                if len(media) > PROJECT_MODEL_LIMIT:
+                    self.reply(413)
+                    return
+                self.validate_project_model(media)
+                details, kind, ttl = '{}', 'model', 3600
+        except (TypeError, ValueError, RecursionError):
+            self.reply(400)
+            return
+        if not self.app.rate('project-share:' + email, 40, 3600):
+            self.reply(429)
+            return
+        token = secrets.token_urlsafe(24)
+        with self.app.db(serialize=True) as db:
+            db.execute('DELETE FROM project_shares WHERE expires<=?', (now,))
+            count = db.execute('SELECT COUNT(*) AS count FROM project_shares WHERE email=? AND kind=?',
+                               (email, kind)).fetchone()['count']
+            allowed = count < (60 if kind == 'approval' else 15)
+            if allowed:
+                db.execute('INSERT INTO project_shares VALUES (?,?,?,?,?,?,?,?)',
+                           (token, email, kind, now + ttl, details, media, 'pending', 0))
+        if not allowed:
+            self.reply(507)
+            return
+        path = '/project-share/' + token if kind == 'approval' else '/project-model/' + token + '.glb'
+        self.project_share_json({'token': token, 'url': self.app.origin + path,
+                                 'status': 'pending', 'expiresAt': now + ttl}, cookies)
+
+    @staticmethod
+    def validate_project_size(value, maximum):
+        if type(value) not in (int, float) or not 100 <= value <= maximum:
+            raise ValueError('size')
+
+    @staticmethod
+    def validate_project_model(payload):
+        if len(payload) < 28 or payload[:8] != b'glTF\x02\x00\x00\x00' or int.from_bytes(payload[8:12], 'little') != len(payload):
+            raise ValueError('model header')
+        json_len = int.from_bytes(payload[12:16], 'little')
+        end = 20 + json_len
+        if not json_len or json_len % 4 or payload[16:20] != b'JSON' or end + 8 > len(payload):
+            raise ValueError('model JSON')
+        binary_len = int.from_bytes(payload[end:end + 4], 'little')
+        if not binary_len or payload[end + 4:end + 8] != b'BIN\x00' or end + 8 + binary_len != len(payload):
+            raise ValueError('model binary')
+        model = json.loads(payload[20:end])
+        if (not isinstance(model, dict) or model.get('asset') != {'version': '2.0'}
+                or any(key not in {'asset','scene','scenes','nodes','meshes','materials','buffers','bufferViews','accessors'}
+                       for key in model)):
+            raise ValueError('model structure')
+        buffers = model.get('buffers')
+        if buffers != [{'byteLength': binary_len}]:
+            raise ValueError('model buffers')
+
+    def project_share_json(self, result, cookies):
+        self.reply(200, json.dumps(result, ensure_ascii=False).encode(),
+                   'application/json; charset=utf-8', cookies=cookies)
+
+    def public_project_share(self, token, part='', write=False):
+        now = timestamp()
+        if write:
+            form = self.read_form()
+            decision = form.get('decision') if form else None
+            if decision not in ('approved', 'changes'):
+                self.reply(403)
+                return
+            with self.app.db(serialize=True) as db:
+                db.execute('''UPDATE project_shares SET decision=?,decided=?
+                              WHERE token=? AND kind=? AND decision=? AND expires>?''',
+                           (decision, now, token, 'approval', 'pending', now))
+            self.reply(303, where='/project-share/' + token)
+            return
+        with self.app.db() as db:
+            kind = 'model' if part == 'glb' else 'approval'
+            row = db.execute('''SELECT details,media,decision FROM project_shares
+                                WHERE token=? AND kind=? AND expires>?''', (token, kind, now)).fetchone()
+        if not row:
+            self.reply(404, 'Proje bağlantısı bulunamadı veya süresi doldu.'.encode(), 'text/plain; charset=utf-8')
+            return
+        if part:
+            self.reply(200, bytes(row['media']), 'model/gltf-binary' if part == 'glb' else 'image/jpeg')
+            return
+        details = json.loads(row['details'])
+        size = f'{details["width"]:g} × {details["height"]:g} mm'
+        if details['depth'] is not None:
+            size += f' · Açılım {details["depth"]:g} mm'
+        decision = row['decision']
+        if decision == 'pending':
+            approval = f'''<form method="post" action="/project-share/{token}">
+              <button name="decision" value="approved">Projeyi onaylıyorum</button>
+              <button class="secondary" name="decision" value="changes">Değişiklik istiyorum</button>
+              </form>'''
+        else:
+            approval = '<p role="status">' + ('Onayınız kaydedildi.' if decision == 'approved' else
+                                               'Değişiklik isteğiniz kaydedildi.') + '</p>'
+        page = f'''<!doctype html><html lang="tr"><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <meta name="robots" content="noindex,nofollow">
+          <title>{esc(details['title'])} · ProfilX</title>
+          <style>body{{background:#102332;color:#e9f5fc;font:17px system-ui;margin:24px}}
+          main{{max-width:720px;margin:auto}}img{{width:100%;border-radius:10px}}
+          button{{padding:12px 16px;margin:5px 4px 0 0;border:0;border-radius:7px;background:#8ae5d3;color:#102332;font:inherit}}
+          button.secondary{{background:#e1edf6}}</style>
+          <main><p>ProfilX · Müşteri onayı</p><h1>{esc(details['title'])}</h1>
+          <p>{esc(details['system'])} · {esc(size)}</p>
+          <img src="/project-share/{token}/preview" alt="Paylaşılan montaj önizlemesi">
+          {approval}</main></html>'''
+        self.reply(200, page.encode())
+
     def do_GET(self):
         parsed = urlsplit(self.path)
         path = unquote(parsed.path)
+        approval = re.fullmatch(r'/project-share/(' + PROJECT_SHARE_TOKEN + r')(/preview)?', path)
+        model = re.fullmatch(r'/project-model/(' + PROJECT_SHARE_TOKEN + r').glb', path)
+        if model:
+            self.public_project_share(model[1], 'glb')
+            return
+        if approval:
+            self.public_project_share(approval[1], 'preview' if approval[2] else '')
+            return
         query = parse_qs(parsed.query)
         mobile = query.get('app') == ['android']
         if path == '/api/workshop-project':
@@ -1729,6 +1936,13 @@ class Request(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
+        if path == '/api/project-share':
+            self.project_share_action()
+            return
+        approval = re.fullmatch(r'/project-share/(' + PROJECT_SHARE_TOKEN + r')', path)
+        if approval:
+            self.public_project_share(approval[1], write=True)
+            return
         if path == '/api/android-history':
             self.android_history()
             return

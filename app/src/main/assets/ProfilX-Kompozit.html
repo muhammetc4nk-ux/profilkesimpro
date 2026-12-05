@@ -182,6 +182,23 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
 .measure-tool svg[data-mode=select] [data-measure-vertex]{cursor:crosshair}
 .measure-tool .measure-editor>.measure-hint[role=status]{margin:10px 0}
 @media(max-width:540px){.measure-tool .measure-fields label{flex-basis:135px}.measure-tool .measure-viewport{max-height:55vh}}
+
+.studio-section{margin:14px 0}
+.studio-section canvas{display:block;width:min(100%,850px);height:auto;margin:12px auto;border-radius:10px;border:1px solid var(--edge);touch-action:pan-y}
+.studio-section canvas[hidden]{display:none}
+#studioPhotoCanvas{cursor:crosshair}
+.studio-scroll{overflow:auto}
+.studio-scroll table{min-width:590px}
+.studio-scroll input{min-width:73px;width:100%}
+#studioPrint{display:none}
+#studioPrint img{display:block;max-width:100%;max-height:150mm;margin:5mm auto}
+@media print{
+ body.studio-print main>:not(#studioPrint){display:none!important}
+ body.studio-print #studioPrint{display:block!important;margin:10mm auto;color:#122534}
+ body.studio-print #studioPrint table{width:100%;min-width:0;color:#122534}
+ body.studio-print #studioPrint thead{display:table-header-group}
+ body.studio-print #studioPrint tr{break-inside:avoid}
+}
 </style>
 <script src="ProfilX-Sections.js"></script>
 <script src="ProfilX-ExtraSections.js"></script>
@@ -189,6 +206,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
 <script src="ProfilX-Measure.js"></script>
 <script src="ProfilX-ShopTools.js"></script>
 <script src="ProfilX-Workshop.js"></script>
+<script src="ProfilX-Projects.js"></script>
 <main>
  <header class="header">
   <div class="workspace-title">
@@ -209,7 +227,72 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
   <button id="balconyTab" type="button">Cam Balkon</button>
   <button id="pvcTab" type="button">PVC Doğrama</button>
   <button id="thermalTab" type="button">Isı Yalıtımlı Doğrama</button>
+  <button id="projectTab" type="button">Projeler ve montaj</button>
  </nav>
+ <div id="project" hidden>
+  <section class="controls studio-section">
+   <div class="grid">
+    <label>Proje / klasör adı<input id="studioName" maxlength="140"></label>
+    <label>Müşteri (isteğe bağlı)<input id="studioCustomer" maxlength="140"></label>
+    <label>Sistem<select id="studioSystem"></select></label>
+    <label>Marka / seri<input id="studioSeries" maxlength="120"></label>
+    <label>Genişlik (mm)<input id="studioWidth" type="number" step="0.1"></label>
+    <label>Yükseklik (mm)<input id="studioHeight" type="number" step="0.1"></label>
+    <label id="studioDepthGroup">Açılım derinliği (mm)<input id="studioDepth" type="number" step="0.1"></label>
+    <label><span id="studioPanelLabel">Kanat / bölüm sayısı</span><input id="studioPanels" type="number" step="1"></label>
+    <label id="studioSupportsGroup">Modül sayısı<input id="studioSupports" type="number" step="1"></label>
+    <label>Profil rengi<input id="studioColor" type="color"></label>
+   </div>
+   <div class="actions"><button id="studioSave" class="primary" type="button">Projeyi kaydet</button><button id="studioNew" type="button">Yeni proje</button></div>
+   <label id="studioSavedLabel" hidden>Kayıtlı proje<select id="studioSaved"></select></label>
+   <p id="studioStatus" class="status" role="status"></p>
+  </section>
+  <section class="controls studio-section">
+   <h2>Montaj önizlemesi</h2>
+   <p id="studioMeasureStatus" class="status" role="status"></p>
+   <canvas id="studioModel" width="760" height="460" aria-label="Döndürülebilir proje modeli"></canvas>
+   <div class="actions"><button id="studioRotate" type="button">Modeli döndür</button><button id="studioAr" type="button">Kamerada göster (AR)</button></div>
+   <div class="actions">
+    <button id="studioPhoto" type="button">Montaj fotoğrafı seç</button>
+    <button id="studioCamera" type="button">Fotoğraf çek</button>
+    <input id="studioFile" type="file" accept="image/*" hidden>
+    <button id="studioResetCorners" type="button">Köşeleri yeniden işaretle</button>
+    <button id="studioClearPhoto" type="button">Fotoğrafı kaldır</button>
+   </div>
+   <p>Fotoğrafta sol üstten başlayarak montaj alanının dört köşesine saat yönünde dokunun.</p>
+   <canvas id="studioPhotoCanvas" width="760" height="460" aria-label="Fotoğraf üzerindeki montaj önizlemesi" hidden></canvas>
+   <div class="actions"><button id="studioProposal" type="button">Montaj önizlemesi PDF</button></div>
+  </section>
+  <section class="controls studio-section">
+   <h2>Müşteri onayı</h2>
+   <label><input id="studioUsePhoto" type="checkbox"> Montaj fotoğrafını müşteri bağlantısına ekle</label>
+   <div class="actions">
+    <button id="studioPublish" class="primary" type="button">Onay bağlantısı oluştur</button>
+    <button id="studioShare" type="button">Bağlantıyı paylaş</button>
+    <button id="studioCheck" type="button">Durumu kontrol et</button>
+    <button id="studioRevoke" type="button">Bağlantıyı kapat</button>
+   </div>
+   <p id="studioApprovalResult" role="status"></p>
+   <input id="studioApprovalLink" aria-label="Müşteri onay bağlantısı" readonly hidden>
+  </section>
+  <section class="controls studio-section">
+   <h2>İmalat ve cam siparişi</h2>
+   <p>Üretici föyündeki net cam ve kesim ölçülerini girin. Proje dış ölçülerini doğrudan imalat ölçüsü olarak kullanmayın.</p>
+   <div class="grid">
+    <label>Katalog / imalat föyü kaynağı<input id="studioSource" maxlength="180"></label>
+    <label>Testere payı (mm / kesim)<input id="studioKerf" type="number" min="0" step="0.1"></label>
+   </div>
+   <div class="studio-scroll"><table><thead><tr><th>Profil kodu</th><th>Profil</th><th>Kesim (mm)</th><th>Adet</th><th>Stok (mm)</th><th></th></tr></thead><tbody id="studioProfiles"></tbody></table></div>
+   <div class="actions"><button id="studioAddProfile" type="button">Profil kesimi ekle</button></div>
+   <div class="studio-scroll"><table><thead><tr><th>Cam tipi / işaret</th><th>Net en (mm)</th><th>Net boy (mm)</th><th>Adet</th><th></th></tr></thead><tbody id="studioGlass"></tbody></table></div>
+   <div class="actions">
+    <button id="studioAddGlass" type="button">Cam satırı ekle</button>
+    <button id="studioGlassPdf" type="button">Cam siparişi PDF</button>
+    <button id="studioProductionPdf" class="primary" type="button">İmalat ve kesim planı PDF</button>
+   </div>
+  </section>
+ </div>
+ <section id="studioPrint" aria-label="Proje çıktısı"></section>
  <div id="opt" hidden>
   <section class="controls">
    <div class="grid">
@@ -651,7 +734,7 @@ $('gridApply').onclick=()=>{
 };
 const nativeWorkspace=Boolean(window.ProfilX);
 for(const id of ['optFolderLabel','drawFolderLabel','saveDrawingHistory','workshopHistoryActions'])$(id).hidden=!nativeWorkspace;
-const routeTitles={tools:'Katalog ve Atölye Araçları',modules:'ProfilX · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
+const routeTitles={project:'Projeler ve montaj',tools:'Katalog ve Atölye Araçları',modules:'ProfilX · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
  draw:'Kompozit Çizimi',balcony:'Cam Balkon Çizimi',pvc:'PVC Doğrama Çizimi',thermal:'Isı Yalıtımlı Doğrama'};
 function showRoute(route) {
  const composite=route==='opt'||route==='draw';
@@ -663,7 +746,9 @@ function showRoute(route) {
  $('compositeNav').hidden=!composite;
  $('pageTitle').textContent=routeTitles[route];
  $('opt').hidden=route!=='opt';$('draw').hidden=route!=='draw';
- $('joinery').hidden=composite||route==='modules'||route==='tools';
+ $('joinery').hidden=composite||route==='modules'||route==='tools'||route==='project';
+ $('project').hidden=route!=='project';
+ $('shopTools').hidden=route==='project';
  if(route==='tools')$('shopTools').open=true;
  $('optTab').setAttribute('aria-selected',String(route==='opt'));
  $('drawTab').setAttribute('aria-selected',String(route==='draw'));
@@ -676,6 +761,8 @@ function tab(toDraw){
 }
 $('optTab').onclick=()=>tab(false);$('drawTab').onclick=()=>tab(true);
 $('compositeTab').onclick=()=>tab(false);
+$('projectTab').onclick=()=>openProject();
+function openProject(state){activeWorkshop=null;showRoute('project');ProfilXProjects.open(state);}
 $('moduleHome').onclick=()=>{activeWorkshop=null;showRoute('modules');};
 $('nativeBack').onclick=()=>window.ProfilX?.back();
 $('addItem').onclick=()=>{addItem();invalidatePlan();save();};
@@ -736,6 +823,7 @@ $('combinedPdf').onclick=()=>{
  printReport('ProfilX Kompozit İmalat Raporu');
 };
 function resetCombinedPrint() {
+ document.body.classList.remove('studio-print');
  if(document.body.classList.contains('shop-print')){
   document.body.classList.remove('shop-print');
   $('shopPrint').replaceChildren();
@@ -982,6 +1070,7 @@ Workshop.init((type,models,choose)=>showModels(
  type==='balcony'?'Cam balkon modelleri':'Doğrama modelleri',
  models.map(model=>({...model,parts:panelGrid(model.w,model.h,model.c,model.r,model.mask)})),choose,()=>{}));
 ShopTools.mount($('shopToolsBody'),Workshop.catalogProfiles);
+ProfilXProjects.init();
 window.setProfilXPresence=count=>{
  const text=String(count);
  const label=/^\d+$/.test(text)?text+' aktif':'— aktif';
@@ -991,6 +1080,7 @@ if(!nativeWorkspace)showRoute('modules');
 window.restoreProfilXHistory = (mode,json)=>{
  try{
   const state=JSON.parse(json);
+  if(mode==='project'){openProject(state);return;}
   if(mode==='draw'||mode==='opt'){
    applyCompositeState(state);
    if(!$('items').rows.length)addItem();
@@ -1008,7 +1098,8 @@ window.restoreProfilXHistory = (mode,json)=>{
  }
 };
 window.openProfilXWorkspace = type=>{
- if(type==='tools')showRoute('tools');
+ if(type==='project')openProject();
+ else if(type==='tools')showRoute('tools');
  else if(type==='opt'||type==='draw')tab(type==='draw');
  else if(type==='balcony'||type==='pvc'||type==='thermal')openJoinery(type);
 };
