@@ -778,14 +778,49 @@ public class MainActivity extends Activity {
    }
    page("Motor kumanda tanıtımları");
    note("Saha notlarıdır. Motor modelini ve resmi üretici kılavuzunu doğrulayın. Hareket alanını boş tutun.");
-   button("Albert Genau – Eski Sistem", () -> {
-    page("Albert Genau – Eski Sistem");
+   button("albertgenau eski motor kumanda limi ayarı", () -> {
+    page("albertgenau eski motor kumanda limi ayarı");
     note("Yalnız uyumlu motor modellerinde uygulayın; hareket alanını boş tutun.");
-    button("Kumanda sıfırlama", () -> new android.app.AlertDialog.Builder(this).setTitle("Kumanda sıfırlama").setMessage("1. Elektriği kes.\n\n2. 10 saniye bekle.\n\n3. Elektriği tekrar ver.\n\n4. Üç tuşa aynı anda 5 saniye bas.\n\n5. Motor kısa hareket yapınca arka tuşa basılı tut.\n\n6. Motor tekrar hareket edince fişi çek.\n\n7. Tanıtma aşamasına geç.").setPositiveButton("Kapat", null).show());
-    button("Kumanda tanıtma", () -> new android.app.AlertDialog.Builder(this).setTitle("Kumanda tanıtma").setMessage("1. Albert tanıtma kumandasını kullan.\n\n2. Aşağı ve Alt-Üst tuşlarına bas.\n\n3. Alt-Üst seç.\n\n4. Tanıtmayı tamamla.").setPositiveButton("Kapat", null).show());
-    button("Alt limit", () -> new android.app.AlertDialog.Builder(this).setTitle("Alt limit").setMessage("1. Sistemi alt noktaya indir.\n\n2. Üst ve alt tuşa bas, onay sesini bekle.\n\n3. Orta tuşa basılı tut, onay sesini bekle.").setPositiveButton("Kapat", null).show());
-    button("Üst limit", () -> new android.app.AlertDialog.Builder(this).setTitle("Üst limit").setMessage("1. Sistemi üst noktaya çıkar.\n\n2. Orta tuşa bas, onay sesini bekle.").setPositiveButton("Kapat", null).show());
-    button("Son kontrol", () -> new android.app.AlertDialog.Builder(this).setTitle("Son kontrol").setMessage("1. Yukarı ve aşağı hareketleri ve durma noktalarını kontrol et.").setPositiveButton("Kapat", null).show());
+    motorGuideTopic("Kumandayı tanıtma",
+     "Alt ve üst tuşlara aynı anda basılı tutun.",
+     "“Tık tık” sesi duyulunca kumanda tanıtılmış olur.",
+     "Motorun hareket yönünü kontrol edin.");
+    motorGuideTopic("Motorun yönünü değiştirme",
+     "Yön tersse orta (STOP) tuşa “tık tık tık” sesi duyulana kadar basılı tutun.",
+     "Ses duyulunca motorun yönü değişir.",
+     "Yeni yönü onaylamak için alt ve üst tuşlara birlikte basılı tutun.",
+     "“Tık tık” sesiyle yeni yön onaylanır.");
+    motorGuideTopic("Alt limiti ayarlama",
+     "Motoru istediğiniz alt noktaya getirin.",
+     "Orta (STOP) tuşa “tık tık” sesi duyulana kadar basılı tutun.",
+     "Ses duyulunca alt limit kaydedilir.");
+    motorGuideTopic("Üst limiti ayarlama",
+     "Motoru istediğiniz üst noktaya getirin.",
+     "Orta (STOP) tuşa “tık tık” sesi duyulana kadar basılı tutun.",
+     "Ses duyulunca üst limit kaydedilir.");
+    motorGuideTopic("Üçüncü limiti ayarlama",
+     "Sistemi orta konuma getirin ve durdurun.",
+     "Üst ve orta (STOP) tuşlara birlikte, “tık tık” sesi duyulana kadar basılı tutun.",
+     "Ses duyulunca üçüncü limit kaydedilir.");
+    motorGuideTopic("Mevcut alt limiti yeniden ayarlama",
+     "Sistemi en alt noktaya indirin ve motorun kendiliğinden durmasını bekleyin.",
+     "Alt ve üst tuşlara birlikte, “tık tık” sesi duyulana kadar basılı tutun.",
+     "Sistemi yeni alt limit noktasına getirin.",
+     "Orta (STOP) tuşa “tık tık” sesi duyulana kadar basılı tutun.",
+     "Ses duyulunca yeni alt limit kaydedilir.");
+    motorGuideTopic("Mevcut üst limiti yeniden ayarlama",
+     "Sistemi en üst noktaya çıkarın ve motorun kendiliğinden durmasını bekleyin.",
+     "Alt ve üst tuşlara birlikte, “tık tık” sesi duyulana kadar basılı tutun.",
+     "Sistemi yeni üst limit noktasına getirin.",
+     "Orta (STOP) tuşa “tık tık” sesi duyulana kadar basılı tutun.",
+     "Ses duyulunca yeni üst limit kaydedilir.");
+    motorGuideTopic("Kumanda eşleştirmesini ve limitleri silme",
+     "Elektriği kesin ve 10 saniye bekleyin.",
+     "Elektriği yeniden verin.",
+     "Kumandanın üç tuşuna birlikte, “tık tık” sesi duyulana kadar basılı tutun.",
+     "Kumandanın arkasındaki tuşa basılı tutun. “Tık tık” sesinin iki kez gelmesini bekleyin.",
+     "Elektriği kesin, ardından yeniden verin.",
+     "Kumanda eşleştirmesi silinmiş olur.");
    });
    button("Albert Genau – Güncel Sistem", () -> {
     page("Albert Genau – Güncel Sistem");
@@ -809,6 +844,19 @@ public class MainActivity extends Activity {
    });
 
   });
+ }
+
+ private void motorGuideTopic(String title, String... steps) {
+  StringBuilder message = new StringBuilder();
+  for (int i = 0; i < steps.length; i++) {
+   if (i > 0) message.append("\n\n");
+   message.append(i + 1).append(". ").append(steps[i]);
+  }
+  button(title, () -> new AlertDialog.Builder(this)
+   .setTitle(title)
+   .setMessage(message.toString())
+   .setPositiveButton("Kapat", null)
+   .show());
  }
 
  private void chooseBrand(TemaCatalog.Series series, java.util.function.Consumer<TemaCatalog.Series> action) {
