@@ -151,6 +151,37 @@ class AccessPlanTest(unittest.TestCase):
                                  [changed['customer']])
             self.assertEqual(request({'action': 'list', 'search': '%'}, owner)[1]['customers'], [])
 
+            groups = ('glass-firms', 'zip-firms', 'screen-firms', 'dealers')
+            for index, group in enumerate(groups):
+                company = dict(action='save', directory=group, id=f'aa3f3f71-a2fb-4b89-8432-{index:012d}',
+                               revision=0, firstName='Örnek ' + group, phone='0532 111 22 33',
+                               address='Ignored in company directories', workNote='Ignored')
+                status, result = request(company, owner)
+                self.assertEqual(status, 200)
+                self.assertEqual(result['customer']['address'], '')
+                self.assertEqual(result['customer']['workNote'], '')
+                self.assertEqual(result['customer']['phone'], '+905321112233')
+                self.assertEqual(request(dict(action='list', directory=group), member)[1]['customers'], [])
+                self.assertEqual(request({**company, 'directory': 'customers'}, owner)[0], 409)
+            for group in groups:
+                status, result = request(dict(action='list', directory=group), owner)
+                self.assertEqual(status, 200)
+                self.assertEqual([row['firstName'] for row in result['customers']], ['Örnek ' + group])
+            self.assertEqual(request({'action': 'list'}, owner)[1]['customers'], [changed['customer']])
+            self.assertEqual(request(dict(action='list', directory='invalid'), owner)[0], 400)
+
+    def test_contact_directory_migration_keeps_existing_customer(self):
+        with self.app.db() as db:
+            db.execute('DROP INDEX customers_directory_order')
+            db.execute('ALTER TABLE customers DROP COLUMN directory')
+            db.execute('INSERT INTO customers VALUES (?,?,?,?,?,?,?,?,?,?)',
+                       (self.owner, 'legacy', 3, 101, 'Özge', 'Çelik', '+905321234567',
+                        'Adres', 'Kapı takılacak', 'ozge celik'))
+        self.app = server.Access(self.path, self.origin, self.owner)
+        with self.app.db() as db:
+            row = db.execute('SELECT * FROM customers WHERE email=? AND directory=?', (self.owner, 'customers')).fetchone()
+            self.assertEqual((row['id'], row['revision'], row['work_note']), ('legacy', 3, 'Kapı takılacak'))
+
     def test_registration_requires_matching_passwords_and_notice_before_email(self):
         sent = {}
         notices = []

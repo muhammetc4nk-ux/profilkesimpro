@@ -245,6 +245,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
 #customerFormFields{border:0;padding:0;margin:0;min-width:0}
 #customerForm textarea{width:100%;min-height:65px;resize:vertical;box-sizing:border-box}
 #customerForm textarea[name=workNote]{min-height:110px}
+#customerForm label[hidden]{display:none!important}
 </style>
 <script src="ProfilX-Sections.js"></script>
 <script src="ProfilX-ExtraSections.js"></script>
@@ -278,13 +279,17 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
   <button id="thermalTab" type="button">Isı Yalıtımlı Doğrama</button>
   <button id="projectTab" type="button">Projeler ve montaj</button>
   <button id="customersTab" type="button">Müşterilerimiz</button>
+  <button id="glassFirmsTab" type="button">Cam Firmalarımız</button>
+  <button id="zipFirmsTab" type="button">ZIP Perde Firmalarımız</button>
+  <button id="screenFirmsTab" type="button">Sineklik Firmalarımız</button>
+  <button id="dealersTab" type="button">Bayilerimiz</button>
   <button id="screenProjectTab" type="button">Sineklik çizimi</button>
   <button id="zipProjectTab" type="button">ZIP perde çizimi</button>
  </nav>
  <div id="customers" hidden>
   <section class="controls">
    <div class="customer-toolbar">
-    <label>Müşteri ara<input id="customerSearch" type="search" maxlength="100" placeholder="Ad, soyad veya telefon" autocomplete="off"></label>
+    <label><span id="customerSearchLabel">Müşteri ara</span><input id="customerSearch" type="search" maxlength="100" placeholder="Ad, soyad veya telefon" autocomplete="off"></label>
     <button id="customerAdd" class="primary" type="button">Müşteri ekle</button>
     <button id="customerRefresh" type="button">Listeyi yenile</button>
    </div>
@@ -295,14 +300,14 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    <form id="customerForm" autocomplete="off">
     <fieldset id="customerFormFields">
      <div class="grid">
-      <label>Ad<input name="firstName" maxlength="80" required></label>
-      <label>Soyad<input name="lastName" maxlength="80"></label>
+      <label><span id="customerNameLabel">Ad</span><input name="firstName" maxlength="80" required></label>
+      <label id="customerLastNameGroup">Soyad<input name="lastName" maxlength="80"></label>
       <label>Telefon / WhatsApp<input name="phone" type="tel" maxlength="32" placeholder="05xx xxx xx xx"></label>
      </div>
-     <label>Adres<textarea name="address" rows="2" maxlength="500"></textarea></label>
-     <label>Yapılacak iş<textarea name="workNote" rows="4" maxlength="2000" placeholder="Ölçü alınacak, montaj yapılacak…"></textarea></label>
+     <label id="customerAddressGroup">Adres<textarea name="address" rows="2" maxlength="500"></textarea></label>
+     <label id="customerWorkNoteGroup">Yapılacak iş<textarea name="workNote" rows="4" maxlength="2000" placeholder="Ölçü alınacak, montaj yapılacak…"></textarea></label>
      <div class="actions">
-      <button type="submit" class="primary">Müşteriyi kaydet</button>
+      <button id="customerSave" type="submit" class="primary">Müşteriyi kaydet</button>
       <button id="customerCancel" type="button">Vazgeç</button>
      </div>
     </fieldset>
@@ -956,8 +961,12 @@ $('optTab').onclick=()=>tab(false);$('drawTab').onclick=()=>tab(true);
 $('compositeTab').onclick=()=>tab(false);
 $('projectTab').onclick=()=>openProject();
 ProfilXCustomers.init();
-function openCustomers(){activeWorkshop=null;showRoute('customers');ProfilXCustomers.open();}
-$('customersTab').onclick=openCustomers;
+function openCustomers(directory){activeWorkshop=null;showRoute('customers');ProfilXCustomers.open(directory);}
+$('customersTab').onclick=()=>openCustomers('customers');
+$('glassFirmsTab').onclick=()=>openCustomers('glass-firms');
+$('zipFirmsTab').onclick=()=>openCustomers('zip-firms');
+$('screenFirmsTab').onclick=()=>openCustomers('screen-firms');
+$('dealersTab').onclick=()=>openCustomers('dealers');
 function openAccessoryProject(kind){openProject();ProfilXProjects.startAccessory(kind);}
 $('screenProjectTab').onclick=()=>openAccessoryProject('screen');
 $('zipProjectTab').onclick=()=>openAccessoryProject('zip');
@@ -1298,7 +1307,7 @@ window.restoreProfilXHistory = (mode,json)=>{
 };
 window.openProfilXWorkspace = type=>{
  if(type==='project')openProject();
- else if(type==='customers')openCustomers();
+ else if(['customers','glass-firms','zip-firms','screen-firms','dealers'].includes(type))openCustomers(type);
  else if(type==='screen-project'||type==='zip-project')openAccessoryProject(type==='screen-project'?'screen':'zip');
  else if(type==='tools')showRoute('tools');
  else if(type==='opt'||type==='draw')tab(type==='draw');

@@ -2,15 +2,25 @@
 const ProfilXCustomers = (() => {
  const $ = id => document.getElementById(id);
  const fields = ['firstName','lastName','phone','address','workNote'];
+ const directories = new Map([
+  ['customers',{title:'Müşterilerimiz',plural:'Müşteriler',item:'Müşteri',name:'Ad',search:'Ad, soyad veya telefon'}],
+  ['glass-firms',{title:'Cam Firmalarımız',plural:'Cam firmaları',item:'Firma',name:'Firma adı',search:'Firma adı veya telefon'}],
+  ['zip-firms',{title:'ZIP Perde Firmalarımız',plural:'ZIP perde firmaları',item:'Firma',name:'Firma adı',search:'Firma adı veya telefon'}],
+  ['screen-firms',{title:'Sineklik Firmalarımız',plural:'Sineklik firmaları',item:'Firma',name:'Firma adı',search:'Firma adı veya telefon'}],
+  ['dealers',{title:'Bayilerimiz',plural:'Bayiler',item:'Bayi',name:'Bayi adı',search:'Bayi adı veya telefon'}]
+ ]);
+ let directory='customers';
+ const labels=()=>directories.get(directory);
+ const company=()=>directory!=='customers';
  const errors = {
-  400:'Müşteri bilgilerini ve telefon numarasını kontrol edin.',
-  401:'Müşterilere erişmek için ProfilX hesabınızla giriş yapın.',
+  400:'Ad ve telefon bilgilerini kontrol edin.',
+  401:'Kayıtlara erişmek için ProfilX hesabınızla giriş yapın.',
   403:'ProfilX oturumu doğrulanamadı.',
-  409:'Bu müşteri başka bir cihazda güncellendi. Listeyi yenileyip kaydı yeniden açın.',
-  413:'Müşteri bilgileri çok uzun.',
+  409:'Kayıt başka bir cihazda güncellendi. Listeyi yenileyip yeniden açın.',
+  413:'Kayıt bilgileri çok uzun.',
   429:'Çok sık kayıt yapıldı. Bir süre sonra tekrar deneyin.',
-  503:'Müşteri kayıt sunucusu şu anda kullanılamıyor.',
-  507:'Hesabınızın müşteri kayıt kapasitesi doldu.'
+  503:'Kayıt sunucusu şu anda kullanılamıyor.',
+  507:'Hesabınızın kayıt kapasitesi doldu.'
  };
  const requests = new Map();
  let seq=0, listTicket=0, searchTimer, draft=null, visible=false, offset=0, saving=false;
@@ -33,7 +43,7 @@ const ProfilXCustomers = (() => {
  function endpoint(data) {
   if(window.ProfilX?.customerRequest)return new Promise((resolve,reject)=>{
    const id=String(++seq);
-   const timer=setTimeout(()=>{requests.delete(id);reject(Error('Müşteri sunucusu zamanında yanıt vermedi.'));},90000);
+   const timer=setTimeout(()=>{requests.delete(id);reject(Error('Kayıt sunucusu zamanında yanıt vermedi.'));},90000);
    requests.set(id,(value,error)=>{
     clearTimeout(timer);
     if(error)reject(Error(error));else resolve(value);
@@ -42,7 +52,7 @@ const ProfilXCustomers = (() => {
   });
   return fetch('/api/customers',{method:'POST',credentials:'same-origin',
    headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}).then(response=>{
-    if(!response.ok)throw Error(errors[response.status]||'Müşteri sunucusu yanıt veremedi.');
+    if(!response.ok)throw Error(errors[response.status]||'Kayıt sunucusu yanıt veremedi.');
     return response.json();
   });
  }
@@ -87,21 +97,23 @@ const ProfilXCustomers = (() => {
   if(customer.phone)make('span',customer.phone,contact);
   chat(customer,contact);
   if(customer.address){make('h4','Adres',item);make('p',customer.address,item,'customer-multiline');}
-  make('h4','Yapılacak iş',item);
-  make('p',customer.workNote||'İş notu eklenmedi.',item,'customer-multiline');
+  if(!company()){
+   make('h4','Yapılacak iş',item);
+   make('p',customer.workNote||'İş notu eklenmedi.',item,'customer-multiline');
+  }
  }
  async function list(append=false) {
   const current=++listTicket,search=$('customerSearch').value.trim(),start=append?offset:0;
   $('customerMore').disabled=true;
-  $('customerListStatus').textContent='Müşteriler yükleniyor…';
+  $('customerListStatus').textContent=labels().plural+' yükleniyor…';
   try {
-   const result=await endpoint({action:'list',search,offset:start});
+   const result=await endpoint({action:'list',directory,search,offset:start});
    if(current!==listTicket||!visible)return;
    if(!append)$('customerList').replaceChildren();
    result.customers.forEach(card);
    offset=start+result.customers.length;
    $('customerMore').hidden=!result.more;
-   $('customerListStatus').textContent=offset?'':search?'Aramanıza uygun müşteri bulunamadı.':'Henüz müşteri kaydı yok.';
+   $('customerListStatus').textContent=offset?'':search?'Aramanıza uygun kayıt bulunamadı.':'Henüz '+labels().item.toLocaleLowerCase('tr')+' kaydı yok.';
   } catch(error) {
    if(current!==listTicket||!visible)return;
    $('customerListStatus').textContent=error.message;
@@ -112,7 +124,7 @@ const ProfilXCustomers = (() => {
  function field(name) {return $('customerForm').elements.namedItem(name);}
  function editCustomer(customer=null) {
   draft=customer||{id:uuid(),revision:0};
-  $('customerFormTitle').textContent=customer?'Müşteriyi düzenle':'Yeni müşteri';
+  $('customerFormTitle').textContent=customer?labels().item+' kaydını düzenle':'Yeni '+labels().item.toLocaleLowerCase('tr');
   for(const name of fields)field(name).value=customer?.[name]||'';
   $('customerEditStatus').textContent='';
   $('customerEditor').hidden=false;
@@ -130,7 +142,7 @@ const ProfilXCustomers = (() => {
   const data=Object.fromEntries(fields.map(name=>[name,field(name).value.trim()]));
   const phone=phoneNumber(data.phone);
   if(!data.firstName||phone===null){
-   $('customerEditStatus').textContent=!data.firstName?'Müşteri adını girin.':'Geçerli bir telefon numarası girin.';
+   $('customerEditStatus').textContent=!data.firstName?labels().item+' adını girin.':'Geçerli bir telefon numarası girin.';
    field(!data.firstName?'firstName':'phone').focus();
    return;
   }
@@ -138,12 +150,12 @@ const ProfilXCustomers = (() => {
   const current=draft;
   $('customerFormFields').disabled=true;
   $('customerAdd').disabled=true;
-  $('customerEditStatus').textContent='Müşteri kaydediliyor…';
+  $('customerEditStatus').textContent=labels().item+' kaydediliyor…';
   try {
-   await endpoint({...data,phone,action:'save',id:current.id,revision:current.revision});
+   await endpoint({...data,phone,action:'save',directory,id:current.id,revision:current.revision});
    if(draft!==current||!visible)return;
    cancel();$('customerSearch').value='';
-   $('customerNotice').textContent='Müşteri kaydedildi.';
+   $('customerNotice').textContent=labels().item+' kaydedildi.';
    await list();
   } catch(error) {
    if(draft===current&&visible)$('customerEditStatus').textContent=error.message;
@@ -166,8 +178,19 @@ const ProfilXCustomers = (() => {
    searchTimer=setTimeout(()=>list(),250);
   };
  }
- function open(){
+ function open(key='customers'){
+  directory=directories.has(key)?key:'customers';
+  clearTimeout(searchTimer);
   visible=true;offset=0;cancel();
+  const info=labels();
+  $('pageTitle').textContent=info.title;
+  $('customerSearchLabel').textContent=info.item+' ara';
+  $('customerSearch').placeholder=info.search;
+  $('customerAdd').textContent=info.item+' ekle';
+  $('customerSave').textContent=info.item+' kaydet';
+  $('customerNameLabel').textContent=info.name;
+  $('customerList').setAttribute('aria-label',info.title);
+  for(const id of ['customerLastNameGroup','customerAddressGroup','customerWorkNoteGroup'])$(id).hidden=company();
   $('customerNotice').textContent='';
   $('customerSearch').value='';
   $('customerList').replaceChildren();

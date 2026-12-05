@@ -699,9 +699,7 @@ class Access:
                    id TEXT NOT NULL, revision BIGINT NOT NULL, updated BIGINT NOT NULL,
                    first_name TEXT NOT NULL, last_name TEXT NOT NULL, phone TEXT NOT NULL,
                    address TEXT NOT NULL, work_note TEXT NOT NULL, search_text TEXT NOT NULL,
-                   PRIMARY KEY (email, id))''',
-                '''CREATE INDEX IF NOT EXISTS customers_account_order
-                   ON customers(email, updated DESC, id DESC)''',
+                   directory TEXT NOT NULL DEFAULT 'customers', PRIMARY KEY (email, id))''',
                 '''CREATE TABLE IF NOT EXISTS project_shares (
                    token TEXT PRIMARY KEY, email TEXT NOT NULL REFERENCES accounts(email) ON DELETE CASCADE,
                    kind TEXT NOT NULL, expires BIGINT NOT NULL, details TEXT NOT NULL, media BYTEA NOT NULL,
@@ -714,6 +712,12 @@ class Access:
             )
             for statement in schema:
                 db.execute(statement)
+            if self.database_url:
+                db.execute("ALTER TABLE customers ADD COLUMN IF NOT EXISTS directory TEXT NOT NULL DEFAULT 'customers'")
+            elif not any(column['name'] == 'directory' for column in db.execute('PRAGMA table_info(customers)')):
+                db.execute("ALTER TABLE customers ADD COLUMN directory TEXT NOT NULL DEFAULT 'customers'")
+            db.execute('''CREATE INDEX IF NOT EXISTS customers_directory_order
+                          ON customers(email, directory, updated DESC, id DESC)''')
             db.execute('INSERT INTO approvals VALUES (?,?) ON CONFLICT (email) DO NOTHING',
                        (self.owner, timestamp()))
             db.execute('''INSERT INTO member_devices (email,device,added)
@@ -1514,15 +1518,18 @@ class Request(BaseHTTPRequestHandler):
             body = json.loads(raw)
             if len(raw) != size or not isinstance(body, dict):
                 raise ValueError('customer request')
+            directory = body.get('directory', 'customers')
+            if directory not in ('customers', 'glass-firms', 'zip-firms', 'screen-firms', 'dealers'):
+                raise ValueError('contact directory')
             if body.get('action') == 'list':
                 search, offset = body.get('search', ''), body.get('offset', 0)
                 if not isinstance(search, str) or len(search) > 100 or type(offset) is not int or not 0 <= offset <= 10000:
                     raise ValueError('customer search')
                 query = self.customer_search(search.strip()).replace('!', '!!').replace('%', '!%').replace('_', '!_')
                 with self.app.db() as db:
-                    rows = db.execute("""SELECT * FROM customers WHERE email=? AND search_text LIKE ? ESCAPE '!'
+                    rows = db.execute("""SELECT * FROM customers WHERE email=? AND directory=? AND search_text LIKE ? ESCAPE '!'
                                          ORDER BY updated DESC, id DESC LIMIT 31 OFFSET ?""",
-                                      (email, '%' + query + '%', offset)).fetchall()
+                                      (email, directory, '%' + query + '%', offset)).fetchall()
                 self.project_share_json(dict(customers=[self.customer_record(row) for row in rows[:30]],
                                              more=len(rows) > 30), cookies)
                 return
@@ -1535,7 +1542,7 @@ class Request(BaseHTTPRequestHandler):
             limits = {'firstName': 80, 'lastName': 80, 'phone': 32, 'address': 500, 'workNote': 2000}
             data = {}
             for field, limit in limits.items():
-                value = body.get(field, '')
+                value = body.get(field, '') if directory == 'customers' or field in ('firstName', 'phone') else ''
                 if (not isinstance(value, str) or len(value) > limit
                         or any(ord(char) < 32 and char not in '\t\n\r' for char in value)):
                     raise ValueError('customer fields')
@@ -1554,6 +1561,9 @@ class Request(BaseHTTPRequestHandler):
                                                    data['phone'][-10:], ('0' + data['phone'][-10:]) if data['phone'].startswith('+90') else '')))
         with self.app.db(serialize=True) as db:
             current = db.execute('SELECT * FROM customers WHERE email=? AND id=?', (email, key)).fetchone()
+            if current and current['directory'] != directory:
+                self.reply(409)
+                return
             current_rev = current['revision'] if current else 0
             if current_rev != revision:
                 if current and current_rev == revision + 1 and all(self.customer_record(current)[field] == value
@@ -1568,12 +1578,12 @@ class Request(BaseHTTPRequestHandler):
                     self.reply(507)
                     return
                 saved = self.customer_record(db.execute(
-                    '''INSERT INTO customers (email,id,revision,updated,first_name,last_name,phone,address,work_note,search_text)
-                       VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT (email,id) DO UPDATE SET
+                    '''INSERT INTO customers (email,id,revision,updated,first_name,last_name,phone,address,work_note,search_text,directory)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (email,id) DO UPDATE SET
                        revision=excluded.revision,updated=excluded.updated,first_name=excluded.first_name,
                        last_name=excluded.last_name,phone=excluded.phone,address=excluded.address,
                        work_note=excluded.work_note,search_text=excluded.search_text RETURNING *''',
-                    (email, key, revision + 1, time.time_ns() // 1000000, *display, search_text)).fetchone())
+                    (email, key, revision + 1, time.time_ns() // 1000000, *display, search_text, directory)).fetchone())
         self.project_share_json(dict(customer=saved), cookies)
 
     def project_share_action(self):
