@@ -18,6 +18,8 @@ import java.nio.charset.StandardCharsets;
 final class CompositeWorkspace extends WebView {
  private static final String ORIGIN = "https://composite.profilx.invalid/";
  private static final String WORKSPACE_PAGE = ORIGIN + "workspace.html";
+ private static final java.util.regex.Pattern WORKSPACE_SCRIPT =
+  java.util.regex.Pattern.compile("<script src=\"(ProfilX-[A-Za-z]+\\.js)\"></script>");
  private final MainActivity app;
  private static final java.util.concurrent.ExecutorService PROJECT_REQUESTS = java.util.concurrent.Executors.newSingleThreadExecutor();
  private int activeCount = -1;
@@ -40,9 +42,14 @@ final class CompositeWorkspace extends WebView {
   super(app);
   this.app = app;
   String html = readAsset("ProfilX-Kompozit.html");
-  for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-ExtraSections.js", "ProfilX-ProjectTools.js", "ProfilX-ShopTools.js", "ProfilX-Workshop.js", "ProfilX-Montage.js", "ProfilX-Fabrication.js", "ProfilX-ZipPdf.js", "ProfilX-Projects.js", "ProfilX-Customers.js"}) {
-   html = html.replace("<script src=\"" + script + "\"></script>", "<script>\n" + readAsset(script) + "\n</script>");
+  java.util.regex.Matcher scripts = WORKSPACE_SCRIPT.matcher(html);
+  StringBuffer workspace = new StringBuffer(html.length());
+  while (scripts.find()) {
+   String script = readAsset(scripts.group(1));
+   scripts.appendReplacement(workspace, java.util.regex.Matcher.quoteReplacement("<script>\n" + script + "\n</script>"));
   }
+  scripts.appendTail(workspace);
+  html = workspace.toString();
   html = html.replace("</html>", "<script>window.openProfilXWorkspace(" + org.json.JSONObject.quote(mode) + ");</script></html>");
   getSettings().setJavaScriptEnabled(true);
   getSettings().setDomStorageEnabled(true);

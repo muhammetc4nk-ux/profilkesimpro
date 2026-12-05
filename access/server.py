@@ -964,9 +964,10 @@ class Access:
                     else:
                         db.execute('DELETE FROM member_sessions WHERE email=?', (email,))
             elif action in ('revoke','reset') and (action == 'reset' or email != self.owner):
+                # Access changes affect credentials only. Backed-up workspace data belongs to accounts.email.
                 if action == 'revoke':
                     db.execute('DELETE FROM approvals WHERE email=?',(email,))
-                for table in ('member_devices', 'sessions', 'owner_sessions'):
+                for table in ('member_sessions', 'member_devices', 'sessions', 'owner_sessions'):
                     db.execute(f'DELETE FROM {table} WHERE email=?',(email,))
                 db.execute('UPDATE accounts SET device=NULL WHERE email=?',(email,))
 
@@ -1376,7 +1377,8 @@ class Request(BaseHTTPRequestHandler):
         new_email = raw_email if raw_email not in known_emails else ''
         blocks = [f'<nav><a href="/account{tail}">Hesabım</a></nav><section><h2>Yeni erişim tanımla</h2>'
                   '<p class="subtle">Başlangıç ve bitiş günleri dahildir. Erişim, bitiş gününün ardından Türkiye saatiyle 00.00’da kapanır. '
-                  'Cihaz limiti, hesaba bağlı cihaz sayısıdır.</p>'
+                  'Cihaz limiti, hesaba bağlı cihaz sayısıdır. Erişim kaldırıldığında sunucuya kaydedilen işlem geçmişi, '
+                  'projeler ve rehberler hesaba bağlı kalır. Erişim geri verildiğinde aynı hesapla yeniden açılır.</p>'
                   f'<form class="plan-form" action="/admin" method="post">{platform}'
                   f'<label>Gmail adresi<input type="email" name="email" value="{esc(new_email)}" required></label>'
                   f'{fields(*form_values(new_email, (today,"",1)))}'

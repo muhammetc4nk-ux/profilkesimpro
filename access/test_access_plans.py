@@ -168,6 +168,19 @@ class AccessPlanTest(unittest.TestCase):
                 self.assertEqual(result['customer']['phone'], '+908501112233')
                 self.assertEqual(request(dict(action='list', directory=group), member)[1]['customers'], [])
                 self.assertEqual(request({**company, 'directory': 'customers'}, owner)[0], 409)
+            member_cards = {}
+            for index, group in enumerate(('customers', *groups)):
+                card = dict(initial, directory=group, id=f'bb3f3f71-a2fb-4b89-8432-{index:012d}')
+                status, member_card = request(card, member)
+                self.assertEqual(status, 200)
+                member_cards[group] = member_card['customer']
+            self.app.change_access(self.member, 'revoke')
+            self.assertEqual(request({'action': 'list'}, member)[0], 401)
+            self.app.change_access(self.member, 'approve', (0, 1000, 1))
+            self.assertEqual(request({'action': 'list'}, member)[0], 401)
+            restored_member = cookie(self.member, self.devices[2])
+            for group, card in member_cards.items():
+                self.assertEqual(request(dict(action='list', directory=group), restored_member)[1]['customers'], [card])
             for group in groups:
                 status, result = request(dict(action='list', directory=group), owner)
                 self.assertEqual(status, 200)
@@ -396,7 +409,9 @@ class AccessPlanTest(unittest.TestCase):
             self.assertEqual(result['entries'], [])
             self.assertEqual(sync(self.owner, owner)[1]['entries'], [])
 
-            self.app.change_access(self.member, 'reset')
+            self.app.change_access(self.member, 'revoke')
+            self.assertEqual(sync(self.member, member)[0], 401)
+            self.app.change_access(self.member, 'approve')
             self.assertEqual(sync(self.member, member)[0], 401)
             fresh_token, _ = self.login(self.devices[2])
             fresh = session(fresh_token, self.devices[2])
