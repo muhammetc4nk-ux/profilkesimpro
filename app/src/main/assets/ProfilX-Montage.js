@@ -11,6 +11,7 @@ const ProfilXMontage = (() => {
   if(['glassRoof','wind','composite','screenFixed'].includes(system))return ['fixed'];
   if(system==='bio')return ['fixed','tilt','retract'];
   if(system==='pergola')return ['fixed','retract'];
+  if(system==='vertiflexTwin')return ['fixed','down'];
   if(['guillotine','tam','screenRoll'].includes(system))return ['fixed','up','down'];
   if(['folding','screenPleated'].includes(system))return ['fixed','foldL','foldR','slideL','slideR'];
   if(['sliding','screenSlide'].includes(system))return ['fixed','slideL','slideR'];
@@ -18,24 +19,26 @@ const ProfilXMontage = (() => {
  }
  function glaze(system){return !screens.has(system)&&!['pergola','bio','composite'].includes(system);}
  function supportsBlind(project){
-  return project.glassUnit==='insulated'&&glaze(project.system)&&project.system!=='glassRoof';
+  return project.glassUnit==='insulated'&&glaze(project.system)&&!['glassRoof','vertiflexTwin'].includes(project.system);
  }
  function panels(project,d){
   const system=project.system, modes=options(system);
-  const vertical=['guillotine','tam','screenRoll'].includes(system);
+  const vertical=['guillotine','tam','screenRoll','vertiflexTwin'].includes(system);
   const roof=roofs.has(system);
   const rows=roof?1:vertical?d.n:d.rows;
   const columns=roof?d.n:vertical?1:d.n;
   const result=[];
   for(let row=0;row<rows;row++)for(let col=0;col<columns;col++){
    const id=row*columns+col+1, saved=project.panelSetup?.[id];
-   const motion=modes.includes(saved?.motion)?saved.motion:defaultMotion(system,row,col,rows);
+   const fixedTwinBottom=system==='vertiflexTwin'&&row===rows-1;
+   const motion=fixedTwinBottom?'fixed':modes.includes(saved?.motion)?saved.motion:defaultMotion(system,row,col,rows);
    result.push({id,row,col,rows,columns,motion,blind:supportsBlind(project)&&Boolean(saved?.blind),
     label:roof?'Panel '+id:'Panel '+id+' · '+(row+1)+'. sıra, '+(col+1)+'. sütun'});
   }
   return result;
  }
  function defaultMotion(system,row,col,rows){
+  if(system==='vertiflexTwin')return row===rows-1?'fixed':'down';
   if(system==='tam'||system==='guillotine')return row===rows-1?'fixed':'up';
   if(system==='screenRoll')return 'up';
   if(system==='folding'||system==='screenPleated')return 'foldL';
@@ -46,6 +49,7 @@ const ProfilXMontage = (() => {
   return options(system).includes('swingL')&&col>0?'swingL':'fixed';
  }
  function geometry(project,d,frame={}){
+  if(project.system==='vertiflexTwin')return ProfilXVertiflexTwin.geometry(d,panels(project,d),frame);
   const {w,h,d:depth,b}=d, system=project.system;
   const roof=roofs.has(system), glass=glaze(system), screen=screens.has(system);
   const t=Math.min(.065,w/12,h/12,depth/3), result=[];
@@ -113,6 +117,7 @@ const ProfilXMontage = (() => {
   }
  }
  function vertices(box){
+  if(box.mesh)return box.motion?box.mesh.map(([x,y,z])=>[x,y+box.motion.dy,z]):box.mesh;
   return [[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,1],[1,0,1],[1,1,1],[0,1,1]].map(([x,y,z])=>{
    let X=box.x+x*box.a,Y=box.y+y*box.c,Z=box.z+z*box.e;
    const move=box.motion;

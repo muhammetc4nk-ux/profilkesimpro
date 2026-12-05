@@ -2,6 +2,7 @@
 const ProfilXProjects = (() => {
  const systems = {
   folding: 'Katlanır cam balkon', sliding: 'Sürme cam balkon', guillotine: 'Giyotin cam balkon',
+  vertiflexTwin: 'Albert Genau Vertiflex Twin · 3 panel',
   tam: 'Tam Balkon · Vertiflex Clean Twin', pergola: 'Pergole', glassRoof: 'Cam tavan (sabit)', composite: 'Kompozit çizimi',
   bio: 'Biyoklimatik pergole', aldox: 'Aldox doğrama', c60: 'C60 kapı / pencere',
   pvc: 'PVC doğrama', thermal: 'Isı yalıtımlı doğrama', wind: 'Rüzgâr kırıcı',
@@ -18,7 +19,7 @@ const ProfilXProjects = (() => {
  const glassFinish = () => glazing[project.glassColor]||glazing.clear;
  const glassTint = () => {
   const {rgb,alpha}=glassFinish();
-  return 'rgba('+rgb.map(value=>Math.round(value*255)).join(',')+','+alpha+')';
+  return 'rgba('+rgb.map(value=>Math.round(value*255)).join(',')+','+(isTwin()?1-Math.pow(1-alpha,.25):alpha)+')';
  };
  const $ = id => document.getElementById(id);
  const el = (tag, text, parent) => {
@@ -70,13 +71,14 @@ const ProfilXProjects = (() => {
    throw Error(label + ' için geçerli bir değer girin.');
   return n;
  };
- const isVertical=()=>['guillotine','tam','screenRoll'].includes(project.system);
+ const isTwin=()=>project.system==='vertiflexTwin';
+ const isVertical=()=>['guillotine','tam','screenRoll','vertiflexTwin'].includes(project.system);
  function dims() {
   const result={
    w: number(project.width, 'Genişlik', 100, project.drawingName ? 100000 : 50000) / 1000,
    h: number(project.height, 'Yükseklik', 100, project.drawingName ? 100000 : 15000) / 1000,
-   d: roofs.has(project.system) ? number(project.depth, 'Açılım derinliği', 100, 30000) / 1000 : 0.09,
-   n: number(project.panels, roofs.has(project.system) ? 'Panel sayısı' : 'Kanat / bölüm sayısı', 1, 48, true),
+   d: isTwin()?ProfilXVertiflexTwin.depth:roofs.has(project.system) ? number(project.depth, 'Açılım derinliği', 100, 30000) / 1000 : 0.09,
+   n: isTwin()?3:number(project.panels, roofs.has(project.system) ? 'Panel sayısı' : 'Kanat / bölüm sayısı', 1, 48, true),
    b: roofs.has(project.system) ? number(project.supports, 'Modül sayısı', 1, 8, true) : 1,
    rows: isVertical()||roofs.has(project.system)?1:number(project.layoutRows,'Panel sıra sayısı',1,12,true)
   };
@@ -113,9 +115,9 @@ const ProfilXProjects = (() => {
   if(capture)modelView={scale,c,s,left,top,x0,y0};
   const model=all.flatMap(box=>{
    const points=vertices(box).map(projectPoint);
-   return faces.map(face=>{
+   return (box.faces||faces).map(face=>{
     const corners=face.map(i=>points[i]);
-    return {corners,z:corners.reduce((sum,p)=>sum+p[2],0)/4,material:box.material,panel:box.panel,layer:box.layer,profile:box.profile,color:box.color,cloth:box.cloth};
+    return {corners,z:corners.reduce((sum,p)=>sum+p[2],0)/corners.length,material:box.material,panel:box.panel,layer:box.layer,profile:box.profile,color:box.color,cloth:box.cloth,cadKey:box.cadKey};
    });
   });
   model.sort((a,b)=>b.z-a.z);
@@ -127,6 +129,14 @@ const ProfilXProjects = (() => {
    ctx.closePath();
    ctx.fillStyle=face.color?(face.cloth?face.color+'a5':face.color):face.material===1?glassTint():face.material===2?'#e4e1d4':face.material===3?'#7b8685a8':project.color;
    ctx.fill();
+   if(face.cadKey){
+    if(capture&&face.cadKey===$('studioTwinProfile').value){ctx.fillStyle='#ffc46c';ctx.fill();}
+    const [[x,y,z],[a,b,c],[d,e,f]]=face.corners;
+    const nx=(b-y)*(f-z)-(c-z)*(e-y),ny=(c-z)*(d-x)-(a-x)*(f-z);
+    const nz=(a-x)*(e-y)-(b-y)*(d-x),length=Math.hypot(nx,ny,nz);
+    if(length){ctx.fillStyle=`rgba(255,255,255,${.04+.22*Math.abs((nx*.35+ny*.55+nz*.76)/length)})`;ctx.fill();}
+    continue;
+   }
    const selected=capture&&face.profile&&face.profile===selectedProfile;
    ctx.strokeStyle=selected?'#ffc46c':face.material===1?'#99e7f2a0':face.material===2?'#eee8d1a0':'#c2e7eac0';
    ctx.lineWidth=selected?2:1;ctx.stroke();
@@ -247,7 +257,11 @@ const ProfilXProjects = (() => {
   });
  }
  function renderState(){
+  if(isTwin()){project.panels=3;project.glassUnit='insulated';}
   for(const [key,id] of Object.entries(fields))$(id).value=project[key]??'';
+  $('studioPanels').readOnly=isTwin();
+  $('studioTwinProfileGroup').hidden=!isTwin();
+  $('studioTwinProfile').value='';
   for(const [key,id] of Object.entries(screenFields))$(id).value=project.screenSizing?.[key]??(key==='qty'?1:'');
   rows('parts');rows('glass');setPhoto();renderDrawingSource();renderPanelSetup();renderLayerList();refresh();
  }
@@ -754,7 +768,10 @@ const ProfilXProjects = (() => {
      for(let axis=0;axis<3;axis++){min[axis]=Math.min(min[axis],point[axis]);max[axis]=Math.max(max[axis],point[axis]);}
      coords.push(...point);
     }
-    for(const [a,b,c,d] of faces)indices.push(offset+a,offset+b,offset+c,offset+a,offset+c,offset+d);
+    for(const [a,b,c,d] of box.faces||faces){
+     indices.push(offset+a,offset+b,offset+c);
+     if(d!==undefined)indices.push(offset+a,offset+c,offset+d);
+    }
    }
    const position=accessors.push({bufferView:view(new Float32Array(coords),34962),componentType:5126,count:coords.length/3,type:'VEC3',min,max})-1;
    const index=accessors.push({bufferView:view(new Uint16Array(indices),34963),componentType:5123,count:indices.length,type:'SCALAR'})-1;
@@ -975,7 +992,7 @@ const ProfilXProjects = (() => {
   const layout=$('studioPanelLayout'),editor=$('studioPanelEditors');
   layout.replaceChildren();editor.replaceChildren();
   $('studioRowsGroup').hidden=isVertical()||roofs.has(project.system);
-  $('studioGlassUnit').disabled=isScreen(project.system)||['pergola','bio','composite'].includes(project.system);
+  $('studioGlassUnit').disabled=isTwin()||isScreen(project.system)||['pergola','bio','composite'].includes(project.system);
   $('studioAllBlinds').disabled=!ProfilXMontage.supportsBlind(project);
   let items;
   try{items=panels();}catch(error){$('studioPanelSummary').textContent=error.message;return;}
@@ -993,6 +1010,7 @@ const ProfilXProjects = (() => {
    const select=el('select',null,el('label','Hareket biçimi ',card));
    for(const key of ProfilXMontage.options(project.system))el('option',ProfilXMontage.labels[key],select).value=key;
    select.value=panel.motion;
+   select.disabled=isTwin()&&panel.row===panel.rows-1;
    select.onchange=()=>changePanel(panel.id,select.value,panel.blind);
    const label=el('label',null,card), input=el('input',null,label);
    input.type='checkbox';input.checked=panel.blind;input.disabled=!ProfilXMontage.supportsBlind(project);
@@ -1744,7 +1762,7 @@ const ProfilXProjects = (() => {
   $('feedbackRead').onclick=markFeedback;
   const select=$('studioSystem');
   const groups=[
-   ['Cam ve balkon',['folding','sliding','guillotine','tam','wind']],
+   ['Cam ve balkon',['folding','sliding','guillotine','vertiflexTwin','tam','wind']],
    ['Çatı ve gölgeleme',['pergola','glassRoof','bio']],
    ['Doğrama',['aldox','c60','pvc','thermal']],
    ['Sineklik',['screenFixed','screenSlide','screenHinged','screenPleated','screenRoll']],
@@ -1755,6 +1773,8 @@ const ProfilXProjects = (() => {
    for(const key of keys)el('option',systems[key],group).value=key;
   }
   for(const [value,finish] of Object.entries(glazing))el('option',finish.name,$('studioGlassColor')).value=value;
+  for(const [key,name] of Object.entries(ProfilXVertiflexTwin.names))el('option',name,$('studioTwinProfile')).value=key;
+  $('studioTwinProfile').onchange=()=>renderPreviews();
   for(const [key,id] of Object.entries(fields))$(id).oninput=()=>{
    const value=$(id).value;
    if(key==='system'&&project.system!==value){
@@ -1765,6 +1785,7 @@ const ProfilXProjects = (() => {
     project.panelSetup={};project.parts=[];project.glass=[];project.screenSizing={};project.screenMesh=null;
     project.source='';selectedPane=0;resetMotion();
     if(isScreen(value)){project.panels=1;project.layoutRows=1;}
+    if(value==='vertiflexTwin'){project.panels=3;project.glassUnit='insulated';}
     project[key]=value;renderState();return;
    }
    project[key]=value;
