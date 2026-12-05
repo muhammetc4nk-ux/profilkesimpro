@@ -17,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 
 final class CompositeWorkspace extends WebView {
  private static final String ORIGIN = "https://composite.profilx.invalid/";
+ private static final String WORKSPACE_PAGE = ORIGIN + "workspace.html";
  private final MainActivity app;
  private static final java.util.concurrent.ExecutorService PROJECT_REQUESTS = java.util.concurrent.Executors.newSingleThreadExecutor();
  private int activeCount = -1;
@@ -34,7 +35,7 @@ final class CompositeWorkspace extends WebView {
   super(app);
   this.app = app;
   String html = readAsset("ProfilX-Kompozit.html");
-  for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-ExtraSections.js", "ProfilX-ProjectTools.js", "ProfilX-ShopTools.js", "ProfilX-Workshop.js", "ProfilX-Montage.js", "ProfilX-Projects.js"}) {
+  for (String script : new String[]{"ProfilX-Sections.js", "ProfilX-ExtraSections.js", "ProfilX-ProjectTools.js", "ProfilX-ShopTools.js", "ProfilX-Workshop.js", "ProfilX-Montage.js", "ProfilX-Fabrication.js", "ProfilX-Projects.js"}) {
    html = html.replace("<script src=\"" + script + "\"></script>", "<script>\n" + readAsset(script) + "\n</script>");
   }
   html = html.replace("</html>", "<script>window.openProfilXWorkspace(" + org.json.JSONObject.quote(mode) + ");</script></html>");
@@ -42,14 +43,14 @@ final class CompositeWorkspace extends WebView {
   getSettings().setDomStorageEnabled(true);
   getSettings().setAllowContentAccess(false);
   getSettings().setAllowFileAccess(false);
-  getSettings().setBlockNetworkLoads(true);
+  final byte[] page = html.getBytes(StandardCharsets.UTF_8);
   setBackgroundColor(0xff091625);
   setWebChromeClient(new WebChromeClient() {
    @Override public void onPermissionRequest(android.webkit.PermissionRequest request) {
     app.runOnUiThread(() -> {
      Uri origin = request.getOrigin();
      String video = android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE;
-     if (!"project".equals(mode) || !isAttachedToWindow() || !AccessGate.isUnlocked(app)
+     if (!mode.matches("project|screen-project|zip-project") || !isAttachedToWindow() || !AccessGate.isUnlocked(app)
       || !"https".equals(origin.getScheme()) || !"composite.profilx.invalid".equals(origin.getAuthority())
       || request.getResources().length != 1 || !video.equals(request.getResources()[0])
       || cameraRequest != null) {
@@ -73,6 +74,14 @@ final class CompositeWorkspace extends WebView {
   setWebViewClient(new WebViewClient() {
    private boolean restored;
 
+   @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+    if (request.isForMainFrame() && "GET".equals(request.getMethod()) && WORKSPACE_PAGE.equals(request.getUrl().toString())) {
+     return new android.webkit.WebResourceResponse("text/html", "UTF-8", new java.io.ByteArrayInputStream(page));
+    }
+    return new android.webkit.WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",
+     java.util.Collections.emptyMap(), new java.io.ByteArrayInputStream(new byte[0]));
+   }
+
    @Override public void onPageFinished(WebView view, String url) {
     setActiveCount(activeCount);
     if (snapshot == null || restored) return;
@@ -88,7 +97,7 @@ final class CompositeWorkspace extends WebView {
    }
   });
   addJavascriptInterface(new Actions(), "ProfilX");
-  loadDataWithBaseURL(ORIGIN, html, "text/html", "UTF-8", null);
+  loadUrl(WORKSPACE_PAGE);
  }
 
  void setActiveCount(int count) {
@@ -182,6 +191,7 @@ final class CompositeWorkspace extends WebView {
      String result = "null";
      try {
       android.graphics.Bitmap photo = app.decodeSampledPhoto(uri);
+      if (photo == null) throw new IOException("Could not decode image");
       float ratio = Math.min(1f, 950f / Math.max(photo.getWidth(), photo.getHeight()));
       android.graphics.Bitmap preview = android.graphics.Bitmap.createScaledBitmap(photo,
        Math.max(1, Math.round(photo.getWidth() * ratio)), Math.max(1, Math.round(photo.getHeight() * ratio)), true);
