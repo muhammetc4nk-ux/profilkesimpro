@@ -127,6 +127,7 @@ public class MainActivity extends Activity {
  }
  private WorkshopClock clock;
  private boolean screenResumed;
+ private boolean openingIntroShown;
  private TextView homeTime, homeDate, homeTimeSource;
  private Button musicButton;
  private final android.os.Handler clockHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -353,7 +354,7 @@ public class MainActivity extends Activity {
     .setTitle("Açılış müziği")
     .setMessage(WorkshopMusic.hasPersonalTrack(this)
      ? "Bu cihazda kişisel açılış müziği ayarlandı."
-     : "Bu cihazda çalacak bir ses dosyası seç.");
+     : "İnan Nirvana ses dosyanızı seçerek bu cihazın açılış müziği yapabilirsiniz.");
    dialog.setPositiveButton("Dosya seç", (window, choice) -> {
     Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*")
      .addCategory(Intent.CATEGORY_OPENABLE)
@@ -470,7 +471,7 @@ public class MainActivity extends Activity {
  void bad(){Toast.makeText(this,"Ölçü veya adet hatalı",Toast.LENGTH_LONG).show();}
  @Override public void onCreate(Bundle state) {
   super.onCreate(state);
-  if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 91);
+  openingIntroShown = state != null && state.getBoolean("openingIntroShown");
   getWindow().setStatusBarColor(0xff0b1925);
   getWindow().setNavigationBarColor(0xff081620);
   clock = new WorkshopClock(this);
@@ -496,6 +497,7 @@ public class MainActivity extends Activity {
  }
  @Override protected void onSaveInstanceState(Bundle out) {
   super.onSaveInstanceState(out);
+  out.putBoolean("openingIntroShown", openingIntroShown);
   if (pendingTemaPdf != null) out.putString("pendingTemaPdf", pendingTemaPdf.getName());
   for (Map.Entry<TemaCatalog.Series, TemaWorkshop> entry : temaWorkshops.entrySet()) {
    Bundle workshop = new Bundle();
@@ -505,7 +507,9 @@ public class MainActivity extends Activity {
  }
  @Override protected void onResume() {
   super.onResume();
-  AccessGate.resume(this);
+  WorkshopMusic.enterForeground(this);
+  AccessGate.resume(this, !openingIntroShown);
+  openingIntroShown = true;
   updateMusicButton();
   screenResumed = true;
   clock.refresh();
@@ -520,6 +524,7 @@ public class MainActivity extends Activity {
   if (backdrop != null) backdrop.setActive(screenResumed && InterfaceMotion.enabled(this) && AccessGate.isUnlocked(this));
  }
  @Override protected void onPause() {
+  WorkshopMusic.leaveForeground();
   AccessGate.pause(this);
   screenResumed = false;
   clockHandler.removeCallbacks(clockTick);

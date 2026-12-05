@@ -2,21 +2,24 @@
   const intro = document.querySelector('.balcony-login-intro');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   if (!intro || motion.matches) return;
-  const previousPage = document.referrer && new URL(document.referrer);
-  const navigation = performance.getEntriesByType('navigation')[0];
-  if (intro.closest('[data-workspace-opening]') && navigation?.type === 'navigate'
-      && previousPage?.origin === location.origin
-      && /^(\/|\/login|\/account|\/app\/.*)$/.test(previousPage.pathname)) return;
+  if (document.hidden) return;
+  try {
+    if (sessionStorage.getItem('profilx.intro.shown')) return;
+    sessionStorage.setItem('profilx.intro.shown', '1');
+  } catch (_) {}
 
   const duration = 30000;
   const main = intro.closest('main');
   const previousFocus = document.activeElement;
   let fallback;
+  const dismissWhenHidden = () => { if (document.hidden) dismiss(); };
   const dismiss = () => {
     clearTimeout(fallback);
     motion.removeEventListener('change', updateMotion);
+    document.removeEventListener('visibilitychange', dismissWhenHidden);
+    window.removeEventListener('pagehide', dismiss);
     intro.remove();
-    main.inert = false;
+    if (main) main.inert = false;
     if (previousFocus instanceof HTMLElement) previousFocus.focus({preventScroll: true});
   };
   const updateMotion = event => {
@@ -33,7 +36,9 @@
   });
   motion.addEventListener('change', updateMotion);
   document.body.append(intro);
-  main.inert = true;
+  if (main) main.inert = true;
+  document.addEventListener('visibilitychange', dismissWhenHidden);
+  window.addEventListener('pagehide', dismiss);
   intro.hidden = false;
   intro.querySelector('.intro-skip').focus({preventScroll: true});
   fallback = setTimeout(dismiss, duration + 250);
@@ -62,9 +67,13 @@
   status.setAttribute('role', 'status');
   toggle.after(selectTrack, resetTrack, chooser, status);
   let personalUrl = '';
-  let energy;
+  let bundledBass;
+  let personalBass;
   let frame = 0;
-  let manualToggle = false;
+  let ready = false;
+  let stoppedForPage = false;
+  let wanted = true;
+  try { wanted = localStorage.getItem('profilx.music.enabled') !== '0'; } catch (_) {}
 
   function storedTrack(file) {
     return new Promise((resolve, reject) => {
@@ -94,10 +103,40 @@
     track.pause();
     if (personalUrl) URL.revokeObjectURL(personalUrl);
     personalUrl = file ? URL.createObjectURL(file) : '';
+    personalBass = undefined;
+    const source = personalUrl;
+    if (source) analyzeBass(file).then(result => {
+      if (personalUrl === source) personalBass = result;
+    }).catch(() => {
+      if (personalUrl === source) status.textContent = 'Müzik seçildi. Bas analizi kullanılamıyor.';
+    });
     track.src = personalUrl || defaultSource;
     if (credit) credit.style.display = file ? 'none' : '';
     resetTrack.hidden = !file;
     status.textContent = file ? 'Kişisel müzik: ' + file.name : '';
+  }
+
+  async function analyzeBass(file) {
+    const DecodeContext = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!DecodeContext) throw Error('Audio decoding unavailable');
+    const rate = 8000;
+    const context = new DecodeContext(1, 1, rate);
+    const audio = await context.decodeAudioData(await file.arrayBuffer());
+    const channels = Array.from({length: audio.numberOfChannels}, (_, channel) => audio.getChannelData(channel));
+    const samplesPerWindow = audio.sampleRate / 20;
+    const peaks = new Float32Array(Math.ceil(audio.length / samplesPerWindow));
+    const smoothing = 1 - Math.exp(-2 * Math.PI * 125 / audio.sampleRate);
+    let low = 0;
+    let max = .02;
+    for (let sample = 0; sample < audio.length; sample++) {
+      let mono = 0;
+      for (const channel of channels) mono += channel[sample];
+      low += smoothing * (mono / channels.length - low);
+      const window = Math.floor(sample / samplesPerWindow);
+      peaks[window] = Math.max(peaks[window], Math.abs(low));
+      max = Math.max(max, peaks[window]);
+    }
+    return Uint8Array.from(peaks, peak => Math.round(255 * Math.min(1, peak / (.78 * max))));
   }
 
   async function saveTrack(file) {
@@ -129,9 +168,11 @@
   }
 
   function playTrack(event) {
+    if (!ready || !wanted || document.hidden || stoppedForPage) return;
     if (event?.key === 'Escape' || [toggle, selectTrack, resetTrack, chooser].includes(event?.target)) return;
     track.play().catch(error => {
-      if (error.name === 'NotAllowedError' && !manualToggle) {
+      if (!wanted || document.hidden || stoppedForPage || error.name === 'AbortError') return;
+      if (error.name === 'NotAllowedError' && wanted && !document.hidden && !stoppedForPage) {
         window.addEventListener('click', playTrack, true);
         window.addEventListener('keydown', playTrack, true);
       } else {
@@ -142,18 +183,19 @@
 
   function updateBeat() {
     const position = Math.floor(track.currentTime * 20);
-    const bass = personalUrl ? 0 : (energy?.[position] ?? 0) / 255;
+    const bass = ((personalUrl ? personalBass : bundledBass)?.[position] ?? 0) / 255;
     document.body.style.setProperty('--bass', Math.pow(bass, 0.73));
     frame = requestAnimationFrame(updateBeat);
   }
 
   track.addEventListener('play', () => {
+    if (!wanted || document.hidden || stoppedForPage) { track.pause(); return; }
     clearAutoplayRetry();
     toggle.textContent = 'Müziği kapat';
-    if (!personalUrl && !energy) {
+    if (!personalUrl && !bundledBass) {
       fetch('/login-assets/energy.bin')
         .then(response => response.ok ? response.arrayBuffer() : null)
-        .then(buffer => { if (buffer) energy = new Uint8Array(buffer); })
+        .then(buffer => { if (buffer) bundledBass = new Uint8Array(buffer); })
         .catch(() => {});
     }
     cancelAnimationFrame(frame);
@@ -166,14 +208,29 @@
     toggle.textContent = 'Müziği aç';
   });
 
-  toggle.addEventListener('click', () => {
-    manualToggle = true;
+  function pauseTrack() {
     clearAutoplayRetry();
-    if (!track.paused) {
-      track.pause();
-      return;
-    }
+    track.pause();
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) pauseTrack();
+    else playTrack();
+  });
+  window.addEventListener('pagehide', () => {
+    stoppedForPage = true;
+    pauseTrack();
+  });
+  window.addEventListener('pageshow', () => {
+    stoppedForPage = false;
     playTrack();
+  });
+
+  toggle.addEventListener('click', () => {
+    wanted = track.paused;
+    try { localStorage.setItem('profilx.music.enabled', wanted ? '1' : '0'); } catch (_) {}
+    if (wanted) playTrack();
+    else pauseTrack();
   });
 
   selectTrack.disabled = true;
@@ -185,6 +242,7 @@
   }).finally(() => {
     selectTrack.disabled = false;
     toggle.disabled = false;
+    ready = true;
     playTrack();
   });
 })();
