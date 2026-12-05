@@ -44,7 +44,7 @@ const ProfilXProjects = (() => {
   parts: [], glass: [], photo: '', corners: [], layers: [], accessoryOnly:false,
   quote:{currency:'TRY',vat:0,included:false,prices:{},extras:[]}, approval: null
  });
- let savedAccessoryOptions=[];
+ let savedAccessoryOptions=[], photoCornerDrag=null, publishing=false;
  let customerChoices=new Map(),customerTicket=0,customerTimer,whatsAppPrepared=null;
  let project, image = null, drawAngle = -0.52, dragging = null, requestId = 0, webOwner = null;
  let studioStep=0, motion={open:{},blind:{},tilt:{},layers:{}}, motionFrame=0, selectedPane=0, hitPolygons=[];
@@ -83,7 +83,7 @@ const ProfilXProjects = (() => {
  }
  const visibleLayers=()=>project.layers.filter(layer=>layer.visible!==false);
  const boxes=(frame={})=>{
-  const dim=dims();
+  const dim={...dims(),accessoryOnly:project.accessoryOnly};
   return (project.accessoryOnly?[]:ProfilXMontage.geometry(project,dim,frame)).concat(
    visibleLayers().flatMap((layer,i)=>ProfilXFabrication.geometry(layer,dim,frame.layers?.[layer.id],i)));
  };
@@ -93,15 +93,11 @@ const ProfilXProjects = (() => {
   const ctx=canvas.getContext('2d'), W=canvas.width,H=canvas.height;
   ctx.clearRect(0,0,W,H);
   if(!options.transparent){ctx.fillStyle='#0d2531';ctx.fillRect(0,0,W,H);}
-  const {w,h,d,x:bx,y:by}=projectBounds(),c=Math.cos(drawAngle),s=Math.sin(drawAngle);
+  const {w,h,d,x:bx,y:by}=projectBounds(),angle=options.angle??drawAngle,c=Math.cos(angle),s=Math.sin(angle);
   const projectPoint=options.front?([x,y,z])=>[x-bx,by-y,z]:
    ([x,y,z])=>[c*(x-bx-w/2)-s*(z-d/2),-.82*(y-by)+.48*(s*(x-bx-w/2)+c*(z-d/2)),s*x+c*z];
   const all=boxes(frame);
-  const outside=options.front?[]:visibleLayers().flatMap(layer=>{
-   const x=Number(layer.x)/1000,y=Number(layer.y)/1000,w=Number(layer.width)/1000,h=Number(layer.height)/1000;
-   const z=(Number(layer.z)||0)/1000-.055;
-   return Number.isFinite(x+y+w+h+z)?vertices({x,y,z,a:w,c:h,e:.045}).map(projectPoint):[];
-  });
+  const outside=options.front?[]:all.filter(box=>box.layer).flatMap(box=>vertices(box).map(projectPoint));
   const outline=vertices({x:bx,y:by,z:0,a:w,c:h,e:d}).map(projectPoint).concat(outside);
   const xs=outline.map(p=>p[0]),ys=outline.map(p=>p[1]);
   const left=Math.min(...xs),top=Math.min(...ys),right=Math.max(...xs),bottom=Math.max(...ys);
@@ -145,12 +141,22 @@ const ProfilXProjects = (() => {
   }
   return null;
  }
+ function photoFit(W,H){
+  const fit=Math.min(W/image.width,H/image.height),fw=image.width*fit,fh=image.height*fit;
+  return {fw,fh,ox:(W-fw)/2,oy:(H-fh)/2};
+ }
+ function photoPoint(event){
+  const target=$('studioPhotoCanvas'),r=target.getBoundingClientRect();
+  const {fw,fh,ox,oy}=photoFit(target.width,target.height);
+  const x=((event.clientX-r.left-target.clientLeft)*target.width/target.clientWidth-ox)/fw;
+  const y=((event.clientY-r.top-target.clientTop)*target.height/target.clientHeight-oy)/fh;
+  return [Math.max(0,Math.min(1,x)),Math.max(0,Math.min(1,y))];
+ }
  function drawPhotoInto(canvas, frame, markers){
   const ctx=canvas.getContext('2d'),W=canvas.width,H=canvas.height;
   ctx.clearRect(0,0,W,H);
   if(!image)return;
-  const fit=Math.min(W/image.width,H/image.height),fw=image.width*fit,fh=image.height*fit;
-  const ox=(W-fw)/2,oy=(H-fh)/2;
+  const {fw,fh,ox,oy}=photoFit(W,H);
   ctx.fillStyle='#0d2531';ctx.fillRect(0,0,W,H);ctx.drawImage(image,ox,oy,fw,fh);
   const corners=project.corners.map(([x,y])=>[ox+x*fw,oy+y*fh]);
   if(corners.length===4){
@@ -177,6 +183,7 @@ const ProfilXProjects = (() => {
    const ratio=Math.min(1,1000/Math.max(next.width,next.height));
    canvas.width=Math.max(1,Math.round(next.width*ratio));
    canvas.height=Math.max(1,Math.round(next.height*ratio));
+   canvas.style.setProperty('--studio-photo-ratio',canvas.width/canvas.height);
    refresh();
   };
   next.onerror=()=>{if(project.photo===current){renderPhoto();status('Montaj fotoğrafı okunamadı. Bir JPG veya PNG seçin.');}};
@@ -323,13 +330,15 @@ const ProfilXProjects = (() => {
   if(!project.panelSetup||Array.isArray(project.panelSetup))project.panelSetup={};
   if(!project.screenSizing||Array.isArray(project.screenSizing))project.screenSizing={};
   project.layers=Array.isArray(project.layers)?project.layers.filter(layer=>layer&&ProfilXFabrication.get(layer.catalog)).slice(0,12).map(layer=>({
-   ...layer,parts:layer.parts||{},profileColor:/^#[0-9a-f]{6}$/i.test(layer.profileColor)?layer.profileColor:'#3e4b53',
+   ...layer,z:layer.kind==='zip'&&!project.accessoryOnly?Math.max(0,Number(layer.z)||0):layer.z??0,
+   parts:layer.parts||{},profileColor:/^#[0-9a-f]{6}$/i.test(layer.profileColor)?layer.profileColor:'#3e4b53',
    fabricColor:/^#[0-9a-f]{6}$/i.test(layer.fabricColor)?layer.fabricColor:'#42494e'
   })):[];
   if(!project.layers.length)project.accessoryOnly=false;
   if(!/^[0-9a-f-]{36}$/.test(project.customerId||''))project.customerId='';
   customerTicket++;clearTimeout(customerTimer);customerChoices=new Map();whatsAppPrepared=null;
   $('studioCustomerSearch').value='';
+  $('studioArLaunch').hidden=true;
   $('studioMotionScope').value='all';$('studioMotionOrder').value='together';
   if(!project.quote?.prices||!Array.isArray(project.quote.extras))project.quote=defaults().quote;
   if(restoreApproval)project.approval={...legacyApproval,fingerprint:fingerprint()};
@@ -448,26 +457,100 @@ const ProfilXProjects = (() => {
   }
   return new Promise((resolve,reject)=>{
    const id=String(++requestId);
-   const timer=setTimeout(()=>{requests.delete(id);reject(Error('Sunucudan yanıt alınamadı.'));},90000);
+   const timer=setTimeout(()=>{requests.delete(id);reject(Error('Sunucudan yanıt alınamadı.'));},100000);
    requests.set(id,(value, error)=>{clearTimeout(timer);if(error)reject(Error(error));else resolve(value);});
    window.ProfilX.projectRequest(id,JSON.stringify({action,...data}));
   });
  }
  function failure(code) {
   return ({401:'ProfilX hesabınızla giriş yapın.',403:'Hesap doğrulanamadı.',404:'Bağlantı bulunamadı veya süresi doldu.',
-   413:'Önizleme dosyası çok büyük.',429:'Çok sık bağlantı oluşturuldu. Bir süre sonra tekrar deneyin.',
+   413:'Önizleme veya video dosyası çok büyük.',429:'Çok sık bağlantı oluşturuldu. Bir süre sonra tekrar deneyin.',
    507:'Aktif bağlantı kotası doldu.'})[code]||'Proje bağlantısı hazırlanamadı.';
  }
  function response(id,value,error){
   const callback=requests.get(id);
   if(callback){requests.delete(id);callback(value,error);}
  }
+ function customerVideoMime(){
+  if(typeof MediaRecorder==='undefined'||!HTMLCanvasElement.prototype.captureStream)return '';
+  return ['video/mp4;codecs=avc1.42001E','video/mp4','video/webm;codecs=vp8','video/webm']
+   .find(type=>typeof MediaRecorder.isTypeSupported==='function'&&MediaRecorder.isTypeSupported(type))||'';
+ }
+ function modelVideo(owner,key){
+  const mimeType=customerVideoMime();
+  if(!mimeType)throw Error('Bu cihaz paylaşılabilir video kaydedemiyor. Güncel tarayıcı veya Android WebView ile deneyin.');
+  const canvas=document.createElement('canvas');canvas.width=720;canvas.height=432;
+  const plan=videoMotion(true),duration=plan.order==='together'?4100:6100;
+  const scene={open:{},blind:{},tilt:{},layers:{}};
+  const angle=drawAngle;
+  function draw(t){
+   cycleState(t,plan,scene);
+   renderModel(canvas,scene,{angle:angle+(plan.hasMotion ? .36 : .92)*Math.sin(t*Math.PI*2)});
+  }
+  draw(0);
+  const stream=canvas.captureStream(22);
+  let recorder;
+  try{recorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:1200000});}
+  catch(error){stream.getTracks().forEach(track=>track.stop());throw Error('3B video kaydedicisi açılamadı.');}
+  return new Promise((resolve,reject)=>{
+   const chunks=[],started=performance.now();
+   let frame=0,timeout=0,finished=false;
+   const clean=()=>{
+    clearTimeout(frame);clearTimeout(timeout);stream.getTracks().forEach(track=>track.stop());
+   };
+   const fail=message=>{
+    if(finished)return;
+    finished=true;clean();
+    if(recorder.state!=='inactive')recorder.stop();
+    reject(Error(message));
+   };
+   const tick=()=>{
+    if(owner!==project||fingerprint()!==key||studioStep!==3||document.body.dataset.route!=='project'){
+     fail('Proje değişti. Videoyu yeniden oluşturun.');return;
+    }
+    try{
+     const part=Math.min(1,(performance.now()-started)/duration);
+     draw(part);
+     if(part<1)frame=setTimeout(tick,34);else recorder.stop();
+    }catch(error){fail(error.message||'3B video çizilemedi.');}
+   };
+   recorder.ondataavailable=event=>{if(event.data?.size)chunks.push(event.data);};
+   recorder.onerror=()=>fail('3B video oluşturulamadı.');
+   recorder.onstop=()=>{
+    if(finished)return;
+    finished=true;clean();
+    const mime=(recorder.mimeType||mimeType).split(';')[0];
+    const blob=new Blob(chunks,{type:mime});
+    if(!blob.size||blob.size>3*1024*1024||!['video/mp4','video/webm'].includes(mime)){
+     reject(Error('Paylaşılacak 3B video oluşmadı veya boyut sınırını aştı.'));return;
+    }
+    const reader=new FileReader();
+    reader.onload=()=>resolve({mime,data:String(reader.result).split(',')[1]});
+    reader.onerror=()=>reject(Error('3B video dosyası okunamadı.'));
+    reader.readAsDataURL(blob);
+   };
+   try{recorder.start();timeout=setTimeout(()=>fail('3B video kaydı zamanında tamamlanmadı.'),16000);tick();}
+   catch(error){fail('3B video kaydı başlatılamadı.');}
+  });
+ }
  async function publish(){
+  if(publishing)throw Error('Müşteri bağlantısı hazırlanıyor.');
+  publishing=true;
+  try{return await publishProject();}
+  finally{publishing=false;}
+ }
+ async function publishProject(){
   dims();
   if(!project.name.trim())throw Error('Proje / klasör adı girin.');
   const key=fingerprint(), dateProject=project;
   renderPreviews(true);
-  const preview=jpg($('studioUsePhoto').checked&&image&&project.corners.length===4?$('studioPhotoCanvas'):$('studioModel'),700,.72).split(',')[1];
+  let cover=$('studioModel');
+  if($('studioUsePhoto').checked&&image&&project.corners.length===4){
+   cover=document.createElement('canvas');
+   cover.width=$('studioPhotoCanvas').width;cover.height=$('studioPhotoCanvas').height;
+   drawPhotoInto(cover,motion,false);
+  }
+  const preview=jpg(cover,700,.72).split(',')[1];
   const bounds=projectBounds(), quote=quoteData(false);
   const descriptions=(project.accessoryOnly?[]:[baseSummary(),...baseMaterialDescriptions()]).concat(
    project.layers.map(layer=>accessoryName(layer)+' · '+accessorySummary(layer)));
@@ -476,15 +559,22 @@ const ProfilXProjects = (() => {
    descriptions.push(...series.slice(0,48).map(row=>('Cam · '+row[0]+' × '+row[1]+' mm · '+row.slice(3).join(' · ')+' · '+row[2]+' adet').slice(0,500)));
    if(series.length>48)descriptions.push('Diğer cam kombinasyonları imalat PDF’sinde yer alır.');
   }
+  let video=null;
+  if($('studioPublishVideo').checked){
+   status('Müşteri için 3B video oluşturuluyor…');
+   video=await modelVideo(dateProject,key);
+   if(project!==dateProject||fingerprint()!==key||studioStep!==3)throw Error('Proje değişti. Bağlantıyı yeniden oluşturun.');
+   status('3B video müşteri bağlantısına yükleniyor…');
+  }
   const result=await request('publish',{
    title:project.name.trim(),system:drawingSystemLabel(),
    width:bounds.w*1000,height:bounds.h*1000,depth:!project.accessoryOnly&&roofs.has(project.system)?bounds.d*1000:null,
-   preview,description:descriptions.map(line=>line.slice(0,500)),quote
+   preview,description:descriptions.map(line=>line.slice(0,500)),quote,video
   });
   if(project!==dateProject||fingerprint()!==key){await request('revoke',{token:result.token});throw Error('Proje değişti. Bağlantıyı tekrar oluşturun.');}
   // Keep the content fingerprint separate from the mutable approval status.
   project.approval={...result,fingerprint:key};
-  await save();refresh();status('Müşteri bağlantısı hazır.');
+  await save();refresh();status(result.hasVideo?'3B videolu müşteri bağlantısı hazır.':'Müşteri bağlantısı hazır.');
   return approvalState();
  }
  async function check(){
@@ -540,7 +630,10 @@ const ProfilXProjects = (() => {
   if(!project.name.trim())throw Error('Proje / klasör adı girin.');
   const quote=quoteData(false), owner=project, key=fingerprint();
   const useNative=Boolean(window.ProfilX?.openCustomerQuoteWhatsApp);
-  const tab=useNative?null:window.open('about:blank','_blank');
+  const current=approvalState();
+  const needsVideo=$('studioPublishVideo').checked;
+  const reusable=current&&(!needsVideo||current.hasVideo)?current:null;
+  const tab=useNative||!reusable?null:window.open('about:blank','_blank');
   if(tab)tab.opener=null;
   try{
    const customer=await ProfilXCustomers.getCustomer(id);
@@ -548,14 +641,15 @@ const ProfilXProjects = (() => {
     throw Error('Proje veya müşteri değişti. Paylaşımı yeniden başlatın.');
    if(!/^\+[1-9][0-9]{7,14}$/.test(customer.phone||''))
     throw Error('Seçilen müşterinin WhatsApp için kayıtlı bir telefon numarası yok.');
-   const item=approvalState()||await publish();
+   const item=(reusable&&approvalState()===reusable?reusable:null)||await publish();
    if(!item||owner!==project||project.customerId!==id||studioStep!==3||fingerprint()!==key)
     throw Error('Onay bağlantısı hazır değil. Paylaşımı yeniden başlatın.');
    const details=quote?'\nKDV dahil teklif toplamı: '+currency(ProfilXFabrication.totals(quote.lines,quote.rate,quote.included).total,quote.currency)+'.':'';
    const message='Merhaba '+customer.firstName+',\n'+project.name.trim()+' projenizin montaj önizlemesi ve onay bağlantısı:'+details+'\n'+item.url;
    const digits=customer.phone.slice(1),url='https://wa.me/'+digits+'?text='+encodeURIComponent(message);
    whatsAppPrepared={approval:item.token,recipient:id};
-   $('studioWhatsAppLink').href=url;
+   const link=$('studioWhatsAppLink');link.href=url;
+   link.onclick=useNative?event=>{event.preventDefault();window.ProfilX.openCustomerQuoteWhatsApp(digits,message);}:null;
    refresh();
    if(useNative)window.ProfilX.openCustomerQuoteWhatsApp(digits,message);
    else if(tab)tab.location.replace(url);
@@ -574,43 +668,78 @@ const ProfilXProjects = (() => {
   else $('studioApprovalLink').select();
  }
  function glb(){
-  const {w,d}=dims(), floats=[], primitives=[], bufferViews=[], accessors=[];
-  for(const material of [0,1,2,3]){
-   const start=floats.length, mins=[Infinity,Infinity,Infinity], maxes=[-Infinity,-Infinity,-Infinity];
-   for(const box of boxes().filter(item=>item.material===material)){
-    const points=vertices(box).map(([x,y,z])=>[x-w/2,y,z-d/2]);
-    for(const [a,b,c,d] of faces)for(const i of [a,b,c,a,c,d]){
-     const point=points[i];
-     for(let j=0;j<3;j++){mins[j]=Math.min(mins[j],point[j]);maxes[j]=Math.max(maxes[j],point[j]);}
-     floats.push(...point);
-    }
-   }
-   if(floats.length===start)continue;
-   const view=bufferViews.push({buffer:0,byteOffset:start*4,byteLength:(floats.length-start)*4,target:34962})-1;
-   const accessor=accessors.push({bufferView:view,componentType:5126,count:(floats.length-start)/3,type:'VEC3',min:mins,max:maxes})-1;
-   primitives.push({attributes:{POSITION:accessor},material});
-  }
-  const rgba=[1,3,5].map(i=>parseInt(project.color.slice(i,i+2),16)/255).concat(1);
-  const material=(base,alpha)=>({doubleSided:true,alphaMode:alpha,pbrMetallicRoughness:{baseColorFactor:base,metallicFactor:0,roughnessFactor:.6}});
+  const bounds=projectBounds(), groups=new Map(), chunks=[], bufferViews=[], accessors=[], primitives=[], materials=[];
   const finish=glassFinish();
-  const config={asset:{version:'2.0'},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0}],
-   meshes:[{primitives}],materials:[material(rgba,'OPAQUE'),material([...finish.rgb,finish.alpha],'BLEND'),
-    material([.89,.88,.83,1],'OPAQUE'),material([.36,.42,.41,.63],'BLEND')],
-   buffers:[{byteLength:floats.length*4}],bufferViews,accessors};
-  const json=new TextEncoder().encode(JSON.stringify(config)), jsonBytes=(json.length+3)&~3;
-  const length=28+jsonBytes+floats.length*4, out=new Uint8Array(length), data=new DataView(out.buffer);
-  for(const [offset,value] of [[0,0x46546c67],[4,2],[8,length],[12,jsonBytes],[16,0x4e4f534a],[20+jsonBytes,floats.length*4],[24+jsonBytes,0x004e4942]])
+  const setup=(color,alpha)=>{
+   const rgb=[1,3,5].map(index=>parseInt(color.slice(index,index+2),16)/255);
+   return [...rgb,alpha];
+  };
+  const basic=[setup(project.color,1),[...finish.rgb,finish.alpha],[.89,.88,.83,1],[.36,.42,.41,.63]];
+  for(const box of boxes()){
+   const rgba=box.color?setup(box.color,box.cloth ? .63 : 1):basic[box.material];
+   const key=JSON.stringify(rgba);
+   if(!groups.has(key))groups.set(key,{rgba,boxes:[]});
+   groups.get(key).boxes.push(box);
+  }
+  let size=0;
+  const view=(array,target)=>{
+   const bytes=new Uint8Array(array.buffer);
+   const slot=bufferViews.push({buffer:0,byteOffset:size,byteLength:bytes.length,target})-1;
+   chunks.push({at:size,bytes});size=(size+bytes.length+3)&~3;
+   return slot;
+  };
+  for(const {rgba,boxes:parts} of groups.values()){
+   const coords=[],indices=[],min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+   for(const box of parts){
+    const offset=coords.length/3;
+    for(const [x,y,z] of vertices(box)){
+     const point=[x-bounds.x-bounds.w/2,y-bounds.y,z-bounds.d/2];
+     for(let axis=0;axis<3;axis++){min[axis]=Math.min(min[axis],point[axis]);max[axis]=Math.max(max[axis],point[axis]);}
+     coords.push(...point);
+    }
+    for(const [a,b,c,d] of faces)indices.push(offset+a,offset+b,offset+c,offset+a,offset+c,offset+d);
+   }
+   const position=accessors.push({bufferView:view(new Float32Array(coords),34962),componentType:5126,count:coords.length/3,type:'VEC3',min,max})-1;
+   const index=accessors.push({bufferView:view(new Uint16Array(indices),34963),componentType:5123,count:indices.length,type:'SCALAR'})-1;
+   const material=materials.push({doubleSided:true,alphaMode:rgba[3]<1?'BLEND':'OPAQUE',
+    pbrMetallicRoughness:{baseColorFactor:rgba,metallicFactor:0,roughnessFactor:.64}})-1;
+   primitives.push({attributes:{POSITION:position},indices:index,material});
+  }
+  if(!size)throw Error('AR için görünür bir 3B model oluşturun.');
+  const config={asset:{version:'2.0'},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0}],meshes:[{primitives}],
+   materials,buffers:[{byteLength:size}],bufferViews,accessors};
+  const json=new TextEncoder().encode(JSON.stringify(config)),jsonBytes=(json.length+3)&~3;
+  const length=28+jsonBytes+size;
+  if(length>720*1024)throw Error('Model AR için çok büyük. Daha az panel veya ek sistemle yeniden deneyin.');
+  const out=new Uint8Array(length),data=new DataView(out.buffer);
+  for(const [offset,value] of [[0,0x46546c67],[4,2],[8,length],[12,jsonBytes],[16,0x4e4f534a],[20+jsonBytes,size],[24+jsonBytes,0x004e4942]])
    data.setUint32(offset,value,true);
   out.fill(32,20,20+jsonBytes);out.set(json,20);
-  floats.forEach((n,i)=>data.setFloat32(28+jsonBytes+i*4,n,true));
-  let encoded='';for(let i=0;i<out.length;i+=8192)encoded+=String.fromCharCode(...out.subarray(i,i+8192));
+  for(const chunk of chunks)out.set(chunk.bytes,28+jsonBytes+chunk.at);
+  let encoded='';for(let offset=0;offset<out.length;offset+=8192)encoded+=String.fromCharCode(...out.subarray(offset,offset+8192));
   return btoa(encoded);
  }
+ function arResult(mode){
+  if(mode==='ar')status('Model AR’ye gönderildi.');
+  else if(mode==='3d')status('Model Google 3B görüntüleyicide açıldı. AR seçeneği cihaz desteğine bağlıdır.');
+  else status('Bu cihazda AR görüntüleyici açılamadı. Kamerada göster ile modeli ekranda elle yerleştirebilirsiniz.');
+ }
  async function ar(){
-  if(!window.ProfilX?.openStudioAr)throw Error('Canlı AR için ProfilX Android’i açın.');
+  const native=window.ProfilX?.openStudioAr;
+  if(!native&&!/Android/i.test(navigator.userAgent)){
+   arResult('unavailable');return;
+  }
+  status('AR için 3B model hazırlanıyor…');
   const result=await request('model',{model:glb()});
-  window.ProfilX.openStudioAr(result.url);
-  status('Model kamera görünümüne gönderildi.');
+  if(studioStep!==2)return;
+  if(native){window.ProfilX.openStudioAr(result.url);return;}
+  const file=new URL(result.url);
+  const fallback='https://arvr.google.com/scene-viewer?file='+encodeURIComponent(file.href);
+  const link=$('studioArLaunch');
+  link.href='intent://arvr.google.com/scene-viewer/1.0?file='+encodeURIComponent(file.href)+
+   '&mode=ar_preferred&enable_vertical_placement=true#Intent;scheme=https;package=com.google.android.googlequicksearchbox;'+
+   'action=android.intent.action.VIEW;S.browser_fallback_url='+encodeURIComponent(fallback)+';end;';
+  link.hidden=false;status('Model hazır. AR uygulamasını aç düğmesine dokunun.');
  }
  function summarizeGlass(data){
   const totals=new Map();
@@ -767,10 +896,10 @@ const ProfilXProjects = (() => {
     number(layer.height,accessoryName(layer)+' boyu',100,10000);
     number(layer.x,accessoryName(layer)+' yatay konumu',-50000,50000);
     number(layer.y,accessoryName(layer)+' düşey konumu',-50000,50000);
-    number(layer.z??0,accessoryName(layer)+' derinlik konumu',-50000,50000);
+    number(layer.z??0,accessoryName(layer)+' derinlik konumu',layer.kind==='zip'&&!project.accessoryOnly?0:-50000,50000);
    }
   }
-  if(studioStep===2&&step!==2)leave();
+  if(studioStep===2&&step!==2){leave();$('studioArLaunch').hidden=true;}
   if(studioStep===3&&step!==3){customerTicket++;clearTimeout(customerTimer);}
   studioStep=step;
   for(const page of document.querySelectorAll('[data-studio-page]'))page.hidden=Number(page.dataset.studioPage)!==step;
@@ -888,28 +1017,28 @@ const ProfilXProjects = (() => {
   const target=start.some(value=>value>.55)?0:1;
   animate(630,t=>ids.forEach((id,i)=>{state[id]=start[i]+(target-start[i])*ease(t);}));
  }
- function videoMotion(){
+ function videoMotion(allowStill=false){
   const scope=$('studioMotionScope').value;
   const panelsForVideo=scope==='layers'?[]:panels();
   const layersForVideo=scope==='base'?[]:visibleLayers();
   const baseActive=panelsForVideo.some(item=>item.motion!=='fixed'||item.blind);
   const layersActive=layersForVideo.some(item=>item.direction!=='fixed');
-  if(!baseActive&&!layersActive)throw Error('Seçilen video kapsamında hareketli sistem bulunmuyor.');
+  if(!baseActive&&!layersActive&&!allowStill)throw Error('Seçilen video kapsamında hareketli sistem bulunmuyor.');
   const order=baseActive&&layersActive?$('studioMotionOrder').value:'together';
-  return {panelIds:new Set(panelsForVideo.map(item=>item.id)),layerIds:new Set(layersForVideo.map(item=>item.id)),order};
+  return {panelIds:new Set(panelsForVideo.map(item=>item.id)),layerIds:new Set(layersForVideo.map(item=>item.id)),order,hasMotion:baseActive||layersActive};
  }
- function cycleState(t,plan){
+ function cycleState(t,plan,frame=motion){
   const loop=value=>{
    const v=Math.max(0,Math.min(1,value));
    return v<.37?ease(v/.37):v<.57?1:1-ease((v-.57)/.43);
   };
   const base=loop(plan.order==='baseFirst'?t*2:plan.order==='layersFirst'?t*2-1:t);
   const layers=loop(plan.order==='layersFirst'?t*2:plan.order==='baseFirst'?t*2-1:t);
-  for(const layer of visibleLayers())motion.layers[layer.id]=layer.direction==='fixed'||!plan.layerIds.has(layer.id)?0:layers;
+  for(const layer of visibleLayers())frame.layers[layer.id]=layer.direction==='fixed'||!plan.layerIds.has(layer.id)?0:layers;
   for(const panel of panels()){
    const fraction=plan.panelIds.has(panel.id)?base:0;
-   motion.open[panel.id]=panel.motion==='fixed'?0:fraction;
-   if(panel.blind){motion.blind[panel.id]=1-.84*fraction;motion.tilt[panel.id]=fraction;}
+   frame.open[panel.id]=panel.motion==='fixed'?0:fraction;
+   if(panel.blind){frame.blind[panel.id]=1-.84*fraction;frame.tilt[panel.id]=fraction;}
   }
  }
  function playCycle(){
@@ -1108,6 +1237,7 @@ const ProfilXProjects = (() => {
    profileColor:project.color,fabricColor:kind==='zip'?'#716658':'#42494e',fabric:kind==='zip'?'Screen %5':'Plise polyester',
    direction:spec.modes[0],stock:6000,qty:1,x:0,y:0,kit:'1300',side:'0',top:'0',parts:{},fabricW:'',fabricH:''
   };
+  if(layer.kind==='zip'&&!project.accessoryOnly)layer.z=Math.max(0,Number(layer.z)||0);
   layer.id=newId();project.layers.push(layer);
   renderLayerList(layer.id);refresh();
  }
@@ -1132,7 +1262,15 @@ const ProfilXProjects = (() => {
   }
   let data;
   try{data=ProfilXFabrication.calculate(layer);}
-  catch(error){if(strict)throw Error(accessoryName(layer)+' · '+error.message);el('p',error.message,group);return [];}
+  catch(error){
+   if(strict)throw Error(accessoryName(layer)+' · '+error.message);
+   el('p',error.message,group);
+   if(!ProfilXFabrication.complete(spec)){
+    const verified=ProfilXFabrication.verifiedCuts(layer);
+    if(verified.length){el('h4','Katalogda doğrulanan kesimler',group);profileTable(group,verified);}
+   }
+   return [];
+  }
   profileTable(group,data.partList);
   const {w,h,qty}=data.fabric;
   const text=h==null?'Hazır tül kaseti · '+qty+' adet':(w==null?'Hazır pile paketi · kesilecek boy '+fmt(h)+' mm':fmt(w)+' × '+fmt(h)+' mm')+' · '+qty+' adet';
@@ -1160,8 +1298,8 @@ const ProfilXProjects = (() => {
   control(grid,'Marka',spec.brand,brand=>changeCatalogue(options.find(item=>item.brand===brand).id),
    optionPairs([...new Set(options.map(item=>item.brand))]));
   control(grid,'Seri / montaj',layer.catalog,changeCatalogue,
-   options.filter(item=>item.brand===spec.brand).map(item=>[item.id,item.model]));
-  el('p',spec.reference,group);
+   options.filter(item=>item.brand===spec.brand).map(item=>[item.id,item.model+(ProfilXFabrication.complete(item)?'':' · Eksik kesim tablosu')]));
+  el('p',ProfilXFabrication.complete(spec)?spec.reference:'Üretici föyünde tam kesim tablosu doğrulanana kadar bu seri önizleme için kullanılabilir.',group);
   control(grid,spec.id==='windhager'?'Net açıklık eni (mm)':'Dış en (mm)',layer.width,value=>{layer.width=value;update();},null,'number');
   control(grid,spec.id==='windhager'?'Net açıklık boyu (mm)':'Dış boy (mm)',layer.height,value=>{layer.height=value;update();},null,'number');
   for(const [key,label] of [['qty','Adet'],['stock','Profil stok boyu (mm)']])
@@ -1174,7 +1312,7 @@ const ProfilXProjects = (() => {
    control(grid,'Kit eni (mm)',layer.kit,value=>{layer.kit=value;update();},optionPairs(['1000','1300','1600','1900','2200']));
    for(const [key,label] of [['side','Yan braket sayısı'],['top','Üst/alt braket sayısı']])
     control(grid,label,layer[key],value=>{layer[key]=value;update();},optionPairs(['0','1','2']));
-  }else if(spec.id!=='windhager'){
+  }else if(spec.id!=='windhager'&&layer.kind!=='zip'){
    if(spec.fabricWidth==null)control(grid,'Tül/kumaş toplam en payı (mm)',layer.fabricW,value=>{layer.fabricW=value;update();},null,'number');
    if(spec.fabricHeight==null)control(grid,'Tül/kumaş toplam boy payı (mm)',layer.fabricH,value=>{layer.fabricH=value;update();},null,'number');
   }
@@ -1187,9 +1325,11 @@ const ProfilXProjects = (() => {
    checkbox.type='checkbox';checkbox.checked=config.use!==false;
    const change=(key,value)=>{layer.parts[i]={...layer.parts[i],[key]:value};update();};
    checkbox.onchange=()=>change('use',checkbox.checked);
-   if(!part.code)control(row,'Profil kodu',config.code,value=>change('code',value));
-   if(part.allowance==null)control(row,'Toplam kesim payı (mm)',config.allowance,value=>change('allowance',value),null,'number');
-   else el('small','Katalog · '+(part.axis==='w'?'En':'Boy')+' − '+fmt(part.allowance)+' mm',row);
+   if(!part.code&&layer.kind!=='zip')control(row,'Profil kodu',config.code,value=>change('code',value));
+   if(part.allowance==null){
+    if(layer.kind!=='zip')control(row,'Toplam kesim payı (mm)',config.allowance,value=>change('allowance',value),null,'number');
+    else el('small','Katalog kesim değeri bekleniyor',row);
+   }else el('small','Katalog · '+(part.axis==='w'?'En':'Boy')+' − '+fmt(part.allowance)+' mm',row);
   });
   const actions=el('div',null,group);actions.className='actions';
   const duplicate=el('button','Çizimi çoğalt',actions);duplicate.type='button';duplicate.onclick=()=>perform(()=>addLayer(layer.kind,layer));
@@ -1210,7 +1350,8 @@ const ProfilXProjects = (() => {
   for(const layer of project.layers){
    const g=el('fieldset',null,target);g.className='studio-accessory';el('legend',accessoryName(layer),g);
    const grid=el('div',null,g);grid.className='grid';
-   for(const [key,label] of [['x','Sol kenardan (mm)'],['y','Alt kenardan (mm)'],['z','Önden arkaya (mm)']])
+   if(layer.kind==='zip'&&!project.accessoryOnly)el('p','ZIP perde ana sistemin arkasında gösterilir.',g);
+   for(const [key,label] of [['x','Sol kenardan (mm)'],['y','Alt kenardan (mm)'],['z',layer.kind==='zip'&&!project.accessoryOnly?'Arka kenardan ek mesafe (mm)':'Önden arkaya (mm)']])
     control(grid,label,layer[key]??0,v=>{layer[key]=v;refresh();},null,'number');
    const spec=ProfilXFabrication.get(layer.catalog);
    control(grid,'Toplanma yönü',layer.direction,v=>{layer.direction=v;refresh();},
@@ -1379,7 +1520,54 @@ const ProfilXProjects = (() => {
    data.lines.map(item=>[item.name,item.description,item.qty,money(item.price),money(item.qty*item.price)]));
   el('p','Matrah '+money(totals.net)+' · KDV '+money(totals.vat)+' · Genel toplam '+money(totals.total),parent);
  }
+ let feedbackOpen=false,feedbackTimer=0,feedbackGeneration=0,feedbackRows=[],feedbackMore=false;
+ const feedbackDate=new Intl.DateTimeFormat('tr-TR',{dateStyle:'medium',timeStyle:'short'});
+ function presentFeedback(unread){
+  const container=$('feedbackList');container.replaceChildren();
+  $('feedbackCount').textContent=unread?'('+unread+')':'';
+  $('feedbackMore').hidden=!feedbackMore;
+  $('feedbackRead').disabled=!feedbackRows.some(item=>!item.seen);
+  for(const item of feedbackRows){
+   const card=el('article',null,container);card.className='feedback-card'+(item.seen?'':' is-unread');
+   el('h3',item.title,card);
+   el('p',item.decision==='approved'?'Müşteri projeyi onayladı.':'Müşteri değişiklik istedi.',card);
+   const date=el('time',feedbackDate.format(new Date(item.created*1000)),card);
+   date.dateTime=new Date(item.created*1000).toISOString();
+  }
+  $('feedbackStatus').textContent=feedbackRows.length?'':'Henüz müşteri geri bildirimi yok.';
+ }
+ async function loadFeedback(append=false){
+  const generation=++feedbackGeneration, offset=append?feedbackRows.length:0;
+  try{
+   const data=await request('feedback',{offset});
+   if(generation!==feedbackGeneration||!feedbackOpen)return;
+   feedbackRows=append?feedbackRows.concat(data.entries.filter(row=>!feedbackRows.some(current=>current.token===row.token))):data.entries;
+   feedbackMore=data.more;presentFeedback(data.unread);
+  }catch(error){
+   if(generation===feedbackGeneration&&feedbackOpen)$('feedbackStatus').textContent=error.message;
+  }
+ }
+ function openFeedback(){
+  feedbackOpen=true;feedbackRows=[];feedbackMore=false;
+  $('feedbackList').replaceChildren();$('feedbackStatus').textContent='Bildirimler yükleniyor…';
+  $('feedbackRead').disabled=true;$('feedbackMore').hidden=true;
+  clearInterval(feedbackTimer);loadFeedback();
+  feedbackTimer=setInterval(()=>{if(!document.hidden&&feedbackRows.length<=30)loadFeedback();},25000);
+ }
+ function leaveFeedback(){
+  feedbackOpen=false;feedbackGeneration++;clearInterval(feedbackTimer);
+  feedbackRows=[];$('feedbackList').replaceChildren();
+ }
+ async function markFeedback(){
+  const tokens=feedbackRows.filter(item=>!item.seen).slice(0,30).map(item=>item.token);
+  if(!tokens.length)return;
+  try{await request('feedback-read',{tokens});if(feedbackOpen)await loadFeedback();}
+  catch(error){$('feedbackStatus').textContent=error.message;}
+ }
  function init(){
+  $('feedbackReload').onclick=()=>loadFeedback();
+  $('feedbackMore').onclick=()=>loadFeedback(true);
+  $('feedbackRead').onclick=markFeedback;
   const select=$('studioSystem');
   const groups=[
    ['Cam ve balkon',['folding','sliding','guillotine','tam','wind']],
@@ -1490,15 +1678,26 @@ const ProfilXProjects = (() => {
   $('studioFile').onchange=()=>browsePhoto($('studioFile').files?.[0]).catch(error=>status(error.message));
   action('studioClearPhoto',()=>{project.photo='';project.corners=[];setPhoto();});
   action('studioResetCorners',()=>{project.corners=[];renderPhoto();});
-  $('studioPhotoCanvas').onclick=event=>{
-   if(!image)return;
-   if(project.corners.length===4)return;
-   const target=event.currentTarget,r=target.getBoundingClientRect();
-   const x=(event.clientX-r.left-target.clientLeft)/target.clientWidth,y=(event.clientY-r.top-target.clientTop)/target.clientHeight;
-   const next=project.corners.concat([[Math.max(0,Math.min(1,x)),Math.max(0,Math.min(1,y))]]);
+  const photoSurface=$('studioPhotoCanvas');
+  photoSurface.onclick=event=>{
+   if(!image||project.corners.length===4)return;
+   const next=project.corners.concat([photoPoint(event)]);
    try{if(next.length===4)ProfilXFabrication.projection(next);project.corners=next;renderPhoto();}
    catch(error){$('studioMeasureStatus').textContent=error.message;}
   };
+  photoSurface.onpointerdown=event=>{
+   if(!image||project.corners.length!==4)return;
+   const point=photoPoint(event);
+   const index=project.corners.findIndex(([x,y])=>Math.hypot((x-point[0])*photoSurface.clientWidth,(y-point[1])*photoSurface.clientHeight)<25);
+   if(index<0)return;
+   photoCornerDrag=index;photoSurface.setPointerCapture(event.pointerId);
+  };
+  photoSurface.onpointermove=event=>{
+   if(photoCornerDrag===null||!image||project.corners.length!==4)return;
+   const next=project.corners.map((point,index)=>index===photoCornerDrag?photoPoint(event):point);
+   try{ProfilXFabrication.projection(next);project.corners=next;renderPhoto();}catch(error){$('studioMeasureStatus').textContent=error.message;}
+  };
+  photoSurface.onpointerup=photoSurface.onpointercancel=()=>{photoCornerDrag=null;};
   const canvas=$('studioModel');
   canvas.onpointerdown=event=>{dragging={last:event.clientX,start:event.clientX,moved:false};canvas.setPointerCapture(event.pointerId);};
   canvas.onpointermove=event=>{
@@ -1529,12 +1728,12 @@ const ProfilXProjects = (() => {
   $('studioCustomerSelect').onchange=chooseCustomer;
   action('studioWhatsApp',shareCustomerWhatsApp);
   action('studioPublish',publish);action('studioCheck',check);action('studioShare',share);action('studioRevoke',revoke);action('studioAr',ar);
-  $('studioAr').hidden=!window.ProfilX?.openStudioAr;
+  $('studioArLaunch').hidden=true;
   window.addEventListener('afterprint',()=>document.body.classList.remove('studio-print'));
  }
  function photo(base64){
   if(!base64||!project)return;
   project.photo='data:image/jpeg;base64,'+base64;project.corners=[];setPhoto();
  }
- return {init,open,response,photo,saveWebDrawing,leave,startAccessory(kind){open(null);project.accessoryOnly=true;addLayer(kind);refresh();}};
+ return {init,open,response,photo,saveWebDrawing,leave,arResult,openFeedback,leaveFeedback,startAccessory(kind){open(null);project.accessoryOnly=true;addLayer(kind);refresh();}};
 })();

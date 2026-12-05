@@ -841,6 +841,8 @@ public class MainActivity extends Activity {
   page(getApplicationInfo().loadLabel(getPackageManager()).toString(), true);
   body.addView(new InterfaceMotion.BeatStrip(this), new LinearLayout.LayoutParams(-1, dp(22)));
 
+  homeButton("Bildirimler", android.R.drawable.ic_dialog_info, WorkshopActions.Tone.PRIMARY,
+   0xff7be3d6, () -> openDrawingWorkspace("Bildirimler", "feedback", this::home));
   homeButton("Müşterilerimiz", android.R.drawable.ic_menu_myplaces, WorkshopActions.Tone.PRIMARY,
    0xff78ddae, () -> openDrawingWorkspace("Müşterilerimiz", "customers", this::home));
   homeButton("Cam Firmalarımız", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.DOCUMENT,

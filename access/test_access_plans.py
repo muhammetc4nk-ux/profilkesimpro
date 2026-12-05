@@ -428,9 +428,10 @@ class AccessPlanTest(unittest.TestCase):
                  b'JSON' + chunk + little(4) + b'BIN\x00' + b'\x00' * 4)
 
         with self.http() as port:
-            def call(method, path, cookie='', data=None, form=False, origin=self.origin):
+            def call(method, path, cookie='', data=None, form=False, origin=self.origin, extra_headers=None):
                 headers = {'Cookie': cookie, 'Origin': origin,
                            'Content-Type': 'application/x-www-form-urlencoded' if form else 'application/json'}
+                headers.update(extra_headers or {})
                 conn = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
                 try:
                     payload = (urlencode(data) if form else json.dumps(data)).encode() if data is not None else None
@@ -443,25 +444,52 @@ class AccessPlanTest(unittest.TestCase):
             info = {'action': 'publish', 'title': 'Teras <projesi>', 'system': 'Pergole',
                     'width': 3200, 'height': 2500, 'depth': 2400, 'preview': preview}
             self.assertEqual(call('POST', '/api/project-share', data=info)[0], 401)
-            status, payload = call('POST', '/api/project-share', member, info)
+            source_video = bytes.fromhex('1a45dfa3') + bytes(range(32))
+            invalid_video = {**info, 'video': {'mime': 'video/mp4', 'data': base64.b64encode(source_video).decode()}}
+            self.assertEqual(call('POST', '/api/project-share', member, invalid_video)[0], 400)
+            with_video = {**info, 'video': {'mime': 'video/webm', 'data': base64.b64encode(source_video).decode()}}
+            status, payload = call('POST', '/api/project-share', member, with_video)
             self.assertEqual(status, 200)
-            token = json.loads(payload)['token']
+            share = json.loads(payload)
+            self.assertTrue(share['hasVideo'])
+            token = share['token']
             path = '/project-share/' + token
-            self.assertIn(b'Teras &lt;projesi&gt;', call('GET', path)[1])
+            public_page = call('GET', path)[1]
+            self.assertIn(b'Teras &lt;projesi&gt;', public_page)
+            self.assertIn(b'<video controls', public_page)
+            self.assertEqual(call('GET', path + '/video'), (200, source_video))
+            self.assertEqual(call('GET', path + '/video', extra_headers={'Range': 'bytes=2-8'}), (206, source_video[2:9]))
+            self.assertEqual(call('HEAD', path + '/video'), (200, b''))
+            self.assertEqual(call('GET', path + '/video', extra_headers={'Range': 'bytes=89-'})[0], 416)
             self.assertEqual(call('POST', '/api/project-share', owner, {'action':'status', 'token':token})[0], 404)
             self.assertEqual(call('POST', path, data={'decision':'approved'}, form=True, origin='https://elsewhere.test')[0], 403)
             self.assertEqual(call('POST', path, data={'decision':'approved'}, form=True)[0], 303)
             self.assertEqual(call('POST', path, data={'decision':'changes'}, form=True)[0], 303)
             result = call('POST', '/api/project-share', member, {'action':'status', 'token':token})
             self.assertEqual(json.loads(result[1])['status'], 'approved')
+            self.assertEqual(call('POST', '/api/project-share', data={'action':'feedback'})[0], 401)
+            own_feed = json.loads(call('POST', '/api/project-share', member, {'action':'feedback'})[1])
+            self.assertEqual(own_feed['unread'], 1)
+            self.assertEqual([row['decision'] for row in own_feed['entries']], ['approved'])
+            self.assertEqual(json.loads(call('POST', '/api/project-share', owner, {'action':'feedback'})[1])['entries'], [])
+            self.assertEqual(call('POST', '/api/project-share', owner, {'action':'feedback-read', 'tokens':[token]})[0], 200)
+            self.assertEqual(json.loads(call('POST', '/api/project-share', member, {'action':'feedback'})[1])['unread'], 1)
+            self.assertEqual(call('POST', '/api/project-share', member, {'action':'feedback-read', 'tokens':[token]})[0], 200)
+            self.assertEqual(json.loads(call('POST', '/api/project-share', member, {'action':'feedback'})[1])['unread'], 0)
             self.assertEqual(call('POST', '/api/project-share', member, {'action':'revoke', 'token':token})[0], 200)
             self.assertEqual(call('GET', path)[0], 404)
+            self.assertEqual(call('GET', path + '/video')[0], 404)
+            changed_token = json.loads(call('POST', '/api/project-share', member, info)[1])['token']
+            self.assertEqual(call('POST', '/project-share/' + changed_token, data={'decision':'changes'}, form=True)[0], 303)
+            feedback = json.loads(call('POST', '/api/project-share', member, {'action':'feedback'})[1])
+            self.assertEqual({row['decision'] for row in feedback['entries']}, {'approved', 'changes'})
 
             result = call('POST', '/api/project-share', member,
                           {'action':'model', 'model':base64.b64encode(model).decode()})
             self.assertEqual(result[0], 200)
             model_path = '/project-model/' + json.loads(result[1])['token'] + '.glb'
             self.assertEqual(call('GET', model_path), (200, model))
+            self.assertEqual(call('HEAD', model_path), (200, b''))
             self.now += 3601
             self.assertEqual(call('GET', model_path)[0], 404)
 

@@ -39,7 +39,10 @@ HISTORY_ACCOUNT_BYTES = 16 * 1024 * 1024
 HISTORY_BATCH_BYTES = 3 * 1024 * 1024
 HISTORY_MAX_ENTRIES = 20000
 PROJECT_SHARE_LIMIT = 180 * 1024
-PROJECT_MODEL_LIMIT = 240 * 1024
+PROJECT_MODEL_LIMIT = 720 * 1024
+PROJECT_VIDEO_LIMIT = 3 * 1024 * 1024
+PROJECT_VIDEO_REQUEST_BYTES = 5 * 1024 * 1024
+PROJECT_VIDEO_ACCOUNT_BYTES = 48 * 1024 * 1024
 PROJECT_SHARE_TOKEN = r'[A-Za-z0-9_-]{32}'
 COOKIE_NAMES = ('session', 'device', 'verify')
 ACCESS_ZONE = ZoneInfo('Europe/Istanbul')
@@ -706,6 +709,14 @@ class Access:
                    decision TEXT NOT NULL, decided BIGINT NOT NULL)''',
                 '''CREATE INDEX IF NOT EXISTS project_shares_owner ON project_shares(email, expires)''',
                 '''CREATE INDEX IF NOT EXISTS project_shares_expiry ON project_shares(expires)''',
+                '''CREATE TABLE IF NOT EXISTS project_share_videos (
+                   token TEXT PRIMARY KEY REFERENCES project_shares(token) ON DELETE CASCADE,
+                   mime TEXT NOT NULL, media BYTEA NOT NULL)''',
+                '''CREATE TABLE IF NOT EXISTS project_feedback (
+                   email TEXT NOT NULL REFERENCES accounts(email) ON DELETE CASCADE,
+                   token TEXT NOT NULL, title TEXT NOT NULL, decision TEXT NOT NULL,
+                   created BIGINT NOT NULL, seen BIGINT NOT NULL DEFAULT 0, PRIMARY KEY (email,token))''',
+                '''CREATE INDEX IF NOT EXISTS project_feedback_recent ON project_feedback(email,created DESC,token)''',
                 '''CREATE TABLE IF NOT EXISTS live_accounts (
                    email TEXT PRIMARY KEY REFERENCES accounts(email) ON DELETE CASCADE, seen BIGINT NOT NULL)''',
                 'CREATE TABLE IF NOT EXISTS limits (key TEXT PRIMARY KEY, time BIGINT NOT NULL, count INTEGER NOT NULL)',
@@ -1192,6 +1203,8 @@ class Request(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header('Content-Type',content)
         self.send_header('Content-Length',str(len(body)))
+        if content == 'model/gltf-binary':
+            self.send_header('Access-Control-Allow-Origin', '*')
         if accept_ranges:
             self.send_header('Accept-Ranges', 'bytes')
         if content_range:
@@ -1215,7 +1228,7 @@ class Request(BaseHTTPRequestHandler):
         if where:
             self.send_header('Location',where)
         self.end_headers()
-        if body:
+        if body and self.command != 'HEAD':
             self.wfile.write(body)
 
     def login_audio(self, asset):
@@ -1616,16 +1629,22 @@ class Request(BaseHTTPRequestHandler):
             self.reply(415)
             return
         size = int(length)
-        if not 2 <= size <= 350 * 1024:
+        if not 2 <= size <= PROJECT_VIDEO_REQUEST_BYTES:
             self.reply(413)
             return
-        self.connection.settimeout(15)
+        if size > 350 * 1024 and not self.app.rate('project-large-request:' + email, 30, 3600):
+            self.reply(429)
+            return
+        self.connection.settimeout(20)
         try:
             raw = self.rfile.read(size)
             body = json.loads(raw)
             if len(raw) != size or not isinstance(body, dict):
                 raise ValueError('invalid request')
             action = body.get('action')
+            if size > 350 * 1024 and action not in ('publish', 'model'):
+                self.reply(413)
+                return
         except (ValueError, RecursionError, OSError):
             self.reply(400)
             return
@@ -1636,6 +1655,9 @@ class Request(BaseHTTPRequestHandler):
             self.reply(503)
             return
         now = timestamp()
+        if action in ('feedback', 'feedback-read'):
+            self.project_feedback_action(email, action, body, cookies)
+            return
         if action in ('status', 'revoke'):
             token = body.get('token')
             if not isinstance(token, str) or not re.fullmatch(PROJECT_SHARE_TOKEN, token):
@@ -1646,18 +1668,21 @@ class Request(BaseHTTPRequestHandler):
                     row = db.execute('DELETE FROM project_shares WHERE token=? AND email=? AND kind=? RETURNING token',
                                      (token, email, 'approval')).fetchone()
                 else:
-                    row = db.execute('''SELECT decision,decided,expires FROM project_shares
-                                        WHERE token=? AND email=? AND kind=? AND expires>?''',
+                    row = db.execute('''SELECT s.decision,s.decided,s.expires, EXISTS(
+                                        SELECT 1 FROM project_share_videos v WHERE v.token=s.token) AS has_video
+                                        FROM project_shares s WHERE s.token=? AND s.email=? AND s.kind=? AND s.expires>?''',
                                      (token, email, 'approval', now)).fetchone()
             if not row:
                 self.reply(404)
             else:
                 self.project_share_json({'status': row['decision'], 'decidedAt': row['decided'],
-                                         'expiresAt': row['expires']} if action == 'status' else {'revoked': True}, cookies)
+                                         'expiresAt': row['expires'], 'hasVideo': bool(row['has_video'])}
+                                        if action == 'status' else {'revoked': True}, cookies)
             return
         if action not in ('publish', 'model'):
             self.reply(400)
             return
+        video = None
         try:
             if action == 'publish':
                 title, system = body.get('title'), body.get('system')
@@ -1676,6 +1701,7 @@ class Request(BaseHTTPRequestHandler):
                 if len(media) > PROJECT_SHARE_LIMIT:
                     self.reply(413)
                     return
+                video = self.project_video(body.get('video'))
                 details = json.dumps({'title': title.strip(), 'system': system.strip(), 'width': width,
                                       'height': height, 'depth': depth,
                                       'description': self.project_description(body.get('description')),
@@ -1700,15 +1726,59 @@ class Request(BaseHTTPRequestHandler):
             count = db.execute('SELECT COUNT(*) AS count FROM project_shares WHERE email=? AND kind=?',
                                (email, kind)).fetchone()['count']
             allowed = count < (60 if kind == 'approval' else 15)
+            if allowed and video:
+                used = db.execute('''SELECT COALESCE(SUM(LENGTH(v.media)),0) AS bytes FROM project_share_videos v
+                                     JOIN project_shares s ON s.token=v.token WHERE s.email=?''', (email,)).fetchone()['bytes']
+                allowed = used + len(video[1]) <= PROJECT_VIDEO_ACCOUNT_BYTES
             if allowed:
                 db.execute('INSERT INTO project_shares VALUES (?,?,?,?,?,?,?,?)',
                            (token, email, kind, now + ttl, details, media, 'pending', 0))
+                if video:
+                    db.execute('INSERT INTO project_share_videos VALUES (?,?,?)', (token, *video))
         if not allowed:
             self.reply(507)
             return
         path = '/project-share/' + token if kind == 'approval' else '/project-model/' + token + '.glb'
         self.project_share_json({'token': token, 'url': self.app.origin + path,
-                                 'status': 'pending', 'expiresAt': now + ttl}, cookies)
+                                 'status': 'pending', 'expiresAt': now + ttl, 'hasVideo': bool(video)}, cookies)
+
+    @staticmethod
+    def project_video(value):
+        if value is None:
+            return None
+        if not isinstance(value, dict) or value.get('mime') not in ('video/mp4', 'video/webm'):
+            raise ValueError('video format')
+        mime = value['mime']
+        data = base64.b64decode(value.get('data', ''), validate=True)
+        if not 12 <= len(data) <= PROJECT_VIDEO_LIMIT:
+            raise ValueError('video size')
+        if not (data[:4] == bytes.fromhex('1a45dfa3') if mime == 'video/webm' else data[4:8] == b'ftyp'):
+            raise ValueError('video header')
+        return mime, data
+
+    def project_feedback_action(self, email, action, body, cookies):
+        if action == 'feedback-read':
+            tokens = body.get('tokens')
+            if (not isinstance(tokens, list) or len(tokens) > 30
+                    or any(not isinstance(token, str) or not re.fullmatch(PROJECT_SHARE_TOKEN, token) for token in tokens)):
+                self.reply(400)
+                return
+            with self.app.db() as db:
+                for token in set(tokens):
+                    db.execute('UPDATE project_feedback SET seen=? WHERE email=? AND token=? AND seen=0',
+                               (max(1, timestamp()), email, token))
+            self.project_share_json({'ok': True}, cookies)
+            return
+        start = body.get('offset', 0)
+        if type(start) is not int or not 0 <= start <= 100000:
+            self.reply(400)
+            return
+        with self.app.db() as db:
+            rows = db.execute('''SELECT token,title,decision,created,seen FROM project_feedback WHERE email=?
+                                 ORDER BY created DESC,token LIMIT 31 OFFSET ?''', (email, start)).fetchall()
+            count = db.execute('SELECT COUNT(*) AS unread FROM project_feedback WHERE email=? AND seen=0',
+                               (email,)).fetchone()['unread']
+        self.project_share_json(dict(entries=[dict(row) for row in rows[:30]], more=len(rows)>30, unread=count), cookies)
 
     @staticmethod
     def project_description(value):
@@ -1805,20 +1875,38 @@ class Request(BaseHTTPRequestHandler):
                 self.reply(403)
                 return
             with self.app.db(serialize=True) as db:
-                db.execute('''UPDATE project_shares SET decision=?,decided=?
-                              WHERE token=? AND kind=? AND decision=? AND expires>?''',
-                           (decision, now, token, 'approval', 'pending', now))
+                updated = db.execute('''UPDATE project_shares SET decision=?,decided=?
+                              WHERE token=? AND kind=? AND decision=? AND expires>? RETURNING email,details''',
+                           (decision, now, token, 'approval', 'pending', now)).fetchone()
+                if updated:
+                    title = json.loads(updated['details'])['title']
+                    db.execute('''INSERT INTO project_feedback (email,token,title,decision,created)
+                                  VALUES (?,?,?,?,?) ON CONFLICT (email,token) DO NOTHING''',
+                               (updated['email'], token, title, decision, now))
             self.reply(303, where='/project-share/' + token)
             return
         with self.app.db() as db:
             kind = 'model' if part == 'glb' else 'approval'
-            row = db.execute('''SELECT details,media,decision FROM project_shares
-                                WHERE token=? AND kind=? AND expires>?''', (token, kind, now)).fetchone()
+            if part == 'video':
+                video = db.execute('''SELECT v.mime,v.media FROM project_share_videos v JOIN project_shares s
+                                      ON s.token=v.token WHERE s.token=? AND s.kind=? AND s.expires>?''',
+                                   (token, kind, now)).fetchone()
+            else:
+                row = db.execute('''SELECT s.details,s.media,s.decision,EXISTS(
+                                    SELECT 1 FROM project_share_videos v WHERE v.token=s.token) AS has_video
+                                    FROM project_shares s WHERE s.token=? AND s.kind=? AND s.expires>?''',
+                                 (token, kind, now)).fetchone()
+        if part == 'video':
+            if video:
+                self.project_media_response(bytes(video['media']), video['mime'])
+            else:
+                self.reply(404)
+            return
         if not row:
             self.reply(404, 'Proje bağlantısı bulunamadı veya süresi doldu.'.encode(), 'text/plain; charset=utf-8')
             return
         if part:
-            self.reply(200, bytes(row['media']), 'model/gltf-binary' if part == 'glb' else 'image/jpeg')
+            self.project_media_response(bytes(row['media']), 'model/gltf-binary' if part == 'glb' else 'image/jpeg')
             return
         details = json.loads(row['details'])
         size = f'{details["width"]:g} × {details["height"]:g} mm'
@@ -1826,6 +1914,10 @@ class Request(BaseHTTPRequestHandler):
             size += f' · Açılım {details["depth"]:g} mm'
         description = ''.join('<li>' + esc(line) + '</li>' for line in details.get('description', []))
         quote_html = self.project_quote_html(details.get('quote'))
+        playback = (f'<section><h2>3B videoyu izle</h2><video controls playsinline preload="none" '
+                    f'poster="/project-share/{token}/preview" src="/project-share/{token}/video" '
+                    'aria-label="3B proje videosu"></video></section>' if row['has_video']
+                    else f'<img src="/project-share/{token}/preview" alt="Paylaşılan montaj önizlemesi">')
         decision = row['decision']
         if decision == 'pending':
             approval = f'''<form method="post" action="/project-share/{token}">
@@ -1840,27 +1932,49 @@ class Request(BaseHTTPRequestHandler):
           <meta name="robots" content="noindex,nofollow">
           <title>{esc(details['title'])} · ProfilX</title>
           <style>body{{background:#102332;color:#e9f5fc;font:17px system-ui;margin:24px}}
-          main{{max-width:720px;margin:auto}}img{{width:100%;border-radius:10px}}
+          main{{max-width:720px;margin:auto}}img,video{{width:100%;border-radius:10px}}
           button{{padding:12px 16px;margin:5px 4px 0 0;border:0;border-radius:7px;background:#8ae5d3;color:#102332;font:inherit}}
           button.secondary{{background:#e1edf6}}.quote-scroll{{overflow-x:auto}}
           table{{border-collapse:collapse;width:100%}}th,td{{padding:8px;text-align:left;border-bottom:1px solid #536e7c}}</style>
           <main><p>ProfilX · Müşteri onayı</p><h1>{esc(details['title'])}</h1>
           <p>{esc(details['system'])} · {esc(size)}</p>
-          <img src="/project-share/{token}/preview" alt="Paylaşılan montaj önizlemesi">
+          {playback}
           {'<h2>Sistem ve malzeme</h2><ul>' + description + '</ul>' if description else ''}
           {quote_html}{approval}</main></html>'''
         self.reply(200, page.encode())
 
+    def project_media_response(self, data, mime):
+        match = re.fullmatch(r'bytes=([0-9]{0,18})-([0-9]{0,18})', self.headers.get('Range', ''))
+        if not match or not any(match.groups()):
+            self.reply(200, data, mime, accept_ranges=True)
+            return
+        first, last = match.groups()
+        total = len(data)
+        start = int(first) if first else max(0, total - int(last))
+        end = min(total - 1, int(last)) if first and last else total - 1
+        if start > end:
+            self.reply(416, content=mime, accept_ranges=True, content_range=f'bytes */{total}')
+            return
+        self.reply(206, data[start:end + 1], mime, accept_ranges=True,
+                   content_range=f'bytes {start}-{end}/{total}')
+
+    def do_HEAD(self):
+        path = unquote(urlsplit(self.path).path)
+        if re.fullmatch(r'/project-(?:model/[A-Za-z0-9_-]{32}\.glb|share/[A-Za-z0-9_-]{32}/(?:preview|video))', path):
+            self.do_GET()
+        else:
+            self.reply(404)
+
     def do_GET(self):
         parsed = urlsplit(self.path)
         path = unquote(parsed.path)
-        approval = re.fullmatch(r'/project-share/(' + PROJECT_SHARE_TOKEN + r')(/preview)?', path)
-        model = re.fullmatch(r'/project-model/(' + PROJECT_SHARE_TOKEN + r').glb', path)
+        approval = re.fullmatch(r'/project-share/(' + PROJECT_SHARE_TOKEN + r')(?:/(preview|video))?', path)
+        model = re.fullmatch(r'/project-model/(' + PROJECT_SHARE_TOKEN + r')\.glb', path)
         if model:
             self.public_project_share(model[1], 'glb')
             return
         if approval:
-            self.public_project_share(approval[1], 'preview' if approval[2] else '')
+            self.public_project_share(approval[1], approval[2] or '')
             return
         query = parse_qs(parsed.query)
         mobile = query.get('app') == ['android']

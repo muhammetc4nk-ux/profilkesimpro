@@ -337,8 +337,8 @@ final class CompositeWorkspace extends WebView {
      deliverAccountResult(id, "null", "ProfilX hesabınızla giriş yapın.", customers);
      return;
     }
-    if (request.length > (customers ? 16384 : 350 * 1024)) {
-     deliverAccountResult(id, "null", customers ? "Kayıt bilgileri çok uzun." : "Önizleme dosyası çok büyük.", customers);
+    if (request.length > (customers ? 16384 : 5 * 1024 * 1024)) {
+     deliverAccountResult(id, "null", customers ? "Kayıt bilgileri çok uzun." : "Önizleme veya video dosyası çok büyük.", customers);
      return;
     }
     PROJECT_REQUESTS.execute(() -> {
@@ -362,7 +362,7 @@ final class CompositeWorkspace extends WebView {
        try (InputStream input = connection.getInputStream(); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
         byte[] buffer = new byte[4096];
         for (int n; (n = input.read(buffer)) != -1;) {
-         if (bytes.size() + n > (customers ? 512 * 1024 : 8192)) throw new IOException("Account response too large");
+         if (bytes.size() + n > (customers ? 512 * 1024 : 128 * 1024)) throw new IOException("Account response too large");
          bytes.write(buffer, 0, n);
         }
         data = new org.json.JSONObject(bytes.toString("UTF-8")).toString();
@@ -373,7 +373,7 @@ final class CompositeWorkspace extends WebView {
        switch (code) {
         case 401: case 403: error = "ProfilX oturumu doğrulanamadı."; break;
         case 404: error = "Bağlantı bulunamadı veya süresi doldu."; break;
-        case 413: error = "Önizleme dosyası çok büyük."; break;
+        case 413: error = "Önizleme veya video dosyası çok büyük."; break;
         case 429: error = "Çok sık bağlantı oluşturuldu."; break;
         case 507: error = "Aktif bağlantı kotası doldu."; break;
         default: error = "Proje bağlantısı hazırlanamadı.";
@@ -459,15 +459,27 @@ final class CompositeWorkspace extends WebView {
    if (!validProjectUrl(url, "/project-model/[A-Za-z0-9_-]{32}\\.glb")) return;
    app.runOnUiThread(() -> {
     if (!isAttachedToWindow() || !AccessGate.isUnlocked(app)) return;
-    Uri viewer = new Uri.Builder().scheme("https").authority("arvr.google.com")
-     .path("/scene-viewer/1.0").appendQueryParameter("mode", "ar_preferred")
-     .appendQueryParameter("file", url).build();
-    try {
-     app.startActivity(new Intent(Intent.ACTION_VIEW, viewer).setPackage("com.google.android.googlequicksearchbox"));
-    } catch (ActivityNotFoundException unavailable) {
-     Toast.makeText(app, "Kamera görünümü için Google Scene Viewer gerekir. 3B önizleme uygulamada açık.", Toast.LENGTH_LONG).show();
+    if (launchSceneViewer(url, "ar_only", "com.google.ar.core")) {
+     evaluateJavascript("ProfilXProjects.arResult('ar')", null);
+    } else if (launchSceneViewer(url, "ar_preferred", "com.google.android.googlequicksearchbox")) {
+     evaluateJavascript("ProfilXProjects.arResult('3d')", null);
+    } else {
+     evaluateJavascript("ProfilXProjects.arResult('unavailable')", null);
+     Toast.makeText(app, "AR görüntüleyici kullanılamıyor. Kamerada göster seçeneğiyle devam edebilirsiniz.", Toast.LENGTH_LONG).show();
     }
    });
+  }
+
+  private boolean launchSceneViewer(String url, String mode, String packageName) {
+   Uri viewer = new Uri.Builder().scheme("https").authority("arvr.google.com")
+    .path("/scene-viewer/1.0").appendQueryParameter("file", url).appendQueryParameter("mode", mode)
+    .appendQueryParameter("enable_vertical_placement", "true").build();
+   try {
+    app.startActivity(new Intent(Intent.ACTION_VIEW, viewer).setPackage(packageName));
+    return true;
+   } catch (ActivityNotFoundException | SecurityException unavailable) {
+    return false;
+   }
   }
 
   private boolean validProjectUrl(String url, String pattern) {
