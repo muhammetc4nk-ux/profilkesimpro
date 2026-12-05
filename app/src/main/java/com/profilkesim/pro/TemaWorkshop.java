@@ -1567,18 +1567,20 @@ final class TemaWorkshop {
   if (imported != null || initializeSavedDrawing) {
    editingPosition.drawing = snapshotDraft();
    savePositions();
+   if (frameAdded[0]) recordDrawing(editingPosition);
   }
   Map<String, String> initial = new LinkedHashMap<>(draft);
   int initialCorner = corner, initialSashCorner = sashCorner, initialContinuous = continuous;
   int[] initialProfiles = profileIndices.clone();
   Runnable saveDraft = () -> {
    capture.run();
-   if (!initial.equals(draft) || initialCorner != corner || initialSashCorner != sashCorner
-    || initialContinuous != continuous || !java.util.Arrays.equals(initialProfiles, profileIndices)) {
-    editingPosition.cuts = java.util.Collections.emptyList();
-   }
+   boolean changed = !initial.equals(draft) || initialCorner != corner || initialSashCorner != sashCorner
+    || initialContinuous != continuous || !java.util.Arrays.equals(initialProfiles, profileIndices);
+   if (changed) editingPosition.cuts = java.util.Collections.emptyList();
+   boolean firstSave = editingPosition.drawing == null;
    editingPosition.drawing = snapshotDraft();
    savePositions();
+   if (frameAdded[0] && (changed || firstSave)) recordDrawing(editingPosition);
   };
   Button pdf = new Button(app);
   pdf.setText("Çizimi PDF al");
@@ -1653,9 +1655,7 @@ final class TemaWorkshop {
     editingPosition.drawing = snapshotDraft();
     editingPosition.cuts = planLines(plan);
     savePositions();
-    Bundle history = new Bundle(editingPosition.drawing);
-    history.putString("temaPositionId", editingPosition.id);
-    app.saveHistory(series.label, history);
+    recordDrawing(editingPosition);
     handled[0] = true;
     saveOpenEditor = null;
     dialog.dismiss();
@@ -2088,6 +2088,7 @@ final class TemaWorkshop {
      positionName("Poz adı", position.name, position, name -> {
       position.name = name;
       savePositions();
+      if (position.drawing != null) recordDrawing(position);
       open();
      });
     } else {
@@ -2180,6 +2181,18 @@ final class TemaWorkshop {
   if (drawingUri != null) out.putString("temaDrawing", drawingUri.toString());
  }
 
+ private void recordDrawing(TemaPosition position) {
+  Bundle data = new Bundle(position.drawing);
+  data.putString("temaPositionId", position.id);
+  data.putString("temaPositionName", position.name);
+  app.saveNamedHistory("tema:" + series.name() + ":" + position.id, series.label, position.name, data);
+ }
+
+ String historyPositionName(String id) {
+  for (TemaPosition position : positions) if (position.id.equals(id)) return position.name;
+  return "";
+ }
+
  void restoreHistory(Bundle in) {
   if (in == null) return;
   String id = in.getString("temaPositionId");
@@ -2188,7 +2201,10 @@ final class TemaWorkshop {
    openPositionSheet(position);
    return;
   }
-  TemaPosition restored = new TemaPosition(nextPositionName(java.util.Collections.emptyList()));
+  String name = in.getString("temaPositionName", "");
+  if (name.isEmpty() || hasPositionName(positions, name, null))
+   name = nextPositionName(java.util.Collections.emptyList());
+  TemaPosition restored = new TemaPosition(name);
   loadDraft(in);
   restored.drawing = snapshotDraft();
   positions.add(restored);
@@ -2791,11 +2807,73 @@ final class TemaWorkshop {
  private void showOptimization(TemaCutBatch.Result result, TemaPosition recent) {
   int stock = ShopDimensions.tenths(stockText, "Stok boyu");
   int kerf = ShopDimensions.tenths(kerfText, "Testere payı");
+  Map<String, List<TemaCutBatch.Line>> cuts = readyCuts();
+  String name = recent == null ? "" : recent.name;
+  OperationHistory entry = app.saveNamedHistory(null, "Doğrama optimizasyonu", name, batchSnapshot(cuts, stock, kerf));
+  renderOptimization(result, recent, stock, kerf, cuts.keySet(), this::open, entry);
+ }
+
+ private Bundle batchSnapshot(Map<String, List<TemaCutBatch.Line>> cuts, int stock, int kerf) {
+  Bundle data = new Bundle();
+  data.putString("series", series.name());
+  data.putInt("stock", stock);
+  data.putInt("kerf", kerf);
+  ArrayList<Bundle> batches = new ArrayList<>();
+  for (Map.Entry<String, List<TemaCutBatch.Line>> group : cuts.entrySet()) {
+   Bundle batch = new Bundle();
+   batch.putString("name", group.getKey());
+   List<TemaCutBatch.Line> lines = group.getValue();
+   String[] keys = new String[lines.size()], labels = new String[lines.size()], ends = new String[lines.size()];
+   int[] lengths = new int[lines.size()], quantities = new int[lines.size()];
+   for (int i = 0; i < lines.size(); i++) {
+    TemaCutBatch.Line line = lines.get(i);
+    keys[i] = line.key;
+    labels[i] = line.label;
+    ends[i] = line.ends;
+    lengths[i] = line.length;
+    quantities[i] = line.quantity;
+   }
+   batch.putStringArray("keys", keys);
+   batch.putStringArray("labels", labels);
+   batch.putStringArray("ends", ends);
+   batch.putIntArray("lengths", lengths);
+   batch.putIntArray("quantities", quantities);
+   batches.add(batch);
+  }
+  data.putParcelableArrayList("batches", batches);
+  return data;
+ }
+
+ void restoreOptimizationHistory(Bundle data, Runnable back) {
+  Map<String, List<TemaCutBatch.Line>> cuts = new LinkedHashMap<>();
+  List<Bundle> batches = data.getParcelableArrayList("batches");
+  for (Bundle batch : batches) {
+   String[] keys = batch.getStringArray("keys"), labels = batch.getStringArray("labels"), ends = batch.getStringArray("ends");
+   int[] lengths = batch.getIntArray("lengths"), quantities = batch.getIntArray("quantities");
+   List<TemaCutBatch.Line> rows = new ArrayList<>();
+   for (int i = 0; i < keys.length; i++)
+    rows.add(new TemaCutBatch.Line(keys[i], labels[i], lengths[i], quantities[i], ends[i]));
+   cuts.put(batch.getString("name"), rows);
+  }
+  int stock = data.getInt("stock"), kerf = data.getInt("kerf");
+  renderOptimization(TemaCutBatch.pack(cuts, stock, kerf), null, stock, kerf, cuts.keySet(), back, null);
+ }
+
+ private void renderOptimization(TemaCutBatch.Result result, TemaPosition recent, int stock, int kerf,
+                                 Set<String> positions, Runnable back, OperationHistory entry) {
   app.page("Tema " + series.label + " · Birleşik stok planı");
-  app.pageBack = this::open;
-  app.note(android.text.TextUtils.join(" · ", readyCuts().keySet()));
+  app.pageBack = back;
+  app.note(android.text.TextUtils.join(" · ", positions));
   app.planSummary(stock, kerf, result.barCount, result.pieceCount, result.net, result.remaining, ShopDimensions.PER_MM);
   if (recent != null) app.button(recent.name + " imalat föyünü aç", () -> openPositionSheet(recent));
+  if (entry != null) {
+   EditText folder = app.input("Klasör adı (isteğe bağlı)", entry.folder);
+   folder.setSingleLine(true);
+   app.button("Klasör adını kaydet", () -> {
+    app.renameSavedOperation(entry, folder.getText().toString());
+    toast("Klasör adı kaydedildi.");
+   });
+  }
   int animated = 0;
   for (TemaCutBatch.Profile profile : result.profiles.values()) {
    LinearLayout group = section(cutTitle(profile.key, profile.label));
@@ -2809,7 +2887,7 @@ final class TemaWorkshop {
      animated++ < 12, ShopDimensions.PER_MM, bar.pieces);
    }
   }
-  app.button("Pozlara ve stok ayarlarına dön", this::open);
+  app.button(entry == null ? "Klasöre dön" : "Pozlara ve stok ayarlarına dön", back);
   app.button("Ana menü", app::home);
  }
 

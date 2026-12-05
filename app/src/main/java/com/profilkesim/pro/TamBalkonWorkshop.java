@@ -52,18 +52,7 @@ final class TamBalkonWorkshop {
   try {
    JSONArray saved = new JSONArray(storage.getString("positions", "[]"));
    for (int i = 0; i < Math.min(TamBalkon.MAX_POSITIONS, saved.length()); i++) {
-    JSONObject entry = saved.getJSONObject(i);
-    Map<Integer, Integer> adjusted = new LinkedHashMap<>();
-    JSONArray cuts = entry.getJSONArray("cuts");
-    for (int j = 0; j < cuts.length(); j++) {
-     JSONArray cut = cuts.getJSONArray(j);
-     int row = cut.getInt(0), length = cut.getInt(1);
-     int limit = row == TamBalkon.BRUSH_OVERRIDE ? 100_000 : 7000;
-     if (row >= 0 && row <= TamBalkon.BRUSH_OVERRIDE && length > 0 && length <= limit)
-      adjusted.put(row, length);
-    }
-    positions.add(new TamBalkon.Position(entry.getString("name"), entry.getInt("width"),
-     entry.getInt("height"), entry.getInt("color"), entry.optInt("motor"), adjusted));
+    positions.add(readPosition(saved.getJSONObject(i)));
    }
   } catch (JSONException | IllegalArgumentException error) {
    Toast.makeText(app, "Bazı kayıtlı Tam Balkon pozları açılamadı.", Toast.LENGTH_LONG).show();
@@ -218,10 +207,13 @@ final class TamBalkonWorkshop {
     List<TamBalkon.Position> updated = new ArrayList<>(positions);
     if (former == null) updated.add(p); else updated.set(index, p);
     save(updated);
+    android.os.Bundle record = new android.os.Bundle();
+    record.putString("position", positionJson(p).toString());
+    app.saveNamedHistory(null, "Tam Balkon çizimi", p.name, record);
     if (former != null && !sameMeasures && !former.adjusted.isEmpty())
      message("Dış ölçüler değiştiği için elle girilen eski kesim boyları sıfırlandı.");
     detail(former == null ? positions.size() - 1 : index);
-   } catch (IllegalArgumentException | IllegalStateException error) {
+   } catch (IllegalArgumentException | IllegalStateException | JSONException error) {
     message(error.getMessage());
    }
   });
@@ -292,10 +284,9 @@ final class TamBalkonWorkshop {
   });
  }
 
- private void detail(int index) {
-  TamBalkon.Position p = positions.get(index);
+ private void showPosition(TamBalkon.Position p, Runnable back) {
   app.page("Tam Balkon · " + p.name);
-  app.pageBack = this::open;
+  app.pageBack = back;
   app.note("Dış ölçü " + p.width + " × " + p.height + " mm · " + TamBalkon.COLORS[p.color]);
   app.body.addView(new View(app) {
    @Override protected void onDraw(Canvas canvas) {
@@ -312,6 +303,11 @@ final class TamBalkonWorkshop {
   for (int i = 0; i < 3; i++) glass.append("\n").append(TamBalkon.GLASS_NAMES[i]).append("  ")
    .append(p.glassWidth(i)).append(" × ").append(p.glassHeight(i)).append(" · 1 adet · ").append(TamBalkon.GLASS_TYPES[i]);
   app.note(glass.toString());
+ }
+
+ private void detail(int index) {
+  TamBalkon.Position p = positions.get(index);
+  showPosition(p, this::open);
   app.button("Profil kesim ölçüleri ve paylar", () -> cuts(index));
   app.button("Aksesuar ve sarf listesi", () -> accessories(index));
   app.button("Bu pozun PDF’sini önizle", () -> report(Collections.singletonList(p)));
@@ -428,11 +424,13 @@ final class TamBalkonWorkshop {
  }
 
  private void report(List<TamBalkon.Position> selected) {
+  report(selected, stock, customer, true);
+ }
+
+ private void report(List<TamBalkon.Position> selected, int reportStock, String reportCustomer, boolean saveHistory) {
   if (preparing || pendingReport != null) return;
   preparing = true;
   message("İmalat PDF’si hazırlanıyor…");
-  int reportStock = stock;
-  String reportCustomer = customer;
   LinearLayout target = app.body;
   new Thread(() -> {
    File file = null;
@@ -443,14 +441,24 @@ final class TamBalkonWorkshop {
     byte[] pdf = output.toByteArray();
     file = File.createTempFile("tam_balkon_", ".pdf", app.getCacheDir());
     try (OutputStream preview = new FileOutputStream(file)) { preview.write(pdf); }
+    String storedPlan = saveHistory ? positionsJson(selected).toString() : "";
     File prepared = file;
     app.runOnUiThread(() -> {
      preparing = false;
-     if (app.isDestroyed() || app.body != target) { prepared.delete(); return; }
+     if (app.isDestroyed()) { prepared.delete(); return; }
+     if (saveHistory) {
+      android.os.Bundle record = new android.os.Bundle();
+      record.putString("positions", storedPlan);
+      record.putString("customer", reportCustomer);
+      record.putInt("stock", reportStock);
+      String folder = reportCustomer.isEmpty() && selected.size() == 1 ? selected.get(0).name : reportCustomer;
+      app.saveNamedHistory(null, "Tam Balkon optimizasyonu", folder, record);
+     }
+     if (app.body != target) { prepared.delete(); return; }
      try { TemaPdfPreview.show(app, prepared, () -> download(pdf)); }
      catch (IOException | RuntimeException error) { prepared.delete(); message("PDF önizlemesi açılamadı."); }
     });
-   } catch (IOException | RuntimeException error) {
+   } catch (IOException | RuntimeException | JSONException error) {
     if (file != null) file.delete();
     app.runOnUiThread(() -> {
      preparing = false;
@@ -488,21 +496,64 @@ final class TamBalkonWorkshop {
   }, "tam-balkon-save").start();
  }
 
- private void save(List<TamBalkon.Position> updated) {
-  JSONArray saved = new JSONArray();
+ void openHistory(android.os.Bundle record, Runnable back) {
   try {
-   for (TamBalkon.Position p : updated) {
-    JSONArray edits = new JSONArray();
-    for (Map.Entry<Integer, Integer> row : p.adjusted.entrySet())
-     edits.put(new JSONArray().put(row.getKey()).put(row.getValue()));
-    saved.put(new JSONObject().put("name", p.name).put("width", p.width).put("height", p.height)
-     .put("color", p.color).put("motor", p.motor).put("cuts", edits));
+   if (record.containsKey("position")) {
+    TamBalkon.Position position = readPosition(new JSONObject(record.getString("position")));
+    showPosition(position, back);
+    app.button("Bu pozun PDF’sini önizle", () -> report(Collections.singletonList(position), stock, customer, false));
+   } else {
+    JSONArray saved = new JSONArray(record.getString("positions"));
+    List<TamBalkon.Position> plan = new ArrayList<>();
+    for (int i = 0; i < saved.length(); i++) plan.add(readPosition(saved.getJSONObject(i)));
+    String name = record.getString("customer", "");
+    int savedStock = record.getInt("stock", 6000);
+    app.page(name.isEmpty() ? "Tam Balkon · Kayıtlı optimizasyon" : name);
+    app.pageBack = back;
+    app.note(plan.size() + " poz · Yan profil stok boyu " + savedStock + " mm");
+    app.button("İmalat PDF’sini önizle", () -> report(plan, savedStock, name, false));
    }
-  } catch (JSONException error) {
-   throw new IllegalStateException("Poz kaydedilemedi.");
+   app.button("Klasöre dön", back);
+  } catch (JSONException | RuntimeException error) {
+   back.run();
+   message("Bu Tam Balkon kaydı açılamadı.");
   }
-  if (!storage.edit().putString("positions", saved.toString()).commit())
-   throw new IllegalStateException("Poz kaydedilemedi.");
+ }
+
+ private static TamBalkon.Position readPosition(JSONObject entry) throws JSONException {
+  Map<Integer, Integer> adjusted = new LinkedHashMap<>();
+  JSONArray cuts = entry.getJSONArray("cuts");
+  for (int i = 0; i < cuts.length(); i++) {
+   JSONArray cut = cuts.getJSONArray(i);
+   int row = cut.getInt(0), length = cut.getInt(1);
+   int limit = row == TamBalkon.BRUSH_OVERRIDE ? 100_000 : 7000;
+   if (row >= 0 && row <= TamBalkon.BRUSH_OVERRIDE && length > 0 && length <= limit) adjusted.put(row, length);
+  }
+  return new TamBalkon.Position(entry.getString("name"), entry.getInt("width"),
+   entry.getInt("height"), entry.getInt("color"), entry.optInt("motor"), adjusted);
+ }
+
+ private static JSONObject positionJson(TamBalkon.Position position) throws JSONException {
+  JSONArray cuts = new JSONArray();
+  for (Map.Entry<Integer, Integer> row : position.adjusted.entrySet())
+   cuts.put(new JSONArray().put(row.getKey()).put(row.getValue()));
+  return new JSONObject().put("name", position.name).put("width", position.width).put("height", position.height)
+   .put("color", position.color).put("motor", position.motor).put("cuts", cuts);
+ }
+
+ private static JSONArray positionsJson(List<TamBalkon.Position> positions) throws JSONException {
+  JSONArray saved = new JSONArray();
+  for (TamBalkon.Position position : positions) saved.put(positionJson(position));
+  return saved;
+ }
+
+ private void save(List<TamBalkon.Position> updated) {
+  try {
+   if (!storage.edit().putString("positions", positionsJson(updated).toString()).commit())
+    throw new IllegalStateException("Poz kaydedilemedi.");
+  } catch (JSONException error) {
+   throw new IllegalStateException("Poz kaydedilemedi.", error);
+  }
   positions.clear();
   positions.addAll(updated);
  }

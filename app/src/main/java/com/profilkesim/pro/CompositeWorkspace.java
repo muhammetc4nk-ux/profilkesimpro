@@ -28,7 +28,7 @@ final class CompositeWorkspace extends WebView {
   }
  };
 
- CompositeWorkspace(MainActivity app, String mode) throws IOException {
+ CompositeWorkspace(MainActivity app, String mode, String snapshot) throws IOException {
   super(app);
   this.app = app;
   String html = readAsset("ProfilX-Kompozit.html");
@@ -44,7 +44,15 @@ final class CompositeWorkspace extends WebView {
   setBackgroundColor(0xff091625);
   setWebChromeClient(new WebChromeClient());
   setWebViewClient(new WebViewClient() {
-   @Override public void onPageFinished(WebView view, String url) { setActiveCount(activeCount); }
+   private boolean restored;
+
+   @Override public void onPageFinished(WebView view, String url) {
+    setActiveCount(activeCount);
+    if (snapshot == null || restored) return;
+    restored = true;
+    evaluateJavascript("window.restoreProfilXHistory("
+     + org.json.JSONObject.quote(mode) + "," + org.json.JSONObject.quote(snapshot) + ")", null);
+   }
    @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
     return true;
    }
@@ -94,7 +102,34 @@ final class CompositeWorkspace extends WebView {
   super.onDetachedFromWindow();
  }
 
+ private String historyKind(String mode) {
+  if (mode == null) return null;
+  switch (mode) {
+   case "opt": return "Kompozit optimizasyonu";
+   case "draw": return "Kompozit çizimi";
+   case "balcony": return "Cam balkon çizimi";
+   case "pvc": return "PVC çizimi";
+   case "thermal": return "Isı yalıtımlı doğrama çizimi";
+   default: return null;
+  }
+ }
+
  private final class Actions {
+  @JavascriptInterface public void saveOperation(String mode, String folder, String snapshot) {
+   String kind = historyKind(mode);
+   if (kind == null || snapshot == null) return;
+   try { new org.json.JSONObject(snapshot); }
+   catch (org.json.JSONException error) { return; }
+   app.runOnUiThread(() -> {
+    if (!isAttachedToWindow() || !AccessGate.isUnlocked(app)) return;
+    android.os.Bundle state = new android.os.Bundle();
+    state.putString("workspaceMode", mode);
+    state.putString("workspaceSnapshot", snapshot);
+    app.saveNamedHistory(null, kind, folder == null ? "" : folder, state);
+    Toast.makeText(app, "Son işlemlere kaydedildi.", Toast.LENGTH_SHORT).show();
+   });
+  }
+
   @JavascriptInterface public void pickShopPhoto() {
    app.runOnUiThread(() -> {
     if (!isAttachedToWindow() || !AccessGate.isUnlocked(app)) return;

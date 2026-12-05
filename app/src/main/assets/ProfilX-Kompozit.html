@@ -222,6 +222,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
   </section>
   <section class="controls">
    <h2>Kesilecek parçalar</h2>
+   <label id="optFolderLabel" hidden>Klasör adı<input id="optFolder" type="text"></label>
    <table><thead><tr><th>Parça</th><th>En (mm)</th><th>Boy (mm)</th><th>Adet</th><th></th></tr></thead><tbody id="items"></tbody></table>
    <div class="actions">
     <button id="addItem">+ Parça ekle</button><button id="calculate" class="primary">Optimizasyon hesapla</button><button id="optPdf" disabled>Kesim planı PDF</button>
@@ -246,7 +247,8 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    </div>
    <table><thead><tr><th>Yön</th><th>Konum (mm)</th><th>Açıklık (mm)</th><th></th></tr></thead><tbody id="joints"></tbody></table>
    <small>Konumu soldan veya üstten ölçün. Derz çizgisini sürükleyerek de taşıyabilirsiniz.</small>
-   <div class="actions"><button id="transfer">Parçaları optimizasyona aktar</button><button id="drawPdf" class="primary">Çizimi PDF al</button><button id="combinedPdf">Çizim ve kesim planı PDF’i</button></div>
+   <label id="drawFolderLabel" hidden>Klasör adı<input id="drawFolder" type="text"></label>
+   <div class="actions"><button id="transfer">Parçaları optimizasyona aktar</button><button id="saveDrawingHistory" type="button" hidden>Çizimi Son işlemlere kaydet</button><button id="drawPdf" class="primary">Çizimi PDF al</button><button id="combinedPdf">Çizim ve kesim planı PDF’i</button></div>
   </section>
   <p id="drawStatus" class="status" role="status"></p>
   <section id="drawingReport">
@@ -283,6 +285,9 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    <div class="drawing-cases">
     <div id="caseList" class="case-strip" aria-label="Kasalar"></div>
     <button id="caseAdd" type="button">+ Kasa</button>
+   </div>
+   <div class="actions" id="workshopHistoryActions" hidden>
+    <button id="saveWorkshopHistory" type="button">Çizimi Son işlemlere kaydet</button>
    </div>
   </section>
   <section id="settingsPane" class="controls" hidden>
@@ -571,7 +576,7 @@ function renderDrawing(){
   $('drawStatus').textContent=error.message;$('drawingTitle').textContent='';
   canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);
  }
- $('drawPdf').disabled=$('combinedPdf').disabled=$('transfer').disabled=!draft;
+ $('drawPdf').disabled=$('combinedPdf').disabled=$('transfer').disabled=$('saveDrawingHistory').disabled=!draft;
  $('undo').disabled=!undoStack.length;$('redo').disabled=!redoStack.length;
  $('clearSeams').disabled=!seams.length;
 }
@@ -645,6 +650,7 @@ $('gridApply').onclick=()=>{
  }catch(error){$('gridStatus').textContent=error.message;}
 };
 const nativeWorkspace=Boolean(window.ProfilX);
+for(const id of ['optFolderLabel','drawFolderLabel','saveDrawingHistory','workshopHistoryActions'])$(id).hidden=!nativeWorkspace;
 const routeTitles={tools:'Katalog ve Atölye Araçları',modules:'ProfilX · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
  draw:'Kompozit Çizimi',balcony:'Cam Balkon Çizimi',pvc:'PVC Doğrama Çizimi',thermal:'Isı Yalıtımlı Doğrama'};
 function showRoute(route) {
@@ -673,7 +679,12 @@ $('compositeTab').onclick=()=>tab(false);
 $('moduleHome').onclick=()=>{activeWorkshop=null;showRoute('modules');};
 $('nativeBack').onclick=()=>window.ProfilX?.back();
 $('addItem').onclick=()=>{addItem();invalidatePlan();save();};
-$('calculate').onclick=()=>renderSheets();
+$('calculate').onclick=()=>{
+ renderSheets();
+ if(!$('optPdf').disabled)saveCompositeHistory('opt');
+};
+$('optFolder').oninput=$('drawFolder').oninput=save;
+$('saveDrawingHistory').onclick=()=>{if(draft)saveCompositeHistory('draw');};
 $('items').oninput=()=>{invalidatePlan();save();};
 for(const id of ['stockW','stockH','kerf','rotate'])$(id).oninput=()=>{invalidatePlan();save();};
 $('stockBrand').onchange=()=>{
@@ -700,6 +711,7 @@ $('transfer').onclick=()=>{
  if($('stockBrand').value!==$('drawBrand').value){
   $('stockBrand').value=$('drawBrand').value;$('stockBrand').onchange();
  }
+ if($('drawFolder').value.trim())$('optFolder').value=$('drawFolder').value;
  invalidatePlan();save();tab(false);
 };
 for(const button of document.querySelectorAll('.catalog')){
@@ -711,11 +723,15 @@ for(const button of document.querySelectorAll('.catalog')){
 }
 function printReport(name){if(window.ProfilX)ProfilX.print(name);else window.print();}
 $('optPdf').onclick=()=>printReport('ProfilX Kompozit Kesim Planı');
-$('drawPdf').onclick=()=>printReport('ProfilX Kompozit Derz Çizimi');
+$('drawPdf').onclick=()=>{
+ if(draft)saveCompositeHistory('draw');
+ printReport('ProfilX Kompozit Derz Çizimi');
+};
 $('combinedPdf').onclick=()=>{
  if(!draft)return;
  renderSheets(draft.parts,getBrand('drawBrand'));
  if($('optPdf').disabled){$('drawStatus').textContent=$('optStatus').textContent;return;}
+ saveCompositeHistory('opt',true);
  document.body.classList.add('print-combined');
  printReport('ProfilX Kompozit İmalat Raporu');
 };
@@ -731,22 +747,34 @@ function resetCombinedPrint() {
 window.addEventListener('afterprint',resetCombinedPrint);
 window.clearProfilXPrint=resetCombinedPrint;
 const savedFields=['stockBrand','stockW','stockH','kerf','drawBrand','drawW','drawH','finish','color'];
+function compositeState(){
+ const fields=Object.fromEntries(savedFields.map(id=>[id,$(id).value]));
+ return {fields,seams,items:optRows(),rotate:$('rotate').checked,optFolder:$('optFolder').value,drawFolder:$('drawFolder').value};
+}
 function save(){
- try{
-  const fields=Object.fromEntries(savedFields.map(id=>[id,$(id).value]));
-  localStorage.setItem('profilx.composite',JSON.stringify({fields,seams,items:optRows(),rotate:$('rotate').checked}));
- }catch(error){/* The editor also runs with local storage off. */}
+ try{localStorage.setItem('profilx.composite',JSON.stringify(compositeState()));}
+ catch(error){/* The editor also runs with local storage off. */}
+}
+function saveCompositeHistory(mode,fromDrawing=false){
+ if(!window.ProfilX?.saveOperation)return;
+ const state=compositeState();
+ state.fromDrawing=fromDrawing;
+ const folder=mode==='draw'||fromDrawing?state.drawFolder:state.optFolder;
+ window.ProfilX.saveOperation(mode,folder,JSON.stringify(state));
+}
+function applyCompositeState(saved){
+ for(const id of savedFields.slice(0,7))if(saved.fields[id]!=null)$(id).value=saved.fields[id];
+ updateColors();$('finish').value=saved.fields.finish;$('color').value=saved.fields.color;
+ if($('finish').selectedIndex<0)$('finish').selectedIndex=0;
+ $('rotate').checked=saved.rotate;
+ $('optFolder').value=saved.optFolder||'';$('drawFolder').value=saved.drawFolder||'';
+ seams=saved.seams;drawSeamRows();
+ $('items').replaceChildren();
+ saved.items.forEach(addItem);
 }
 try{
  const saved=JSON.parse(localStorage.getItem('profilx.composite')||'null');
- if(saved){
-  for(const id of savedFields.slice(0,7))if(saved.fields[id]!=null)$(id).value=saved.fields[id];
-  updateColors();$('finish').value=saved.fields.finish;$('color').value=saved.fields.color;
-  if($('finish').selectedIndex<0)$('finish').selectedIndex=0;
-  $('rotate').checked=saved.rotate;
-  seams=saved.seams;drawSeamRows();
-  saved.items.forEach(addItem);
- }
+ if(saved)applyCompositeState(saved);
 }catch(error){seams=[];}
 if(!$('items').rows.length)addItem();
 function setBass(value){document.documentElement.style.setProperty('--beat',Math.max(0,Math.min(1,value)));}
@@ -797,7 +825,7 @@ function showCompositeModels(){
   drawSeamRows();renderDrawing();save();
  },()=>{$('drawW').focus();});
 }
-function openJoinery(type) {
+function openJoinery(type,saved=null) {
  if(activeWorkshop!==type){
   if(photoUrl)URL.revokeObjectURL(photoUrl);
   photoUrl='';$('joinPhoto').value='';$('joinImage').hidden=true;
@@ -805,7 +833,7 @@ function openJoinery(type) {
  }
  activeWorkshop=type;
  showRoute(type);
- Workshop.open(type);
+ Workshop.open(type,saved);
 }
 let photoUrl='', ocrEngine, photoReadGeneration=0;
 function loadOcr(){
@@ -960,6 +988,25 @@ window.setProfilXPresence=count=>{
  if($('profilxActiveCount').textContent!==label)$('profilxActiveCount').textContent=label;
 };
 if(!nativeWorkspace)showRoute('modules');
+window.restoreProfilXHistory = (mode,json)=>{
+ try{
+  const state=JSON.parse(json);
+  if(mode==='draw'||mode==='opt'){
+   applyCompositeState(state);
+   if(!$('items').rows.length)addItem();
+   tab(mode==='draw');
+   if(mode==='opt'){
+    if(state.fromDrawing){
+     renderDrawing();
+     if(draft)renderSheets(draft.parts,getBrand('drawBrand'));
+    }else renderSheets();
+   }
+  }else if(mode==='balcony'||mode==='pvc'||mode==='thermal')openJoinery(mode,state);
+ }catch(error){
+  const status=$(mode==='opt'?'optStatus':mode==='draw'?'drawStatus':'workshopStatus');
+  status.hidden=false;status.textContent='Bu işlem kaydı açılamadı.';
+ }
+};
 window.openProfilXWorkspace = type=>{
  if(type==='tools')showRoute('tools');
  else if(type==='opt'||type==='draw')tab(type==='draw');
