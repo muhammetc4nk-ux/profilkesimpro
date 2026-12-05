@@ -33,10 +33,14 @@ SESSION_SECONDS = 90 * 24 * 3600
 DEVICE_SECONDS = 10 * 365 * 24 * 3600
 CHALLENGE_SECONDS = 15 * 60
 RECENT_ACCOUNTS = 6
+HISTORY_ITEM_BYTES = 2 * 1024 * 1024
+HISTORY_ACCOUNT_BYTES = 16 * 1024 * 1024
+HISTORY_BATCH_BYTES = 3 * 1024 * 1024
+HISTORY_MAX_ENTRIES = 20000
 COOKIE_NAMES = ('session', 'device', 'verify')
 ACCESS_ZONE = ZoneInfo('Europe/Istanbul')
 MAX_DEVICES = 100
-REGISTRATION_NOTICE_VERSION = '2026-12-04.1'
+REGISTRATION_NOTICE_VERSION = '2026-12-05.1'
 
 
 def access_window(start, end, device_limit):
@@ -637,6 +641,7 @@ class Access:
                  registration_notifier=send_registration_notice, dev=False):
         self.database = database
         self.database_url = database_url
+        self.history_available = bool(database_url) or dev
         self.origin = origin.rstrip('/')
         url = urlsplit(self.origin)
         if (url.scheme != 'https' and not (dev and url.scheme == 'http' and url.hostname in ('localhost','127.0.0.1'))) or not url.hostname or url.path or url.query or url.fragment or url.username or url.password:
@@ -679,6 +684,12 @@ class Access:
                 """CREATE TABLE IF NOT EXISTS workshop_projects (
                    email TEXT PRIMARY KEY REFERENCES accounts(email) ON DELETE CASCADE,
                    revision BIGINT NOT NULL, payload BYTEA NOT NULL)""",
+                '''CREATE TABLE IF NOT EXISTS operation_history (
+                   email TEXT NOT NULL REFERENCES accounts(email) ON DELETE CASCADE,
+                   id TEXT NOT NULL, revision BIGINT NOT NULL, mutation TEXT NOT NULL,
+                   payload BYTEA, PRIMARY KEY (email, id))''',
+                '''CREATE INDEX IF NOT EXISTS operation_history_revision
+                   ON operation_history(email, revision)''',
                 '''CREATE TABLE IF NOT EXISTS live_accounts (
                    email TEXT PRIMARY KEY REFERENCES accounts(email) ON DELETE CASCADE, seen BIGINT NOT NULL)''',
                 'CREATE TABLE IF NOT EXISTS limits (key TEXT PRIMARY KEY, time BIGINT NOT NULL, count INTEGER NOT NULL)',
@@ -1072,6 +1083,10 @@ def registration_notice(version):
       Şifre, doğrulama kodu ve oturum belirteçleri özetlenmiş biçimde saklanır. Gmail adresi hesap açma,
       doğrulama kodunu gönderme, kayıt talebini yöneticiye bildirme ve erişim yetkisini yönetme amacıyla
       işlenir. Oturum ve istek bilgileri hesabı korumak ve kötüye kullanımı sınırlamak için işlenir.</p>
+      <p><strong>Android işlem geçmişi.</strong> Kaydedilen çizim ve optimizasyon verileri, klasör adları
+      ve kayıt zamanları cihaz değişiminde hesabınıza geri yüklemek için hesabınıza bağlı olarak
+      ProfilX veritabanında saklanır. Geçmişten sildiğiniz işlemin içeriği eşitleme tamamlandığında
+      veritabanından da kaldırılır.</p>
       <p><strong>Hukuki sebepler.</strong> Hesap oluşturma ve hizmete erişim için 6698 sayılı Kanun’un
       5/2-c maddesindeki sözleşmenin kurulması veya ifasıyla doğrudan ilgili olma,
       güvenlik ve kötüye kullanımın önlenmesi için 5/2-f maddesindeki meşru menfaat işleme şartları esas alınır.</p>
@@ -1431,6 +1446,9 @@ class Request(BaseHTTPRequestHandler):
         if path == '/api/workshop-project':
             self.workshop_project()
             return
+        if path == '/api/android-history/ready':
+            self.reply(204 if self.app.history_available else 503)
+            return
         if path in LOGIN_ASSETS:
             filename, content_type = LOGIN_ASSETS[path]
             asset = ROOT / 'app' / filename
@@ -1599,8 +1617,121 @@ class Request(BaseHTTPRequestHandler):
         finally:
             CUT_VISION_SLOTS.release()
 
+    def android_history(self):
+        self.close_connection = True
+        email, cookies = self.authenticated()
+        if not email:
+            self.reply(401)
+            return
+        if self.headers.get('Origin') != self.app.origin or self.headers.get('X-ProfilX-Account') != email:
+            self.reply(403)
+            return
+        if not self.app.history_available:
+            self.reply(503)
+            return
+        length = self.headers.get('Content-Length', '')
+        if not length.isdecimal() or len(length) > 8 or self.headers.get('Transfer-Encoding'):
+            self.reply(400)
+            return
+        if self.headers.get_content_type() != 'application/json':
+            self.reply(415)
+            return
+        size = int(length)
+        if size < 2 or size > HISTORY_BATCH_BYTES:
+            self.reply(413)
+            return
+        self.connection.settimeout(15)
+        try:
+            raw = self.rfile.read(size)
+            request = json.loads(raw)
+            cursor, changes = request['cursor'], request['changes']
+            if (len(raw) != size or type(cursor) is not int or not 0 <= cursor < 2**53
+                    or not isinstance(changes, list) or len(changes) > 8):
+                raise ValueError('history request')
+            updates = []
+            ids = set()
+            for change in changes:
+                key, version, mutation, entry = (change[field] for field in ('id', 'base', 'mutation', 'entry'))
+                if (not isinstance(key, str) or not re.fullmatch(r'[A-Za-z0-9:_-]{1,150}', key)
+                        or key in ids or type(version) is not int or not 0 <= version < 2**53
+                        or not isinstance(mutation, str) or not re.fullmatch(r'[0-9a-f-]{36}', mutation)):
+                    raise ValueError('history change')
+                ids.add(key)
+                payload = None
+                if entry is not None:
+                    if not isinstance(entry, str):
+                        raise ValueError('history entry')
+                    payload = entry.encode()
+                    record = json.loads(payload)
+                    if (len(payload) > HISTORY_ITEM_BYTES or not isinstance(record, dict)
+                            or not isinstance(record.get('kind'), str) or not isinstance(record.get('folder'), str)
+                            or type(record.get('savedAt')) is not int
+                            or not isinstance(record.get('payload'), str) and not isinstance(record.get('fields'), dict)):
+                        raise ValueError('history entry')
+                updates.append((key, version, mutation, payload))
+        except (ValueError, TypeError, KeyError, RecursionError, OSError):
+            self.reply(400)
+            return
+        if updates and not self.app.rate('android-history:' + email, 400, 3600):
+            self.reply(429)
+            return
+        with self.app.db(serialize=bool(updates)) as db:
+            response = self.sync_history(db, email, cursor, updates)
+        self.reply(200, json.dumps(response, ensure_ascii=False, separators=(',', ':')).encode(),
+                   'application/json; charset=utf-8', cookies=cookies, account=email)
+
+    def sync_history(self, db, email, cursor, updates):
+        acknowledgements = []
+        limited = False
+        if updates:
+            stats = db.execute('''SELECT COALESCE(MAX(revision),0) AS revision,
+                                 COALESCE(SUM(LENGTH(payload)),0) AS used, COUNT(*) AS count
+                                 FROM operation_history WHERE email=?''', (email,)).fetchone()
+            revision, used, count = stats['revision'], stats['used'], stats['count']
+            for key, base, mutation, payload in updates:
+                existing = db.execute('''SELECT revision,mutation,payload FROM operation_history
+                                         WHERE email=? AND id=?''', (email, key)).fetchone()
+                previous = existing['revision'] if existing else 0
+                if existing and existing['mutation'] == mutation:
+                    acknowledgements.append({'id': key, 'revision': previous, 'ok': True})
+                    continue
+                if previous != base:
+                    acknowledgements.append({'id': key, 'revision': previous, 'ok': False,
+                        'entry': bytes(existing['payload']).decode() if existing and existing['payload'] is not None else None})
+                    continue
+                old_size = len(existing['payload']) if existing and existing['payload'] is not None else 0
+                new_size = len(payload) if payload is not None else 0
+                if (not existing and count >= HISTORY_MAX_ENTRIES or
+                        new_size > old_size and used + new_size - old_size > HISTORY_ACCOUNT_BYTES):
+                    limited = True
+                    continue
+                revision += 1
+                db.execute('''INSERT INTO operation_history(email,id,revision,mutation,payload) VALUES (?,?,?,?,?)
+                              ON CONFLICT(email,id) DO UPDATE SET revision=excluded.revision,
+                               mutation=excluded.mutation,payload=excluded.payload''',
+                           (email, key, revision, mutation, payload))
+                used += new_size - old_size
+                count += int(existing is None)
+                acknowledgements.append({'id': key, 'revision': revision, 'ok': True})
+        rows = db.execute('''SELECT id,revision,payload FROM operation_history WHERE email=? AND revision>?
+                             ORDER BY revision LIMIT 26''', (email, cursor)).fetchall()
+        entries = []
+        size = 0
+        for row in rows[:25]:
+            payload = bytes(row['payload']) if row['payload'] is not None else None
+            size += len(payload) if payload is not None else 0
+            if entries and size > HISTORY_ITEM_BYTES:
+                break
+            entries.append({'id': row['id'], 'revision': row['revision'],
+                            'entry': payload.decode() if payload is not None else None})
+        return {'acks': acknowledgements, 'entries': entries, 'limited': limited,
+                'cursor': entries[-1]['revision'] if entries else cursor, 'more': len(rows) > len(entries)}
+
     def do_POST(self):
         path = urlsplit(self.path).path
+        if path == '/api/android-history':
+            self.android_history()
+            return
         if path == '/api/workshop-project':
             self.workshop_project(write=True)
             return

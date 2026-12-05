@@ -148,6 +148,8 @@ public class MainActivity extends Activity {
   }
   savePhotoReview = null;
   pageBack = null;
+  historyStatusView = null;
+  refreshHistoryView = null;
   scanPanel = null;
   clockHandler.removeCallbacks(clockTick);
   homeTime = homeDate = homeTimeSource = null;
@@ -526,6 +528,7 @@ public class MainActivity extends Activity {
  }
  @Override protected void onDestroy() {
   AccessGate.destroy(this);
+  if (historySync != null) historySync.close();
   if (compositeWorkspace != null) {
    root.removeView(compositeWorkspace);
    compositeWorkspace.destroy();
@@ -545,9 +548,25 @@ public class MainActivity extends Activity {
   else home();
  }
  private android.os.Bundle historyRestore;
+ private HistorySync historySync;
+ private TextView historyStatusView;
+ private Runnable refreshHistoryView;
 
- private android.content.SharedPreferences historyStorage() {
-  return getSharedPreferences("operation_history", MODE_PRIVATE);
+ private HistorySync historySync() {
+  if (historySync == null) historySync = new HistorySync(this, recordsChanged -> {
+   if (historyStatusView != null) historyStatusView.setText(historySync.status());
+   if (recordsChanged && refreshHistoryView != null) refreshHistoryView.run();
+  });
+  return historySync;
+ }
+
+ String historyAccount() { return historySync().account(); }
+
+ void setHistoryAccount(String account) {
+  HistorySync sync = historySync();
+  String current = sync.account();
+  if (current != null && !current.equals(account)) home();
+  sync.bind(account);
  }
 
  void saveHistory(String kind, android.os.Bundle data) {
@@ -557,7 +576,9 @@ public class MainActivity extends Activity {
  OperationHistory saveNamedHistory(String id, String kind, String folder, android.os.Bundle data) {
   String key = id == null ? java.util.UUID.randomUUID().toString() : id;
   OperationHistory entry = OperationHistory.create(key, kind, folder, data);
-  historyStorage().edit().putString(key, entry.encode()).apply();
+  if (!historySync().save(entry)) {
+   Toast.makeText(this, "Geçmişi kaydetmek için hesabınıza giriş yapın.", Toast.LENGTH_SHORT).show();
+  }
   return entry;
  }
 
@@ -577,10 +598,9 @@ public class MainActivity extends Activity {
 
  private List<OperationHistory> historyEntries() {
   List<OperationHistory> entries = new ArrayList<>();
-  for (Map.Entry<String, ?> stored : historyStorage().getAll().entrySet()) {
-   if (!(stored.getValue() instanceof String)) continue;
+  for (Map.Entry<String, String> stored : historySync().entries().entrySet()) {
    try {
-    String encoded = (String) stored.getValue();
+    String encoded = stored.getValue();
     OperationHistory entry = OperationHistory.read(stored.getKey(), encoded);
     if (!encoded.startsWith("{") && entry.folder.isEmpty()) entry = findLegacyDrawingName(entry);
     entries.add(entry);
@@ -617,16 +637,23 @@ public class MainActivity extends Activity {
  private void history(String query) {
   page("Son işlemler");
   pageBack = this::home;
+  HistorySync sync = historySync();
+  historyStatusView = text(sync.status(), 14);
+  historyStatusView.setTextColor(0xffdff5ff);
+  historyStatusView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+  addTextPanel(historyStatusView, 0xff14223a, 0xff243f5f, 0xff4f7b9b);
+  if (sync.canImportLegacy()) button("Cihazdaki eski kayıtları hesabıma aktar", () -> importHistory(query));
+  button("Şimdi eşitle", sync::request);
   EditText search = input("Klasör adına göre ara", query);
   search.setSingleLine(true);
   LinearLayout results = new LinearLayout(this);
   results.setOrientation(LinearLayout.VERTICAL);
   body.addView(results);
-  Map<String, List<OperationHistory>> folders = new LinkedHashMap<>();
-  for (OperationHistory entry : historyEntries()) {
-   folders.computeIfAbsent(searchText(entry.folderName()), name -> new ArrayList<>()).add(entry);
-  }
   Runnable render = () -> {
+   Map<String, List<OperationHistory>> folders = new LinkedHashMap<>();
+   for (OperationHistory entry : historyEntries()) {
+    folders.computeIfAbsent(searchText(entry.folderName()), name -> new ArrayList<>()).add(entry);
+   }
    results.removeAllViews();
    String current = search.getText().toString();
    String term = searchText(current.trim());
@@ -648,8 +675,25 @@ public class MainActivity extends Activity {
    @Override public void onTextChanged(CharSequence s, int start, int before, int count) { render.run(); }
    @Override public void afterTextChanged(android.text.Editable s) {}
   });
+  refreshHistoryView = render;
   render.run();
   button("Ana menü", this::home);
+  sync.request();
+ }
+
+ private void importHistory(String query) {
+  HistorySync sync = historySync();
+  String account = sync.account();
+  if (account == null) return;
+  new AlertDialog.Builder(this).setTitle("Cihazdaki geçmişi aktar")
+   .setMessage("Önceki sürüm bu kayıtları bir hesaba bağlamadı. Kayıtlar size aitse "
+    + account + " hesabına aktarabilirsiniz.")
+   .setNegativeButton("Vazgeç", null).setPositiveButton("Hesabıma aktar", (dialog, which) -> {
+    if (!account.equals(sync.account())) return;
+    int count = sync.importLegacy(entry -> entry.folder.isEmpty() ? findLegacyDrawingName(entry) : entry);
+    Toast.makeText(this, count + " kayıt hesabın geçmişine eklendi.", Toast.LENGTH_LONG).show();
+    history(query);
+   }).show();
  }
 
  private void historyFolder(String folderKey, String query) {
@@ -664,13 +708,15 @@ public class MainActivity extends Activity {
   page(records.get(0).folderName());
   pageBack = () -> history(query);
   Runnable refresh = () -> historyFolder(folderKey, query);
+  String account = historyAccount();
   button("Klasörü yeniden adlandır", () -> nameHistoryFolder(records));
   for (OperationHistory entry : records) {
    note(entry.kind + "\n" + historyDate(entry));
    button("İşlemi aç", () -> openHistoryEntry(entry, refresh));
    button("Geçmişten sil", () -> new AlertDialog.Builder(this).setMessage("Bu işlem geçmişten silinsin mi?")
     .setNegativeButton("Vazgeç", null).setPositiveButton("Sil", (dialog, which) -> {
-     historyStorage().edit().remove(entry.id).apply();
+     if (account == null || !account.equals(historyAccount())) return;
+     historySync().delete(entry.id);
      refresh.run();
     }).show());
   }
@@ -678,6 +724,8 @@ public class MainActivity extends Activity {
  }
 
  private void nameHistoryFolder(List<OperationHistory> records) {
+  String account = historyAccount();
+  if (account == null) return;
   EditText name = new EditText(this);
   name.setSingleLine(true);
   name.setText(records.get(0).folderName());
@@ -690,9 +738,13 @@ public class MainActivity extends Activity {
     name.setError("Klasör adı yazın.");
     return;
    }
-   android.content.SharedPreferences.Editor update = historyStorage().edit();
-   for (OperationHistory entry : records) update.putString(entry.id, entry.withFolder(label).encode());
-   update.apply();
+   if (!account.equals(historyAccount())) {
+    dialog.dismiss();
+    return;
+   }
+   List<OperationHistory> renamed = new ArrayList<>();
+   for (OperationHistory entry : records) renamed.add(entry.withFolder(label));
+   historySync().saveAll(renamed);
    dialog.dismiss();
    historyFolder(searchText(label), label);
   }));
@@ -2793,7 +2845,7 @@ public class MainActivity extends Activity {
  }
 
  void renameSavedOperation(OperationHistory entry, String folder) {
-  historyStorage().edit().putString(entry.id, entry.withFolder(folder).encode()).apply();
+  historySync().save(entry.withFolder(folder));
  }
 
  private android.os.Bundle optimizationSnapshot(Collection<ProfileCutPlan> profiles, int kerf, String source) {

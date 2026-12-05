@@ -271,5 +271,61 @@ class AccessPlanTest(unittest.TestCase):
             self.assertEqual(request('GET',owner),(204,'"0"',b''))
 
 
+    def test_android_history_restores_by_account_and_deduplicates_retries(self):
+        self.app.history_available = True
+        self.app.change_access(self.member, 'approve')
+        first_device = self.devices[0]
+        member_token, _ = self.login(first_device)
+        owner_token, _ = self.login(self.devices[1], self.owner)
+
+        def session(token, device):
+            return f'__Host-px-session={token}; __Host-px-device={device}'
+
+        record = json.dumps({'kind': 'Optimizasyon', 'folder': 'Atölye 1', 'savedAt': 1796480000000,
+                             'fields': {'f0': 'Profil'}}, ensure_ascii=False)
+        create = {'id': 'work-1', 'base': 0, 'mutation': '1' * 36, 'entry': record}
+        with self.http() as port:
+            def sync(email, cookie, cursor=0, changes=(), origin=self.origin):
+                headers = {'Origin': origin, 'Content-Type': 'application/json',
+                           'Cookie': cookie, 'X-ProfilX-Account': email}
+                conn = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
+                try:
+                    conn.request('POST', '/api/android-history',
+                                 json.dumps({'cursor': cursor, 'changes': changes}).encode(), headers)
+                    response = conn.getresponse()
+                    body = response.read()
+                    return response.status, json.loads(body) if body else None
+                finally:
+                    conn.close()
+
+            member = session(member_token, first_device)
+            owner = session(owner_token, self.devices[1])
+            self.assertEqual(sync(self.member, '')[0], 401)
+            self.assertEqual(sync(self.owner, member, changes=[create])[0], 403)
+            self.assertEqual(sync(self.member, member, origin='https://elsewhere.test')[0], 403)
+            status, result = sync(self.member, member, changes=[create])
+            self.assertEqual(status, 200)
+            self.assertEqual(result['acks'], [{'id': 'work-1', 'revision': 1, 'ok': True}])
+            _, result = sync(self.member, member, cursor=1, changes=[create])
+            self.assertEqual(result['acks'], [{'id': 'work-1', 'revision': 1, 'ok': True}])
+            self.assertEqual(result['entries'], [])
+            self.assertEqual(sync(self.owner, owner)[1]['entries'], [])
+
+            self.app.change_access(self.member, 'reset')
+            self.assertEqual(sync(self.member, member)[0], 401)
+            fresh_token, _ = self.login(self.devices[2])
+            fresh = session(fresh_token, self.devices[2])
+            self.assertEqual(sync(self.member, fresh)[1]['entries'],
+                             [{'id': 'work-1', 'revision': 1, 'entry': record}])
+            delete = {**create, 'base': 1, 'mutation': '2' * 36, 'entry': None}
+            self.assertEqual(sync(self.member, fresh, cursor=1, changes=[delete])[1]['entries'],
+                             [{'id': 'work-1', 'revision': 2, 'entry': None}])
+            stale = {**create, 'base': 1, 'mutation': '3' * 36}
+            self.assertEqual(sync(self.member, fresh, cursor=2, changes=[stale])[1]['acks'],
+                             [{'id': 'work-1', 'revision': 2, 'ok': False, 'entry': None}])
+            self.assertEqual(sync(self.member, fresh)[1]['entries'],
+                             [{'id': 'work-1', 'revision': 2, 'entry': None}])
+
+
 if __name__ == '__main__':
     unittest.main()
