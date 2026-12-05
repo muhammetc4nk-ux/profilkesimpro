@@ -128,7 +128,7 @@ const ProfilXProjects = (() => {
   }
   if(!options.transparent){
    ctx.fillStyle='#e2f4fa';ctx.font='15px system-ui';
-   ctx.fillText('Dış ölçü · '+projectSize(),22,H-15);
+   ctx.fillText(sizeCaption()+' · '+projectSize(),22,H-15);
   }
  }
  function hitPanel(x,y){
@@ -189,7 +189,10 @@ const ProfilXProjects = (() => {
  async function browsePhoto(file) {
   if(!file)return;
   const url=URL.createObjectURL(file),photo=new Image();
-  try{photo.src=url;await photo.decode();}
+  try{
+   if(photo.decode){photo.src=url;await photo.decode();}
+   else await new Promise((resolve,reject)=>{photo.onload=resolve;photo.onerror=reject;photo.src=url;});
+  }
   catch(error){URL.revokeObjectURL(url);throw Error('Montaj fotoğrafı okunamadı. Bir JPG veya PNG seçin.');}
   try{
    const canvas=document.createElement('canvas');
@@ -370,7 +373,7 @@ const ProfilXProjects = (() => {
   el('h1',titles[type],root);el('h2',project.name,root);
   if(project.customer.trim())el('p','Müşteri · '+project.customer,root);
   const label=project.accessoryOnly?'Sineklik ve ZIP perde':systems[project.system];
-  el('p',label+(!project.accessoryOnly&&project.series?' · '+project.series:'')+' · Dış ölçü '+projectSize(),root);
+  el('p',label+(!project.accessoryOnly&&project.series?' · '+project.series:'')+' · '+sizeCaption()+' '+projectSize(),root);
   if(!project.accessoryOnly&&!isScreen(project.system))el('p',baseSummary(),root);
   if(!project.accessoryOnly)drawFrameTable(root);
   const panelList=panels();
@@ -381,9 +384,15 @@ const ProfilXProjects = (() => {
    const shot=el('img',null,root);shot.alt='Montaj önizlemesi';
    shot.src=jpg(image&&project.corners.length===4?$('studioPhotoCanvas'):$('studioModel'));
    if(shot.decode)await shot.decode();
-   if(project.layers.length)table(root,['Çizim','Marka, dış ölçü ve malzeme'],
+   if(project.layers.length)table(root,['Çizim','Marka, ölçü ve malzeme'],
     project.layers.map(layer=>[accessoryName(layer),accessorySummary(layer)]));
-   if(type==='quote')printQuote(root,quoteData(true));
+   if(type==='quote'){
+    printQuote(root,quoteData(true));
+    if(!project.accessoryOnly){
+     for(const line of baseMaterialDescriptions(30))el('p',line,root);
+     if(project.glass.length)glassTable(root,docRows('glass'));
+    }
+   }
   }else{
    if(!project.accessoryOnly&&isScreen(project.system)&&project.screenMesh&&!validScreenMesh())
     throw Error('Sineklik ölçüleri veya payları değişti. Kasa ve tül hesabını yeniden yapın.');
@@ -440,12 +449,12 @@ const ProfilXProjects = (() => {
   renderPreviews(true);
   const preview=jpg($('studioUsePhoto').checked&&image&&project.corners.length===4?$('studioPhotoCanvas'):$('studioModel'),700,.72).split(',')[1];
   const bounds=projectBounds(), quote=quoteData(false);
-  const descriptions=(project.accessoryOnly?[]:[baseSummary()]).concat(
+  const descriptions=(project.accessoryOnly?[]:[baseSummary(),...baseMaterialDescriptions()]).concat(
    project.layers.map(layer=>accessoryName(layer)+' · '+accessorySummary(layer)));
   if(!project.accessoryOnly&&project.glass.length){
    const series=summarizeGlass(docRows('glass'));
-   descriptions.push(...series.slice(0,54).map(row=>('Cam · '+row[0]+' × '+row[1]+' mm · '+row.slice(3).join(' · ')+' · '+row[2]+' adet').slice(0,500)));
-   if(series.length>54)descriptions.push('Diğer cam kombinasyonları imalat PDF’sinde yer alır.');
+   descriptions.push(...series.slice(0,48).map(row=>('Cam · '+row[0]+' × '+row[1]+' mm · '+row.slice(3).join(' · ')+' · '+row[2]+' adet').slice(0,500)));
+   if(series.length>48)descriptions.push('Diğer cam kombinasyonları imalat PDF’sinde yer alır.');
   }
   const result=await request('publish',{
    title:project.name.trim(),system:project.accessoryOnly?'Sineklik ve ZIP perde':systems[project.system],
@@ -1172,14 +1181,16 @@ const ProfilXProjects = (() => {
   return {x,y,w:Math.max(.1,...layers.map(layer=>(Number(layer.x)+Number(layer.width))/1000-x)),
    h:Math.max(.1,...layers.map(layer=>(Number(layer.y)+Number(layer.height))/1000-y)),d:.09};
  }
+ const sizeCaption=()=>project.accessoryOnly&&project.layers.some(layer=>layer.catalog==='windhager')?'Çizim alanı':'Dış ölçü';
  function projectSize(){
   const b=projectBounds();
   return fmt(b.w*1000)+' × '+fmt(b.h*1000)+' mm'+(!project.accessoryOnly&&roofs.has(project.system)?' · derinlik '+fmt(b.d*1000)+' mm':'');
  }
  function accessorySummary(layer){
   const spec=ProfilXFabrication.get(layer.catalog);
+  const measurement=spec.id==='windhager'?'Net montaj açıklığı':'Dış ölçü';
   const codes=spec.parts.map((item,i)=>layer.parts[i]?.use===false?'':layer.parts[i]?.code||item.code).filter(Boolean);
-  return spec.brand+' '+spec.model+' · '+fmt(Number(layer.width))+' × '+fmt(Number(layer.height))+' mm'+
+  return spec.brand+' '+spec.model+' · '+measurement+' '+fmt(Number(layer.width))+' × '+fmt(Number(layer.height))+' mm'+
    ' · Profil '+layer.profileColor.toUpperCase()+' · '+layer.fabric+' '+layer.fabricColor.toUpperCase()+
    ' · '+ProfilXFabrication.motionLabels[layer.direction]+(codes.length?' · '+[...new Set(codes)].join(', '):'');
  }
@@ -1188,6 +1199,21 @@ const ProfilXProjects = (() => {
   return (project.series?project.series+' · ':'')+projectSize()+' · Profil '+project.color.toUpperCase()+
    (isScreen(project.system)?'':' · Cam '+glassFinish().name+' · '+(project.glassUnit==='insulated'?'Isıcam':'Tek cam')+
    ' · '+(panelCount?panelCount+' jaluzili panel':'Jaluzi yok'));
+ }
+ function baseMaterialDescriptions(max=6){
+  const details=new Map();
+  for(const part of project.parts){
+   const code=String(part.code||'').trim(), name=String(part.name||'').trim();
+   if(!code&&!name)continue;
+   const key=JSON.stringify([code,name]);
+   details.set(key,(details.get(key)||0)+(Number(part.qty)||0));
+  }
+  const result=[...details].slice(0,max).map(([key,qty])=>{
+   const [code,name]=JSON.parse(key);
+   return ['Profil',code,name,project.color.toUpperCase(),fmt(qty)+' adet'].filter(Boolean).join(' · ');
+  });
+  if(details.size>max)result.push('Diğer profil kalemleri imalat PDF’sinde yer alır.');
+  return result;
  }
  function quoteLines(){
   const base=project.accessoryOnly?[]:[{id:'base',name:systems[project.system],description:baseSummary(),qty:1}];

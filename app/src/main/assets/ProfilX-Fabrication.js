@@ -19,7 +19,7 @@ const ProfilXFabrication = (() => {
    reference:'Dış ölçü. Kesitler katalogdan, kesim ve tül payları montaj föyünden.',modes:['left','right','up','down','fixed'],
    parts:[rail('1940','Yatay kasa profili','track','w',null,2),rail('1941','Dikey kılavuz profili','guide','h',null,2)]},
   {id:'rollease',kind:'zip',brand:'Rollease Acmeda',model:'Zipscreen Box 120 · Ø78 · F56',source:rollease,
-   reference:'Dış en W ve toplam düşey boy D. Kutu içi montaj / yan sabitleme; Ultra-Lock hariç. v4.4 s. 6.',modes:['up'],
+   reference:'Dış en W ve toplam düşey boy D. Kutu içi montaj / yan sabitleme; Ultra-Lock hariç. v4.4 s. 6. Boru, kumaş ve motor kapasitesini seçilen donanımın tablosundan doğrulayın.',modes:['up'],
    parts:[rail('RE01-0101','120 mm kutu arka parça','corner','w',66),rail('RE01-0102','120 mm kutu ön kapak','cover','w',66),
     rail('SB04-0701','ZIP iç ray','track','h',143,2),rail('SB04-0702','U montaj rayı','guide','h',125,2),
     rail('RE01-0377','Ø78 sarım borusu','round','w',118),rail('RE15-0101','F56 alt ağırlık profili','grip','w',89)]},
