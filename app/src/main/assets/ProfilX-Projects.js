@@ -19,7 +19,9 @@ const ProfilXProjects = (() => {
  const glassFinish = () => glazing[project.glassColor]||glazing.clear;
  const glassTint = () => {
   const {rgb,alpha}=glassFinish();
-  return 'rgba('+rgb.map(value=>Math.round(value*255)).join(',')+','+(isTwin()?1-Math.pow(1-alpha,.25):alpha)+')';
+  const clearTwin=isTwin()&&project.glassColor==='clear';
+  const color=clearTwin?[.72,.79,.80]:rgb;
+  return 'rgba('+color.map(value=>Math.round(value*255)).join(',')+','+(clearTwin?.042:isTwin()?1-Math.pow(1-alpha,.25):alpha)+')';
  };
  const $ = id => document.getElementById(id);
  const el = (tag, text, parent) => {
@@ -129,6 +131,18 @@ const ProfilXProjects = (() => {
    ctx.closePath();
    ctx.fillStyle=face.color?(face.cloth?face.color+'a5':face.color):face.material===1?glassTint():face.material===2?'#e4e1d4':face.material===3?'#7b8685a8':project.color;
    ctx.fill();
+   const twinGlass=isTwin()&&face.material===1&&face.panel&&!face.layer;
+   if(twinGlass&&project.glassColor==='clear'){
+    const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
+    const x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x,h=Math.max(...ys)-y;
+    if(w>20&&h>20){
+     const reflection=ctx.createLinearGradient(x,y,x+w*.25,y+h);
+     reflection.addColorStop(0,'#f2f8fc24');
+     reflection.addColorStop(.45,'#e4eff807');
+     reflection.addColorStop(1,'#54677505');
+     ctx.fillStyle=reflection;ctx.fill();
+    }
+   }
    if(face.cadKey){
     if(capture&&face.cadKey===$('studioTwinProfile').value){ctx.fillStyle='#ffc46c';ctx.fill();}
     const [[x,y,z],[a,b,c],[d,e,f]]=face.corners;
@@ -138,7 +152,7 @@ const ProfilXProjects = (() => {
     continue;
    }
    const selected=capture&&face.profile&&face.profile===selectedProfile;
-   ctx.strokeStyle=selected?'#ffc46c':face.material===1?'#99e7f2a0':face.material===2?'#eee8d1a0':'#c2e7eac0';
+   ctx.strokeStyle=selected?'#ffc46c':twinGlass?'#dbe6e930':face.material===1?'#99e7f2a0':face.material===2?'#eee8d1a0':'#c2e7eac0';
    ctx.lineWidth=selected?2:1;ctx.stroke();
    if(capture&&(face.layer||face.panel||face.profile))hitPolygons.push({id:face.profile||face.layer||face.panel,kind:face.profile?'profile':face.layer?'layer':'panel',points});
   }
@@ -556,12 +570,13 @@ const ProfilXProjects = (() => {
   const angle=drawAngle;
   function draw(t){
    cycleState(t,plan,scene);
-   renderModel(canvas,scene,{angle:angle+(plan.hasMotion ? .36 : .92)*Math.sin(t*Math.PI*2)});
+   if(isTwin()&&image&&project.corners.length===4)drawPhotoInto(canvas,scene,false);
+   else renderModel(canvas,scene,{angle:isTwin()?angle:angle+(plan.hasMotion ? .36 : .92)*Math.sin(t*Math.PI*2)});
   }
   draw(0);
   const stream=canvas.captureStream(22);
   let recorder;
-  try{recorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:Math.min(1200000,Math.floor(21000000000/duration))});}
+  try{recorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:Math.min(1200000,Math.floor(18800000000/duration))});}
   catch(error){stream.getTracks().forEach(track=>track.stop());throw Error('3B video kaydedicisi açılamadı.');}
   return new Promise((resolve,reject)=>{
    const chunks=[],started=performance.now();
@@ -1071,8 +1086,29 @@ const ProfilXProjects = (() => {
  function checkClip(){
   if(clipJob)throw Error('Video oluşturulurken panel ayarı değiştirilemez.');
  }
+ function twinPanelDuration(id,fraction=1){
+  return ProfilXVertiflexTwin.motorDuration(Math.abs(fraction)*ProfilXVertiflexTwin.travel(dims().h,id-1));
+ }
+ function moveTwinPanels(ids,to){
+  const custom=project.motionOrder==='custom';
+  const ordered=custom?ProfilXMontage.motionSequence(ids.map(id=>({id,key:'panel:'+id})),project.motionSequence).map(item=>item.id):ids;
+  if(custom&&!to)ordered.reverse();
+  const moves=ordered.map(id=>({id,from:motion.open[id]||0})).filter(item=>Math.abs(to-item.from)>.001)
+   .map(item=>({...item,duration:twinPanelDuration(item.id,to-item.from),start:0}));
+  if(!moves.length)return;
+  const longest=Math.max(...moves.map(move=>move.duration));
+  let total=custom?0:longest;
+  for(const move of moves){
+   move.start=custom?total:to?longest-move.duration:0;
+   if(custom)total+=move.duration;
+  }
+  animate(total,t=>moves.forEach(({id,from,duration,start})=>{
+   motion.open[id]=from+(to-from)*ProfilXVertiflexTwin.motorProgress(t*total-start,duration);
+  }));
+ }
  function movePanels(ids,to){
   checkClip();
+  if(isTwin()){moveTwinPanels(ids,to);return;}
   const start=ids.map(id=>motion.open[id]||0);
   if(!ids.length)return;
   if(project.motionOrder==='custom'&&ids.length>1){
@@ -1114,6 +1150,7 @@ const ProfilXProjects = (() => {
   return ProfilXMontage.motionSequence(items,project.motionSequence);
  }
  function sequenceDuration(plan,together,grouped){
+  if(plan.twinTiming)return plan.twinTiming.open*2+1400;
   if(plan.order==='custom')return Math.min(18000,Math.max(5600,3600+plan.sequence.size*1050));
   return plan.order==='together'?together:grouped;
  }
@@ -1210,8 +1247,26 @@ const ProfilXProjects = (() => {
   if(!baseActive&&!layersActive&&!allowStill)throw Error('Seçilen video kapsamında hareketli sistem bulunmuyor.');
   const sequence=project.motionOrder==='custom'?orderedMotion():[];
   const order=sequence.length>1?'custom':baseActive&&layersActive&&project.motionOrder!=='custom'?project.motionOrder:'together';
-  return {panelIds:new Set(panelsForVideo.map(item=>item.id)),layerIds:new Set(layersForVideo.map(item=>item.id)),
+  const plan={panelIds:new Set(panelsForVideo.map(item=>item.id)),layerIds:new Set(layersForVideo.map(item=>item.id)),
    sequence:new Map(sequence.map((item,index)=>[item.key,index])),order,hasMotion:baseActive||layersActive};
+  if(isTwin()&&baseActive)plan.twinTiming=twinCycleTiming(panelsForVideo,layersForVideo,plan);
+  return plan;
+ }
+ function twinCycleTiming(panelsForVideo,layersForVideo,plan){
+  const panels=panelsForVideo.filter(panel=>panel.motion!=='fixed').map(panel=>({key:'panel:'+panel.id,duration:twinPanelDuration(panel.id),start:0,motor:true}));
+  const layers=layersForVideo.filter(layer=>layer.direction!=='fixed').map(layer=>({key:'layer:'+layer.id,duration:950,start:0,motor:false}));
+  const longest=Math.max(...panels.map(item=>item.duration)),layerTime=layers.length?950:0;
+  let open=Math.max(longest,layerTime);
+  if(plan.order==='custom'){
+   open=0;
+   const sorted=[...panels,...layers].sort((a,b)=>plan.sequence.get(a.key)-plan.sequence.get(b.key));
+   for(const item of sorted){item.start=open;open+=item.duration;}
+  }else{
+   for(const item of panels)item.start=longest-item.duration+(plan.order==='layersFirst'?layerTime:0);
+   if(plan.order==='baseFirst')for(const item of layers)item.start=longest;
+   if(plan.order!=='together')open=longest+layerTime;
+  }
+  return {open,items:new Map([...panels,...layers].map(item=>[item.key,item]))};
  }
  function cycleState(t,plan,frame=motion){
   const loop=value=>{
@@ -1221,6 +1276,13 @@ const ProfilXProjects = (() => {
   const base=loop(plan.order==='baseFirst'?t*2:plan.order==='layersFirst'?t*2-1:t);
   const layers=loop(plan.order==='layersFirst'?t*2:plan.order==='baseFirst'?t*2-1:t);
   const fractionFor=(key,fallback)=>{
+   if(plan.twinTiming){
+    const {open,items}=plan.twinTiming,item=items.get(key);
+    if(!item)return 0;
+    const elapsed=t*(2*open+1400);
+    const time=Math.min(elapsed,2*open+1400-elapsed)-item.start;
+    return item.motor?ProfilXVertiflexTwin.motorProgress(time,item.duration):ease(Math.max(0,Math.min(1,time/item.duration)));
+   }
    if(plan.order!=='custom')return fallback;
    const index=plan.sequence.get(key);
    return index===undefined?0:ProfilXMontage.sequenceProgress(t,index,plan.sequence.size);
@@ -1332,8 +1394,10 @@ const ProfilXProjects = (() => {
   }
   cycleState(0,plan);draw();
   const stream=canvas.captureStream(24);
+  const duration=sequenceDuration(plan,4500,6300);
+  const videoBitsPerSecond=plan.twinTiming?Math.min(2400000,Math.floor(96000000000/duration)):2400000;
   let recorder;
-  try{recorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:2400000});}
+  try{recorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond});}
   catch(error){stream.getTracks().forEach(track=>track.stop());throw Error('Video kaydedici başlatılamadı.');}
   const chunks=[], owner=project, job={recorder};
   clipJob=job;
@@ -1359,7 +1423,7 @@ const ProfilXProjects = (() => {
   recorder.onstop=()=>finish(false);
   try{recorder.start();}catch(error){finish(true);return;}
   button.disabled=true;
-  animate(sequenceDuration(plan,4500,6300),t=>{cycleState(t,plan);draw();},readyClip);
+  animate(duration,t=>{cycleState(t,plan);draw();},readyClip);
  }
  async function saveClipFile(){
   if(!clipBlob||!window.ProfilX?.saveStudioClip)throw Error('Önce videoyu oluşturun.');
@@ -1785,7 +1849,10 @@ const ProfilXProjects = (() => {
     project.panelSetup={};project.parts=[];project.glass=[];project.screenSizing={};project.screenMesh=null;
     project.source='';selectedPane=0;resetMotion();
     if(isScreen(value)){project.panels=1;project.layoutRows=1;}
-    if(value==='vertiflexTwin'){project.panels=3;project.glassUnit='insulated';}
+    if(value==='vertiflexTwin'){
+     project.panels=3;project.glassUnit='insulated';
+     if(project.color==='#3e4b53')project.color='#a4aeb2';
+    }
     project[key]=value;renderState();return;
    }
    project[key]=value;
