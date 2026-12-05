@@ -80,24 +80,25 @@ final class LedTrace extends View {
    float y = getHeight() - 5.6f * density;
    canvas.drawLine(x, y, x + 3.0f * density, y - 3.0f * density, paint);
   }
-  trace(canvas, length, phase, .16f, 0xff52ffe0);
-  trace(canvas, length, (phase + .41f) % 1f, .09f, 0xffffa663);
-  trace(canvas, length, (phase + .68f) % 1f, .10f, 0xffa685ff);
-  trace(canvas, length, (phase + .86f) % 1f, .05f, 0xffff7cc9);
+  float bass = animator == null ? 0 : WorkshopMusic.pulse();
+  trace(canvas, length, phase, .16f + .12f * bass, 0xff52ffe0, bass);
+  trace(canvas, length, (phase + .41f) % 1f, .09f + .08f * bass, 0xffffa663, bass);
+  trace(canvas, length, (phase + .68f) % 1f, .10f + .09f * bass, 0xffa685ff, bass);
+  trace(canvas, length, (phase + .86f) % 1f, .05f + .06f * bass, 0xffff7cc9, bass);
  }
 
- private void trace(Canvas canvas, float length, float position, float span, int color) {
+ private void trace(Canvas canvas, float length, float position, float span, int color, float bass) {
   float start = position * length;
   float end = start + span * length;
   highlight.reset();
   circuit.getSegment(start, Math.min(length, end), highlight, true);
   if (end > length) circuit.getSegment(0, end - length, highlight, true);
   paint.setColor(color);
-  paint.setStrokeWidth(5f * density);
-  paint.setAlpha(34);
+  paint.setStrokeWidth((5f + 3f * bass) * density);
+  paint.setAlpha(Math.round(34 + 95 * bass));
   canvas.drawPath(highlight, paint);
   paint.setStrokeWidth(2.5f * density);
-  paint.setAlpha(86);
+  paint.setAlpha(Math.round(86 + 115 * bass));
   canvas.drawPath(highlight, paint);
   paint.setStrokeWidth(1.1f * density);
   paint.setAlpha(244);

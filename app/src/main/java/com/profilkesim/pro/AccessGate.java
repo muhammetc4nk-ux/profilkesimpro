@@ -42,7 +42,6 @@ public final class AccessGate {
     private boolean accountPage;
     private Dialog openingDialog;
     private Runnable openingResult;
-    private boolean openedSinceStop;
     private boolean entryVisible;
     private boolean active;
     private boolean unlocked;
@@ -77,17 +76,13 @@ public final class AccessGate {
         };
     }
 
-    public static void resume(Activity activity) {
+    public static void resume(Activity activity, boolean showIntro) {
         AccessGate gate = forActivity(activity);
         gate.active = true;
         if (gate.loginBackdrop != null) gate.loginBackdrop.setActive(InterfaceMotion.enabled(activity));
         if (ORIGIN.isEmpty() && !gate.entryVisible) gate.showUnconfigured();
         else if (!gate.unlocked && gate.dialog == null) gate.showStatus(false);
-        if (!gate.openedSinceStop) {
-            gate.openedSinceStop = true;
-            WorkshopMusic.startForOpening(activity);
-            gate.showOpeningIntro();
-        }
+        if (showIntro) gate.showOpeningIntro();
         gate.verify(false);
     }
 
@@ -104,7 +99,6 @@ public final class AccessGate {
     public static void stop(Activity activity) {
         AccessGate gate = GATES.get(activity);
         if (gate == null) return;
-        gate.openedSinceStop = false;
         gate.openingResult = null;
         gate.closeOpeningIntro();
     }
