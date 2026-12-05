@@ -2807,25 +2807,73 @@ final class TemaWorkshop {
  private void showOptimization(TemaCutBatch.Result result, TemaPosition recent) {
   int stock = ShopDimensions.tenths(stockText, "Stok boyu");
   int kerf = ShopDimensions.tenths(kerfText, "Testere payı");
+  Map<String, List<TemaCutBatch.Line>> cuts = readyCuts();
+  String name = recent == null ? "" : recent.name;
+  OperationHistory entry = app.saveNamedHistory(null, "Doğrama optimizasyonu", name, batchSnapshot(cuts, stock, kerf));
+  renderOptimization(result, recent, stock, kerf, cuts.keySet(), this::open, entry);
+ }
+
+ private Bundle batchSnapshot(Map<String, List<TemaCutBatch.Line>> cuts, int stock, int kerf) {
+  Bundle data = new Bundle();
+  data.putString("series", series.name());
+  data.putInt("stock", stock);
+  data.putInt("kerf", kerf);
+  ArrayList<Bundle> batches = new ArrayList<>();
+  for (Map.Entry<String, List<TemaCutBatch.Line>> group : cuts.entrySet()) {
+   Bundle batch = new Bundle();
+   batch.putString("name", group.getKey());
+   List<TemaCutBatch.Line> lines = group.getValue();
+   String[] keys = new String[lines.size()], labels = new String[lines.size()], ends = new String[lines.size()];
+   int[] lengths = new int[lines.size()], quantities = new int[lines.size()];
+   for (int i = 0; i < lines.size(); i++) {
+    TemaCutBatch.Line line = lines.get(i);
+    keys[i] = line.key;
+    labels[i] = line.label;
+    ends[i] = line.ends;
+    lengths[i] = line.length;
+    quantities[i] = line.quantity;
+   }
+   batch.putStringArray("keys", keys);
+   batch.putStringArray("labels", labels);
+   batch.putStringArray("ends", ends);
+   batch.putIntArray("lengths", lengths);
+   batch.putIntArray("quantities", quantities);
+   batches.add(batch);
+  }
+  data.putParcelableArrayList("batches", batches);
+  return data;
+ }
+
+ void restoreOptimizationHistory(Bundle data, Runnable back) {
+  Map<String, List<TemaCutBatch.Line>> cuts = new LinkedHashMap<>();
+  List<Bundle> batches = data.getParcelableArrayList("batches");
+  for (Bundle batch : batches) {
+   String[] keys = batch.getStringArray("keys"), labels = batch.getStringArray("labels"), ends = batch.getStringArray("ends");
+   int[] lengths = batch.getIntArray("lengths"), quantities = batch.getIntArray("quantities");
+   List<TemaCutBatch.Line> rows = new ArrayList<>();
+   for (int i = 0; i < keys.length; i++)
+    rows.add(new TemaCutBatch.Line(keys[i], labels[i], lengths[i], quantities[i], ends[i]));
+   cuts.put(batch.getString("name"), rows);
+  }
+  int stock = data.getInt("stock"), kerf = data.getInt("kerf");
+  renderOptimization(TemaCutBatch.pack(cuts, stock, kerf), null, stock, kerf, cuts.keySet(), back, null);
+ }
+
+ private void renderOptimization(TemaCutBatch.Result result, TemaPosition recent, int stock, int kerf,
+                                 Set<String> positions, Runnable back, OperationHistory entry) {
   app.page("Tema " + series.label + " · Birleşik stok planı");
-  app.pageBack = this::open;
-  app.note(android.text.TextUtils.join(" · ", readyCuts().keySet()));
+  app.pageBack = back;
+  app.note(android.text.TextUtils.join(" · ", positions));
   app.planSummary(stock, kerf, result.barCount, result.pieceCount, result.net, result.remaining, ShopDimensions.PER_MM);
   if (recent != null) app.button(recent.name + " imalat föyünü aç", () -> openPositionSheet(recent));
-  List<MainActivity.ProfileCutPlan> savedProfiles = new ArrayList<>();
-  for (TemaCutBatch.Profile profile : result.profiles.values()) {
-   MainActivity.ProfileCutPlan plan = new MainActivity.ProfileCutPlan(profile.key, profile.label, stock, null);
-   for (TemaCutBatch.Bar bar : profile.bars) plan.pieces.addAll(bar.layout.pieces);
-   savedProfiles.add(plan);
+  if (entry != null) {
+   EditText folder = app.input("Klasör adı (isteğe bağlı)", entry.folder);
+   folder.setSingleLine(true);
+   app.button("Klasör adını kaydet", () -> {
+    app.renameSavedOperation(entry, folder.getText().toString());
+    toast("Klasör adı kaydedildi.");
+   });
   }
-  String suggestion = recent == null ? "" : recent.name;
-  EditText folder = app.input("Klasör adı (isteğe bağlı)", suggestion);
-  folder.setSingleLine(true);
-  OperationHistory entry = app.saveOptimizationHistory(savedProfiles, kerf, series.displayTitle(), suggestion);
-  app.button("Klasör adını kaydet", () -> {
-   app.renameSavedOperation(entry, folder.getText().toString());
-   toast("Klasör adı kaydedildi.");
-  });
   int animated = 0;
   for (TemaCutBatch.Profile profile : result.profiles.values()) {
    LinearLayout group = section(cutTitle(profile.key, profile.label));
@@ -2839,7 +2887,7 @@ final class TemaWorkshop {
      animated++ < 12, ShopDimensions.PER_MM, bar.pieces);
    }
   }
-  app.button("Pozlara ve stok ayarlarına dön", this::open);
+  app.button(entry == null ? "Klasöre dön" : "Pozlara ve stok ayarlarına dön", back);
   app.button("Ana menü", app::home);
  }
 

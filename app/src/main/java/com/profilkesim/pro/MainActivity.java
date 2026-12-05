@@ -554,10 +554,11 @@ public class MainActivity extends Activity {
   saveNamedHistory(null, kind, "", data);
  }
 
- void saveNamedHistory(String id, String kind, String folder, android.os.Bundle data) {
+ OperationHistory saveNamedHistory(String id, String kind, String folder, android.os.Bundle data) {
   String key = id == null ? java.util.UUID.randomUUID().toString() : id;
   OperationHistory entry = OperationHistory.create(key, kind, folder, data);
   historyStorage().edit().putString(key, entry.encode()).apply();
+  return entry;
  }
 
  private void saveFields(String kind, String folder, EditText... fields) {
@@ -711,6 +712,11 @@ public class MainActivity extends Activity {
     case "Tam Balkon optimizasyonu":
      openDealerGate(() -> tamBalkon().openHistory(data, back));
      pageBack = back;
+     return;
+    case "Doğrama optimizasyonu":
+     TemaCatalog.Series savedSeries = TemaCatalog.Series.valueOf(data.getString("series"));
+     temaWorkshop = temaWorkshops.get(savedSeries);
+     temaWorkshop.restoreOptimizationHistory(data, back);
      return;
     case "Toplu kesim optimizasyonu":
      if (data.getBoolean("dealer")) {
@@ -2780,17 +2786,10 @@ public class MainActivity extends Activity {
   renderPhotoOptimization(profiles, data.getInt("kerf"), data.getString("source", ""), back);
  }
 
- OperationHistory saveOptimizationHistory(Collection<ProfileCutPlan> profiles, int kerf, String source, String folder) {
-  return saveOptimizationHistory(profiles, kerf, source, folder, false);
- }
-
- private OperationHistory saveOptimizationHistory(Collection<ProfileCutPlan> profiles, int kerf, String source, String folder, boolean dealer) {
+ private OperationHistory saveOptimizationHistory(Collection<ProfileCutPlan> profiles, int kerf, String source, boolean dealer) {
   android.os.Bundle snapshot = optimizationSnapshot(profiles, kerf, source);
   snapshot.putBoolean("dealer", dealer);
-  OperationHistory entry = OperationHistory.create(java.util.UUID.randomUUID().toString(),
-   "Toplu kesim optimizasyonu", folder, snapshot);
-  historyStorage().edit().putString(entry.id, entry.encode()).apply();
-  return entry;
+  return saveNamedHistory(null, "Toplu kesim optimizasyonu", "", snapshot);
  }
 
  void renameSavedOperation(OperationHistory entry, String folder) {
@@ -2847,7 +2846,7 @@ public class MainActivity extends Activity {
   note(source);
   planSummary(commonLength, kerf, allBars, allPieces, net, remaining, ShopDimensions.PER_MM);
   if (back == null) {
-   OperationHistory entry = saveOptimizationHistory(profiles, kerf, source, "", photoReview == albertReview);
+   OperationHistory entry = saveOptimizationHistory(profiles, kerf, source, photoReview == albertReview);
    EditText folder = input("Klasör adı (isteğe bağlı)", "");
    folder.setSingleLine(true);
    button("Klasör adını kaydet", () -> {
