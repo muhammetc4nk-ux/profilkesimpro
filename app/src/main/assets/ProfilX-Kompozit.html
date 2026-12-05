@@ -257,8 +257,15 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
 #customerForm textarea[name=workNote]{min-height:110px}
 #customerForm label[hidden]{display:none!important}
 
-#workspaceDirectoryNav{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0 2px}
-#workspaceDirectoryNav button{flex:1 1 auto;min-height:40px;padding:6px 9px;border:1px solid #3c6575}
+#workspaceDirectoryNav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:0 0 10px;padding:7px;position:sticky;top:0;z-index:30;background:#102431;border:1px solid #3c6575;border-radius:12px}
+#workspaceDirectoryNav button{min-width:0;min-height:42px;padding:5px 7px;border:1px solid #3c6575;line-height:1.15;overflow-wrap:anywhere}
+@media(max-width:650px){#workspaceDirectoryNav{grid-template-columns:repeat(3,minmax(0,1fr))}#workspaceDirectoryNav button{font-size:12px}}
+.studio-edit-box{margin:12px 0;padding:10px;border:1px solid #537583;border-radius:10px}
+.studio-edit-box .grid{margin-top:10px}
+.studio-order-list{padding-left:24px;margin:8px 0;display:grid;gap:6px}
+.studio-order-list li{padding:3px}
+.studio-order-list button{margin-left:6px;min-width:42px}
+#studioModel{touch-action:none}
 #workspaceDirectoryNav button[aria-current=page]{background:#1d5863;border-color:#73dcca}
 #studioBaseMeasure[hidden],#studioBaseDrawing[hidden]{display:none!important}
 #studioCustomerPicker{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px}
@@ -276,22 +283,23 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
 <script src="ProfilX-Projects.js"></script>
 <script src="ProfilX-Customers.js"></script>
 <main>
+  <nav id="workspaceDirectoryNav" aria-label="Müşteri, firma ve bayi rehberleri">
+  <button id="customersTab" type="button">Müşterilerimiz</button>
+  <button id="dealersTab" type="button">Bayilerimiz</button>
+  <button id="glassFirmsTab" type="button">Cam Firmalarımız</button>
+  <button id="zipFirmsTab" type="button">ZIP Perde Firmalarımız</button>
+  <button id="screenFirmsTab" type="button">Sineklik Firmalarımız</button>
+  </nav>
  <header class="header">
   <div class="workspace-title">
    <h1 id="pageTitle">ProfilX</h1>
    <button id="moduleHome" type="button" hidden>Modüller</button>
    <button id="nativeBack" type="button" hidden>Geri</button>
+   <button id="directoryReturn" type="button" hidden>Çalışmaya dön</button>
    <button id="feedbackNav" type="button">Bildirimler <span id="feedbackCount"></span></button>
    <div class="profilx-presence" role="status"><span aria-hidden="true">●</span><span id="profilxActiveCount">— aktif</span></div>
   </div>
   <div class="rail" aria-hidden="true"></div>
-  <nav id="workspaceDirectoryNav" aria-label="Müşteri, firma ve bayi rehberleri">
-  <button id="customersTab" type="button">Müşterilerimiz</button>
-  <button id="glassFirmsTab" type="button">Cam Firmalarımız</button>
-  <button id="zipFirmsTab" type="button">ZIP Perde Firmalarımız</button>
-  <button id="screenFirmsTab" type="button">Sineklik Firmalarımız</button>
-  <button id="dealersTab" type="button">Bayilerimiz</button>
-  </nav>
   <nav id="compositeNav" class="tabs" aria-label="Kompozit araçları" hidden>
    <button id="optTab" aria-selected="true">Levha kesim planı</button>
    <button id="drawTab" aria-selected="false">Kompozit çizim yap</button>
@@ -421,6 +429,9 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    <canvas id="studioModel" width="760" height="460" aria-label="Döndürülebilir proje modeli"></canvas>
    <div class="actions">
     <button id="studioRotate" type="button">Modeli döndür</button>
+    <button id="studioFront" type="button">Önden bak</button>
+    <button id="studioZoomIn" type="button" aria-label="3B modeli yakınlaştır">Yakınlaştır</button>
+    <button id="studioZoomOut" type="button" aria-label="3B modeli uzaklaştır">Uzaklaştır</button>
     <button id="studioOpenAll" type="button">Panelleri aç</button>
     <button id="studioCloseAll" type="button">Panelleri kapat</button>
     <button id="studioPlayMotion" class="primary" type="button">Aç / kapa animasyonunu oynat</button>
@@ -434,9 +445,38 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
      <option value="all">Ana sistem, sineklik ve ZIP perde</option><option value="base">Yalnızca ana sistem ve jaluzi</option><option value="layers">Yalnızca sineklik ve ZIP perde</option>
     </select></label>
     <label>Hareket sırası<select id="studioMotionOrder">
-     <option value="together">Aynı anda</option><option value="baseFirst">Önce ana sistem</option><option value="layersFirst">Önce sineklik ve ZIP perde</option>
+     <option value="together">Aynı anda</option><option value="baseFirst">Önce ana sistem</option><option value="layersFirst">Önce sineklik ve ZIP perde</option><option value="custom">Benim sıralamam</option>
     </select></label>
    </div>
+   <div id="studioSequenceEditor" class="studio-edit-box" hidden>
+    <strong>Açılma sırası</strong>
+    <p>Panelleri ve ek sistemleri taşıyın. Kapanış ters sırada oynatılır.</p>
+    <ol id="studioSequenceList" class="studio-order-list"></ol>
+   </div>
+   <details id="studioProfileEditor" class="studio-edit-box">
+    <summary>3B profil yerleşimi</summary>
+    <div class="grid">
+     <label>Kesim listesinden<select id="studioProfileSource"></select></label>
+     <label>Yerleştirilmiş profil<select id="studioProfileSelected"></select></label>
+    </div>
+    <div class="actions">
+     <button id="studioPlaceProfile" type="button">Profil yerleştir</button>
+     <button id="studioRemoveProfile" type="button">Yerleşimden kaldır</button>
+    </div>
+    <p id="studioProfileStatus" role="status"></p>
+    <div id="studioProfileFields" class="grid" hidden>
+     <label>Profil adı<input id="studioPlacementName" type="text" maxlength="70"></label>
+     <label>Kesit<select id="studioPlacementShape"><option value="tube">Kutu</option><option value="angle">L köşe</option><option value="channel">U kanal</option><option value="solid">Dolu dikdörtgen</option></select></label>
+     <label>Yön<select id="studioPlacementAxis"><option value="vertical">Dikey</option><option value="horizontal">Yatay</option><option value="depth">Derinlik boyunca</option></select></label>
+     <label>Boy (mm)<input id="studioPlacementLength" type="number" step="1"></label>
+     <label>Kesit eni (mm)<input id="studioPlacementWidth" type="number" step="1"></label>
+     <label>Kesit yüksekliği (mm)<input id="studioPlacementHeight" type="number" step="1"></label>
+     <label>Soldan (mm)<input id="studioPlacementX" type="number" step="1"></label>
+     <label>Alttan (mm)<input id="studioPlacementY" type="number" step="1"></label>
+     <label>Derinlik (mm)<input id="studioPlacementZ" type="number" step="1"></label>
+     <label>Renk<input id="studioPlacementColor" type="color"></label>
+    </div>
+   </details>
    <div class="actions">
     <button id="studioLiveStart" type="button">Kamerada göster</button>
     <button id="studioLiveStop" type="button" hidden>Kamerayı kapat</button>
@@ -986,7 +1026,10 @@ $('workshopHistoryActions').hidden=false;
 if(!nativeWorkspace)$('saveWorkshopHistory').textContent='Kayıtlı çizimlere ekle';
 const routeTitles={feedback:'Bildirimler',customers:'Müşterilerimiz',project:'Projeler ve montaj',tools:'Katalog ve Atölye Araçları',modules:'ProfilX · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
  draw:'Kompozit Çizimi',balcony:'Cam Balkon Çizimi',pvc:'PVC Doğrama Çizimi',thermal:'Isı Yalıtımlı Doğrama'};
+let directoryReturn=null;
 function showRoute(route) {
+ if(route!=='customers')directoryReturn=null;
+ $('directoryReturn').hidden=route!=='customers'||!directoryReturn;
  if(route!=='project'&&document.body.dataset.route==='project')ProfilXProjects.leave();
  if(route!=='customers'&&document.body.dataset.route==='customers')ProfilXCustomers.leave();
  if(route!=='feedback'&&document.body.dataset.route==='feedback')ProfilXProjects.leaveFeedback();
@@ -1020,8 +1063,21 @@ $('projectTab').onclick=()=>openProject();
 function openFeedback(){activeWorkshop=null;showRoute('feedback');ProfilXProjects.openFeedback();}
 $('feedbackNav').onclick=openFeedback;
 ProfilXCustomers.init();
-function openCustomers(directory){activeWorkshop=null;showRoute('customers');ProfilXCustomers.open(directory);}
-$('workspaceDirectoryNav').hidden=nativeWorkspace;
+function openCustomers(directory){
+ const route=document.body.dataset.route;
+ if(route&&route!=='customers')directoryReturn={route,workshop:activeWorkshop,y:window.scrollY};
+ activeWorkshop=null;showRoute('customers');ProfilXCustomers.open(directory);
+}
+function returnFromDirectory(){
+ if(!directoryReturn)return false;
+ const {route,workshop,y}=directoryReturn;
+ activeWorkshop=workshop;showRoute(route);
+ if(route==='project')ProfilXProjects.resume();
+ if(route==='feedback')ProfilXProjects.openFeedback();
+ requestAnimationFrame(()=>window.scrollTo(0,y));
+ return true;
+}
+$('directoryReturn').onclick=returnFromDirectory;
 $('customersTab').onclick=()=>openCustomers('customers');
 $('glassFirmsTab').onclick=()=>openCustomers('glass-firms');
 $('zipFirmsTab').onclick=()=>openCustomers('zip-firms');
@@ -1032,7 +1088,7 @@ $('screenProjectTab').onclick=()=>openAccessoryProject('screen');
 $('zipProjectTab').onclick=()=>openAccessoryProject('zip');
 function openProject(state){activeWorkshop=null;showRoute('project');ProfilXProjects.open(state);}
 $('moduleHome').onclick=()=>{activeWorkshop=null;showRoute('modules');};
-$('nativeBack').onclick=()=>window.ProfilX?.back();
+$('nativeBack').onclick=()=>{if(!returnFromDirectory())window.ProfilX?.back();};
 $('addItem').onclick=()=>{addItem();invalidatePlan();save();};
 $('calculate').onclick=()=>{
  renderSheets();

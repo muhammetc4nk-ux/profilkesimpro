@@ -42,11 +42,13 @@ const ProfilXProjects = (() => {
   source: '', drawingName: '', drawingWarning: '', frames: [], glassColor: 'clear',
   glassUnit: 'single', layoutRows: 1, panelSetup: {}, screenSizing: {}, screenMesh: null,
   parts: [], glass: [], photo: '', corners: [], layers: [], accessoryOnly:false,
+  motionScope:'all', motionOrder:'together', motionSequence:[], profilePlacements:[],
   quote:{currency:'TRY',vat:0,included:false,prices:{},extras:[]}, approval: null
  });
  let savedAccessoryOptions=[], photoCornerDrag=null, publishing=false;
  let customerChoices=new Map(),customerTicket=0,customerTimer,whatsAppPrepared=null;
- let project, image = null, drawAngle = -0.52, dragging = null, requestId = 0, webOwner = null;
+ let project, image=null, drawAngle=-.52, modelZoom=1, modelView=null, dragging=null, requestId=0, webOwner=null;
+ let selectedProfile='', profileSource='';
  let studioStep=0, motion={open:{},blind:{},tilt:{},layers:{}}, motionFrame=0, selectedPane=0, hitPolygons=[];
  let liveStream=null, liveTicket=0, cameraOffset=[0,0], cameraDrag=null, clipUrl='', clipBlob=null, clipJob=null;
  const overlayBuffer=document.createElement('canvas');
@@ -85,7 +87,8 @@ const ProfilXProjects = (() => {
  const boxes=(frame={})=>{
   const dim={...dims(),accessoryOnly:project.accessoryOnly};
   return (project.accessoryOnly?[]:ProfilXMontage.geometry(project,dim,frame)).concat(
-   visibleLayers().flatMap((layer,i)=>ProfilXFabrication.geometry(layer,dim,frame.layers?.[layer.id],i)));
+   visibleLayers().flatMap((layer,i)=>ProfilXFabrication.geometry(layer,dim,frame.layers?.[layer.id],i)),
+   project.profilePlacements.flatMap(ProfilXMontage.profileGeometry));
  };
  const vertices=box=>ProfilXMontage.vertices(box);
  const faces=[[0,1,2,3],[4,7,6,5],[0,4,5,1],[3,2,6,7],[1,5,6,2],[0,3,7,4]];
@@ -97,22 +100,25 @@ const ProfilXProjects = (() => {
   const projectPoint=options.front?([x,y,z])=>[x-bx,by-y,z]:
    ([x,y,z])=>[c*(x-bx-w/2)-s*(z-d/2),-.82*(y-by)+.48*(s*(x-bx-w/2)+c*(z-d/2)),s*x+c*z];
   const all=boxes(frame);
-  const outside=options.front?[]:all.filter(box=>box.layer).flatMap(box=>vertices(box).map(projectPoint));
+  const capture=canvas.id==='studioModel';
+  const outside=options.front?[]:all.filter(box=>box.layer||box.profile).flatMap(box=>vertices(box).map(projectPoint));
   const outline=vertices({x:bx,y:by,z:0,a:w,c:h,e:d}).map(projectPoint).concat(outside);
   const xs=outline.map(p=>p[0]),ys=outline.map(p=>p[1]);
-  const left=Math.min(...xs),top=Math.min(...ys),right=Math.max(...xs),bottom=Math.max(...ys);
-  const scale=Math.min((W*.80)/(right-left),(H*.77)/(bottom-top))*(options.scale??1);
-  const x0=(W-(right-left)*scale)/2+(options.offset?.[0]||0)*W;
-  const y0=(H-(bottom-top)*scale)/2+(options.offset?.[1]||0)*H;
+  const right=Math.max(...xs),bottom=Math.max(...ys);
+  const frozen=capture?dragging?.view:null;
+  const left=frozen?.left??Math.min(...xs),top=frozen?.top??Math.min(...ys);
+  const scale=frozen?.scale??Math.min((W*.80)/(right-left),(H*.77)/(bottom-top))*(options.scale??(capture?modelZoom:1));
+  const x0=frozen?.x0??(W-(right-left)*scale)/2+(options.offset?.[0]||0)*W;
+  const y0=frozen?.y0??(H-(bottom-top)*scale)/2+(options.offset?.[1]||0)*H;
+  if(capture)modelView={scale,c,s,left,top,x0,y0};
   const model=all.flatMap(box=>{
    const points=vertices(box).map(projectPoint);
    return faces.map(face=>{
     const corners=face.map(i=>points[i]);
-    return {corners,z:corners.reduce((sum,p)=>sum+p[2],0)/4,material:box.material,panel:box.panel,layer:box.layer,color:box.color,cloth:box.cloth};
+    return {corners,z:corners.reduce((sum,p)=>sum+p[2],0)/4,material:box.material,panel:box.panel,layer:box.layer,profile:box.profile,color:box.color,cloth:box.cloth};
    });
   });
   model.sort((a,b)=>b.z-a.z);
-  const capture=canvas.id==='studioModel';
   if(capture)hitPolygons=[];
   for(const face of model){
    const points=face.corners.map(([x,y])=>options.front?[(x-left)*W/(right-left),(y-top)*H/(bottom-top)]:[x0+(x-left)*scale,y0+(y-top)*scale]);
@@ -121,23 +127,25 @@ const ProfilXProjects = (() => {
    ctx.closePath();
    ctx.fillStyle=face.color?(face.cloth?face.color+'a5':face.color):face.material===1?glassTint():face.material===2?'#e4e1d4':face.material===3?'#7b8685a8':project.color;
    ctx.fill();
-   ctx.strokeStyle=face.material===1?'#99e7f2a0':face.material===2?'#eee8d1a0':'#c2e7eac0';ctx.stroke();
-   if(capture&&(face.layer||face.panel))hitPolygons.push({panel:face.layer||face.panel,points});
+   const selected=capture&&face.profile&&face.profile===selectedProfile;
+   ctx.strokeStyle=selected?'#ffc46c':face.material===1?'#99e7f2a0':face.material===2?'#eee8d1a0':'#c2e7eac0';
+   ctx.lineWidth=selected?2:1;ctx.stroke();
+   if(capture&&(face.layer||face.panel||face.profile))hitPolygons.push({id:face.profile||face.layer||face.panel,kind:face.profile?'profile':face.layer?'layer':'panel',points});
   }
   if(!options.transparent){
    ctx.fillStyle='#e2f4fa';ctx.font='15px system-ui';
    ctx.fillText(sizeCaption()+' · '+projectSize(),22,H-15);
   }
  }
- function hitPanel(x,y){
+ function hitModel(x,y){
   for(let k=hitPolygons.length-1;k>=0;k--){
-   const {panel,points}=hitPolygons[k];
+   const {id,kind,points}=hitPolygons[k];
    let inside=false;
    for(let i=0,j=points.length-1;i<points.length;j=i++){
     const [xi,yi]=points[i],[xj,yj]=points[j];
     if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)inside=!inside;
    }
-   if(inside)return panel;
+   if(inside)return {id,kind};
   }
   return null;
  }
@@ -319,7 +327,7 @@ const ProfilXProjects = (() => {
  function open(state){
   const {approval:legacyApproval,...legacyFields}=state||{};
   const preserveApproval=(state?.glassColor===undefined||state?.panelSetup===undefined)
-   ||state?.layers===undefined||state?.customerId===undefined;
+   ||state?.layers===undefined||state?.customerId===undefined||state?.profilePlacements===undefined||state?.motionScope===undefined;
   const restoreApproval=preserveApproval&&legacyApproval?.fingerprint===JSON.stringify(legacyFields);
   project={...defaults(),...(state||{})};
   if(!/^#[0-9a-f]{6}$/i.test(project.color))project.color='#3e4b53';
@@ -339,11 +347,16 @@ const ProfilXProjects = (() => {
   customerTicket++;clearTimeout(customerTimer);customerChoices=new Map();whatsAppPrepared=null;
   $('studioCustomerSearch').value='';
   $('studioArLaunch').hidden=true;
-  $('studioMotionScope').value='all';$('studioMotionOrder').value='together';
+  project.motionScope=['all','base','layers'].includes(project.motionScope)?project.motionScope:'all';
+  project.motionOrder=['together','baseFirst','layersFirst','custom'].includes(project.motionOrder)?project.motionOrder:'together';
+  project.motionSequence=Array.isArray(project.motionSequence)?project.motionSequence.filter(code=>typeof code==='string').slice(0,156):[];
+  project.profilePlacements=Array.isArray(project.profilePlacements)?project.profilePlacements.filter(validPlacement).slice(0,24):[];
+  $('studioMotionScope').value=project.motionScope;$('studioMotionOrder').value=project.motionOrder;
+  selectedProfile='';profileSource='';$('studioProfileEditor').open=false;
   if(!project.quote?.prices||!Array.isArray(project.quote.extras))project.quote=defaults().quote;
   if(restoreApproval)project.approval={...legacyApproval,fingerprint:fingerprint()};
   leave();clearClip();resetMotion();selectedPane=0;
-  drawAngle=-.52;
+  drawAngle=-.52;modelZoom=1;dragging=null;
   setStep(0,false);
   renderState();
   status('');
@@ -450,6 +463,9 @@ const ProfilXProjects = (() => {
   if(panelList.length)table(root,['Panel','Hareket','Jaluzi'],
    panelList.map(panel=>[panel.label,ProfilXMontage.labels[panel.motion],panel.blind?'Isıcam içi jaluzi':'Yok']));
   if(type==='quote'||type==='proposal'){
+   if(project.profilePlacements.length)table(root,['3B profil','Yön','Boy (mm)','Soldan / alttan / derinlik (mm)'],
+    project.profilePlacements.map(item=>[item.name,({vertical:'Dikey',horizontal:'Yatay',depth:'Derinlik'})[item.axis],item.length,
+     [item.x,item.y,item.z].map(fmt).join(' / ')]));
    renderPreviews(true);
    const shot=el('img',null,root);shot.alt='Montaj önizlemesi';
    shot.src=jpg(image&&project.corners.length===4?$('studioPhotoCanvas'):$('studioModel'));
@@ -521,7 +537,7 @@ const ProfilXProjects = (() => {
   const mimeType=customerVideoMime();
   if(!mimeType)throw Error('Bu cihaz paylaşılabilir video kaydedemiyor. Güncel tarayıcı veya Android WebView ile deneyin.');
   const canvas=document.createElement('canvas');canvas.width=720;canvas.height=432;
-  const plan=videoMotion(true),duration=plan.order==='together'?4100:6100;
+  const plan=videoMotion(true),duration=sequenceDuration(plan,4100,6100);
   const scene={open:{},blind:{},tilt:{},layers:{}};
   const angle=drawAngle;
   function draw(t){
@@ -531,7 +547,7 @@ const ProfilXProjects = (() => {
   draw(0);
   const stream=canvas.captureStream(22);
   let recorder;
-  try{recorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:1200000});}
+  try{recorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:Math.min(1200000,Math.floor(21000000000/duration))});}
   catch(error){stream.getTracks().forEach(track=>track.stop());throw Error('3B video kaydedicisi açılamadı.');}
   return new Promise((resolve,reject)=>{
    const chunks=[],started=performance.now();
@@ -570,7 +586,7 @@ const ProfilXProjects = (() => {
     reader.onerror=()=>reject(Error('3B video dosyası okunamadı.'));
     reader.readAsDataURL(blob);
    };
-   try{recorder.start();timeout=setTimeout(()=>fail('3B video kaydı zamanında tamamlanmadı.'),16000);tick();}
+   try{recorder.start();timeout=setTimeout(()=>fail('3B video kaydı zamanında tamamlanmadı.'),duration+5000);tick();}
    catch(error){fail('3B video kaydı başlatılamadı.');}
   });
  }
@@ -950,7 +966,7 @@ const ProfilXProjects = (() => {
   }
   $('studioPrevious').hidden=step===0;$('studioNext').hidden=step===4;
   if(step===1){renderPanelSetup();renderLayerPlacement();}
-  if(step===2){renderPanelControls();renderLayerMotion();renderPreviews();}
+  if(step===2){renderPanelControls();renderLayerMotion();renderSequence();renderPlacement();renderPreviews();}
   if(step===3){renderQuote();renderCustomerChoices();refreshCustomerChoices();}
   $('studioProductionPdf').textContent=zipOnly()?'ZIP perde PDF indir':'İmalat ve kesim planı PDF';
   if(step===4){const cuts=$('studioLayerCut');cuts.replaceChildren();project.layers.forEach(layer=>appendLayerCut(cuts,layer));}
@@ -1040,6 +1056,18 @@ const ProfilXProjects = (() => {
  function movePanels(ids,to){
   checkClip();
   const start=ids.map(id=>motion.open[id]||0);
+  if(!ids.length)return;
+  if(project.motionOrder==='custom'&&ids.length>1){
+   const items=panels().filter(panel=>ids.includes(panel.id)).map(panel=>({id:panel.id,key:'panel:'+panel.id}));
+   const order=ProfilXMontage.motionSequence(items,project.motionSequence).map(item=>item.id);
+   if(!to)order.reverse();
+   const from=new Map(ids.map((id,i)=>[id,start[i]]));
+   animate(Math.min(13500,order.length*600),t=>order.forEach((id,i)=>{
+    const part=ease(Math.max(0,Math.min(1,t*order.length-i)));
+    motion.open[id]=from.get(id)+(to-from.get(id))*part;
+   }));
+   return;
+  }
   animate(760,t=>ids.forEach((id,i)=>{motion.open[id]=start[i]+(to-start[i])*ease(t);}));
  }
  function togglePanel(id) {
@@ -1059,15 +1087,113 @@ const ProfilXProjects = (() => {
   const target=start.some(value=>value>.55)?0:1;
   animate(630,t=>ids.forEach((id,i)=>{state[id]=start[i]+(target-start[i])*ease(t);}));
  }
+ function orderedMotion(){
+  const scope=project.motionScope;
+  const items=(scope==='layers'?[]:panels().filter(item=>item.motion!=='fixed'||item.blind)
+   .map(item=>({key:'panel:'+item.id,label:item.label+(item.motion==='fixed'?' · Jaluzi':'')})))
+   .concat(scope==='base'?[]:visibleLayers().filter(layer=>layer.direction!=='fixed')
+    .map(layer=>({key:'layer:'+layer.id,label:accessoryName(layer)})));
+  return ProfilXMontage.motionSequence(items,project.motionSequence);
+ }
+ function sequenceDuration(plan,together,grouped){
+  if(plan.order==='custom')return Math.min(18000,Math.max(5600,3600+plan.sequence.size*1050));
+  return plan.order==='together'?together:grouped;
+ }
+ function motionSettingsChanged(){
+  if(clipJob)throw Error('Video kaydı bitince hareket sırasını düzenleyebilirsiniz.');
+  if(clipBlob)clearClip();
+ }
+ function renderSequence(focusKey, direction){
+  const panel=$('studioSequenceEditor'),list=$('studioSequenceList');
+  panel.hidden=project.motionOrder!=='custom';list.replaceChildren();
+  if(panel.hidden)return;
+  let items;
+  try{items=orderedMotion();}catch(error){el('li',error.message,list);return;}
+  if(!items.length){el('li','Bu kapsamda hareketli panel veya ek sistem yok.',list);return;}
+  items.forEach((item,index)=>{
+   const row=el('li',item.label,list);
+   for(const [shift,caption] of [[-1,'Yukarı'],[1,'Aşağı']]){
+    const next=index+shift,button=el('button',caption,row);button.type='button';
+    button.setAttribute('aria-label',item.label+' · '+caption);
+    button.disabled=next<0||next>=items.length;
+    button.onclick=()=>perform(()=>{
+     motionSettingsChanged();
+     const moved=[...items];
+     [moved[index],moved[next]]=[moved[next],moved[index]];
+     project.motionSequence=[...moved.map(entry=>entry.key),...project.motionSequence.filter(key=>!items.some(entry=>entry.key===key))];
+     renderSequence(item.key,shift);
+    });
+    if(item.key===focusKey&&shift===direction&&next>=0&&next<items.length)setTimeout(()=>button.focus(),0);
+   }
+  });
+ }
+ const placementFields={
+  name:'studioPlacementName',shape:'studioPlacementShape',axis:'studioPlacementAxis',
+  length:'studioPlacementLength',width:'studioPlacementWidth',height:'studioPlacementHeight',
+  x:'studioPlacementX',y:'studioPlacementY',z:'studioPlacementZ',color:'studioPlacementColor'
+ };
+ function cutsForPlacement(){
+  const profiles=project.accessoryOnly?[]:project.parts.filter(part=>part&&part.code&&Number(part.length)>0);
+  return profiles.concat(project.layers.flatMap(layer=>{
+   try{return ProfilXFabrication.calculate(layer).partList;}
+   catch(_){return ProfilXFabrication.verifiedCuts(layer);}
+  }));
+ }
+ const placed=()=>project.profilePlacements.find(item=>item.id===selectedProfile);
+ const within=(value,min,max)=>typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max;
+ function validPlacement(item){
+  return item&&typeof item.id==='string'&&/^[0-9a-f-]{36}$/.test(item.id)&&typeof item.name==='string'&&item.name.length<=70
+   &&['vertical','horizontal','depth'].includes(item.axis)&&['tube','angle','channel','solid'].includes(item.shape)
+   &&/^#[0-9a-f]{6}$/i.test(item.color)&&within(item.length,10,50000)&&within(item.width,5,500)&&within(item.height,5,500)
+   &&within(item.x,-50000,100000)&&within(item.y,-50000,100000)&&within(item.z,-50000,100000);
+ }
+ function renderPlacement(){
+  const source=$('studioProfileSource'),selection=$('studioProfileSelected');
+  source.replaceChildren();selection.replaceChildren();
+  el('option','Özel profil',source).value='';
+  cutsForPlacement().forEach((part,index)=>{el('option',part.code+' · '+(part.name||'Profil')+' · '+fmt(Number(part.length))+' mm',source).value=String(index);});
+  source.value=profileSource;
+  el('option','Profil seçin',selection).value='';
+  for(const item of project.profilePlacements)el('option',item.name,selection).value=item.id;
+  selection.value=selectedProfile;
+  const item=placed();
+  $('studioProfileFields').hidden=$('studioRemoveProfile').disabled=!item;
+  if(item)for(const [key,id] of Object.entries(placementFields))$(id).value=item[key];
+  $('studioProfileStatus').textContent=item?'Profili model üzerinde sürükleyin. Derinliği ve boyutları aşağıdan değiştirin.':'Kesim listesinden profil seçin veya özel bir profil yerleştirin.';
+ }
+ function placeProfile(){
+  motionSettingsChanged();
+  if(project.profilePlacements.length>=24)throw Error('Projeye en fazla 24 profil yerleştirilebilir.');
+  const bounds=projectBounds();
+  const part=profileSource===''?null:cutsForPlacement()[Number(profileSource)];
+  const shape=({corner:'angle',track:'channel',guide:'channel',cover:'solid'})[part?.shape]||'tube';
+  const item={id:newId(),name:(part?(part.code+' · '+(part.name||'Profil')):'Profil '+(project.profilePlacements.length+1)).slice(0,70),
+   axis:'vertical',shape,length:Math.min(50000,Math.max(10,Number(part?.length)||Math.round(bounds.h*650))),
+   width:45,height:45,x:Math.round((bounds.x+bounds.w*.45)*1000),y:Math.round(bounds.y*1000),z:-60,
+   color:/^#[0-9a-f]{6}$/i.test(part?.color)?part.color:project.color};
+  if(!validPlacement(item))throw Error('Profil konumunu ve ölçülerini kontrol edin.');
+  project.profilePlacements.push(item);selectedProfile=item.id;
+  renderPlacement();renderPreviews();
+ }
+ function setPlacement(field,value){
+  const item=placed();if(!item)return;
+  motionSettingsChanged();
+  const next={...item,[field]:['length','width','height','x','y','z'].includes(field)?(value.trim()?Number(value):NaN):value};
+  if(!validPlacement(next))throw Error('Geçerli bir profil ölçüsü, konumu veya renk girin.');
+  Object.assign(item,next);
+  renderPlacement();renderPreviews();
+ }
  function videoMotion(allowStill=false){
-  const scope=$('studioMotionScope').value;
+  const scope=project.motionScope;
   const panelsForVideo=scope==='layers'?[]:panels();
   const layersForVideo=scope==='base'?[]:visibleLayers();
   const baseActive=panelsForVideo.some(item=>item.motion!=='fixed'||item.blind);
   const layersActive=layersForVideo.some(item=>item.direction!=='fixed');
   if(!baseActive&&!layersActive&&!allowStill)throw Error('Seçilen video kapsamında hareketli sistem bulunmuyor.');
-  const order=baseActive&&layersActive?$('studioMotionOrder').value:'together';
-  return {panelIds:new Set(panelsForVideo.map(item=>item.id)),layerIds:new Set(layersForVideo.map(item=>item.id)),order,hasMotion:baseActive||layersActive};
+  const sequence=project.motionOrder==='custom'?orderedMotion():[];
+  const order=sequence.length>1?'custom':baseActive&&layersActive&&project.motionOrder!=='custom'?project.motionOrder:'together';
+  return {panelIds:new Set(panelsForVideo.map(item=>item.id)),layerIds:new Set(layersForVideo.map(item=>item.id)),
+   sequence:new Map(sequence.map((item,index)=>[item.key,index])),order,hasMotion:baseActive||layersActive};
  }
  function cycleState(t,plan,frame=motion){
   const loop=value=>{
@@ -1076,9 +1202,14 @@ const ProfilXProjects = (() => {
   };
   const base=loop(plan.order==='baseFirst'?t*2:plan.order==='layersFirst'?t*2-1:t);
   const layers=loop(plan.order==='layersFirst'?t*2:plan.order==='baseFirst'?t*2-1:t);
-  for(const layer of visibleLayers())frame.layers[layer.id]=layer.direction==='fixed'||!plan.layerIds.has(layer.id)?0:layers;
+  const fractionFor=(key,fallback)=>{
+   if(plan.order!=='custom')return fallback;
+   const index=plan.sequence.get(key);
+   return index===undefined?0:ProfilXMontage.sequenceProgress(t,index,plan.sequence.size);
+  };
+  for(const layer of visibleLayers())frame.layers[layer.id]=layer.direction==='fixed'||!plan.layerIds.has(layer.id)?0:fractionFor('layer:'+layer.id,layers);
   for(const panel of panels()){
-   const fraction=plan.panelIds.has(panel.id)?base:0;
+   const fraction=plan.panelIds.has(panel.id)?fractionFor('panel:'+panel.id,base):0;
    frame.open[panel.id]=panel.motion==='fixed'?0:fraction;
    if(panel.blind){frame.blind[panel.id]=1-.84*fraction;frame.tilt[panel.id]=fraction;}
   }
@@ -1086,7 +1217,7 @@ const ProfilXProjects = (() => {
  function playCycle(){
   checkClip();
   const plan=videoMotion();
-  animate(plan.order==='together'?4400:6200,t=>cycleState(t,plan));
+  animate(sequenceDuration(plan,4400,6200),t=>cycleState(t,plan));
  }
  function perform(fn){
   try{fn();}catch(error){status(error.message);}
@@ -1138,6 +1269,7 @@ const ProfilXProjects = (() => {
   if(clipJob&&clipJob.recorder.state!=='inactive')clipJob.recorder.stop();
  }
  function leave(){
+  dragging=null;
   readyClip();
   if(motionFrame)cancelAnimationFrame(motionFrame);
   motionFrame=0;
@@ -1209,7 +1341,7 @@ const ProfilXProjects = (() => {
   recorder.onstop=()=>finish(false);
   try{recorder.start();}catch(error){finish(true);return;}
   button.disabled=true;
-  animate(plan.order==='together'?4500:6300,t=>{cycleState(t,plan);draw();},readyClip);
+  animate(sequenceDuration(plan,4500,6300),t=>{cycleState(t,plan);draw();},readyClip);
  }
  async function saveClipFile(){
   if(!clipBlob||!window.ProfilX?.saveStudioClip)throw Error('Önce videoyu oluşturun.');
@@ -1740,24 +1872,83 @@ const ProfilXProjects = (() => {
    try{ProfilXFabrication.projection(next);project.corners=next;renderPhoto();}catch(error){$('studioMeasureStatus').textContent=error.message;}
   };
   photoSurface.onpointerup=photoSurface.onpointercancel=()=>{photoCornerDrag=null;};
+  $('studioMotionScope').onchange=()=>{
+   try{motionSettingsChanged();project.motionScope=$('studioMotionScope').value;renderSequence();}
+   catch(error){$('studioMotionScope').value=project.motionScope;status(error.message);}
+  };
+  $('studioMotionOrder').onchange=()=>{
+   try{motionSettingsChanged();project.motionOrder=$('studioMotionOrder').value;renderSequence();}
+   catch(error){$('studioMotionOrder').value=project.motionOrder;status(error.message);}
+  };
+  $('studioProfileSource').onchange=()=>{profileSource=$('studioProfileSource').value;};
+  $('studioProfileSelected').onchange=()=>{selectedProfile=$('studioProfileSelected').value;renderPlacement();renderPreviews();};
+  action('studioPlaceProfile',placeProfile);
+  action('studioRemoveProfile',()=>{
+   motionSettingsChanged();
+   project.profilePlacements=project.profilePlacements.filter(item=>item.id!==selectedProfile);
+   selectedProfile='';renderPlacement();renderPreviews();
+  });
+  for(const [key,id] of Object.entries(placementFields))$(id).onchange=()=>{
+   try{setPlacement(key,$(id).value);}catch(error){status(error.message);renderPlacement();}
+  };
   const canvas=$('studioModel');
-  canvas.onpointerdown=event=>{dragging={last:event.clientX,start:event.clientX,moved:false};canvas.setPointerCapture(event.pointerId);};
+  const canvasPoint=event=>{
+   const rect=canvas.getBoundingClientRect();
+   return [(event.clientX-rect.left)*canvas.width/rect.width,(event.clientY-rect.top)*canvas.height/rect.height];
+  };
+  canvas.onpointerdown=event=>{
+   if(dragging)return;
+   const point=canvasPoint(event),hit=hitModel(...point);
+   if(hit?.kind==='profile'){
+    if(clipJob){status('Video kaydı bitince profili taşıyabilirsiniz.');return;}
+    selectedProfile=hit.id;
+    $('studioProfileEditor').open=true;
+    renderPlacement();
+    const item=placed();
+    if(!item)return;
+    if(Math.abs(modelView?.c??0)<.25){
+     drawAngle=0;renderPreviews();
+     $('studioProfileStatus').textContent='Ön görünüm açıldı. Profili yeniden tutup sürükleyin.';return;
+    }
+    dragging={pointer:event.pointerId,profile:item,origin:[item.x,item.y],point,view:modelView,moved:false};
+    renderPreviews();
+   }else dragging={pointer:event.pointerId,start:event.clientX,last:event.clientX,moved:false};
+   canvas.setPointerCapture(event.pointerId);
+  };
   canvas.onpointermove=event=>{
-   if(!dragging)return;
+   if(!dragging||dragging.pointer!==event.pointerId)return;
+   if(dragging.profile){
+    const [screenX,screenY]=canvasPoint(event),[startX,startY]=dragging.point,{scale,c,s}=dragging.view;
+    if(!dragging.moved&&Math.hypot(screenX-startX,screenY-startY)<4)return;
+    if(!dragging.moved)motionSettingsChanged();
+    dragging.moved=true;
+    const dx=(screenX-startX)/(scale*c);
+    const dy=(.48*s*dx-(screenY-startY)/scale)/.82;
+    const xy=value=>Math.round(Math.max(-50000,Math.min(100000,value)));
+    const item=dragging.profile;
+    item.x=xy(dragging.origin[0]+dx*1000);item.y=xy(dragging.origin[1]+dy*1000);
+    $('studioPlacementX').value=item.x;$('studioPlacementY').value=item.y;
+    renderPreviews();return;
+   }
    if(Math.abs(event.clientX-dragging.start)>5)dragging.moved=true;
    if(dragging.moved){drawAngle+=(event.clientX-dragging.last)/170;renderPreviews();}
    dragging.last=event.clientX;
   };
-  canvas.onpointerup=event=>{
-   if(dragging&&!dragging.moved){
-    const rect=canvas.getBoundingClientRect();
-    const id=hitPanel((event.clientX-rect.left)*canvas.width/rect.width,(event.clientY-rect.top)*canvas.height/rect.height);
-    if(id)perform(()=>typeof id==='string'?toggleLayer(id):togglePanel(id));
-   }
-   dragging=null;
-  };
-  canvas.onpointercancel=()=>{dragging=null;};
-  action('studioRotate',()=>{drawAngle+=Math.PI/4;refresh();});
+  function finishModelPointer(event,activate){
+   if(!dragging||dragging.pointer!==event.pointerId)return;
+   const previous=dragging;dragging=null;
+   if(previous.profile){renderPreviews();return;}
+   if(!activate||previous.moved)return;
+   const hit=hitModel(...canvasPoint(event));
+   if(hit?.kind==='layer')perform(()=>toggleLayer(hit.id));
+   else if(hit?.kind==='panel')perform(()=>togglePanel(hit.id));
+  }
+  canvas.onpointerup=event=>finishModelPointer(event,true);
+  canvas.onpointercancel=event=>finishModelPointer(event,false);
+  action('studioRotate',()=>{drawAngle+=Math.PI/4;renderPreviews();});
+  action('studioFront',()=>{drawAngle=0;modelZoom=1;renderPreviews();});
+  action('studioZoomIn',()=>{modelZoom=Math.min(2.5,modelZoom*1.22);renderPreviews();});
+  action('studioZoomOut',()=>{modelZoom=Math.max(.55,modelZoom/1.22);renderPreviews();});
   action('studioAddProfile',()=>{project.parts.push({code:'',name:'',length:'',qty:1,stock:''});rows('parts');});
   action('studioAddGlass',()=>{project.glass.push({name:'',width:'',height:'',qty:1});rows('glass');});
   action('studioProposal',()=>print('proposal'));
@@ -1777,5 +1968,6 @@ const ProfilXProjects = (() => {
   if(!base64||!project)return;
   project.photo='data:image/jpeg;base64,'+base64;project.corners=[];setPhoto();
  }
- return {init,open,response,photo,saveWebDrawing,leave,arResult,openFeedback,leaveFeedback,startAccessory(kind){open(null);project.accessoryOnly=true;addLayer(kind);refresh();}};
+ return {init,open,response,photo,saveWebDrawing,leave,resume(){setStep(studioStep,false);},arResult,openFeedback,leaveFeedback,startAccessory(kind){open(null);project.accessoryOnly=true;addLayer(kind);refresh();}};
 })();
+
