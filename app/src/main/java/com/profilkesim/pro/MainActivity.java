@@ -354,7 +354,7 @@ public class MainActivity extends Activity {
     .setTitle("Açılış müziği")
     .setMessage(WorkshopMusic.hasPersonalTrack(this)
      ? "Bu cihazda kişisel açılış müziği ayarlandı."
-     : "İnan Nirvana ses dosyanızı seçerek bu cihazın açılış müziği yapabilirsiniz.");
+     : "Varsayılan açılış müziği · Jarico – U (Bass Boosted).");
    dialog.setPositiveButton("Dosya seç", (window, choice) -> {
     Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*")
      .addCategory(Intent.CATEGORY_OPENABLE)
