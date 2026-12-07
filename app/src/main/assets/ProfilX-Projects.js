@@ -1624,7 +1624,7 @@ const ProfilXProjects = (() => {
    return [cx+c*u+s*v+tx,py+ty,cz-s*u+c*v+tz];
   };
  }
- function sceneBox(assembly,includeGeometry=false){
+ function sceneBox(assembly,includeGeometry=false,angle=0){
   const {x,y,w,h,d}=assembly.bounds;
   const transform=sceneTransform(assembly);
   const points=vertices({x,y,z:0,a:w,c:h,e:d});
@@ -1632,8 +1632,10 @@ const ProfilXProjects = (() => {
    if(box.layer||box.profile)points.push(...vertices(box));
   }
   const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+  const c=Math.cos(angle),s=Math.sin(angle);
   for(const point of points){
-   transform(point).forEach((value,axis)=>{
+   const [x,y,z]=transform(point);
+   [c*x-s*z,y,s*x+c*z].forEach((value,axis)=>{
     min[axis]=Math.min(min[axis],value);max[axis]=Math.max(max[axis],value);
    });
   }
@@ -1870,19 +1872,28 @@ const ProfilXProjects = (() => {
   }
   updateConnections();renderSceneEditor();renderPreviews();sceneMessage('');
  }
- function positionSceneRelative(behind){
+ function positionSceneRelative(direction){
   motionSettingsChanged();
   const reference=$('studioSceneReference').value,assemblies=sceneAssemblies();
   const anchor=assemblies.find(assembly=>assembly.id===reference),selected=assemblies.find(assembly=>assembly.id===selectedSystem);
   if(!anchor||!selected)return;
-  const other=sceneBox(anchor,true),own=sceneBox(selected,true),current=scenePose(selectedSystem);
-  const delta=behind?other.max[2]-own.min[2]+.10:other.min[2]-own.max[2]-.10;
-  const x=number(Math.round(current.x+(other.min[0]+other.max[0]-own.min[0]-own.max[0])*500),'Yatay konum',-sceneLimit,sceneLimit);
-  const y=number(Math.round(current.y+(other.min[1]-own.min[1])*1000),'Düşey konum',-sceneLimit,sceneLimit);
-  const z=number(Math.round(current.z+delta*1000),'Derinlik konumu',-sceneLimit,sceneLimit);
+  const sideways=direction==='left'||direction==='right';
+  const axis=sideways?0:2;
+  const angle=sideways?anchor.pose.angle*Math.PI/180:0;
+  const other=sceneBox(anchor,true,angle),own=sceneBox(selected,true,angle);
+  const positive=direction==='back'||direction==='right';
+  const centered=index=>(other.min[index]+other.max[index]-own.min[index]-own.max[index])/2;
+  const edge=positive?other.max[axis]-own.min[axis]+.10:other.min[axis]-own.max[axis]-.10;
+  const u=sideways?edge:centered(0),v=sideways?centered(2):edge;
+  const c=Math.cos(angle),s=Math.sin(angle),current=scenePose(selectedSystem);
+  const offset=(value,delta,label)=>number(Math.round(value+delta*1000),label,-sceneLimit,sceneLimit);
+  const x=offset(current.x,c*u+s*v,'Yatay konum');
+  const y=offset(current.y,other.min[1]-own.min[1],'Düşey konum');
+  const z=offset(current.z,-s*u+c*v,'Derinlik konumu');
   setScenePose(selectedSystem,{...current,x,y,z});
   renderSceneEditor();renderPreviews();
-  sceneMessage(sceneName(selectedSystem)+(behind?' referans sistemin arkasına alındı.':' referans sistemin önüne alındı.'));
+  const labels={front:'önüne',back:'arkasına',left:'soluna',right:'sağına'};
+  sceneMessage(sceneName(selectedSystem)+' referans sistemin '+labels[direction]+' alındı.');
  }
  function toggleSceneSystem(){
   checkClip();
@@ -1922,8 +1933,10 @@ const ProfilXProjects = (() => {
    catch(error){sceneMessage(error.message);status(error.message);}
    finally{button.disabled=false;}
   };
-  act('studioSceneBefore',()=>positionSceneRelative(false));
-  act('studioSceneAfter',()=>positionSceneRelative(true));
+  act('studioSceneBefore',()=>positionSceneRelative('front'));
+  act('studioSceneAfter',()=>positionSceneRelative('back'));
+  act('studioSceneLeft',()=>positionSceneRelative('left'));
+  act('studioSceneRight',()=>positionSceneRelative('right'));
   act('studioSceneToggle',toggleSceneSystem);
   act('studioSceneRemove',()=>{
    const id=selectedSystem;
