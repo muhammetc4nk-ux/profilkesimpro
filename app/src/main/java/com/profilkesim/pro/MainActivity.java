@@ -274,6 +274,15 @@ public class MainActivity extends Activity {
   headerSize.setMargins(dp(10), dp(7), dp(10), dp(4));
   root.addView(header, headerSize);
   mastheadTrace.setActive(screenResumed && InterfaceMotion.enabled(this));
+  if (home) {
+   LinearLayout quickAccess = new LinearLayout(this);
+   quickAccess.setOrientation(LinearLayout.VERTICAL);
+   quickAccess.setPadding(dp(14), 0, dp(14), 0);
+   Button people = button(quickAccess, "Kişiler", this::openPeople);
+   people.setCompoundDrawablesRelativeWithIntrinsicBounds(android.R.drawable.ic_menu_myplaces, 0, 0, 0);
+   people.setCompoundDrawablePadding(dp(8));
+   root.addView(quickAccess, new LinearLayout.LayoutParams(-1, -2));
+  }
 
   ScrollView scroll=new ScrollView(this);
   scroll.setFillViewport(true);
@@ -862,16 +871,6 @@ public class MainActivity extends Activity {
 
   homeButton("Bildirimler", android.R.drawable.ic_dialog_info, WorkshopActions.Tone.PRIMARY,
    0xff7be3d6, () -> openDrawingWorkspace("Bildirimler", "feedback", this::home));
-  homeButton("Müşterilerimiz", android.R.drawable.ic_menu_myplaces, WorkshopActions.Tone.PRIMARY,
-   0xff78ddae, () -> openDrawingWorkspace("Müşterilerimiz", "customers", this::home));
-  homeButton("Cam Firmalarımız", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.DOCUMENT,
-   0xff78ddae, () -> openDrawingWorkspace("Cam Firmalarımız", "glass-firms", this::home));
-  homeButton("ZIP Perde Firmalarımız", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.DOCUMENT,
-   0xff78ddae, () -> openDrawingWorkspace("ZIP Perde Firmalarımız", "zip-firms", this::home));
-  homeButton("Sineklik Firmalarımız", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.DOCUMENT,
-   0xff78ddae, () -> openDrawingWorkspace("Sineklik Firmalarımız", "screen-firms", this::home));
-  homeButton("Bayilerimiz", android.R.drawable.ic_menu_myplaces, WorkshopActions.Tone.DOCUMENT,
-   0xff78ddae, () -> openDrawingWorkspace("Bayilerimiz", "dealers", this::home));
   homeSearch();
   homeButton("Katalog ve Atölye Araçları", android.R.drawable.ic_menu_manage, WorkshopActions.Tone.NAVIGATION,
    0xff70eadd, () -> openDrawingWorkspace("Katalog ve Atölye Araçları", "tools", this::home));
@@ -900,6 +899,21 @@ public class MainActivity extends Activity {
   homeButton("Cam m² hesaplama", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.EDIT, 0xffd7b7ff, this::glass);
   homeButton("Albert Genau İmalat Kesim Listesi", android.R.drawable.ic_lock_lock, WorkshopActions.Tone.DOCUMENT, 0xffffd192,
    this::openDealerGate);
+ }
+
+ private void openPeople() {
+  page("Kişiler");
+  pageBack = this::home;
+  homeButton("Müşterilerimiz", android.R.drawable.ic_menu_myplaces, WorkshopActions.Tone.PRIMARY,
+   0xff78ddae, () -> openDrawingWorkspace("Müşterilerimiz", "customers", this::openPeople));
+  homeButton("Cam Firmalarımız", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.DOCUMENT,
+   0xff78ddae, () -> openDrawingWorkspace("Cam Firmalarımız", "glass-firms", this::openPeople));
+  homeButton("ZIP Perde Firmalarımız", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.DOCUMENT,
+   0xff78ddae, () -> openDrawingWorkspace("ZIP Perde Firmalarımız", "zip-firms", this::openPeople));
+  homeButton("Sineklik Firmalarımız", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.DOCUMENT,
+   0xff78ddae, () -> openDrawingWorkspace("Sineklik Firmalarımız", "screen-firms", this::openPeople));
+  homeButton("Bayilerimiz", android.R.drawable.ic_menu_myplaces, WorkshopActions.Tone.DOCUMENT,
+   0xff78ddae, () -> openDrawingWorkspace("Bayilerimiz", "dealers", this::openPeople));
  }
 
  private void openUsageGuide(String query) {
