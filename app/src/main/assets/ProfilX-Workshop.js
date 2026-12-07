@@ -26,7 +26,8 @@ const Workshop = (() => {
    {id:'RST116',title:'ASAŞ / Rescara · RST 116',url:'https://drive.temaaluminyum.com.tr/06%20-%20ASA%C5%9E%20CEPHE%20S%C4%B0STEMLER%C4%B0%20%28ASA%C5%9E%20FACEDE%20SYSTEMS%29/05%20-%20RST116%20S%C3%9CRME%20S%C4%B0STEM%C4%B0.pdf',manual:true,profiles:['AT116F16','AT116M03','AT116V01']}
   ]
  };
- const labels = {pvc:'PVC Doğrama',balcony:'Cam Balkon',thermal:'Isı Yalıtımlı Doğrama'};
+ if(typeof ProfilXDesktopCatalog!=='undefined')Object.assign(systems,ProfilXDesktopCatalog.joinery);
+ const labels = {aldox:'Aldox imalat',c60:'C60 imalat',pvc:'PVC Doğrama',balcony:'Cam Balkon',thermal:'Isı Yalıtımlı Doğrama'};
  const NS = 'http://www.w3.org/2000/svg';
  const fmt = new Intl.NumberFormat('tr-TR',{maximumFractionDigits:2});
  const number = x => fmt.format(x);
@@ -812,9 +813,9 @@ const Workshop = (() => {
    }catch(error){warnings.push(label+' · '+error.message);}
   });
   const first=frames[0],title=name||state.title||labels[type];
-  return {name:title,system:type==='balcony'?'folding':type,series:system?.title||'',drawingName:title,
+  return {name:title,system:({balcony:'folding',aldox:'aldox',c60:'c60'})[type]||type,series:system?.title||'',drawingName:title,
    source:title+(system?' · '+system.title:''),width:first.width,height:first.height,panels:first.columns,
    kerf:state.kerf??3,frames,parts,glass,drawingWarning:warnings.join(' ')};
  }
- return {open,init,importSize,catalogProfiles,projectDrawing,projectContext:()=>active?{title:current.title}:null};
+ return {open,init,importSize,catalogProfiles,projectDrawing,pack,projectContext:()=>active?{title:current.title}:null};
 })();
