@@ -399,7 +399,6 @@ final class AndroidUpdates {
             if (!release.hash.equals(hex(digest.digest()))) {
                 throw new InvalidApkException("APK checksum");
             }
-            postDownloadStatus("Güncelleme dosyası doğrulanıyor…");
             PackageInfo downloaded = activity.getPackageManager().getPackageArchiveInfo(apk.getPath(), signingFlags());
             if (downloaded == null || !PACKAGE.equals(downloaded.packageName)
                     || release.versionCode != versionCode(downloaded)
