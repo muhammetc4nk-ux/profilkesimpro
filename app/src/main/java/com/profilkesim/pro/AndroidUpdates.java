@@ -9,6 +9,11 @@ import android.content.pm.Signature;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ProgressBar;
 import android.widget.Toast;
 import androidx.core.content.FileProvider;
 import org.json.JSONObject;
@@ -40,9 +45,11 @@ final class AndroidUpdates {
     private boolean checked;
     private boolean offered;
     private boolean waitingForPermission;
+    private boolean downloading;
     private Release available;
     private File staged;
     private AlertDialog dialog;
+    private AlertDialog downloadProgress;
 
     AndroidUpdates(Activity activity) {
         this.activity = activity;
@@ -60,6 +67,10 @@ final class AndroidUpdates {
         }
         if (staged != null) {
             install();
+            return;
+        }
+        if (downloading) {
+            showDownloadProgress();
             return;
         }
         showOffer();
@@ -83,11 +94,13 @@ final class AndroidUpdates {
 
     void pause() {
         foreground = false;
+        dismissDownloadProgress();
     }
 
     void close() {
         closed = true;
         worker.shutdownNow();
+        dismissDownloadProgress();
         if (dialog != null) dialog.dismiss();
         if (staged != null) staged.delete();
     }
@@ -108,7 +121,9 @@ final class AndroidUpdates {
     }
 
     private void download() {
-        Toast.makeText(activity, "ProfilX güncellemesi indiriliyor…", Toast.LENGTH_SHORT).show();
+        if (closed || downloading) return;
+        downloading = true;
+        showDownloadProgress();
         Release release = available;
         worker.execute(() -> {
             try {
@@ -118,11 +133,13 @@ final class AndroidUpdates {
                         apk.delete();
                         return;
                     }
+                    finishDownload();
                     staged = apk;
                     if (visible()) install();
                 });
             } catch (Exception ignored) {
                 activity.runOnUiThread(() -> {
+                    finishDownload();
                     offered = false;
                     if (!visible()) return;
                     dialog = new AlertDialog.Builder(activity)
@@ -138,6 +155,36 @@ final class AndroidUpdates {
                 });
             }
         });
+    }
+
+    private void showDownloadProgress() {
+        if (!visible() || downloadProgress != null) return;
+        FrameLayout content = new FrameLayout(activity);
+        int padding = Math.round(24 * activity.getResources().getDisplayMetrics().density);
+        content.setPadding(padding, padding, padding, padding);
+
+        ProgressBar spinner = new ProgressBar(activity);
+        spinner.setIndeterminate(true);
+        spinner.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        content.addView(spinner, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+        downloadProgress = new AlertDialog.Builder(activity)
+                .setTitle("Güncelleniyor…")
+                .setView(content)
+                .setCancelable(false)
+                .show();
+    }
+
+    private void dismissDownloadProgress() {
+        if (downloadProgress == null) return;
+        downloadProgress.dismiss();
+        downloadProgress = null;
+    }
+
+    private void finishDownload() {
+        downloading = false;
+        dismissDownloadProgress();
     }
 
     private boolean canInstall() {
