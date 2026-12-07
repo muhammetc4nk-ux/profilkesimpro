@@ -31,7 +31,6 @@ def package(destination):
             shutil.copyfile(asset, destination / asset.name)
     shutil.copyfile(ROOT / 'access/ProfilX-Access.js', destination / 'ProfilX-Access.js')
     resources = ROOT / 'app/src/main/res'
-    shutil.copyfile(resources / 'drawable-nodpi/cannuryapi_access_logo.webp', destination / 'login-logo.webp')
     for shot in ('rail', 'glass', 'terrace'):
         shutil.copyfile(resources / f'drawable-nodpi/intro_{shot}.webp', destination / f'intro-{shot}.webp')
     shutil.copyfile(ROOT / 'access/ProfilX-Login.js', destination / 'login-player.js')

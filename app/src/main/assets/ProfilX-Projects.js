@@ -511,7 +511,7 @@ const ProfilXProjects = (() => {
   }
   $('studioSavedLabel').hidden=select.options.length<2;
  }
- function open(state){
+ function open(state,step=0){
   const {approval:legacyApproval,...legacyFields}=state||{};
   const preview3d=legacyFields.preview3d===true;
   delete legacyFields.preview3d;
@@ -562,7 +562,10 @@ const ProfilXProjects = (() => {
   drawAngle=-.52;drawPitch=defaultPitch;modelZoom=1;dragging=null;
   setStep(0,false);
   renderState();
-  if(preview3d)setStep(2);
+  if(step===4){
+   if(project.approval?.status==='approved')project.approval={...project.approval,fingerprint:fingerprint()};
+   setStep(4);
+  }else if(preview3d)setStep(2);
   status('');
   if(!window.ProfilX)savedProjects().catch(error=>status(error.message));
   drawingOptions().catch(error=>{$('studioDrawingStatus').textContent=error.message;});
@@ -851,7 +854,20 @@ const ProfilXProjects = (() => {
   if(project!==dateProject||fingerprint()!==key){await request('revoke',{token:result.token});throw Error('Proje değişti. Bağlantıyı tekrar oluşturun.');}
   // Keep the content fingerprint separate from the mutable approval status.
   project.approval={...result,fingerprint:key,previewRevision:2};
-  await save();refresh();status(result.hasModel?'Döndürülebilir 3B müşteri bağlantısı hazır.':result.hasVideo?'3B videolu müşteri bağlantısı hazır.':'Müşteri bağlantısı hazır.');
+  await save();
+  try{
+   const snapshot=JSON.parse(key);
+   // The installation photo is only needed by the presentation preview.
+   snapshot.photo='';snapshot.corners=[];
+   const stored=await request('feedback',{operation:'save-production',token:result.token,snapshot:JSON.stringify(snapshot)});
+   if(!stored.ok)throw Error('İmalat çizimi saklanamadı.');
+  }catch(error){
+   refresh();
+   status('Bağlantı hazır. İmalat için bu cihazdaki proje kaydı kullanılacak.');
+   return approvalState();
+  }
+  if(project!==dateProject||fingerprint()!==key)throw Error('Proje değişti. Bağlantıyı yeniden oluşturun.');
+  refresh();status(result.hasModel?'Döndürülebilir 3B müşteri bağlantısı hazır.':result.hasVideo?'3B videolu müşteri bağlantısı hazır.':'Müşteri bağlantısı hazır.');
   return approvalState();
  }
  async function check(){
@@ -2285,9 +2301,61 @@ const ProfilXProjects = (() => {
    el('p',item.decision==='approved'?'Müşteri projeyi onayladı.':'Müşteri değişiklik istedi.',card);
    const date=el('time',feedbackDate.format(new Date(item.created*1000)),card);
    date.dateTime=new Date(item.created*1000).toISOString();
+   const actions=el('div',null,card);actions.className='actions';
+   if(item.decision==='approved'){
+    const production=el('button','İmalata geç',actions);production.type='button';
+    production.onclick=()=>feedbackAction(production,()=>openApprovedProduction(item));
+   }
+   const remove=el('button','Bildirimi sil',actions);remove.type='button';
+   remove.onclick=()=>feedbackAction(remove,async()=>{
+    if(!window.confirm('Bu bildirim silinsin mi?'))return;
+    const reply=await request('feedback',{operation:'remove',token:item.token});
+    if(!reply.ok)throw Error('Bildirim silinemedi.');
+    await loadFeedback();
+   });
   }
   $('feedbackStatus').textContent=feedbackRows.length?'':'Henüz müşteri geri bildirimi yok.';
  }
+ async function feedbackAction(button,action){
+  button.disabled=true;
+  try{await action();}
+  catch(error){if(feedbackOpen)$('feedbackStatus').textContent=error.message;}
+  finally{button.disabled=false;}
+ }
+
+ async function savedApprovedSnapshot(token){
+  if(window.ProfilX?.studioApprovedProject){
+   return new Promise((resolve,reject)=>{
+    const id=String(++requestId);
+    const timer=setTimeout(()=>{requests.delete(id);reject(Error('Geçmiş kaydı okunamadı.'));},10000);
+    requests.set(id,(value,error)=>{clearTimeout(timer);if(error)reject(Error(error));else resolve(value);});
+    window.ProfilX.studioApprovedProject(id,token);
+   });
+  }
+  if(window.ProfilX)return null;
+  const prefix=await webProjectPrefix();
+  for(const key of Object.keys(localStorage).filter(key=>key.startsWith(prefix))){
+   try{
+    const approval=JSON.parse(localStorage.getItem(key))?.approval;
+    if(approval?.token===token&&typeof approval.fingerprint==='string')return approval.fingerprint;
+   }catch(error){/* Skip unreadable legacy records. */}
+  }
+  return null;
+ }
+
+ async function openApprovedProduction(item){
+  const result=await request('feedback',{operation:'production',token:item.token});
+  if(!result.approved)throw Error('Bu bildirimin proje onayı doğrulanamadı.');
+  const snapshot=result.snapshot||await savedApprovedSnapshot(item.token);
+  if(!feedbackOpen)return;
+  if(!snapshot)throw Error('Bu eski bildirimin onaylı çizimi bulunamadı. Çizimin kaydedildiği cihazdaki Geçmiş bölümünü kontrol edin.');
+  const state=JSON.parse(snapshot);
+  if(!state||!systems[state.system])throw Error('Onaylı çizim açılamadı.');
+  const approval={token:item.token,status:'approved',decidedAt:item.created,url:result.url};
+  openProject({...state,approval},4);
+  request('feedback-read',{tokens:[item.token]}).catch(()=>{});
+ }
+
  async function loadFeedback(append=false){
   const generation=++feedbackGeneration, offset=append?feedbackRows.length:0;
   try{

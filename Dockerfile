@@ -8,7 +8,6 @@ COPY scripts/package-access-desktop.py scripts/package-desktop-ocr.py scripts/de
 COPY app/src/main/java/com/profilkesim/pro/MainActivity.java app/src/main/java/com/profilkesim/pro/TemaCatalog.java app/src/main/java/com/profilkesim/pro/TamBalkon.java app/src/main/java/com/profilkesim/pro/UsageGuide.java ./app/src/main/java/com/profilkesim/pro/
 COPY app/build.gradle ./app/build.gradle
 COPY access/ProfilX-Access.js access/ProfilX-Login.js ./access/
-COPY app/src/main/res/drawable-nodpi/cannuryapi_access_logo.webp ./app/src/main/res/drawable-nodpi/
 COPY app/src/main/res/drawable-nodpi/intro_*.webp ./app/src/main/res/drawable-nodpi/
 COPY app/src/main/res/raw/workshop_track.mp3 app/src/main/res/raw/workshop_energy.bin app/src/main/res/raw/balcony_seascape.mp4 ./app/src/main/res/raw/
 RUN python3 scripts/package-access-desktop.py /build/desktop \

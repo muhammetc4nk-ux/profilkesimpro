@@ -1,15 +1,18 @@
 package com.profilkesim.pro;
 
+import android.content.ActivityNotFoundException;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.text.Html;
 import android.text.method.LinkMovementMethod;
 import android.view.Gravity;
-import android.widget.ImageView;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -22,16 +25,7 @@ final class AccessBranding extends LinearLayout {
         setPadding(dp(14), dp(compact ? 6 : 12), dp(14), dp(compact ? 3 : 12));
         addView(new InterfaceMotion.BeatStrip(context), new LayoutParams(-1, dp(23)));
 
-        ImageView logo = new ImageView(context);
-        logo.setImageResource(R.drawable.cannuryapi_access_logo);
-        logo.setContentDescription("Can Nur Yapı logosu");
-        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        int size = dp(compact ? 66 : 144);
-        LayoutParams logoMargins = new LayoutParams(size, size);
-        logoMargins.setMargins(0, dp(5), 0, dp(7));
-        addView(logo, logoMargins);
-
-        TextView name = label(context, "CANNURYAPI cambalkon SİSTEMLERİ", compact ? 14 : 18, 0xfff8e1a4);
+        TextView name = label(context, "ProfilX", compact ? 14 : 18, 0xfff8e1a4);
         name.setTypeface(null, Typeface.BOLD);
         addView(name, new LayoutParams(-1, -2));
 
@@ -51,11 +45,20 @@ final class AccessBranding extends LinearLayout {
         signature.setGravity(Gravity.CENTER);
         addView(signature, new LayoutParams(-1, -2));
 
-        TextView support = label(context,
-                "Giriş sorunları için 05302668452 numaralı hattımızdan destek isteyebilirsiniz.",
-                compact ? 12 : 14, 0xffb9ccd7);
-        support.setPadding(0, dp(4), 0, dp(3));
-        addView(support, new LayoutParams(-1, -2));
+        if (!BuildConfig.ACCESS_ORIGIN.isEmpty()) {
+            Button support = new Button(context);
+            support.setText("Giriş desteği");
+            support.setAllCaps(false);
+            support.setOnClickListener(view -> {
+                try {
+                    context.startActivity(new Intent(Intent.ACTION_VIEW,
+                            Uri.parse(BuildConfig.ACCESS_ORIGIN + "/login")));
+                } catch (ActivityNotFoundException ignored) {
+                    android.widget.Toast.makeText(context, "Tarayıcı bulunamadı.", android.widget.Toast.LENGTH_SHORT).show();
+                }
+            });
+            addView(support, new LayoutParams(-2, -2));
+        }
         TextView slogan = label(context, "Her milimetre hesapta, her kesim planda.",
                 compact ? 15 : 21, Color.WHITE);
         slogan.setTypeface(null, Typeface.BOLD);
@@ -90,7 +93,7 @@ final class AccessBranding extends LinearLayout {
         footer.addView(new InterfaceMotion.BeatStrip(context), new LayoutParams(-1, Math.round(14 * density)));
 
         TextView notice = new TextView(context);
-        notice.setText("Kayıt olduktan sonra 05302668452 numaralı yönetim hattımızla iletişime geçerek uygulamaya giriş yetkisi isteyebilirsiniz. (Ücretli abonelik içerir)");
+        notice.setText("Kayıt olduktan sonra giriş desteğinden yönetim hattına ulaşarak yetki isteyebilirsiniz. (Ücretli abonelik içerir)");
         notice.setTextColor(0xffeef6fa);
         notice.setTextSize(12);
         notice.setGravity(Gravity.CENTER);

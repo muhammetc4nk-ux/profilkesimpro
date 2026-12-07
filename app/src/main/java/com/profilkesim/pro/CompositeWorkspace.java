@@ -195,7 +195,7 @@ final class CompositeWorkspace extends WebView {
     state.putString("workspaceMode", mode);
     state.putString("workspaceSnapshot", snapshot);
     app.saveNamedHistory(historyId, kind, folder == null ? "" : folder, state);
-    Toast.makeText(app, "Son işlemlere kaydedildi.", Toast.LENGTH_SHORT).show();
+    Toast.makeText(app, "Geçmişe kaydedildi.", Toast.LENGTH_SHORT).show();
    });
   }
 
@@ -339,6 +339,15 @@ final class CompositeWorkspace extends WebView {
    });
   }
 
+  @JavascriptInterface public void studioApprovedProject(String request, String token) {
+   if (request == null || !request.matches("[0-9]{1,12}") || token == null || !token.matches("[A-Za-z0-9_-]{32}")) return;
+   app.runOnUiThread(() -> {
+    if (!isAttachedToWindow() || !AccessGate.isUnlocked(app)) return;
+    String snapshot = app.approvedProjectSnapshot(token);
+    deliverProjectResult(request, snapshot == null ? "null" : org.json.JSONObject.quote(snapshot), null);
+   });
+  }
+
   @JavascriptInterface public void projectRequest(String id, String raw) {
    accountRequest(id, raw, false);
   }
@@ -400,7 +409,7 @@ final class CompositeWorkspace extends WebView {
        try (InputStream input = connection.getInputStream(); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
         byte[] buffer = new byte[4096];
         for (int n; (n = input.read(buffer)) != -1;) {
-         if (bytes.size() + n > (customers ? 512 * 1024 : 128 * 1024)) throw new IOException("Account response too large");
+         if (bytes.size() + n > 512 * 1024) throw new IOException("Account response too large");
          bytes.write(buffer, 0, n);
         }
         data = new org.json.JSONObject(bytes.toString("UTF-8")).toString();

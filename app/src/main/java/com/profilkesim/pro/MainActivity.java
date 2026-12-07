@@ -186,7 +186,7 @@ public class MainActivity extends Activity {
   masthead.setPadding(dp(12), dp(8), dp(12), dp(8));
 
   ImageView appIcon = new ImageView(this);
-  appIcon.setImageResource(R.drawable.cannuryapi_icon);
+  appIcon.setImageResource(R.drawable.profilx_launcher);
   appIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
   appIcon.setPadding(dp(4), dp(4), dp(4), dp(4));
   appIcon.setBackground(rgbPanel(0xff172a36, 0xff194451, 0xff62929b));
@@ -208,19 +208,13 @@ public class MainActivity extends Activity {
   identity.addView(brand);
 
   TextView tagline = new InterfaceMotion.Tagline(this, this::rgbRunning);
-  tagline.setText("CANNUR YAPI CAM SİSTEMLERİ");
+  tagline.setText("ProfilX");
   tagline.setTextSize(13);
   tagline.setTypeface(null, Typeface.BOLD);
   tagline.setTextColor(0xffc7f9ef);
   tagline.setShadowLayer(dp(3), 0, 0, 0x8a995dff);
   tagline.setPadding(0, dp(2), 0, 0);
   identity.addView(tagline);
-  TextView website = text("https://cannuryapii.cloud.run/", 12);
-  website.setPadding(0, dp(3), 0, 0);
-  website.setTextColor(0xff8cdedb);
-  website.setPaintFlags(website.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
-  website.setOnClickListener(v -> { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://cannuryapii.cloud.run/"))); } catch (android.content.ActivityNotFoundException e) { pdfMessage("Tarayıcı bulunamadı."); } });
-  identity.addView(website);
 
   View light = new View(this);
   GradientDrawable lightColor = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
@@ -676,7 +670,7 @@ public class MainActivity extends Activity {
  private void history() { history(""); }
 
  private void history(String query) {
-  page("Son işlemler");
+  page("Geçmiş");
   pageBack = this::home;
   HistorySync sync = historySync();
   historyStatusView = text(sync.status(), 14);
@@ -869,36 +863,42 @@ public class MainActivity extends Activity {
   page(getApplicationInfo().loadLabel(getPackageManager()).toString(), true);
   body.addView(new InterfaceMotion.BeatStrip(this), new LinearLayout.LayoutParams(-1, dp(22)));
 
-  homeButton("Bildirimler", android.R.drawable.ic_dialog_info, WorkshopActions.Tone.PRIMARY,
-   0xff7be3d6, () -> openDrawingWorkspace("Bildirimler", "feedback", this::home));
   homeSearch();
-  homeButton("Katalog ve Atölye Araçları", android.R.drawable.ic_menu_manage, WorkshopActions.Tone.NAVIGATION,
-   0xff70eadd, () -> openDrawingWorkspace("Katalog ve Atölye Araçları", "tools", this::home));
+  planLabel(body, "Projeler ve kayıtlar", 16, 0xffdff5ff);
   homeButton("Projeler ve montaj", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.PRIMARY,
    0xff70e7e0, () -> openProjectStudio(null, this::home));
+  homeButton("Bildirimler", android.R.drawable.ic_dialog_info, WorkshopActions.Tone.PRIMARY,
+   0xff7be3d6, () -> openDrawingWorkspace("Bildirimler", "feedback", this::home));
+  homeButton("Geçmiş", android.R.drawable.ic_menu_recent_history, WorkshopActions.Tone.NAVIGATION,
+   0xffa9c4e1, this::history);
+
+  planLabel(body, "Çizim ve imalat", 16, 0xffdff5ff);
+  homeButton("Cam Balkon İmalatları", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.DOCUMENT,
+   0xff70e7e0, this::openBalconySystems);
+  homeButton("PVC Doğrama İmalat", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.DOCUMENT,
+   0xff74d7ff, this::openPvcSystems);
+  homeButton("Isı Yalıtım Sistemleri İmalat", android.R.drawable.ic_menu_agenda,
+   WorkshopActions.Tone.DOCUMENT, 0xff70e7e0, this::openInsulatedSystems);
+  temaMenu(TemaCatalog.Series.ALDOKS);
+  temaMenu(TemaCatalog.Series.C60);
   homeButton("Sineklik çizimi", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.DOCUMENT,
    0xff8fddd0, () -> openDrawingWorkspace("Sineklik çizimi", "screen-project", this::home));
   homeButton("ZIP perde çizimi", android.R.drawable.ic_menu_gallery, WorkshopActions.Tone.DOCUMENT,
    0xffb9a7f1, () -> openDrawingWorkspace("ZIP perde çizimi", "zip-project", this::home));
-  homeButton("Son işlemler", android.R.drawable.ic_menu_recent_history, WorkshopActions.Tone.NAVIGATION, 0xffa9c4e1, this::history);
-  temaMenu(TemaCatalog.Series.ALDOKS);
-  temaMenu(TemaCatalog.Series.C60);
-  homeButton("Isı Yalıtım Sistemleri İmalat", android.R.drawable.ic_menu_agenda,
-   WorkshopActions.Tone.DOCUMENT, 0xff70e7e0, this::openInsulatedSystems);
-  homeButton("PVC Doğrama İmalat", android.R.drawable.ic_menu_crop,
-   WorkshopActions.Tone.DOCUMENT, 0xff74d7ff, this::openPvcSystems);
-  homeButton("Cam Balkon İmalatları", android.R.drawable.ic_menu_crop,
-   WorkshopActions.Tone.DOCUMENT, 0xff70e7e0, this::openBalconySystems);
+  homeButton("Albert Genau İmalat Kesim Listesi", android.R.drawable.ic_lock_lock,
+   WorkshopActions.Tone.DOCUMENT, 0xffffd192, this::openDealerGate);
+
+  planLabel(body, "Hesap ve atölye araçları", 16, 0xffdff5ff);
+  homeButton("Katalog ve Atölye Araçları", android.R.drawable.ic_menu_manage, WorkshopActions.Tone.NAVIGATION,
+   0xff70eadd, () -> openDrawingWorkspace("Katalog ve Atölye Araçları", "tools", this::home));
   homeButton("Fotoğraftan kesim listesi oku", android.R.drawable.ic_menu_camera, WorkshopActions.Tone.IMPORT, 0xff96c0ff,
    () -> showPhotoActions(generalReview, this::home));
   homeButton("Kompozit Fire Optimizasyonu", android.R.drawable.ic_menu_sort_by_size,
    WorkshopActions.Tone.PRIMARY, 0xff70eadd, this::openCompositeWorkspace);
   homeButton("Profil kesim optimizasyonu", android.R.drawable.ic_menu_sort_by_size, WorkshopActions.Tone.PRIMARY, 0xff6bedae, this::opt);
+  homeButton("Cam m² hesaplama", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.EDIT, 0xffd7b7ff, this::glass);
   homeButton("Motor kumanda tanıtımları", android.R.drawable.ic_menu_agenda,
    WorkshopActions.Tone.DOCUMENT, 0xffffd192, this::openMotorGuides);
-  homeButton("Cam m² hesaplama", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.EDIT, 0xffd7b7ff, this::glass);
-  homeButton("Albert Genau İmalat Kesim Listesi", android.R.drawable.ic_lock_lock, WorkshopActions.Tone.DOCUMENT, 0xffffd192,
-   this::openDealerGate);
  }
 
  private void openPeople() {
@@ -987,6 +987,24 @@ public class MainActivity extends Activity {
    case ACCESS: AccessGate.accountAction(this).run(); break;
    case MUSIC: home(); break;
   }
+ }
+
+ String approvedProjectSnapshot(String token) {
+  for (OperationHistory entry : historyEntries()) {
+   try {
+    Bundle data = entry.data();
+    if (!"project".equals(data.getString("workspaceMode"))) continue;
+    org.json.JSONObject state = new org.json.JSONObject(data.getString("workspaceSnapshot", "{}"));
+    org.json.JSONObject approval = state.optJSONObject("approval");
+    if (approval != null && token.equals(approval.optString("token"))) {
+     String snapshot = approval.optString("fingerprint");
+     if (!snapshot.isEmpty()) return snapshot;
+    }
+   } catch (org.json.JSONException | RuntimeException ignored) {
+    // Skip incomplete legacy records.
+   }
+  }
+  return null;
  }
 
  org.json.JSONArray studioDrawingOptions() throws org.json.JSONException {
@@ -1136,7 +1154,7 @@ public class MainActivity extends Activity {
   body.addView(results);
   String[] labels = {"ALDOX · Kendin çiz", "C60 · Kendin çiz", "ALDOX · Çizim fotoğrafı tara",
    "C60 · Çizim fotoğrafı tara", "Fotoğraftan kesim listesi oku", "Profil kesim optimizasyonu",
-   "Cam m² hesaplama", "Son işlemler", "Motor kumanda tanıtımları", "Albert Genau imalat"};
+   "Cam m² hesaplama", "Geçmiş", "Motor kumanda tanıtımları", "Albert Genau imalat"};
   String drawingKeywords = "kasa kanat profil açı derece 45 90 imalat pdf çizim tema asistal saray asaş etek";
   String scanKeywords = "fotoğrafla kağıt resim el yazısı eskiz ölçü al kamera tema asistal saray asaş";
   String[] keywords = {drawingKeywords + " aldoks al45", drawingKeywords + " rw60",

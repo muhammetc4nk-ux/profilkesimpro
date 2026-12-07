@@ -230,7 +230,7 @@ const ProfilXDesktop=(()=>{
   throw Error('Bu Android kaydı listelenebilir. Düzenlemek için telefondaki ilgili imalat ekranını kullanın.');
  }
  function recent(){
-  show('Son işlemler',parent=>{
+  show('Geçmiş',parent=>{
    let history={cursor:0,rows:[],more:true};
    const search=field(parent,'Klasör veya işlem adı','','search'),out=el(parent,'div'),notice=status(parent);
    function draw(){
@@ -398,20 +398,23 @@ const ProfilXDesktop=(()=>{
   $('pvcTab').textContent='PVC Doğrama İmalat';
   $('balconyTab').textContent='Cam Balkon İmalatları';
   $('thermalTab').textContent='Isı Yalıtım Sistemleri İmalat';
-  const entries=[
-   ['Katalog ve Atölye Araçları',actions.tools],
-   ['Son işlemler',recent],
-   ['Aldox imalat',()=>actions.openJoinery('aldox')],
-   ['C60 imalat',()=>actions.openJoinery('c60')],
-   ['Fotoğraftan kesim listesi oku',()=>cuts(true)],
-   ['Profil kesim optimizasyonu',()=>cuts()],
-   ['Motor kumanda tanıtımları',()=>motorGuides()],
-   ['Cam m² hesaplama',()=>glass()],
-   ['Albert Genau İmalat Kesim Listesi',dealer],
-   ['Uygulama kullanım kılavuzu',guide]
+  const folders=[
+   ['Projeler ve kayıtlar',[$('projectTab'),button(menu,'Geçmiş',recent)]],
+   ['Çizim ve imalat',[$('balconyTab'),$('pvcTab'),$('thermalTab'),$('screenProjectTab'),$('zipProjectTab'),
+    button(menu,'Aldox imalat',()=>actions.openJoinery('aldox')),
+    button(menu,'C60 imalat',()=>actions.openJoinery('c60')),
+    button(menu,'Albert Genau İmalat Kesim Listesi',dealer)]],
+   ['Hesap ve atölye araçları',[$('compositeTab'),button(menu,'Katalog ve Atölye Araçları',actions.tools),
+    button(menu,'Fotoğraftan kesim listesi oku',()=>cuts(true)),button(menu,'Profil kesim optimizasyonu',()=>cuts()),
+    button(menu,'Cam m² hesaplama',()=>glass()),button(menu,'Motor kumanda tanıtımları',()=>motorGuides())]]
   ];
-  entries.forEach(([title,run])=>button(menu,title,run));
-  menu.prepend(menu.lastChild);
+  const guideButton=button(menu,'Uygulama kullanım kılavuzu',guide);
+  for(const [title,items] of folders){
+   const section=el(menu,'section');section.className='module-group';
+   el(section,'h2',title);
+   const group=el(section,'div');group.className='module-picker';group.append(...items);
+  }
+  menu.prepend(guideButton);
  }
  return {init};
 })();
