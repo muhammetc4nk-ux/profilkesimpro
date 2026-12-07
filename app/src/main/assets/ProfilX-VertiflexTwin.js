@@ -21,6 +21,10 @@ const ProfilXVertiflexTwin = (() => {
  const fixedBottom = 565.158044;
  const glassBase = .1113;
  const stackBottom = [.026,.040];
+ // Bearing shoulders of the two facing 35×34 mm interlocks in the CAD section.
+ const upperLowerSeat=800.157849-821.061439+21.5036;
+ const middleUpperSeat=835.661431-812.657842-21.5036;
+ const middleAlignment=(upperLowerSeat-middleUpperSeat)/1000;
  const sealColor = '#24292b';
  const names = {'137x127':'Motor kapağı','11x116':'Yan dikme','19x84':'Tekli kanal',
   '61x74':'İkili kanal','18x50':'Panel profili','35x34':'Kenet / çektirme profili',
@@ -35,17 +39,21 @@ const ProfilXVertiflexTwin = (() => {
   return (t-soft/2)/(duration-soft);
  }
  const panePitch=height=>(height-.136958-.0636-glassBase)/3;
- function travel(height,index){
-  return index<2?glassBase+(2-index)*panePitch(height)-stackBottom[index]:0;
+ function travel(height,index,tambalkon=false){
+  if(index>=2)return 0;
+  const alignment=tambalkon&&index===1?middleAlignment:0;
+  return glassBase+(2-index)*panePitch(height)+alignment-stackBottom[index];
  }
- function linkedOpen(height,upper,clean=false){
-  const driving=travel(height,0), middle=travel(height,1);
-  if(middle<=0)return 0;
-  // In Tambalkon, the upper sash rises alone from the stack. Once its lower
-  // interlock reaches the middle sash's upper interlock, both travel together.
-  // Downward progress starts at the raised position, with both interlocks engaged.
-  const middleDistance=driving*upper-(clean?0:driving-middle);
-  return Math.max(0,Math.min(1,middleDistance/middle));
+ function linkedOpen(height,upperDown,tambalkon=false){
+  const upperTravel=travel(height,0,tambalkon),middleTravel=travel(height,1,tambalkon);
+  if(middleTravel<=0)return 0;
+  if(!tambalkon)return Math.max(0,Math.min(1,(upperTravel*upperDown-(upperTravel-middleTravel))/middleTravel));
+  // From the lower stack the upper sash first takes up the gap at the interlock.
+  // Both sashes share the same displacement after contact, including the reverse stroke.
+  const upperRise=upperTravel*(1-Math.max(0,Math.min(1,upperDown)));
+  const gap=upperTravel-middleTravel;
+  const middleRise=Math.max(0,Math.min(middleTravel,upperRise-gap));
+  return 1-middleRise/middleTravel;
  }
  const motorDuration=(distance,clean=false)=>Math.max(1,distance/(clean?.13:motorSpeed)*1000+(clean?850:ramp));
  const cleanProgress=(value,start,end)=>{
@@ -124,18 +132,28 @@ const ProfilXVertiflexTwin = (() => {
   return {mesh:points,faces:[[0,1,2,3,4,5,6,7],[15,14,13,12,11,10,9,8],
    ...shape.map((_,i)=>{const n=(i+1)%shape.length;return [i,n,n+8,i+8];})],cadKey:'handle',color,material:0};
  }
- function sideHardware(w,h,clean=false){
-  const middle=Math.min(.49,h*.32),plate=Math.min(.042,w*.13),span=Math.min(.171,h*.28);
+ function sideHardware(w,h,tambalkon=false){
+  const middle=Math.min(.49,h*.32);
+  const plate=tambalkon?Math.min(.074,w*.28):Math.min(.042,w*.13);
+  const span=tambalkon?Math.min(.235,h*.42):Math.min(.171,h*.28);
   const baseY=middle-span/2;
+  // Tambalkon grips wrap around the jamb so their silhouette extends past the rail
+  // in side and exterior views. Vertiflex retains its original hardware.
+  const inset=tambalkon?-plate*.32:.021;
+  const standOff=tambalkon?.029:0;
   const items=[];
-  for(const [side,x] of [.021,w-.021-plate].entries()){
+  for(const [side,x] of [inset,w-inset-plate].entries()){
    const mount=handlePlate(x,baseY,.116,plate,span,.006,.006,'#343c40');
    const recess=handlePlate(x+plate*.12,baseY+span*.075,.122,plate*.76,span*.85,.004,.004,'#171d20');
    const pivotX=x+plate/2,pivotY=baseY+span*.73;
-   const pin=handlePlate(pivotX-.009,pivotY-.009,.126,.018,.018,.017,.005,'#7a878b');
-   const lever=handlePlate(x+plate*.26,baseY+span*.17,.139,plate*.48,span*.62,.014,.004,'#6f7c81');
-   const insert=handlePlate(x+plate*.35,baseY+span*.27,.153,plate*.30,span*.45,.003,.003,'#242c30');
-   if(clean){
+   const pin=handlePlate(pivotX-.009,pivotY-.009,.126,.018,.018,.017+standOff,.005,'#7a878b');
+   const leverLeft=tambalkon?(side===0?x+plate*.08:x+plate*.27):x+plate*.26;
+   const leverWidth=plate*(tambalkon?.65:.48), leverDepth=tambalkon?.022:.014;
+   const lever=handlePlate(leverLeft,baseY+span*.17,.139+standOff,leverWidth,span*.62,
+    leverDepth,.005,tambalkon?'#a7b5bc':'#6f7c81');
+   const insert=handlePlate(leverLeft+leverWidth*.24,baseY+span*.27,.139+standOff+leverDepth,
+    leverWidth*.52,span*.45,.004,.004,tambalkon?'#4b5961':'#242c30');
+   if(tambalkon){
     const release={pivotX,pivotY,sign:side===0?1:-1};
     lever.release=insert.release=release;
    }
@@ -171,7 +189,7 @@ const ProfilXVertiflexTwin = (() => {
   const pitch=panePitch(h);
   const panes=[];
   for(let row=0;row<3;row++){
-   const id=row+1, bottom=glassBase+(2-row)*pitch;
+   const id=row+1, bottom=glassBase+(2-row)*pitch+(clean&&row===1?middleAlignment:0);
    const top=bottom+pitch;
    const z=(19.981493+38.15*row)/1000;
    const topOrigin=top-[923.161439,812.657842,702.154245][row]/1000;
@@ -199,7 +217,7 @@ const ProfilXVertiflexTwin = (() => {
      members.push(detail(x+.003,hingeY-.004,hingeZ+.004,.012,.009,.013,'hinge','#2d3436',id));
     }
    }
-   panes.push({members,travel:-travel(h,row),hingeY,hingeZ});
+   panes.push({members,travel:-travel(h,row,clean),hingeY,hingeZ});
   }
   return {stationary,panes};
  }

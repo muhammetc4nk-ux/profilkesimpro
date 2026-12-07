@@ -222,7 +222,7 @@ const ProfilXProjects = (() => {
    }
    for(const box of geometry){
     const projected=vertices(box).map(transform).map(projectPoint);
-    if(!options.front&&(box.layer||box.profile))outline.push(...projected);
+    if(!options.front&&(box.layer||box.profile||(assembly.model.system==='tam'&&box.cadKey==='handle')))outline.push(...projected);
     all.push({box,assembly,projected});
    }
   }
@@ -434,6 +434,7 @@ const ProfilXProjects = (() => {
   $('studioInitialCustomGlass').value=$('studioCustomGlassColor').value;
   $('studioInitialCustomGlassGroup').hidden=$('studioCustomGlassGroup').hidden=project.glassColor!=='custom';
  }
+ const previewRevision=()=>isTambalkon()||sceneSystems().some(item=>item.system==='tam')?3:2;
  function approvalState(){
   const state=project.approval;
   return state && state.fingerprint===fingerprint() ? state : null;
@@ -853,7 +854,7 @@ const ProfilXProjects = (() => {
   });
   if(project!==dateProject||fingerprint()!==key){await request('revoke',{token:result.token});throw Error('Proje değişti. Bağlantıyı tekrar oluşturun.');}
   // Keep the content fingerprint separate from the mutable approval status.
-  project.approval={...result,fingerprint:key,previewRevision:2};
+  project.approval={...result,fingerprint:key,previewRevision:previewRevision()};
   await save();
   try{
    const snapshot=JSON.parse(key);
@@ -926,7 +927,7 @@ const ProfilXProjects = (() => {
   const current=approvalState();
   const needsVideo=$('studioPublishVideo').checked;
   const needsModel=$('studioPublishModel').checked;
-  const reusable=current&&(!(needsVideo||needsModel)||current.previewRevision===2)
+  const reusable=current&&(!(needsVideo||needsModel)||current.previewRevision===previewRevision())
    &&(!needsVideo||current.hasVideo)&&(!needsModel||current.hasModel)?current:null;
   const tab=useNative||!reusable?null:window.open('about:blank','_blank');
   if(tab)tab.opener=null;
@@ -979,7 +980,7 @@ const ProfilXProjects = (() => {
    const duration=plays?ProfilXVertiflexTwin.motorDuration(driver,true):0;
    for(const box of assembly.geometry({})){
     const rgba=box.color?setup(box.color,box.cloth ? .63 : 1):basic[box.material];
-    const travel=plays&&(box.panel===1||box.panel===2)?ProfilXVertiflexTwin.travel(height,box.panel-1):0;
+    const travel=plays&&(box.panel===1||box.panel===2)?ProfilXVertiflexTwin.travel(height,box.panel-1,true):0;
     const sashMotion=travel>0?{travel,driver,duration}:null;
     const key=JSON.stringify([rgba,sashMotion]);
     if(!groups.has(key))groups.set(key,{rgba,sashMotion,boxes:[]});
@@ -1249,7 +1250,9 @@ const ProfilXProjects = (() => {
    for(const key of ProfilXMontage.options(project.system))el('option',ProfilXMontage.labels[key],select).value=key;
    select.value=panel.motion;
    select.disabled=isLinked()&&panel.row>0;
-   if(isLinked()&&panel.row===1)el('p','Orta cam üst panelin kenetine bağlı hareket eder.',card);
+   if(isLinked()&&panel.row===1)el('p',isTambalkon()
+    ?'Kalkışta üst camın alt profili orta camın üst profilini yakalayınca orta cam da kalkar. İnişte camlar birlikte iner.'
+    :'Orta cam üst panelin kenetine bağlı hareket eder.',card);
    select.onchange=()=>changePanel(panel.id,select.value,panel.blind);
    const label=el('label',null,card), input=el('input',null,label);
    input.type='checkbox';input.checked=panel.blind;input.disabled=!ProfilXMontage.supportsBlind(project);
