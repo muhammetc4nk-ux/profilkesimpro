@@ -1,0 +1,97 @@
+name: ProfilX Windows release
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'desktop/windows/**'
+      - 'scripts/windows-update-metadata.py'
+      - '.github/workflows/windows-distribution.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/windows/VERSION'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.4'
+          cache: false
+      - name: Test and build Windows x64 installer
+        working-directory: desktop/windows
+        run: |
+          go test ./...
+          go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -manifest ProfilX.manifest -ico ProfilX.ico -o rsrc_windows_amd64.syso
+          mkdir -p ../../dist
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags '-s -w -H windowsgui' -o ../../dist/ProfilX-Windows-x64.exe .
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: ProfilX-Windows-x64
+          path: dist/ProfilX-Windows-x64.exe
+          if-no-files-found: error
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: windows-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ProfilX-Windows-x64
+          path: dist
+      - name: Sign Windows update metadata
+        env:
+          PROFILX_WINDOWS_KEY: ${{ secrets.PROFILX_WINDOWS_UPDATE_KEY }}
+        run: |
+          if [[ -z "$PROFILX_WINDOWS_KEY" ]]; then
+            echo "::error::Configure the permanent ProfilX Windows update signing key."
+            exit 1
+          fi
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/profilx-windows.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$PROFILX_WINDOWS_KEY" > "$key"
+          unset PROFILX_WINDOWS_KEY
+          python3 scripts/windows-update-metadata.py dist/ProfilX-Windows-x64.exe "$key" dist/ProfilX-Windows-update.json
+      - name: Publish Windows installer and update manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          read -r code version < desktop/windows/VERSION
+          if gh release view windows-updates >/dev/null 2>&1; then
+            gh release download windows-updates --pattern ProfilX-Windows-update.json --output "$RUNNER_TEMP/windows-update.json"
+            previous=$(jq -er '.data | @base64d | fromjson | .versionCode | numbers' "$RUNNER_TEMP/windows-update.json")
+            if (( code <= previous )); then
+              echo "::error::Increase the Windows version code before publishing."
+              exit 1
+            fi
+          fi
+          if ! gh release view "windows-$version" >/dev/null 2>&1; then
+            gh release create "windows-$version" dist/ProfilX-Windows-x64.exe \
+              --target "$GITHUB_SHA" --title "ProfilX Windows $version" --generate-notes --latest=false
+          else
+            gh release download "windows-$version" --pattern ProfilX-Windows-x64.exe --output "$RUNNER_TEMP/windows-version.exe"
+            cmp dist/ProfilX-Windows-x64.exe "$RUNNER_TEMP/windows-version.exe"
+          fi
+          if gh release view windows-updates >/dev/null 2>&1; then
+            gh release upload windows-updates dist/ProfilX-Windows-update.json --clobber
+          else
+            gh release create windows-updates dist/ProfilX-Windows-update.json \
+              --target "$GITHUB_SHA" --title "ProfilX Windows güncellemeleri" \
+              --notes "ProfilX Windows uygulamasının doğruladığı güncelleme bilgisi." --latest=false
+          fi
