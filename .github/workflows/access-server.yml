@@ -10,6 +10,9 @@ on:
       - Dockerfile
       - 'access/**'
       - scripts/package-access-desktop.py
+      - scripts/desktop-catalog.py
+      - 'app/src/main/java/com/profilkesim/pro/**'
+      - app/build.gradle
       - scripts/package-desktop-ocr.py
       - scripts/workshop-music.sha256
       - 'app/src/main/assets/**'

@@ -14,6 +14,9 @@ def package(destination):
     header = '<header class="header">'
     if editor.count(header) != 1:
         raise ValueError('ProfilX editor header is missing or ambiguous.')
+    editor = editor.replace('<script src="ProfilX-Workshop.js">', '<script src="ProfilX-DesktopCatalog.js"></script>\n<script src="ProfilX-Desktop.js"></script>\n<script src="ProfilX-Workshop.js">', 1)
+    subprocess.run([sys.executable, str(ROOT / 'scripts/desktop-catalog.py'),
+                    str(destination / 'ProfilX-DesktopCatalog.js')], check=True)
     account = '''
   <style>
     .profilx-account-bar{position:sticky;top:8px;z-index:10;display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-bottom:8px;pointer-events:none}

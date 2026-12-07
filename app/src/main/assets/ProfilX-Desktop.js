@@ -1,0 +1,417 @@
+'use strict';
+
+const ProfilXDesktop=(()=>{
+ const $=id=>document.getElementById(id);
+ const fmt=new Intl.NumberFormat('tr-TR',{maximumFractionDigits:3});
+ const format=value=>typeof value==='number'?fmt.format(value):String(value??'');
+ const catalog=ProfilXDesktopCatalog;
+ let root, actions;
+ const positions=[];
+ const el=(parent,tag,value)=>{
+  const node=document.createElement(tag);
+  if(value!=null)node.textContent=value;
+  parent.append(node);
+  return node;
+ };
+ function button(parent,label,run){
+  const control=el(parent,'button',label);
+  control.type='button';
+  control.onclick=run;
+  return control;
+ }
+ function field(parent,label,value='',type='number'){
+  const control=el(el(parent,'label',label),'input');
+  control.type=type;
+  if(type==='number')control.step='any';
+  if(type!=='file')control.value=value;
+  return control;
+ }
+ function select(parent,label,choices){
+  const control=el(el(parent,'label',label),'select');
+  choices.forEach((choice,i)=>{el(control,'option',choice).value=String(i);});
+  return control;
+ }
+ function box(parent){
+  const child=el(parent,'div');child.className='grid';
+  return child;
+ }
+ function number(value,min,max,label,integer=false){
+  const n=Number(String(value??'').trim().replace(',','.'));
+  if(!String(value??'').trim()||!Number.isFinite(n)||n<min||n>max||(integer&&!Number.isInteger(n)))
+   throw Error(label+' için '+format(min)+'–'+format(max)+' aralığında geçerli bir değer girin.');
+  return n;
+ }
+ function status(parent){
+  const note=el(parent,'p');note.className='status';note.setAttribute('role','status');return note;
+ }
+ function table(parent,headers,rows){
+  const wrapper=el(parent,'div');wrapper.style.overflowX='auto';
+  const t=el(wrapper,'table'), header=el(el(t,'thead'),'tr'), body=el(t,'tbody');
+  headers.forEach(item=>el(header,'th',item));
+  for(const row of rows){
+   const line=el(body,'tr');
+   row.forEach(item=>el(line,'td',format(item)));
+  }
+ }
+ function show(title,render){
+  actions.openRoute(title);
+  root.replaceChildren();
+  render(root);
+ }
+ function report(title,fill){
+  const print=$('desktopReport');
+  print.replaceChildren();
+  el(print,'h1',title);
+  fill(print);
+  document.body.classList.add('desktop-print');
+  print.hidden=false;
+  window.print();
+ }
+ function generalGuide(article,filter=''){
+  const folderLabels={DRAWING:'Çizim ve imalat',PHOTO:'Fotoğraftan okuma ve PDF',TOOLS:'Hesap ve atölye araçları',ACCOUNT:'Hesap, geçmiş ve ayarlar'};
+  const normalize=s=>s.toLocaleLowerCase('tr-TR').normalize('NFD').replace(/\p{M}/gu,'').replace(/ı/g,'i');
+  const words=normalize(filter).split(/\s+/).filter(word=>word.length>2||word==='m²');
+  let found=0;
+  for(const [folder,label] of Object.entries(folderLabels)){
+   const topics=catalog.guide.filter(([category,title,keys])=>category===folder&&(!words.length||words.some(word=>normalize(title+' '+keys).includes(word))));
+   if(!topics.length)continue;
+   found+=topics.length;
+   el(article,'h3',label);
+   for(const [,title,,answer] of topics){
+    const group=el(article,'details');group.open=Boolean(words.length);
+    el(group,'summary',title);
+    const paragraph=el(group,'p',answer);paragraph.style.whiteSpace='pre-line';
+   }
+  }
+  if(!found)el(article,'p','Aramana uygun kılavuz maddesi bulunamadı.');
+ }
+ function guide(){
+  show('Uygulama kullanım kılavuzu',parent=>{
+   const search=field(parent,'Uygulama hakkında soru sor','','search'), article=el(parent,'div');
+   const update=()=>{article.replaceChildren();generalGuide(article,search.value);};
+   search.addEventListener('input',update);update();
+  });
+ }
+ function motorGuides(privateCatalog=null){
+  show(privateCatalog?'Albert Genau motor kumanda ayarları':'Motor kumanda tanıtımları',parent=>{
+   el(parent,'p','Motor modelini ve üreticinin kılavuzunu doğrulayın. Hareket alanını boş tutun.');
+   for(const [brand,topics] of Object.entries(privateCatalog?.motors||catalog.motors)){
+    const group=el(parent,'details');el(group,'summary',brand);
+    for(const [title,steps] of topics){
+     const item=el(group,'details');el(item,'summary',title);
+     const list=el(item,'ol');
+     steps.map(step=>step.replace(/^\d+[.]\s*/,'').trim()).filter(Boolean).forEach(step=>el(list,'li',step));
+    }
+   }
+  });
+ }
+ function glass(saved=[]){
+  show('Cam m² hesaplama',parent=>{
+   const rows=el(parent,'div'),out=status(parent); let fields=[];
+   const add=(w='',h='',quantity=1)=>{
+    const item=box(rows);
+    const row=[field(item,'En (mm)',w),field(item,'Yükseklik (mm)',h),field(item,'Cam adedi',quantity)];
+    fields.push(row);
+    for(const input of row)input.addEventListener('input',()=>out.textContent='');
+    button(item,'Kaldır',()=>{item.remove();fields=fields.filter(entry=>entry!==row);out.textContent='';});
+   };
+   if(saved.length)saved.forEach(row=>add(...row));
+   else add();
+   button(parent,'Cam ekle',()=>add());
+   button(parent,'Toplam m² hesapla',()=>{
+    try{
+     if(!fields.length)throw Error('Önce cam ekleyin.');
+     const values=fields.map(([w,h,q])=>number(w.value,.1,100000,'En')*number(h.value,.1,100000,'Yükseklik')*number(q.value,1,1000,'Adet',true)/1e6);
+     out.textContent=values.map((area,i)=>'Cam '+(i+1)+' · '+fmt.format(area)+' m²').join(' / ')+' · Toplam '+fmt.format(values.reduce((sum,area)=>sum+area,0))+' m²';
+    }catch(error){out.textContent=error.message;}
+   });
+  });
+ }
+ function packing(rows,stocks,kerf){
+  const groups=new Map();
+  for(const row of rows){if(!groups.has(row.code))groups.set(row.code,[]);groups.get(row.code).push(row);}
+  return [...groups.values()].flatMap(group=>{
+   const candidates=stocks.map(stock=>({stock,...Workshop.pack(group,stock,kerf)[0]}))
+    .filter(item=>!item.tooLong.length)
+    .sort((a,b)=>a.stock*a.bars.length-b.stock*b.bars.length||a.bars.length-b.bars.length);
+   if(!candidates.length)throw Error(group[0].code+' ölçüsü stok boyuna sığmıyor.');
+   return candidates[0].bars.map((bar,i)=>({stock:candidates[0].stock,code:group[0].code,index:i+1,
+    leftover:bar.left/100,lengths:bar.pieces.map(part=>part.l),kerf}));
+  });
+ }
+ function bars(parent,plan){
+  table(parent,['Profil','Çubuk','Stok (mm)','Kesim sırası (mm)','Kalan (mm)'],plan.map(bar=>[
+   bar.code,bar.index,bar.stock,bar.lengths.map(format).join(' + '),bar.leftover]));
+  for(const bar of plan){
+   const line=el(parent,'div');line.className='studio-bar-track';
+   line.setAttribute('aria-label',bar.code+' '+bar.index+'. çubuk');
+   const add=(kind,length)=>{
+    if(length>0){const block=el(line,'span');block.className='studio-'+kind;block.style.flexBasis=(100*length/bar.stock)+'%';}
+   };
+   for(const length of bar.lengths){add('cut',length);add('kerf',bar.kerf);}
+   add('rest',bar.leftover);
+  }
+ }
+ async function scanPhoto(file,mode='cut'){
+  const bitmap=await createImageBitmap(file);
+  const canvas=document.createElement('canvas'),scale=Math.min(1,1800/Math.max(bitmap.width,bitmap.height));
+  canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+  try{
+   const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);
+   ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+  }finally{bitmap.close();}
+  const photo=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.8));
+  if(!photo)throw Error('Fotoğraf açılamadı.');
+  const response=await fetch('/api/cut-vision',{method:'POST',headers:{'Content-Type':'image/jpeg',
+   'X-ProfilX-Cut-Vision-Provider':'gemini','X-ProfilX-Vision-Mode':mode},body:photo});
+  if(!response.ok)throw Error(response.status===429?'Fotoğraf tarama kotası doldu.':'Fotoğraf taraması tamamlanamadı.');
+  return response.json();
+ }
+ function cuts(fromPhoto=false,saved={}){
+  show(fromPhoto?'Fotoğraftan kesim listesi oku':'Profil kesim optimizasyonu',parent=>{
+   const grid=box(parent);
+   const stocks=field(grid,'Ham stok boyları (mm)',saved.stocks||'6000','text');
+   const kerf=field(grid,'Testere payı (mm)',saved.kerf??5);
+   const photo=field(parent,'Kesim listesi fotoğrafı','','file');photo.accept='image/*';
+   const rows=el(parent,'div'),fields=[],out=el(parent,'div'),notice=status(parent);
+   const add=(code='',length='',quantity=1)=>{
+    const row=box(rows);
+    const inputs=[field(row,'Profil kodu veya adı',code,'text'),field(row,'Kesim boyu (mm)',length),field(row,'Adet',quantity)];
+    fields.push(inputs);
+    button(row,'Kaldır',()=>{row.remove();fields.splice(fields.indexOf(inputs),1);});
+   };
+   (saved.rows?.length?saved.rows:[[]]).forEach(row=>add(...row));
+   const read=button(parent,'Fotoğrafı tara',async()=>{
+    const file=photo.files[0];
+    if(!file){notice.textContent='Fotoğraf seçin.';return;}
+    read.disabled=true;notice.textContent='Fotoğraf taranıyor…';
+    try{
+     const data=await scanPhoto(file,'auto');
+     const lines=(data.rows||[]).filter(row=>row.code||row.name||row.length_tenths_mm);
+     if(!lines.length)throw Error('Kesim satırı bulunamadı. Ölçüleri elle girebilirsin.');
+     lines.forEach(row=>add(row.code||row.name||'',row.length_tenths_mm==null?'':row.length_tenths_mm/10,row.quantity??''));
+     notice.textContent='Bulunan satırları ve adetleri kontrol edin. '+(data.summary||'');
+    }catch(error){notice.textContent=error.message;}
+    finally{read.disabled=false;}
+   });
+   button(parent,'Kesim satırı ekle',()=>add());
+   button(parent,'Kesim planı oluştur',()=>{
+    out.replaceChildren();
+    try{
+     const stockValues=[...new Set(stocks.value.split(';').map(value=>number(value,.1,30000,'Ham stok')))];
+     const material=fields.filter(([code,length])=>code.value.trim()||length.value.trim()).map(([code,length,quantity])=>({
+      code:code.value.trim()||'Profil',l:number(length.value,.1,30000,'Kesim boyu'),qty:number(quantity.value,1,1000,'Adet',true)
+     }));
+     if(!material.length)throw Error('En az bir kesim satırı girin.');
+     if(material.reduce((sum,part)=>sum+part.qty,0)>3000)throw Error('Bir planda en fazla 3000 parça kullanılabilir.');
+     const plan=packing(material,stockValues,number(kerf.value,0,50,'Testere payı'));
+     bars(out,plan);
+     button(out,'Kesim planı PDF',()=>report('Profil kesim optimizasyonu',p=>bars(p,plan)));
+     notice.textContent=plan.length+' stok çubuğu';
+    }catch(error){notice.textContent=error.message;}
+   });
+  });
+ }
+ function restore(record){
+  const fields=record.fields||{};
+  if(fields.workspaceMode&&typeof fields.workspaceSnapshot==='string'){
+   const state=JSON.parse(fields.workspaceSnapshot);
+   const mode=fields.workspaceMode;
+   if(['project','draw','opt','balcony','pvc','thermal','aldox','c60'].includes(mode)){
+    actions.restoreHistory(mode,state);return;
+   }
+  }
+  if(record.kind==='Cam m²'&&Number.isInteger(fields.count)){
+   glass(Array.from({length:Math.min(300,fields.count)},(_,i)=>[fields['w'+i],fields['h'+i],fields['q'+i]]));return;
+  }
+  if(record.kind==='Optimizasyon'&&typeof fields.f3==='string'){
+   cuts(false,{stocks:fields.f1,kerf:fields.f2,rows:fields.f3.split(/[\n;]+/).filter(Boolean).map(line=>[fields.f0,...line.split(/[×x*]/)])});return;
+  }
+  throw Error('Bu Android kaydı listelenebilir. Düzenlemek için telefondaki ilgili imalat ekranını kullanın.');
+ }
+ function recent(){
+  show('Son işlemler',parent=>{
+   let history={cursor:0,rows:[],more:true};
+   const search=field(parent,'Klasör veya işlem adı','','search'),out=el(parent,'div'),notice=status(parent);
+   function draw(){
+    out.replaceChildren();
+    const query=search.value.trim().toLocaleLowerCase('tr');
+    const sorted=[...history.rows].sort((a,b)=>b.savedAt-a.savedAt);
+    for(const record of sorted.filter(item=>(item.folder+' '+item.kind).toLocaleLowerCase('tr').includes(query))){
+     const item=el(out,'div');item.className='actions';
+     el(item,'span',record.folder||record.kind);
+     el(item,'small',record.kind+' · '+new Date(record.savedAt).toLocaleString('tr-TR'));
+     button(item,'Aç',()=>{try{restore(record);}catch(error){notice.textContent=error.message;}});
+    }
+    more.hidden=!history.more;
+    if(!out.children.length)el(out,'p','Görüntülenecek kayıt bulunamadı.');
+   }
+   async function load(reset=false){
+    if(more.disabled)return;
+    if(reset)history={cursor:0,rows:[],more:true};
+    more.disabled=true;notice.textContent='Eşitlenen kayıtlar okunuyor…';
+    try{
+     const response=await fetch('/api/desktop-history',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({cursor:history.cursor,changes:[]})});
+     if(!response.ok)throw Error('Eşitlenen işlem geçmişi alınamadı.');
+     const result=await response.json();
+     const byId=new Map(history.rows.map(row=>[row.id,row]));
+     for(const row of result.entries){
+      if(row.entry===null){byId.delete(row.id);continue;}
+      try{byId.set(row.id,{...JSON.parse(row.entry),id:row.id});}catch(error){/* Ignore unreadable legacy records. */}
+     }
+     history={cursor:result.cursor,rows:[...byId.values()],more:result.more};
+     notice.textContent='';draw();
+    }catch(error){notice.textContent=error.message;}
+    finally{more.disabled=false;}
+   }
+   const more=button(parent,'Daha fazla kayıt yükle',()=>load());
+   button(parent,'Yenile',()=>load(true));search.addEventListener('input',draw);
+   draw();load();
+  });
+ }
+ function tamRows(data,position,sideStock){
+  const module=Math.floor((position.height-1)/3);
+  const factors={WIDTH:position.width,PANEL:module,TWO:module*2,THREE:module*3,FIXED:0};
+  const parts=data.profiles.filter(row=>row[5]>0).map(([code,name,section,base,offset,qty,stock])=>({
+   code:code||name,name:name+(section?' · '+section:''),length:factors[base]+offset,qty,stock:stock<0?sideStock:stock
+  }));
+  const glass=data.glasses.map((name,i)=>({name:name+' · '+data.glassTypes[i],width:position.width-(i===0?141:145),
+    height:module-data.glassOffsets[i],qty:1}));
+  const accessory=[null,4*position.width-728,5*position.width,position.width,6*position.width-1104,12*(module*3+1)-2094];
+  return {parts,glass,accessory};
+ }
+ function tambalkon(data){
+  show('Albert Genau · Tam Balkon İmalat',parent=>{
+   const edit=box(parent),name=field(edit,'Poz adı','Poz '+(positions.length+1),'text');
+   const width=field(edit,'Dış en (mm)',2400),height=field(edit,'Dış boy (mm)',2290);
+   const color=select(edit,'Profil rengi',data.colors),motor=select(edit,'Motor',data.motors);
+   const side=field(edit,'Yan dikme stok boyu (mm)',6000);
+   const out=el(parent,'div'),notice=status(parent);
+   const current=()=>{
+    if(!name.value.trim()||name.value.trim().length>40)throw Error('Poz adı 1–40 karakter olmalı.');
+    return {name:name.value.trim(),width:number(width.value,850,4500,'Dış en',true),
+     height:number(height.value,1200,4500,'Dış boy',true),color:Number(color.value),motor:Number(motor.value)};
+   };
+   const sideStock=()=>number(side.value,500,15000,'Yan dikme stok boyu',true);
+   function detail(parent,position,stock){
+    const result=tamRows(data,position,stock);
+    el(parent,'h2',position.name+' · '+position.width+' × '+position.height+' mm');
+    el(parent,'p',data.colors[position.color]+' · '+data.motors[position.motor]);
+    table(parent,['Kod','Profil','Kesim (mm)','Adet','Stok (mm)'],result.parts.map(p=>[p.code,p.name,p.length,p.qty,p.stock||'—']));
+    el(parent,'h3','Cam listesi');
+    table(parent,['Cam','Net en (mm)','Net boy (mm)','Adet'],result.glass.map(g=>[g.name,g.width,g.height,g.qty]));
+    el(parent,'h3','Aksesuar ve sarf');
+    table(parent,['Aksesuar','Miktar'],data.accessories.map((part,i)=>[part,result.accessory[i]===null?'1 set':fmt.format(result.accessory[i]/1000)+' m']));
+   }
+   function render(){
+    out.replaceChildren();
+    for(const [index,position] of positions.entries()){
+     const item=el(out,'details');el(item,'summary',position.name+' · '+position.width+' × '+position.height+' mm');
+     detail(item,position,sideStock());
+     button(item,'Pozu kaldır',()=>{positions.splice(index,1);render();});
+    }
+   }
+   button(parent,'Poz ekle',()=>{
+    try{
+     if(positions.length>=50)throw Error('Bir planda en fazla 50 poz kullanılabilir.');
+     const position=current();sideStock();
+     positions.push(position);name.value='Poz '+(positions.length+1);render();notice.textContent='Poz eklendi.';
+    }catch(error){notice.textContent=error.message;}
+   });
+   side.addEventListener('change',()=>{try{render();notice.textContent='';}catch(error){notice.textContent=error.message;}});
+   button(parent,'Toplu imalat PDF',()=>{
+    try{
+     const stock=sideStock(),selected=positions.length?positions:[current()];
+     const grouped=new Map();
+     for(const position of selected)for(const part of tamRows(data,position,stock).parts.filter(p=>p.stock)){
+      const key=JSON.stringify([part.stock,part.code,position.color]);
+      const group=grouped.get(key)||{stock:part.stock,rows:[]};
+      group.rows.push({code:part.code+' · '+data.colors[position.color],l:part.length,qty:part.qty});
+      grouped.set(key,group);
+     }
+     const plan=[...grouped.values()].flatMap(group=>packing(group.rows,[group.stock],5));
+     report('Albert Genau · Tam Balkon İmalat',p=>{
+      selected.forEach(position=>detail(p,position,stock));
+      el(p,'h2','5 mm testere payı ile stok optimizasyonu');bars(p,plan);
+     });
+    }catch(error){notice.textContent=error.message;}
+   });
+   button(parent,'3B çizimi aç',()=>{
+    try{
+     const position=current(),result=tamRows(data,position,sideStock());
+     actions.openProject({name:position.name,system:'tam',series:'Albert Genau · Tam Balkon',
+      width:position.width,height:position.height,panels:3,kerf:5,color:data.swatches[position.color],
+      parts:result.parts.filter(part=>part.stock),glass:result.glass,preview3d:true});
+    }catch(error){notice.textContent=error.message;}
+   });
+   const image=field(parent,'Tambalkon çizim fotoğrafı','','file');image.accept='image/*';
+   const scan=button(parent,'Fotoğraftan ölçü oku',async()=>{
+    if(!image.files[0]){notice.textContent='Önce bir çizim fotoğrafı seçin.';return;}
+    scan.disabled=true;notice.textContent='Fotoğraf taranıyor…';
+    try{
+     const result=await scanPhoto(image.files[0],'drawing');
+     if(result.width_tenths_mm!=null)width.value=String(result.width_tenths_mm/10);
+     if(result.height_tenths_mm!=null)height.value=String(result.height_tenths_mm/10);
+     notice.textContent='Dış ölçüleri kontrol edin. '+(result.summary||'');
+    }catch(error){notice.textContent=error.message;}finally{scan.disabled=false;}
+   });
+   render();
+  });
+ }
+ function dealer(){
+  show('Albert Genau İmalat Kesim Listesi',parent=>{
+   const form=el(parent,'form'),password=field(form,'Bayi şifresi','','password'),notice=status(form);
+   password.autocomplete='off';password.required=true;password.maxLength=128;
+   const submit=el(form,'button','Giriş yap');
+   form.onsubmit=async event=>{
+    event.preventDefault();submit.disabled=true;
+    try{
+     const response=await fetch('/api/desktop-dealer',{method:'POST',body:new URLSearchParams({password:password.value})});
+     password.value='';
+     if(!response.ok)throw Error(({401:'ProfilX hesabınıza giriş yapın.',403:'Bayi şifresi hatalı.',429:'Bir süre sonra yeniden deneyin.'})[response.status]||'Bayi doğrulaması şu anda kullanılamıyor.');
+     const privateCatalog=await response.json();
+     if(!parent.isConnected||parent.hidden)return;
+     show('Albert Genau İmalat Kesim Listesi',p=>{
+      button(p,'Tam Balkon · Çizim ve imalat',()=>tambalkon(privateCatalog.tam));
+      button(p,'Albert Genau Motor Kumanda Limit Ayarları',()=>motorGuides(privateCatalog));
+      button(p,'Fotoğraftan kesim listesi oku',()=>cuts(true));
+      button(p,'Sürme cam balkon · 3B proje',()=>actions.openProject({system:'sliding',series:'Albert Genau'}));
+      button(p,'Giyotin sistemi · 3B proje',()=>actions.openProject({system:'guillotine',series:'Albert Genau'}));
+     });
+    }catch(error){notice.textContent=error.message;}
+    finally{submit.disabled=false;}
+   };
+  });
+ }
+ function init(callbacks){
+  actions=callbacks;
+  const menu=$('modulePicker');
+  menu.setAttribute('aria-label','ProfilX klasörleri');
+  const main=menu.parentElement;
+  root=document.createElement('section');
+  root.id='desktopWorkshop';root.className='sheet controls';root.hidden=true;
+  menu.after(root);
+  const print=el(main,'section');print.id='desktopReport';print.hidden=true;
+  window.addEventListener('afterprint',()=>{print.hidden=true;document.body.classList.remove('desktop-print');});
+  $('compositeTab').textContent='Kompozit Fire Optimizasyonu';
+  $('pvcTab').textContent='PVC Doğrama İmalat';
+  $('balconyTab').textContent='Cam Balkon İmalatları';
+  $('thermalTab').textContent='Isı Yalıtım Sistemleri İmalat';
+  const entries=[
+   ['Katalog ve Atölye Araçları',actions.tools],
+   ['Son işlemler',recent],
+   ['Aldox imalat',()=>actions.openJoinery('aldox')],
+   ['C60 imalat',()=>actions.openJoinery('c60')],
+   ['Fotoğraftan kesim listesi oku',()=>cuts(true)],
+   ['Profil kesim optimizasyonu',()=>cuts()],
+   ['Motor kumanda tanıtımları',()=>motorGuides()],
+   ['Cam m² hesaplama',()=>glass()],
+   ['Albert Genau İmalat Kesim Listesi',dealer],
+   ['Uygulama kullanım kılavuzu',guide]
+  ];
+  entries.forEach(([title,run])=>button(menu,title,run));
+  menu.prepend(menu.lastChild);
+ }
+ return {init};
+})();

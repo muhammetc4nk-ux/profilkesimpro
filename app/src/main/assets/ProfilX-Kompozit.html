@@ -290,6 +290,16 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
 #studioBaseMeasure[hidden],#studioBaseDrawing[hidden]{display:none!important}
 #studioCustomerPicker{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px}
 @media print{#workspaceDirectoryNav{display:none!important}}
+#desktopWorkshop>button,#desktopWorkshop .grid{margin:8px 0}
+#desktopWorkshop details{border:1px solid #304b5d;padding:10px;margin:6px 0}
+#desktopWorkshop table{width:100%;text-align:left}
+#desktopWorkshop .studio-bar-track{margin:5px 0}
+@media screen{#desktopReport{display:none}}
+@media print{
+ body.desktop-print main>*:not(#desktopReport){display:none!important}
+ body.desktop-print #desktopReport{display:block;color:#000;background:#fff}
+ body.desktop-print #desktopReport .studio-bar-track{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
 </style>
 <script src="ProfilX-Sections.js"></script>
 <script src="ProfilX-ExtraSections.js"></script>
@@ -1117,7 +1127,7 @@ const nativeWorkspace=Boolean(window.ProfilX);
 for(const id of ['optFolderLabel','drawFolderLabel','saveDrawingHistory'])$(id).hidden=!nativeWorkspace;
 $('workshopHistoryActions').hidden=false;
 if(!nativeWorkspace)$('saveWorkshopHistory').textContent='Kayıtlı çizimlere ekle';
-const routeTitles={feedback:'Bildirimler',customers:'Müşterilerimiz',project:'Projeler ve montaj',tools:'Katalog ve Atölye Araçları',modules:'ProfilX · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
+const routeTitles={desktop:'ProfilX',aldox:'Aldox imalat',c60:'C60 imalat',feedback:'Bildirimler',customers:'Müşterilerimiz',project:'Projeler ve montaj',tools:'Katalog ve Atölye Araçları',modules:'ProfilX · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
  draw:'Kompozit Çizimi',balcony:'Cam Balkon Çizimi',pvc:'PVC Doğrama Çizimi',thermal:'Isı Yalıtımlı Doğrama'};
 let directoryReturn=null;
 function showRoute(route) {
@@ -1135,11 +1145,13 @@ function showRoute(route) {
  $('compositeNav').hidden=!composite;
  $('pageTitle').textContent=routeTitles[route];
  $('opt').hidden=route!=='opt';$('draw').hidden=route!=='draw';
- $('joinery').hidden=composite||route==='modules'||route==='tools'||route==='project'||route==='customers'||route==='feedback';
+ $('joinery').hidden=!['balcony','pvc','thermal','aldox','c60'].includes(route);
+ const desktopPanel=$('desktopWorkshop');
+ if(desktopPanel)desktopPanel.hidden=route!=='desktop';
  $('profileFeedback').hidden=route!=='feedback';
  $('customers').hidden=route!=='customers';
  $('project').hidden=route!=='project';
- $('shopTools').hidden=route==='project'||route==='customers'||route==='feedback';
+ $('shopTools').hidden=['project','customers','feedback','desktop'].includes(route);
  if(route==='tools')$('shopTools').open=true;
  $('optTab').setAttribute('aria-selected',String(route==='opt'));
  $('drawTab').setAttribute('aria-selected',String(route==='draw'));
@@ -1504,7 +1516,16 @@ window.setProfilXPresence=count=>{
  const label=/^\d+$/.test(text)?text+' aktif':'— aktif';
  if($('profilxActiveCount').textContent!==label)$('profilxActiveCount').textContent=label;
 };
-if(!nativeWorkspace)showRoute('modules');
+if(!nativeWorkspace){
+ showRoute('modules');
+ if(typeof ProfilXDesktop!=='undefined'){
+  ProfilXDesktop.init({
+   openRoute(title){activeWorkshop=null;showRoute('desktop');$('pageTitle').textContent=title;},
+   openJoinery,openProject,restoreHistory:(mode,state)=>window.restoreProfilXHistory(mode,JSON.stringify(state)),
+   tools:()=>showRoute('tools')
+  });
+ }
+}
 window.restoreProfilXHistory = (mode,json)=>{
  try{
   const state=JSON.parse(json);
@@ -1519,7 +1540,7 @@ window.restoreProfilXHistory = (mode,json)=>{
      if(draft)renderSheets(draft.parts,getBrand('drawBrand'));
     }else renderSheets();
    }
-  }else if(mode==='balcony'||mode==='pvc'||mode==='thermal')openJoinery(mode,state);
+  }else if(['balcony','pvc','thermal','aldox','c60'].includes(mode))openJoinery(mode,state);
  }catch(error){
   const status=$(mode==='opt'?'optStatus':mode==='draw'?'drawStatus':'workshopStatus');
   status.hidden=false;status.textContent='Bu işlem kaydı açılamadı.';
