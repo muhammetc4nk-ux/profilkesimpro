@@ -10,7 +10,7 @@
 <application
  android:name=".ProfilXApplication"
  android:icon="@drawable/profilx_launcher"
- android:label="ProfilX"
+ android:label="OptiProfil"
  android:roundIcon="@drawable/profilx_launcher"
  android:theme="@style/WorkshopTheme"
  android:allowBackup="true"

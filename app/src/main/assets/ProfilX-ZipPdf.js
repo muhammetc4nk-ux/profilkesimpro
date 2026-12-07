@@ -36,7 +36,7 @@ const ProfilXZipPdf=(()=>{
   function page(){
    flush();canvas=document.createElement('canvas');canvas.width=1190;canvas.height=1684;
    ctx=canvas.getContext('2d');ctx.scale(2,2);ctx.fillStyle='#fff';ctx.fillRect(0,0,595,842);
-   line('ProfilX  /  ZIP perde çizimi',34,49,23,true);line(report.name,34,74,14,true);
+   line('OptiProfil  /  ZIP perde çizimi',34,49,23,true);line(report.name,34,74,14,true);
    line('Sayfa '+(pages.length+1),510,816,9);y=103;
   }
   const reserve=height=>{if(y+height>783)page();};
