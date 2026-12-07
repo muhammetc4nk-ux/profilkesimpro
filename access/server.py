@@ -41,7 +41,9 @@ HISTORY_MAX_ENTRIES = 20000
 PROJECT_SHARE_LIMIT = 180 * 1024
 PROJECT_MODEL_LIMIT = 720 * 1024
 PROJECT_VIDEO_LIMIT = 3 * 1024 * 1024
-PROJECT_VIDEO_REQUEST_BYTES = 5 * 1024 * 1024
+PROJECT_REQUEST_BYTES = 8 * 1024 * 1024
+PROJECT_SHARE_MODEL_LIMIT = 2 * 1024 * 1024
+PROJECT_SHARE_MODEL_ACCOUNT_BYTES = 48 * 1024 * 1024
 PROJECT_VIDEO_ACCOUNT_BYTES = 48 * 1024 * 1024
 PROJECT_SHARE_TOKEN = r'[A-Za-z0-9_-]{32}'
 COOKIE_NAMES = ('session', 'device', 'verify')
@@ -712,6 +714,9 @@ class Access:
                 '''CREATE TABLE IF NOT EXISTS project_share_videos (
                    token TEXT PRIMARY KEY REFERENCES project_shares(token) ON DELETE CASCADE,
                    mime TEXT NOT NULL, media BYTEA NOT NULL)''',
+                '''CREATE TABLE IF NOT EXISTS project_share_models (
+                   token TEXT PRIMARY KEY REFERENCES project_shares(token) ON DELETE CASCADE,
+                   media BYTEA NOT NULL)''',
                 '''CREATE TABLE IF NOT EXISTS project_feedback (
                    email TEXT NOT NULL REFERENCES accounts(email) ON DELETE CASCADE,
                    token TEXT NOT NULL, title TEXT NOT NULL, decision TEXT NOT NULL,
@@ -1631,7 +1636,7 @@ class Request(BaseHTTPRequestHandler):
             self.reply(415)
             return
         size = int(length)
-        if not 2 <= size <= PROJECT_VIDEO_REQUEST_BYTES:
+        if not 2 <= size <= PROJECT_REQUEST_BYTES:
             self.reply(413)
             return
         if size > 350 * 1024 and not self.app.rate('project-large-request:' + email, 30, 3600):
@@ -1651,7 +1656,7 @@ class Request(BaseHTTPRequestHandler):
             self.reply(400)
             return
         if action == 'identity':
-            self.project_share_json({'owner': hashlib.sha256(email.encode()).hexdigest()}, cookies)
+            self.project_share_json({'owner': hashlib.sha256(email.encode()).hexdigest(), 'interactiveModel': True}, cookies)
             return
         if not self.app.history_available:
             self.reply(503)
@@ -1671,20 +1676,22 @@ class Request(BaseHTTPRequestHandler):
                                      (token, email, 'approval')).fetchone()
                 else:
                     row = db.execute('''SELECT s.decision,s.decided,s.expires, EXISTS(
-                                        SELECT 1 FROM project_share_videos v WHERE v.token=s.token) AS has_video
+                                        SELECT 1 FROM project_share_videos v WHERE v.token=s.token) AS has_video,
+                                        EXISTS(SELECT 1 FROM project_share_models m WHERE m.token=s.token) AS has_model
                                         FROM project_shares s WHERE s.token=? AND s.email=? AND s.kind=? AND s.expires>?''',
                                      (token, email, 'approval', now)).fetchone()
             if not row:
                 self.reply(404)
             else:
                 self.project_share_json({'status': row['decision'], 'decidedAt': row['decided'],
-                                         'expiresAt': row['expires'], 'hasVideo': bool(row['has_video'])}
+                                         'expiresAt': row['expires'], 'hasVideo': bool(row['has_video']),
+                                         'hasModel': bool(row['has_model'])}
                                         if action == 'status' else {'revoked': True}, cookies)
             return
         if action not in ('publish', 'model'):
             self.reply(400)
             return
-        video = None
+        video = shared_model = None
         try:
             if action == 'publish':
                 title, system = body.get('title'), body.get('system')
@@ -1704,6 +1711,12 @@ class Request(BaseHTTPRequestHandler):
                     self.reply(413)
                     return
                 video = self.project_video(body.get('video'))
+                if body.get('model') is not None:
+                    shared_model = base64.b64decode(body['model'], validate=True)
+                    if len(shared_model) > PROJECT_SHARE_MODEL_LIMIT:
+                        self.reply(413)
+                        return
+                    self.validate_project_model(shared_model)
                 details = json.dumps({'title': title.strip(), 'system': system.strip(), 'width': width,
                                       'height': height, 'depth': depth,
                                       'description': self.project_description(body.get('description')),
@@ -1732,17 +1745,24 @@ class Request(BaseHTTPRequestHandler):
                 used = db.execute('''SELECT COALESCE(SUM(LENGTH(v.media)),0) AS bytes FROM project_share_videos v
                                      JOIN project_shares s ON s.token=v.token WHERE s.email=?''', (email,)).fetchone()['bytes']
                 allowed = used + len(video[1]) <= PROJECT_VIDEO_ACCOUNT_BYTES
+            if allowed and shared_model:
+                used = db.execute('''SELECT COALESCE(SUM(LENGTH(m.media)),0) AS bytes FROM project_share_models m
+                                     JOIN project_shares s ON s.token=m.token WHERE s.email=?''', (email,)).fetchone()['bytes']
+                allowed = used + len(shared_model) <= PROJECT_SHARE_MODEL_ACCOUNT_BYTES
             if allowed:
                 db.execute('INSERT INTO project_shares VALUES (?,?,?,?,?,?,?,?)',
                            (token, email, kind, now + ttl, details, media, 'pending', 0))
                 if video:
                     db.execute('INSERT INTO project_share_videos VALUES (?,?,?)', (token, *video))
+                if shared_model:
+                    db.execute('INSERT INTO project_share_models VALUES (?,?)', (token, shared_model))
         if not allowed:
             self.reply(507)
             return
         path = '/project-share/' + token if kind == 'approval' else '/project-model/' + token + '.glb'
         self.project_share_json({'token': token, 'url': self.app.origin + path,
-                                 'status': 'pending', 'expiresAt': now + ttl, 'hasVideo': bool(video)}, cookies)
+                                 'status': 'pending', 'expiresAt': now + ttl, 'hasVideo': bool(video),
+                                 'hasModel': bool(shared_model)}, cookies)
 
     @staticmethod
     def project_video(value):
@@ -1893,9 +1913,14 @@ class Request(BaseHTTPRequestHandler):
                 video = db.execute('''SELECT v.mime,v.media FROM project_share_videos v JOIN project_shares s
                                       ON s.token=v.token WHERE s.token=? AND s.kind=? AND s.expires>?''',
                                    (token, kind, now)).fetchone()
+            elif part == 'model':
+                row = db.execute('''SELECT m.media FROM project_share_models m JOIN project_shares s
+                                    ON s.token=m.token WHERE s.token=? AND s.kind=? AND s.expires>?''',
+                                 (token, kind, now)).fetchone()
             else:
                 row = db.execute('''SELECT s.details,s.media,s.decision,EXISTS(
-                                    SELECT 1 FROM project_share_videos v WHERE v.token=s.token) AS has_video
+                                    SELECT 1 FROM project_share_videos v WHERE v.token=s.token) AS has_video,
+                                    EXISTS(SELECT 1 FROM project_share_models m WHERE m.token=s.token) AS has_model
                                     FROM project_shares s WHERE s.token=? AND s.kind=? AND s.expires>?''',
                                  (token, kind, now)).fetchone()
         if part == 'video':
@@ -1908,7 +1933,7 @@ class Request(BaseHTTPRequestHandler):
             self.reply(404, 'Proje bağlantısı bulunamadı veya süresi doldu.'.encode(), 'text/plain; charset=utf-8')
             return
         if part:
-            self.project_media_response(bytes(row['media']), 'model/gltf-binary' if part == 'glb' else 'image/jpeg')
+            self.project_media_response(bytes(row['media']), 'model/gltf-binary' if part in ('glb', 'model') else 'image/jpeg')
             return
         details = json.loads(row['details'])
         size = f'{details["width"]:g} × {details["height"]:g} mm'
@@ -1920,6 +1945,27 @@ class Request(BaseHTTPRequestHandler):
                     f'poster="/project-share/{token}/preview" src="/project-share/{token}/video" '
                     'aria-label="3B proje videosu"></video></section>' if row['has_video']
                     else f'<img src="/project-share/{token}/preview" alt="Paylaşılan montaj önizlemesi">')
+        viewer = ''
+        if row['has_model']:
+            viewer = f'''<section aria-labelledby="model-title">
+              <h2 id="model-title">3B modeli incele</h2>
+              <p>Sürükleyerek döndürün. Telefonda iki parmakla, bilgisayarda fare tekerleğiyle yakınlaştırın.</p>
+              <img id="project-model-poster" src="/project-share/{token}/preview" alt="Paylaşılan 3B model önizlemesi">
+              <canvas id="project-model-view" data-model="/project-share/{token}/model" tabindex="0" hidden
+                aria-label="3B proje modeli. Ok tuşlarıyla döndürün, artı ve eksiyle yakınlaşın."></canvas>
+              <p id="project-model-status" role="status">3B model yükleniyor…</p>
+              <div id="project-model-controls" hidden>
+                <button type="button" data-view="front">Önden</button>
+                <button type="button" data-view="rear">Arkadan</button>
+                <button type="button" data-view="top">Üstten</button>
+                <button type="button" data-view="bottom">Alttan</button>
+                <button type="button" data-view="zoom-in" aria-label="Yakınlaştır">+</button>
+                <button type="button" data-view="zoom-out" aria-label="Uzaklaştır">−</button>
+                <button type="button" data-view="reset">Sıfırla</button>
+              </div>
+              </section><script src="/project-orbit.js" defer></script>'''
+            if not row['has_video']:
+                playback = ''
         decision = row['decision']
         if decision == 'pending':
             approval = f'''<form method="post" action="/project-share/{token}">
@@ -1934,13 +1980,15 @@ class Request(BaseHTTPRequestHandler):
           <meta name="robots" content="noindex,nofollow">
           <title>{esc(details['title'])} · ProfilX</title>
           <style>body{{background:#102332;color:#e9f5fc;font:17px system-ui;margin:24px}}
-          main{{max-width:720px;margin:auto}}img,video{{width:100%;border-radius:10px}}
+          main{{max-width:780px;margin:auto}}img,video{{width:100%;border-radius:10px}}
+          canvas{{width:100%;height:clamp(280px,60vw,540px);background:#172f3e;border-radius:10px;touch-action:none;cursor:grab}}
+          canvas:active{{cursor:grabbing}}canvas:focus-visible{{outline:2px solid #8ae5d3}}
           button{{padding:12px 16px;margin:5px 4px 0 0;border:0;border-radius:7px;background:#8ae5d3;color:#102332;font:inherit}}
           button.secondary{{background:#e1edf6}}.quote-scroll{{overflow-x:auto}}
           table{{border-collapse:collapse;width:100%}}th,td{{padding:8px;text-align:left;border-bottom:1px solid #536e7c}}</style>
           <main><p>ProfilX · Müşteri onayı</p><h1>{esc(details['title'])}</h1>
           <p>{esc(details['system'])} · {esc(size)}</p>
-          {playback}
+          {viewer}{playback}
           {'<h2>Sistem ve malzeme</h2><ul>' + description + '</ul>' if description else ''}
           {quote_html}{approval}</main></html>'''
         self.reply(200, page.encode())
@@ -1962,7 +2010,7 @@ class Request(BaseHTTPRequestHandler):
 
     def do_HEAD(self):
         path = unquote(urlsplit(self.path).path)
-        if re.fullmatch(r'/project-(?:model/[A-Za-z0-9_-]{32}\.glb|share/[A-Za-z0-9_-]{32}/(?:preview|video))', path):
+        if re.fullmatch(r'/project-(?:model/[A-Za-z0-9_-]{32}\.glb|share/[A-Za-z0-9_-]{32}/(?:preview|video|model))', path):
             self.do_GET()
         else:
             self.reply(404)
@@ -1970,13 +2018,20 @@ class Request(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urlsplit(self.path)
         path = unquote(parsed.path)
-        approval = re.fullmatch(r'/project-share/(' + PROJECT_SHARE_TOKEN + r')(?:/(preview|video))?', path)
+        approval = re.fullmatch(r'/project-share/(' + PROJECT_SHARE_TOKEN + r')(?:/(preview|video|model))?', path)
         model = re.fullmatch(r'/project-model/(' + PROJECT_SHARE_TOKEN + r')\.glb', path)
         if model:
             self.public_project_share(model[1], 'glb')
             return
         if approval:
             self.public_project_share(approval[1], approval[2] or '')
+            return
+        if path == '/project-orbit.js':
+            asset = ROOT / 'app' / 'ProfilX-ProjectOrbit.js'
+            if asset.is_file():
+                self.reply(200, asset.read_bytes(), 'text/javascript; charset=utf-8')
+            else:
+                self.reply(404)
             return
         query = parse_qs(parsed.query)
         mobile = query.get('app') == ['android']

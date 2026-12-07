@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 final class CompositeWorkspace extends WebView {
  private static final String ORIGIN = "https://composite.profilx.invalid/";
  private static final String WORKSPACE_PAGE = ORIGIN + "workspace.html";
+ private static final String TAMBALKON_LANDSCAPE = "ProfilX-Tambalkon-DisMekan.webp";
  private static final java.util.regex.Pattern WORKSPACE_SCRIPT =
   java.util.regex.Pattern.compile("<script src=\"(ProfilX-[A-Za-z]+\\.js)\"></script>");
  private final MainActivity app;
@@ -89,6 +90,12 @@ final class CompositeWorkspace extends WebView {
    @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
     if (request.isForMainFrame() && "GET".equals(request.getMethod()) && WORKSPACE_PAGE.equals(request.getUrl().toString())) {
      return new android.webkit.WebResourceResponse("text/html", "UTF-8", new java.io.ByteArrayInputStream(page));
+    }
+    if (!request.isForMainFrame() && "GET".equals(request.getMethod())
+       && (ORIGIN + TAMBALKON_LANDSCAPE).equals(request.getUrl().toString())) {
+     try {
+      return new android.webkit.WebResourceResponse("image/webp", null, app.getAssets().open(TAMBALKON_LANDSCAPE));
+     } catch (IOException ignored) {}
     }
     return new android.webkit.WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",
      java.util.Collections.emptyMap(), new java.io.ByteArrayInputStream(new byte[0]));
@@ -368,7 +375,7 @@ final class CompositeWorkspace extends WebView {
      deliverAccountResult(id, "null", "ProfilX hesabınızla giriş yapın.", customers);
      return;
     }
-    if (request.length > (customers ? 16384 : 5 * 1024 * 1024)) {
+    if (request.length > (customers ? 16384 : 8 * 1024 * 1024)) {
      deliverAccountResult(id, "null", customers ? "Kayıt bilgileri çok uzun." : "Önizleme veya video dosyası çok büyük.", customers);
      return;
     }
