@@ -24,7 +24,7 @@ var buildVersion string
 
 const releases = "https://github.com/muhammetc4nk-ux/profilkesimpro/releases/download/"
 const updateFeed = releases + "windows-updates/ProfilX-Windows-update.json"
-const releaseKey = "a59b99043cc2857f0d5f35fa2a4b4bd9f90e11af810d14f05e70c10d29b01e7a"
+const releaseKey = "b3f036783e8d3f0074e90c857979845c9232df3e7e04602e3d9b0e7ad7f38e73"
 const maxManifestBytes = 16384
 const maxEXEBytes = 30 << 20
 
