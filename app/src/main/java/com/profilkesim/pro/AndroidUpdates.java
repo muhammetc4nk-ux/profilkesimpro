@@ -22,8 +22,11 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.net.MalformedURLException;
+import java.net.SocketException;
 import java.net.URL;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Locale;
@@ -46,6 +49,7 @@ final class AndroidUpdates {
     private boolean offered;
     private boolean waitingForPermission;
     private boolean downloading;
+    private String downloadStatus;
     private Release available;
     private File staged;
     private AlertDialog dialog;
@@ -123,11 +127,12 @@ final class AndroidUpdates {
     private void download() {
         if (closed || downloading) return;
         downloading = true;
+        downloadStatus = "İndirme başlatılıyor…";
         showDownloadProgress();
         Release release = available;
         worker.execute(() -> {
             try {
-                File apk = fetchApk(release);
+                File apk = fetchApkWithRetry(release);
                 activity.runOnUiThread(() -> {
                     if (closed) {
                         apk.delete();
@@ -137,23 +142,58 @@ final class AndroidUpdates {
                     staged = apk;
                     if (visible()) install();
                 });
-            } catch (Exception ignored) {
+            } catch (Exception failure) {
                 activity.runOnUiThread(() -> {
                     finishDownload();
                     offered = false;
                     if (!visible()) return;
-                    dialog = new AlertDialog.Builder(activity)
-                            .setTitle("Güncelleme indirilemedi")
-                            .setMessage("Bağlantınızı kontrol edip tekrar deneyebilirsiniz.")
+                    boolean invalid = failure instanceof InvalidApkException;
+                    AlertDialog.Builder error = new AlertDialog.Builder(activity)
+                            .setTitle(invalid ? "Güncelleme dosyası doğrulanamadı" : "Güncelleme indirilemedi")
+                            .setMessage(invalid
+                                    ? "Kuruluma geçmeden önce dosyayı tekrar indirebilirsiniz."
+                                    : "İndirmeyi tekrar deneyebilir veya APK’yı tarayıcıda açabilirsiniz.")
                             .setNegativeButton("Daha sonra", (window, button) -> offered = true)
                             .setPositiveButton("Tekrar dene", (window, button) -> {
                                 offered = true;
                                 download();
                             })
-                            .setOnCancelListener(window -> offered = true)
-                            .show();
+                            .setOnCancelListener(window -> offered = true);
+                    if (!invalid) {
+                        error.setNeutralButton("Tarayıcıda indir", (window, button) -> {
+                            offered = true;
+                            openDownloadInBrowser(release);
+                        });
+                    }
+                    dialog = error.show();
                 });
             }
+        });
+    }
+
+    private void openDownloadInBrowser(Release release) {
+        try {
+            activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(release.apkUrl.toString())));
+        } catch (RuntimeException ignored) {
+            Toast.makeText(activity, "İndirme bağlantısı açılamadı.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private File fetchApkWithRetry(Release release) throws Exception {
+        try {
+            return fetchApk(release);
+        } catch (InterruptedIOException | SocketException | UnknownHostException | RetryableDownloadException failure) {
+            if (closed || Thread.currentThread().isInterrupted()) throw failure;
+            postDownloadStatus("İndirme yeniden deneniyor…");
+            return fetchApk(release);
+        }
+    }
+
+    private void postDownloadStatus(String status) {
+        activity.runOnUiThread(() -> {
+            if (!downloading || closed) return;
+            downloadStatus = status;
+            if (downloadProgress != null) downloadProgress.setMessage(status);
         });
     }
 
@@ -171,6 +211,7 @@ final class AndroidUpdates {
 
         downloadProgress = new AlertDialog.Builder(activity)
                 .setTitle("Güncelleniyor…")
+                .setMessage(downloadStatus)
                 .setView(content)
                 .setCancelable(false)
                 .show();
@@ -241,8 +282,9 @@ final class AndroidUpdates {
         boolean verified = false;
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            HttpsURLConnection connection = connect(release.apkUrl);
+            HttpsURLConnection connection = connect(release.apkUrl, 20000, 45000);
             long received = 0;
+            int lastProgress = -5;
             try (InputStream input = connection.getInputStream(); FileOutputStream output = new FileOutputStream(apk)) {
                 byte[] buffer = new byte[32768];
                 int count;
@@ -251,18 +293,27 @@ final class AndroidUpdates {
                     if (received > release.bytes || closed) throw new IOException("APK download");
                     digest.update(buffer, 0, count);
                     output.write(buffer, 0, count);
+                    int progress = (int) (received * 100 / release.bytes);
+                    if (progress >= lastProgress + 5 && progress < 100) {
+                        lastProgress = progress;
+                        postDownloadStatus("İndiriliyor… %" + progress);
+                    }
                 }
             } finally {
                 connection.disconnect();
             }
-            if (received != release.bytes || !release.hash.equals(hex(digest.digest()))) {
-                throw new IOException("APK checksum");
+            if (received != release.bytes) {
+                throw new RetryableDownloadException("Incomplete APK");
             }
+            if (!release.hash.equals(hex(digest.digest()))) {
+                throw new InvalidApkException("APK checksum");
+            }
+            postDownloadStatus("Güncelleme dosyası doğrulanıyor…");
             PackageInfo downloaded = activity.getPackageManager().getPackageArchiveInfo(apk.getPath(), signingFlags());
             if (downloaded == null || !PACKAGE.equals(downloaded.packageName)
                     || release.versionCode != versionCode(downloaded)
                     || !release.signer.equals(signerDigest(downloaded))) {
-                throw new IOException("APK identity");
+                throw new InvalidApkException("APK identity");
             }
             verified = true;
             return apk;
@@ -272,7 +323,7 @@ final class AndroidUpdates {
     }
 
     private static Release fetchRelease() throws Exception {
-        HttpsURLConnection connection = connect(new URL(FEED));
+        HttpsURLConnection connection = connect(new URL(FEED), 8000, 12000);
         try (InputStream input = connection.getInputStream(); ByteArrayOutputStream content = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[4096];
             int count;
@@ -286,7 +337,7 @@ final class AndroidUpdates {
         }
     }
 
-    private static HttpsURLConnection connect(URL url) throws IOException {
+    private static HttpsURLConnection connect(URL url, int connectTimeout, int readTimeout) throws IOException {
         for (int hop = 0; hop <= 4; hop++) {
             String host = url.getHost().toLowerCase(Locale.ROOT);
             if (!"https".equals(url.getProtocol()) || (url.getPort() != -1 && url.getPort() != 443)
@@ -297,8 +348,10 @@ final class AndroidUpdates {
                 throw new MalformedURLException("Update source");
             }
             HttpsURLConnection connection = (HttpsURLConnection) url.openConnection();
-            connection.setConnectTimeout(8000);
-            connection.setReadTimeout(12000);
+            connection.setConnectTimeout(connectTimeout);
+            connection.setReadTimeout(readTimeout);
+            connection.setUseCaches(false);
+            connection.setRequestProperty("Accept-Encoding", "identity");
             connection.setInstanceFollowRedirects(false);
             boolean keep = false;
             try {
@@ -306,6 +359,9 @@ final class AndroidUpdates {
                 if (status == 200) {
                     keep = true;
                     return connection;
+                }
+                if (status == 408 || status == 429 || status >= 500) {
+                    throw new RetryableDownloadException("Update HTTP " + status);
                 }
                 if (status != 301 && status != 302 && status != 303 && status != 307 && status != 308) {
                     throw new IOException("Update HTTP " + status);
@@ -348,6 +404,18 @@ final class AndroidUpdates {
             result[i * 2 + 1] = digits[value & 15];
         }
         return new String(result);
+    }
+
+    private static final class RetryableDownloadException extends IOException {
+        RetryableDownloadException(String message) {
+            super(message);
+        }
+    }
+
+    private static final class InvalidApkException extends IOException {
+        InvalidApkException(String message) {
+            super(message);
+        }
     }
 
     private static final class Release {
