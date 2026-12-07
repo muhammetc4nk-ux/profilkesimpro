@@ -29,6 +29,58 @@ class DesktopRequest(server.Request):
         else:
             self.desktop_dealer(email, cookies)
 
+    def project_feedback_action(self, email, action, body, cookies):
+        operation = body.get('operation') if action == 'feedback' else None
+        if operation not in ('remove', 'production', 'save-production'):
+            return super().project_feedback_action(email, action, body, cookies)
+        token = body.get('token')
+        if not isinstance(token, str) or not re.fullmatch(server.PROJECT_SHARE_TOKEN, token):
+            self.reply(400)
+            return
+        if operation == 'save-production':
+            self.save_production_snapshot(email, token, body.get('snapshot'), cookies)
+            return
+        with self.app.db(serialize=True) as db:
+            if operation == 'remove':
+                db.execute('DELETE FROM project_feedback WHERE email=? AND token=?', (email, token))
+            else:
+                notice = db.execute('SELECT decision,created FROM project_feedback WHERE email=? AND token=?',
+                                    (email, token)).fetchone()
+                if notice and notice['decision'] == 'approved':
+                    row = db.execute('SELECT snapshot FROM project_production WHERE email=? AND token=?',
+                                     (email, token)).fetchone()
+        if operation == 'remove':
+            self.project_share_json({'ok': True}, cookies)
+        elif not notice or notice['decision'] != 'approved':
+            self.reply(404)
+        else:
+            self.project_share_json({'approved': True, 'snapshot': row['snapshot'] if row else None,
+                                     'url': self.app.origin + '/project-share/' + token}, cookies)
+
+    def save_production_snapshot(self, email, token, snapshot, cookies):
+        try:
+            if not isinstance(snapshot, str) or len(snapshot.encode()) > 300 * 1024:
+                raise ValueError('snapshot size')
+            project = json.loads(snapshot)
+            if (not isinstance(project, dict) or not isinstance(project.get('id'), str)
+                    or not re.fullmatch(r'[0-9a-f-]{36}', project['id'])
+                    or not isinstance(project.get('system'), str)):
+                raise ValueError('project identity')
+        except (ValueError, RecursionError, UnicodeError):
+            self.reply(400)
+            return
+        with self.app.db(serialize=True) as db:
+            pending = db.execute("""SELECT token FROM project_shares WHERE token=? AND email=?
+                                   AND kind='approval' AND decision='pending' AND expires>?""",
+                                 (token, email, server.timestamp())).fetchone()
+            if pending:
+                db.execute("""INSERT INTO project_production (email,token,snapshot) VALUES (?,?,?)
+                              ON CONFLICT (email,token) DO NOTHING""", (email, token, snapshot))
+        if pending:
+            self.project_share_json({'ok': True}, cookies)
+        else:
+            self.reply(404)
+
     def desktop_dealer(self, email, cookies):
         verifier = server.ROOT / 'desktop-dealer.sha256'
         catalog = server.ROOT / 'desktop-dealer.json'
@@ -86,6 +138,12 @@ class DesktopRequest(server.Request):
                                  'more': len(rows) > len(entries)}, cookies)
 
 
+def initialize_feedback(access):
+    with access.db() as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS project_production (
+                      email TEXT NOT NULL REFERENCES accounts(email) ON DELETE CASCADE,
+                      token TEXT NOT NULL, snapshot TEXT NOT NULL, PRIMARY KEY (email,token))""")
+
 def serve():
     os.umask(0o077)
     directory = Path(os.getenv('PROFILX_DATA', str(server.ROOT / 'data')))
@@ -104,6 +162,7 @@ def serve():
         return
     access = server.Access(directory / 'access.sqlite3', origin, os.environ['PROFILX_OWNER_GMAIL'],
                            database_url=database_url)
+    initialize_feedback(access)
     with server.ThreadingHTTPServer((bind, port), DesktopRequest) as instance:
         instance.access = access
         instance.serve_forever()

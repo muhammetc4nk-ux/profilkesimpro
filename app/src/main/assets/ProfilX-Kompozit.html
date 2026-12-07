@@ -83,6 +83,8 @@ td button{padding:4px 8px}
 .workspace-title h1{font-size:clamp(19px,3.4vw,27px)}
 .module-picker{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}
 .module-picker button{text-align:left;padding:18px 16px;font-weight:700}
+.module-group{grid-column:1/-1;border-top:1px solid var(--edge);padding:10px 0}
+.module-group h2{margin:0 0 10px;font-size:1rem}
 body:is([data-route=balcony],[data-route=pvc],[data-route=thermal]) main{max-width:1440px;padding:8px 12px}
 body:is([data-route=balcony],[data-route=pvc],[data-route=thermal]) .header{padding:0 0 3px}
 body:is([data-route=balcony],[data-route=pvc],[data-route=thermal]) .rail{height:3px;margin:7px 0}
@@ -722,7 +724,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    <table><thead><tr><th>Yön</th><th>Konum (mm)</th><th>Açıklık (mm)</th><th></th></tr></thead><tbody id="joints"></tbody></table>
    <small>Konumu soldan veya üstten ölçün. Derz çizgisini sürükleyerek de taşıyabilirsiniz.</small>
    <label id="drawFolderLabel" hidden>Klasör adı<input id="drawFolder" type="text"></label>
-   <div class="actions"><button id="transfer">Parçaları optimizasyona aktar</button><button id="saveDrawingHistory" type="button" hidden>Çizimi Son işlemlere kaydet</button><button id="drawPdf" class="primary">Çizimi PDF al</button><button id="combinedPdf">Çizim ve kesim planı PDF’i</button></div>
+   <div class="actions"><button id="transfer">Parçaları optimizasyona aktar</button><button id="saveDrawingHistory" type="button" hidden>Çizimi Geçmişe kaydet</button><button id="drawPdf" class="primary">Çizimi PDF al</button><button id="combinedPdf">Çizim ve kesim planı PDF’i</button></div>
   </section>
   <p id="drawStatus" class="status" role="status"></p>
   <section id="drawingReport">
@@ -761,7 +763,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
     <button id="caseAdd" type="button">+ Kasa</button>
    </div>
    <div class="actions" id="workshopHistoryActions" hidden>
-    <button id="saveWorkshopHistory" type="button">Çizimi Son işlemlere kaydet</button>
+    <button id="saveWorkshopHistory" type="button">Çizimi Geçmişe kaydet</button>
    </div>
   </section>
   <section id="settingsPane" class="controls" hidden>
@@ -1192,7 +1194,7 @@ $('dealersTab').onclick=()=>openCustomers('dealers');
 function openAccessoryProject(kind){activeWorkshop=null;showRoute('project');ProfilXProjects.startAccessory(kind);}
 $('screenProjectTab').onclick=()=>openAccessoryProject('screen');
 $('zipProjectTab').onclick=()=>openAccessoryProject('zip');
-function openProject(state){activeWorkshop=null;showRoute('project');ProfilXProjects.open(state);}
+function openProject(state,step=0){activeWorkshop=null;showRoute('project');ProfilXProjects.open(state,step);}
 $('moduleHome').onclick=()=>{activeWorkshop=null;showRoute('modules');};
 $('nativeBack').onclick=()=>{if(!returnFromDirectory())window.ProfilX?.back();};
 $('addItem').onclick=()=>{addItem();invalidatePlan();save();};

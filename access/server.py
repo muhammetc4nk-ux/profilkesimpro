@@ -96,7 +96,7 @@ h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;mar
 .pc-login{background:linear-gradient(180deg,#081626a8,#0a1525d9),url('/login-assets/balcony.webp') center 42% / cover fixed no-repeat,#0b1724;min-height:100vh}
 .pc-login section,.pc-login footer,.embedded-login section{background:#102337e8;box-shadow:0 1rem 3rem #030a15a0}.embedded-login{background:transparent}
 .pc-login main{isolation:isolate;border:1px solid #6cd7e77a;border-radius:1.15rem;background:#0b172481;box-shadow:0 0 30px #57bdff48,0 0 65px #c55bff38}
-.login-brand{text-align:center}.login-brand img{width:min(36vw,140px);height:auto;border-radius:50%;display:block;margin:1rem auto;box-shadow:0 0 calc(20px + var(--bass)*28px) #eabf647e}
+.login-brand{text-align:center}
 .login-brand strong{display:block;color:#f6daa1}.login-brand .signature{display:block;margin:.3rem 0;background:linear-gradient(90deg,#fa78ad,#ffd165,#76f0d9,#ad94ff);background-clip:text;color:transparent;font-size:1.35rem;font-weight:750}
 .login-slogan{margin:.75rem 0;padding:.75rem;border:1px solid #77d8e789;border-radius:12px;background:linear-gradient(120deg,#5b2772b0,#17546fba,#60224fba);color:#faffff;font-size:clamp(1.15rem,3vw,1.55rem);font-weight:750;text-shadow:0 0 calc(12px + var(--bass)*14px) #59d7ff}
 .login-rail{height:5px;margin:.6rem 0;border-radius:8px;background:linear-gradient(90deg,#ff69a8,#a37bff,#61dfff,#6bf2b2,#ffbf50,#ff69a8);background-size:200% 100%;animation:profilx-rgb 5s linear infinite;transform:scaleY(calc(1 + var(--bass,0)*.9));box-shadow:0 0 calc(3px + var(--bass,0)*22px) #66dfff}
@@ -982,7 +982,6 @@ def esc(value):
 
 
 LOGIN_ASSETS = {
-    '/login-assets/logo.webp': ('login-logo.webp', 'image/webp'),
     '/login-assets/balcony.webp': ('login-balcony.webp', 'image/webp'),
     '/login-assets/intro-rail.webp': ('intro-rail.webp', 'image/webp'),
     '/login-assets/intro-glass.webp': ('intro-glass.webp', 'image/webp'),
@@ -993,10 +992,9 @@ LOGIN_ASSETS = {
 }
 LOGIN_BRAND = '''
 <div class="login-edges" aria-hidden="true"><i class="edge-left"></i><i class="edge-right"></i><i class="edge-top"></i><i class="edge-bottom"></i></div>
-<section class="login-brand" aria-label="CANNURYAPI">
+<section class="login-brand" aria-label="ProfilX">
   <div class="login-rail" aria-hidden="true"></div>
-  <img src="/login-assets/logo.webp" width="150" height="150" alt="Can Nur Yapı logosu">
-  <strong>CANNURYAPI cambalkon SİSTEMLERİ</strong>
+  <strong>ProfilX</strong>
   <span class="signature">muhammet.c.k</span>
   <p class="login-slogan">Her milimetre hesapta, her kesim planda.</p>
   <p class="subtle">Giriş sorunları için <a href="tel:+905302668452">05302668452</a> numaralı hattımızdan destek isteyebilirsiniz.</p>
@@ -1018,7 +1016,6 @@ LOGIN_INTRO = """
   <p class="intro-caption intro-caption-second">Her kesim<br>planda.</p>
   <div class="intro-identity">
     <strong>Profil<span>X</span></strong>
-    <span class="intro-signature">CANNUR YAPI CAM SİSTEMLERİ</span>
   </div>
   <button class="intro-skip" type="button" aria-label="Açılış animasyonunu geç">Geç</button>
   <div class="intro-progress" aria-hidden="true"><i></i></div>
@@ -1057,7 +1054,6 @@ LOGIN_INTRO = """
   letter-spacing:-.076em;line-height:1.07;
 }
 .intro-identity strong span { color:#ffc082 }
-.intro-signature { display:block;margin-top:13px;color:#fee1bd;font-size:clamp(9px,2.05vw,14px);letter-spacing:.2em }
 .balcony-login-intro .intro-skip {
   position:absolute;top:max(16px,4.4%,env(safe-area-inset-top));right:max(16px,5.4%,env(safe-area-inset-right));
   margin:0;min-height:44px;padding:0 1rem;border:1px solid #d8e5ee86;border-radius:24px;

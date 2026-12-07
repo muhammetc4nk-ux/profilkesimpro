@@ -163,9 +163,6 @@ final class BalconyLoginIntro extends FrameLayout {
             float wordWidth = paint.measureText("Profil");
             paint.setColor(opacity(GOLD, reveal));
             canvas.drawText("X", left + wordWidth, brandBaseline, paint);
-            paint.setTextSize(12 * unit);
-            paint.setColor(opacity(0xfffee1bd, reveal));
-            canvas.drawText("CANNUR YAPI CAM SİSTEMLERİ", left, brandBaseline + 32 * unit, paint);
 
             float right = width * .92f;
             float bar = height * .9475f;
