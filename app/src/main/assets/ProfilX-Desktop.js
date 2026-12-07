@@ -231,12 +231,14 @@ const ProfilXDesktop=(()=>{
  }
  function recent(){
   show('Geçmiş',parent=>{
-   let history={cursor:0,rows:[],more:true};
+   let history={cursor:0,rows:[],more:true},localScenes=[];
    const search=field(parent,'Klasör veya işlem adı','','search'),out=el(parent,'div'),notice=status(parent);
    function draw(){
     out.replaceChildren();
     const query=search.value.trim().toLocaleLowerCase('tr');
-    const sorted=[...history.rows].sort((a,b)=>b.savedAt-a.savedAt);
+    const rows=new Map(history.rows.map(row=>[row.id,row]));
+    for(const scene of localScenes)if(!rows.has(scene.id)||scene.savedAt>=rows.get(scene.id).savedAt)rows.set(scene.id,scene);
+    const sorted=[...rows.values()].sort((a,b)=>b.savedAt-a.savedAt);
     for(const record of sorted.filter(item=>(item.folder+' '+item.kind).toLocaleLowerCase('tr').includes(query))){
      const item=el(out,'div');item.className='actions';
      el(item,'span',record.folder||record.kind);
@@ -259,6 +261,7 @@ const ProfilXDesktop=(()=>{
     if(more.disabled)return;
     if(reset)history={cursor:0,rows:[],more:true};
     more.disabled=true;notice.textContent='Eşitlenen kayıtlar okunuyor…';
+    const drafts=ProfilXProjects.localSceneHistory().then(scenes=>{localScenes=scenes;draw();}).catch(()=>{});
     try{
      const response=await fetch('/api/desktop-history',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({cursor:history.cursor,changes:[]})});
@@ -272,7 +275,7 @@ const ProfilXDesktop=(()=>{
      history={cursor:result.cursor,rows:[...byId.values()],more:result.more};
      notice.textContent='';draw();
     }catch(error){notice.textContent=error.message;}
-    finally{more.disabled=false;}
+    finally{await drafts;more.disabled=false;}
    }
    const more=button(parent,'Daha fazla kayıt yükle',()=>load());
    button(parent,'Yenile',()=>load(true));search.addEventListener('input',draw);

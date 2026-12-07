@@ -220,7 +220,7 @@
    if(!last)return;
    const point={x:event.clientX,y:event.clientY};
    pointers.set(event.pointerId,point);
-   if(pointers.size===1){turn((point.x-last.x)/160,(point.y-last.y)/160);return;}
+   if(pointers.size===1){turn((last.x-point.x)/160,(last.y-point.y)/160);return;}
    const other=[...pointers.entries()].find(([id])=>event.pointerId!==id)[1];
    const previous=distance(last,other);
    if(previous>1)zoom(distance(point,other)/previous);
@@ -229,7 +229,7 @@
    canvas.addEventListener(event,event=>pointers.delete(event.pointerId));
   canvas.addEventListener('wheel',event=>{event.preventDefault();zoom(Math.exp(-event.deltaY*.002));},{passive:false});
   canvas.addEventListener('keydown',event=>{
-   const directions={ArrowLeft:[-.15,0],ArrowRight:[.15,0],ArrowUp:[0,-.15],ArrowDown:[0,.15]};
+   const directions={ArrowLeft:[.15,0],ArrowRight:[-.15,0],ArrowUp:[0,.15],ArrowDown:[0,-.15]};
    if(directions[event.key])turn(...directions[event.key]);
    else if(event.key==='+'||event.key==='=')zoom(1.22);
    else if(event.key==='-')zoom(1/1.22);

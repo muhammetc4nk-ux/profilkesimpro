@@ -468,12 +468,18 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    <div class="actions">
     <button id="studioAddSystem" class="primary" type="button">+ Sistem ekle</button>
     <button id="studioMoveSystem" type="button" aria-pressed="false">Sistem taşı</button>
+    <button id="studioCloneSystem" type="button">Seçili sistemi çoğalt</button>
     <button id="studioFitScene" type="button">Tüm sahneyi sığdır</button>
     <button id="studioSaveScene" type="button">Sahneyi kaydet</button>
    </div>
+   <p id="studioDraftStatus" class="status" role="status"></p>
    <p id="studioSceneStatus" class="status" role="status"></p>
    <details id="studioSceneEditor" class="studio-edit-box">
     <summary>Sistem seç ve yerleştir</summary>
+    <div class="actions">
+     <label>Kayıtlı çizim<select id="studioSceneDrawing"><option value="">Çizim seçin</option></select></label>
+     <button id="studioAddSceneDrawing" type="button" disabled>Çizimi sahneye ekle</button>
+    </div>
     <div class="grid">
      <label>Sahnedeki sistem<select id="studioSceneSelected"></select></label>
      <label id="studioSceneTypeGroup" hidden>Sistem türü<select id="studioSceneType"></select></label>
@@ -497,11 +503,20 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
       <button id="studioSceneBefore" type="button">Önüne al</button>
       <button id="studioSceneAfter" type="button">Arkasına al</button>
      </div>
+     <div class="grid">
+      <label>Birleşme kenarı<select id="studioJoinSide"><option value="right">Referansın sağı</option><option value="left">Referansın solu</option></select></label>
+      <label>Birleşme açısı<select id="studioJoinTurn"><option value="90">90°</option><option value="-90">−90°</option><option value="0">0° · düz</option><option value="45">45°</option><option value="-45">−45°</option></select></label>
+     </div>
+     <div class="actions">
+      <button id="studioJoinSystem" type="button">Kenarları birleştir</button>
+      <button id="studioDetachSystem" type="button" hidden>Birleşmeyi ayır</button>
+     </div>
     </div>
     <div class="actions">
      <button id="studioSceneToggle" type="button" hidden>Aç / kapa</button>
      <button id="studioSceneRemove" type="button" hidden>Sistemi kaldır</button>
     </div>
+    <details id="studioSceneDirectionEditor"><summary>Seçili sistemin açılma yönleri</summary><div id="studioSceneDirections" class="grid"></div></details>
    </details>
    <p id="studioMeasureStatus" class="status" role="status"></p>
    <div id="studioModelStage">
