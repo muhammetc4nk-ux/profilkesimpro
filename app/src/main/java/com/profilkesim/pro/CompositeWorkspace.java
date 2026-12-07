@@ -179,7 +179,15 @@ final class CompositeWorkspace extends WebView {
  }
 
  private final class Actions {
+  @JavascriptInterface public void saveProjectDraft(String folder, String snapshot) {
+   saveWorkspaceOperation("project", folder, snapshot, true);
+  }
+
   @JavascriptInterface public void saveOperation(String mode, String folder, String snapshot) {
+   saveWorkspaceOperation(mode, folder, snapshot, false);
+  }
+
+  private void saveWorkspaceOperation(String mode, String folder, String snapshot, boolean quiet) {
    String kind = historyKind(mode);
    if (kind == null || snapshot == null) return;
    final String historyId;
@@ -195,7 +203,7 @@ final class CompositeWorkspace extends WebView {
     state.putString("workspaceMode", mode);
     state.putString("workspaceSnapshot", snapshot);
     app.saveNamedHistory(historyId, kind, folder == null ? "" : folder, state);
-    Toast.makeText(app, "Geçmişe kaydedildi.", Toast.LENGTH_SHORT).show();
+    if (!quiet) Toast.makeText(app, "Geçmişe kaydedildi.", Toast.LENGTH_SHORT).show();
    });
   }
 

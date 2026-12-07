@@ -2,12 +2,22 @@ package com.profilkesim.pro;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import androidx.core.content.ContextCompat;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
@@ -22,11 +32,8 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InterruptedIOException;
 import java.net.MalformedURLException;
-import java.net.SocketException;
 import java.net.URL;
-import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Locale;
@@ -41,14 +48,30 @@ final class AndroidUpdates {
     private static final long MAX_APK_BYTES = 150L * 1024 * 1024;
     private static final String APK_TYPE = "application/vnd.android.package-archive";
 
+    private static final long NO_DOWNLOAD = -1L;
+
     private final Activity activity;
+    private final DownloadManager downloads;
+    private final SharedPreferences preferences;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable poll = this::checkDownload;
+    private final BroadcastReceiver completion = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(intent.getAction())
+                    && intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, NO_DOWNLOAD) == downloadId) {
+                checkDownload();
+            }
+        }
+    };
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private boolean foreground;
     private volatile boolean closed;
     private boolean checked;
     private boolean offered;
     private boolean waitingForPermission;
-    private boolean downloading;
+    private long downloadId = NO_DOWNLOAD;
+    private boolean verifying;
+    private boolean progressMinimized;
     private String downloadStatus;
     private Release available;
     private File staged;
@@ -57,6 +80,20 @@ final class AndroidUpdates {
 
     AndroidUpdates(Activity activity) {
         this.activity = activity;
+        downloads = (DownloadManager) activity.getSystemService(Context.DOWNLOAD_SERVICE);
+        preferences = activity.getSharedPreferences("profilx_updates", Context.MODE_PRIVATE);
+        long pending = preferences.getLong("downloadId", NO_DOWNLOAD);
+        try {
+            if (pending != NO_DOWNLOAD && downloads != null) {
+                available = new Release(new JSONObject(preferences.getString("release", "")));
+                if (available.versionCode > BuildConfig.VERSION_CODE) downloadId = pending;
+                else clearDownload(pending);
+            }
+        } catch (Exception invalid) {
+            clearDownload(pending);
+        }
+        ContextCompat.registerReceiver(activity, completion,
+                new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), ContextCompat.RECEIVER_EXPORTED);
     }
 
     void resume() {
@@ -73,7 +110,8 @@ final class AndroidUpdates {
             install();
             return;
         }
-        if (downloading) {
+        if (downloadId != NO_DOWNLOAD) {
+            checkDownload();
             showDownloadProgress();
             return;
         }
@@ -98,11 +136,14 @@ final class AndroidUpdates {
 
     void pause() {
         foreground = false;
+        handler.removeCallbacks(poll);
         dismissDownloadProgress();
     }
 
     void close() {
         closed = true;
+        handler.removeCallbacks(poll);
+        activity.unregisterReceiver(completion);
         worker.shutdownNow();
         dismissDownloadProgress();
         if (dialog != null) dialog.dismiss();
@@ -118,57 +159,124 @@ final class AndroidUpdates {
         offered = true;
         dialog = new AlertDialog.Builder(activity)
                 .setTitle("ProfilX güncellemesi")
-                .setMessage(available.version + " sürümü hazır. Güncellemeyi indirip kurabilirsiniz.")
+                .setMessage(available.version + " sürümü hazır. İndirmeyi telefonunuzun bildirimlerinden izleyebilirsiniz.")
                 .setNegativeButton("Daha sonra", null)
                 .setPositiveButton("Güncelle", (ignored, button) -> download())
                 .show();
     }
 
     private void download() {
-        if (closed || downloading) return;
-        downloading = true;
-        downloadStatus = "İndirme başlatılıyor…";
-        showDownloadProgress();
+        if (closed || downloadId != NO_DOWNLOAD || available == null) return;
         Release release = available;
+        try {
+            if (downloads == null) throw new IOException("DownloadManager unavailable");
+            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(release.apkUrl.toString()))
+                    .setTitle("ProfilX " + release.version + " güncellemesi")
+                    .setDescription("İndirme tamamlandığında kuruluma ProfilX’ten devam edin.")
+                    .setMimeType("application/octet-stream")
+                    .setDestinationInExternalFilesDir(activity, Environment.DIRECTORY_DOWNLOADS,
+                            "ProfilX-" + release.version + "-" + System.currentTimeMillis() + ".download")
+                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            downloadId = downloads.enqueue(request);
+            if (!preferences.edit().putLong("downloadId", downloadId).putString("release", release.manifest).commit()) {
+                clearDownload(downloadId);
+                throw new IOException("Could not remember download");
+            }
+            progressMinimized = false;
+            downloadStatus = "İndirme başlatılıyor…";
+            showDownloadProgress();
+            checkDownload();
+        } catch (Exception failure) {
+            showDownloadError(release, false);
+        }
+    }
+
+    private void checkDownload() {
+        handler.removeCallbacks(poll);
+        if (closed || downloadId == NO_DOWNLOAD || verifying || staged != null) return;
+        final long id = downloadId;
+        Release release = available;
+        try (Cursor result = downloads.query(new DownloadManager.Query().setFilterById(id))) {
+            if (result == null || !result.moveToFirst()) {
+                failDownload(id, release, false);
+                return;
+            }
+            int status = result.getInt(result.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+            switch (status) {
+                case DownloadManager.STATUS_SUCCESSFUL:
+                    verifyDownload(id, release);
+                    return;
+                case DownloadManager.STATUS_FAILED:
+                    failDownload(id, release, false);
+                    return;
+                case DownloadManager.STATUS_PAUSED:
+                    updateDownloadStatus("İndirme bağlantı bekliyor…");
+                    break;
+                default:
+                    long bytes = result.getLong(result.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+                    if (bytes > release.bytes) {
+                        failDownload(id, release, true);
+                        return;
+                    }
+                    updateDownloadStatus("İndiriliyor… %" + Math.max(0, Math.min(99, bytes * 100 / release.bytes)));
+            }
+            if (foreground) handler.postDelayed(poll, 1000);
+        } catch (RuntimeException failure) {
+            failDownload(id, release, false);
+        }
+    }
+
+    private void verifyDownload(long id, Release release) {
+        verifying = true;
+        updateDownloadStatus("Güncelleme dosyası doğrulanıyor…");
         worker.execute(() -> {
             try {
-                File apk = fetchApkWithRetry(release);
+                File apk = stageVerifiedApk(id, release);
                 activity.runOnUiThread(() -> {
-                    if (closed) {
+                    if (closed || downloadId != id) {
                         apk.delete();
                         return;
                     }
-                    finishDownload();
+                    verifying = false;
+                    dismissDownloadProgress();
                     staged = apk;
-                    if (visible()) install();
+                    if (visible() && !progressMinimized) install();
                 });
             } catch (Exception failure) {
                 activity.runOnUiThread(() -> {
-                    finishDownload();
-                    offered = false;
-                    if (!visible()) return;
-                    boolean invalid = failure instanceof InvalidApkException;
-                    AlertDialog.Builder error = new AlertDialog.Builder(activity)
-                            .setTitle(invalid ? "Güncelleme dosyası doğrulanamadı" : "Güncelleme indirilemedi")
-                            .setMessage(invalid
-                                    ? "Kuruluma geçmeden önce dosyayı tekrar indirebilirsiniz."
-                                    : "İndirmeyi tekrar deneyebilir veya APK’yı tarayıcıda açabilirsiniz.")
-                            .setNegativeButton("Daha sonra", (window, button) -> offered = true)
-                            .setPositiveButton("Tekrar dene", (window, button) -> {
-                                offered = true;
-                                download();
-                            })
-                            .setOnCancelListener(window -> offered = true);
-                    if (!invalid) {
-                        error.setNeutralButton("Tarayıcıda indir", (window, button) -> {
-                            offered = true;
-                            openDownloadInBrowser(release);
-                        });
-                    }
-                    dialog = error.show();
+                    if (!closed && downloadId == id) failDownload(id, release, failure instanceof InvalidApkException);
                 });
             }
         });
+    }
+
+    private void clearDownload(long id) {
+        preferences.edit().remove("downloadId").remove("release").apply();
+        downloadId = NO_DOWNLOAD;
+        if (downloads != null && id != NO_DOWNLOAD) {
+            try { downloads.remove(id); } catch (RuntimeException ignored) { }
+        }
+    }
+
+    private void failDownload(long id, Release release, boolean invalid) {
+        clearDownload(id);
+        verifying = false;
+        dismissDownloadProgress();
+        offered = false;
+        showDownloadError(release, invalid);
+    }
+
+    private void showDownloadError(Release release, boolean invalid) {
+        if (!visible()) return;
+        offered = true;
+        AlertDialog.Builder error = new AlertDialog.Builder(activity)
+                .setTitle(invalid ? "Güncelleme dosyası doğrulanamadı" : "Güncelleme indirilemedi")
+                .setMessage(invalid ? "Kuruluma geçmeden önce dosyayı tekrar indirebilirsiniz."
+                        : "İndirmeyi tekrar deneyebilir veya APK’yı tarayıcıda açabilirsiniz.")
+                .setNegativeButton("Daha sonra", null)
+                .setPositiveButton("Tekrar dene", (window, button) -> download());
+        if (!invalid) error.setNeutralButton("Tarayıcıda indir", (window, button) -> openDownloadInBrowser(release));
+        dialog = error.show();
     }
 
     private void openDownloadInBrowser(Release release) {
@@ -179,26 +287,13 @@ final class AndroidUpdates {
         }
     }
 
-    private File fetchApkWithRetry(Release release) throws Exception {
-        try {
-            return fetchApk(release);
-        } catch (InterruptedIOException | SocketException | UnknownHostException | RetryableDownloadException failure) {
-            if (closed || Thread.currentThread().isInterrupted()) throw failure;
-            postDownloadStatus("İndirme yeniden deneniyor…");
-            return fetchApk(release);
-        }
-    }
-
-    private void postDownloadStatus(String status) {
-        activity.runOnUiThread(() -> {
-            if (!downloading || closed) return;
-            downloadStatus = status;
-            if (downloadProgress != null) downloadProgress.setMessage(status);
-        });
+    private void updateDownloadStatus(String status) {
+        downloadStatus = status;
+        if (downloadProgress != null) downloadProgress.setMessage(status);
     }
 
     private void showDownloadProgress() {
-        if (!visible() || downloadProgress != null) return;
+        if (!visible() || progressMinimized || downloadId == NO_DOWNLOAD || downloadProgress != null) return;
         FrameLayout content = new FrameLayout(activity);
         int padding = Math.round(24 * activity.getResources().getDisplayMetrics().density);
         content.setPadding(padding, padding, padding, padding);
@@ -213,6 +308,10 @@ final class AndroidUpdates {
                 .setTitle("Güncelleniyor…")
                 .setMessage(downloadStatus)
                 .setView(content)
+                .setNegativeButton("Arka planda sürdür", (ignored, button) -> {
+                    progressMinimized = true;
+                    downloadProgress = null;
+                })
                 .setCancelable(false)
                 .show();
     }
@@ -221,11 +320,6 @@ final class AndroidUpdates {
         if (downloadProgress == null) return;
         downloadProgress.dismiss();
         downloadProgress = null;
-    }
-
-    private void finishDownload() {
-        downloading = false;
-        dismissDownloadProgress();
     }
 
     private boolean canInstall() {
@@ -246,6 +340,7 @@ final class AndroidUpdates {
     private void discardStaged() {
         if (staged != null) staged.delete();
         staged = null;
+        if (downloadId != NO_DOWNLOAD) clearDownload(downloadId);
     }
 
     private void install() {
@@ -263,6 +358,7 @@ final class AndroidUpdates {
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
             // The installer may read the file after this activity leaves the foreground.
             staged = null;
+            clearDownload(downloadId);
         } catch (RuntimeException ignored) {
             waitingForPermission = false;
             discardStaged();
@@ -270,7 +366,7 @@ final class AndroidUpdates {
         }
     }
 
-    private File fetchApk(Release release) throws Exception {
+    private File stageVerifiedApk(long id, Release release) throws Exception {
         File folder = new File(activity.getCacheDir(), "updates");
         if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("APK cache");
         File[] previous = folder.listFiles();
@@ -282,33 +378,27 @@ final class AndroidUpdates {
         boolean verified = false;
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            HttpsURLConnection connection = connect(release.apkUrl, 20000, 45000);
+            PackageInfo installed = activity.getPackageManager().getPackageInfo(PACKAGE, signingFlags());
+            if (release.versionCode <= versionCode(installed) || !release.signer.equals(signerDigest(installed))) {
+                throw new InvalidApkException("Update identity");
+            }
             long received = 0;
-            int lastProgress = -5;
-            try (InputStream input = connection.getInputStream(); FileOutputStream output = new FileOutputStream(apk)) {
+            try (InputStream input = new android.os.ParcelFileDescriptor.AutoCloseInputStream(downloads.openDownloadedFile(id));
+                    FileOutputStream output = new FileOutputStream(apk)) {
                 byte[] buffer = new byte[32768];
                 int count;
                 while ((count = input.read(buffer)) != -1) {
                     received += count;
-                    if (received > release.bytes || closed) throw new IOException("APK download");
+                    if (closed) throw new IOException("Download verification cancelled");
+                    if (received > release.bytes) throw new InvalidApkException("APK size");
                     digest.update(buffer, 0, count);
                     output.write(buffer, 0, count);
-                    int progress = (int) (received * 100 / release.bytes);
-                    if (progress >= lastProgress + 5 && progress < 100) {
-                        lastProgress = progress;
-                        postDownloadStatus("İndiriliyor… %" + progress);
-                    }
                 }
-            } finally {
-                connection.disconnect();
             }
-            if (received != release.bytes) {
-                throw new RetryableDownloadException("Incomplete APK");
-            }
+            if (received != release.bytes) throw new InvalidApkException("Incomplete APK");
             if (!release.hash.equals(hex(digest.digest()))) {
                 throw new InvalidApkException("APK checksum");
             }
-            postDownloadStatus("Güncelleme dosyası doğrulanıyor…");
             PackageInfo downloaded = activity.getPackageManager().getPackageArchiveInfo(apk.getPath(), signingFlags());
             if (downloaded == null || !PACKAGE.equals(downloaded.packageName)
                     || release.versionCode != versionCode(downloaded)
@@ -360,9 +450,6 @@ final class AndroidUpdates {
                     keep = true;
                     return connection;
                 }
-                if (status == 408 || status == 429 || status >= 500) {
-                    throw new RetryableDownloadException("Update HTTP " + status);
-                }
                 if (status != 301 && status != 302 && status != 303 && status != 307 && status != 308) {
                     throw new IOException("Update HTTP " + status);
                 }
@@ -406,12 +493,6 @@ final class AndroidUpdates {
         return new String(result);
     }
 
-    private static final class RetryableDownloadException extends IOException {
-        RetryableDownloadException(String message) {
-            super(message);
-        }
-    }
-
     private static final class InvalidApkException extends IOException {
         InvalidApkException(String message) {
             super(message);
@@ -419,6 +500,7 @@ final class AndroidUpdates {
     }
 
     private static final class Release {
+        final String manifest;
         final String version;
         final int versionCode;
         final long bytes;
@@ -427,6 +509,7 @@ final class AndroidUpdates {
         final URL apkUrl;
 
         Release(JSONObject manifest) throws Exception {
+            this.manifest = manifest.toString();
             version = manifest.getString("versionName");
             versionCode = manifest.getInt("versionCode");
             bytes = manifest.getLong("apkBytes");
