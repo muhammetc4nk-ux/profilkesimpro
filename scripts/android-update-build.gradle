@@ -1,0 +1,17 @@
+gradle.beforeProject { project ->
+    if (project.path != ':app') return
+    project.pluginManager.withPlugin('com.android.application') {
+        project.extensions.getByName('androidComponents').finalizeDsl { android ->
+            def version = new Properties()
+            project.rootProject.file('scripts/android-version.properties').withInputStream { version.load(it) }
+            android.defaultConfig.versionCode = version.getProperty('versionCode').toInteger()
+            android.defaultConfig.versionName = version.getProperty('versionName')
+            android.buildTypes.create('distribution') {
+                initWith(android.buildTypes.getByName('release'))
+                applicationIdSuffix = null
+                signingConfig = null
+                matchingFallbacks = ['release']
+            }
+        }
+    }
+}
