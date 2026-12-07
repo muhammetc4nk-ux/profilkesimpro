@@ -42,7 +42,7 @@ final class TamBalkonPdf {
                             int kerf) throws IOException {
   PdfDocument document = new PdfDocument();
   try {
-   Writer writer = new Writer(document, "PROFİLX · FOTOĞRAFTAN KESİM PLANI");
+   Writer writer = new Writer(document, "OptiProfil · FOTOĞRAFTAN KESİM PLANI");
    try { writer.photoOptimization(source, plans, kerf); }
    finally { writer.finish(); }
    document.writeTo(stream);
@@ -112,7 +112,7 @@ final class TamBalkonPdf {
    canvas.drawColor(Color.WHITE);
    text(banner, MARGIN, 37, 15, true);
    text(title, MARGIN, 55, 10, true);
-   text("ProfilX   /   " + number, PAGE_WIDTH - 84, PAGE_HEIGHT - 16, 8, false);
+   text("OptiProfil   /   " + number, PAGE_WIDTH - 84, PAGE_HEIGHT - 16, 8, false);
    y = 69;
   }
 
