@@ -4,7 +4,7 @@ const ProjectTools = (() => {
  const titles = {
   outline:'Eğri Balkon Çizimi', motion:'Balkon Açılım Simülatörü',
   assembly:'Patlatılmış Montaj Çizimi', revision:'Ölçü Revizyonu',
-  service:'Giyotin Servis Asistanı', screen:'Sürme Cam ve Plise Birlikte Çizim'
+  screen:'Sürme cam ve plise ray yerleşimi'
  };
  const mm = new Intl.NumberFormat('tr-TR',{maximumFractionDigits:2});
  const number = v => mm.format(v);
@@ -242,47 +242,6 @@ const ProjectTools = (() => {
   const height=field(inputs,'Yeni dış yükseklik (mm)',d.h,{numeric:true});
   refresh();
  }
- function service(panel,{frame,d}){
-  const inputs=node(panel,'div');inputs.className='project-tools-fields';
-  const records=node(panel,'div'),status=node(panel,'p');status.setAttribute('role','status');
-  const model=field(inputs,'Motor modeli',frame.saved.motor);
-  const fault=field(inputs,'Belirti / arıza','',{multiline:true});
-  const action=field(inputs,'Yapılan işlem ve sonuç','',{multiline:true});
-  const manual=field(inputs,'Üretici talimatı / bağlantısı',frame.saved.manual);
-  const history=[...(frame.saved.service||[])];
-  const manualLink=node(inputs,'a','Üretici talimatını aç');
-  manualLink.target='_blank';manualLink.rel='noopener noreferrer';
-  function refreshManual(){
-   manualLink.hidden=true;
-   try{
-    const url=new URL(manual.value.trim());
-    if(url.protocol!=='https:'||url.username||url.password)return;
-    manualLink.href=url.href;
-    manualLink.hidden=false;
-   }catch(error){}
-  }
-  manualLink.onclick=event=>{
-   if(window.ProfilX?.serviceManual){event.preventDefault();window.ProfilX.serviceManual(manualLink.href);}
-  };
-  manual.oninput=refreshManual;refreshManual();
-  if(!model.value)model.placeholder='Marka ve model';
-  const show=()=>{
-   records.replaceChildren();
-   if(history.length)grid(records,['Tarih','Motor','Ölçü','Belirti','Yapılan işlem','Talimat'],history.map(item=>[
-    new Date(item.date).toLocaleString('tr-TR'),item.motor,item.size,item.fault,item.action,item.manual
-   ]));
-   else node(records,'p','Bu kasa için servis kaydı yok.');
-  };
-  button(inputs,'Servis kaydı ekle',()=>{
-   if(!model.value.trim()||!fault.value.trim()){status.textContent='Motor modelini ve belirtiyi girin.';return;}
-   const item={date:new Date().toISOString(),motor:model.value.trim(),fault:fault.value.trim(),action:action.value.trim(),
-    manual:manual.value.trim(),size:number(d.w)+' × '+number(d.h)+' mm'};
-   try{frame.save({motor:item.motor,manual:item.manual,service:[item,...history]});}
-   catch(error){status.textContent=error.message;return;}
-   history.unshift(item);fault.value='';action.value='';status.textContent='Servis kaydı eklendi.';show();
-  });
-  show();
- }
  function screen(panel,{frame,d},close){
   const {inputs,refresh}=form(panel,'Ray ve kol çakışmasını kontrol et',result=>{
    const w=d.w;
@@ -324,11 +283,11 @@ const ProjectTools = (() => {
   });
   refresh();
  }
- function mount(root,getContext) {
+ function mount(root,getContext,tools=['outline','motion','assembly','revision']) {
   const menu=node(root,'div');menu.className='project-tools-actions';
   const panel=node(root,'section');
   let selected='';
-  const actions={outline,motion,assembly,revision,service,screen};
+  const actions={outline,motion,assembly,revision,screen};
   const close=()=>{selected='';panel.replaceChildren();};
   function open(id){
    if(selected===id){close();return;}
@@ -339,7 +298,7 @@ const ProjectTools = (() => {
    node(panel,'p','Kasa '+context.index+(context.title?' · '+context.title:''));
    actions[id](panel,context,close);
   }
-  for(const [id,title] of Object.entries(titles))button(menu,title,()=>open(id));
+  for(const id of tools)button(menu,titles[id],()=>open(id));
   return close;
  }
  return {mount};

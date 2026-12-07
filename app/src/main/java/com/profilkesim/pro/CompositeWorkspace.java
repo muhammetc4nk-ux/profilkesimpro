@@ -247,6 +247,14 @@ final class CompositeWorkspace extends WebView {
    });
   }
 
+  @JavascriptInterface public void openDrawingEditor(String system) {
+   app.runOnUiThread(() -> {
+    if (isAttachedToWindow() && AccessGate.isUnlocked(app)) {
+     app.openSelectedDrawingEditor(system, () -> app.openProjectStudio(null, app::home));
+    }
+   });
+  }
+
   @JavascriptInterface public void back() {
    app.runOnUiThread(() -> {
     if (isAttachedToWindow()) app.onBackPressed();

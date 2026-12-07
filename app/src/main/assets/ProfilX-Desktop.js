@@ -242,6 +242,15 @@ const ProfilXDesktop=(()=>{
      el(item,'span',record.folder||record.kind);
      el(item,'small',record.kind+' · '+new Date(record.savedAt).toLocaleString('tr-TR'));
      button(item,'Aç',()=>{try{restore(record);}catch(error){notice.textContent=error.message;}});
+     const mode=record.fields?.workspaceMode;
+     if(['project','draw','balcony','pvc','thermal','aldox','c60'].includes(mode)){
+      button(item,'Çizim yap',()=>{
+       try{
+        const state=JSON.parse(record.fields.workspaceSnapshot);
+        actions.openDrawing(mode==='project'?state.system:mode,mode==='project'?null:state);
+       }catch(error){notice.textContent=error.message;}
+      });
+     }
     }
     more.hidden=!history.more;
     if(!out.children.length)el(out,'p','Görüntülenecek kayıt bulunamadı.');
@@ -400,7 +409,7 @@ const ProfilXDesktop=(()=>{
   $('thermalTab').textContent='Isı Yalıtım Sistemleri İmalat';
   const folders=[
    ['Projeler ve kayıtlar',[$('projectTab'),button(menu,'Geçmiş',recent)]],
-   ['Çizim ve imalat',[$('balconyTab'),$('pvcTab'),$('thermalTab'),$('screenProjectTab'),$('zipProjectTab'),
+   ['Çizim ve imalat',[$('balconyTab'),$('pvcTab'),$('thermalTab'),$('screenProjectTab'),$('zipProjectTab'),$('slidingPleatedTab'),
     button(menu,'Aldox imalat',()=>actions.openJoinery('aldox')),
     button(menu,'C60 imalat',()=>actions.openJoinery('c60')),
     button(menu,'Albert Genau İmalat Kesim Listesi',dealer)]],

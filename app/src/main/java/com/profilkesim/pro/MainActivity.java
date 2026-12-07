@@ -286,6 +286,7 @@ public class MainActivity extends Activity {
   if (home) {
    buildHomeIdentity(title);
   } else {
+   button("← Geri", this::onBackPressed);
    TextView h = text(title, 24);
    h.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
    h.setTextColor(Color.WHITE);
@@ -748,6 +749,12 @@ public class MainActivity extends Activity {
   for (OperationHistory entry : records) {
    note(entry.kind + "\n" + historyDate(entry));
    button("İşlemi aç", () -> openHistoryEntry(entry, refresh));
+   try {
+    android.os.Bundle drawing = entry.data();
+    if (isStudioDrawing(entry, drawing)) button("Çizim yap", () -> openDrawingFromHistory(entry, drawing, refresh));
+   } catch (RuntimeException ignored) {
+    // Keep older unreadable records visible in history.
+   }
    button("Geçmişten sil", () -> new AlertDialog.Builder(this).setMessage("Bu işlem geçmişten silinsin mi?")
     .setNegativeButton("Vazgeç", null).setPositiveButton("Sil", (dialog, which) -> {
      if (account == null || !account.equals(historyAccount())) return;
@@ -784,6 +791,43 @@ public class MainActivity extends Activity {
    historyFolder(searchText(label), label);
   }));
   dialog.show();
+ }
+
+ void openSelectedDrawingEditor(String system, Runnable back) {
+  if ("tam".equals(system)) {
+   openDealerGate(() -> {
+    tamBalkon().startDrawing();
+    pageBack = back;
+   });
+   pageBack = back;
+  } else if ("aldox".equals(system) || "c60".equals(system)) {
+   TemaCatalog.Series series = "aldox".equals(system) ? TemaCatalog.Series.ALDOKS : TemaCatalog.Series.C60;
+   chooseBrand(series, selected -> {
+    openSavedWorkshop(selected);
+    pageBack = back;
+    temaWorkshop.startDrawing();
+   });
+  }
+ }
+
+ private void openDrawingFromHistory(OperationHistory entry, android.os.Bundle data, Runnable back) {
+  String mode = data.getString("workspaceMode", "");
+  if (!mode.isEmpty()) {
+   openDrawingWorkspace(entry.kind, mode, back, historyWorkspaceSnapshot(entry, data, mode));
+  } else if ("Tam Balkon çizimi".equals(entry.kind)) {
+   openDealerGate(() -> {
+    tamBalkon().startDrawing();
+    pageBack = back;
+   });
+   pageBack = back;
+  } else {
+   TemaCatalog.Series series = studioDrawingSeries(entry.kind);
+   if (series == null) return;
+   temaWorkshop = temaWorkshops.get(series);
+   temaWorkshop.open();
+   pageBack = back;
+   temaWorkshop.startDrawing();
+  }
  }
 
  private void openHistoryEntry(OperationHistory entry, Runnable back) {
@@ -881,6 +925,8 @@ public class MainActivity extends Activity {
    WorkshopActions.Tone.DOCUMENT, 0xff70e7e0, this::openInsulatedSystems);
   temaMenu(TemaCatalog.Series.ALDOKS);
   temaMenu(TemaCatalog.Series.C60);
+  homeButton("Sürme cam ve plise", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.DOCUMENT,
+   0xff8fddd0, () -> openDrawingWorkspace("Sürme cam ve plise", "sliding-pleated", this::home));
   homeButton("Sineklik çizimi", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.DOCUMENT,
    0xff8fddd0, () -> openDrawingWorkspace("Sineklik çizimi", "screen-project", this::home));
   homeButton("ZIP perde çizimi", android.R.drawable.ic_menu_gallery, WorkshopActions.Tone.DOCUMENT,

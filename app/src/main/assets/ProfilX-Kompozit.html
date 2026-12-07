@@ -345,6 +345,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
   <button id="pvcTab" type="button">PVC Doğrama</button>
   <button id="thermalTab" type="button">Isı Yalıtımlı Doğrama</button>
   <button id="projectTab" type="button">Projeler ve montaj</button>
+  <button id="slidingPleatedTab" type="button">Sürme cam ve plise</button>
   <button id="screenProjectTab" type="button">Sineklik çizimi</button>
   <button id="zipProjectTab" type="button">ZIP perde çizimi</button>
  </nav>
@@ -403,6 +404,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    </div>
    <div id="studioBaseMeasure" class="grid">
     <label>Sistem<select id="studioSystem"></select></label>
+    <label>Örnek çizim<select id="studioExample"></select></label>
     <label>Marka / seri<input id="studioSeries" maxlength="120"></label>
     <label>Genişlik (mm)<input id="studioWidth" type="number" step="0.1"></label>
     <label>Yükseklik (mm)<input id="studioHeight" type="number" step="0.1"></label>
@@ -410,6 +412,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
     <label><span id="studioPanelLabel">Kanat / bölüm sayısı</span><input id="studioPanels" type="number" step="1"></label>
     <label id="studioSupportsGroup">Modül sayısı<input id="studioSupports" type="number" step="1"></label>
     <label>Profil rengi<input id="studioColor" type="color"></label>
+    <div id="studioCladdingControls" hidden><label>Kompozit rengi<input id="studioCladding" type="color"></label></div>
     <label>Cam rengi<select id="studioGlassColor"></select></label>
     <label id="studioInitialCustomGlassGroup" hidden>Özel cam rengi<input id="studioInitialCustomGlass" type="color"></label>
    </div>
@@ -420,6 +423,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
     <label>Kayıtlı çizim<select id="studioDrawing"><option value="">Çizim seçin</option></select></label>
    </div>
    <div class="actions">
+    <button id="studioDrawFromSaved" type="button">Çizim yap</button>
     <button id="studioImportDrawing" type="button">Çizim ölçülerini ve cam listesini aktar</button>
     <button id="studioUnlinkDrawing" type="button" hidden>Çizim bağlantısını kaldır</button>
    </div>
@@ -427,6 +431,8 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    <div id="studioDrawingMeasures" class="studio-scroll"></div>
    </div>
    <section class="studio-section" aria-labelledby="studioAccessoryTitle">
+    <button id="studioAddSlidingPleat" type="button" hidden>Plise sineklik ekle</button>
+    <details id="studioSlidingClearance" hidden><summary>Ray ve kol kontrolü</summary><div id="studioClearanceBody"></div></details>
     <h2 id="studioAccessoryTitle">Sineklik ve ZIP perde çizimi</h2>
     <p id="studioAccessoryHelp" class="studio-print-note"></p>
     <label><input id="studioAccessoryOnly" type="checkbox"> Yalnızca eklediğim sineklik ve ZIP perdeleri çiz</label>
@@ -712,7 +718,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    <div class="grid">
     <label>Marka / seri<select id="drawBrand"></select></label>
     <label>Renk<select id="finish"></select></label>
-    <label>Önizleme rengi<input id="color" type="color" value="#405365"></label>
+    <label>Kompozit rengi<input id="color" type="color" value="#405365"></label>
     <label>Çizim eni (mm)<input id="drawW" type="number" value="3000" min="1" step="0.1"></label>
     <label>Çizim boyu (mm)<input id="drawH" type="number" value="2400" min="1" step="0.1"></label>
    </div>
@@ -746,6 +752,8 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    <button id="drawingBrand" class="drawing-brand" type="button">Marka seç</button>
    <div class="drawing-tools">
     <button id="projectionElevation" type="button" aria-pressed="true">Ön görünüş</button>
+    <button id="drawingTemplates" type="button">Örnek çizimler</button>
+    <button id="workshopPreview" type="button">3B önizleme</button>
     <button id="projectionPlan" type="button" aria-pressed="false">Üstten plan</button>
     <button id="expandDrawing" type="button" aria-pressed="false">Tam ekran</button>
    </div>
@@ -771,7 +779,6 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    <p id="catalogMode" class="meta"></p>
    <div class="actions">
     <button id="drawingCatalog" type="button">İmalat kataloğu</button>
-    <button id="drawingTemplates" type="button">Çizim modelleri</button>
     <button id="drawingUndo" type="button">Geri al</button>
     <button id="drawingRedo" type="button">İleri al</button>
    </div>
@@ -834,6 +841,32 @@ const brands = [
 const standardColors = [['Antrasit · Temsilî','#405365'],['Beyaz · Temsilî','#eef0ed'],
  ['Gri · Temsilî','#92999d'],['Siyah · Temsilî','#202329']];
 const colors = brand => [...(brand.colors || standardColors),['Özel renk','#405365']];
+function attachColorCode(input, label, onApply){
+ const wrapper=document.createElement('label');
+ wrapper.textContent=label+' (#RRGGBB)';
+ const code=document.createElement('input');
+ code.type='text';code.maxLength=7;code.placeholder='#A1B2C3';code.value=input.value;
+ wrapper.append(code);input.parentElement.after(wrapper);
+ input.addEventListener('input',()=>{code.value=input.value;});
+ code.addEventListener('input',()=>{
+  const hex=code.value.trim();
+  code.setCustomValidity('');
+  if(!/^#?[0-9a-f]{6}$/i.test(hex))return;
+  input.value='#'+hex.replace(/^#/,'').toLowerCase();
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  input.dispatchEvent(new Event('change',{bubbles:true}));
+  onApply?.();
+ });
+ code.addEventListener('change',()=>{
+  code.setCustomValidity(/^#?[0-9a-f]{6}$/i.test(code.value.trim())?'':'#A1B2C3 biçiminde bir renk kodu girin.');
+  if(!code.checkValidity())code.reportValidity();
+ });
+ return ()=>{code.value=input.value;};
+}
+const syncCompositeColor=attachColorCode($('color'),'Özel kompozit rengi',()=>{
+ $('finish').selectedIndex=$('finish').options.length-1;
+ save();
+});
 function getBrand(id){return brands[Number($(id).value)]}
 function addOptions(select, entries){
  select.replaceChildren(...entries.map(([label,value]) => new Option(label,value)));
@@ -841,7 +874,7 @@ function addOptions(select, entries){
 for(const id of ['stockBrand','drawBrand']) addOptions($(id),brands.map((brand,i)=>[brand.name,i]));
 function updateColors(){
  addOptions($('finish'),colors(getBrand('drawBrand')).map(([name],i)=>[name,i]));
- $('color').value=colors(getBrand('drawBrand'))[0][1];
+ $('color').value=colors(getBrand('drawBrand'))[0][1];syncCompositeColor();
 }
 updateColors();
 function text(tag,value,parent){
@@ -1133,7 +1166,12 @@ if(!nativeWorkspace)$('saveWorkshopHistory').textContent='Kayıtlı çizimlere e
 const routeTitles={desktop:'ProfilX',aldox:'Aldox imalat',c60:'C60 imalat',feedback:'Bildirimler',customers:'Müşterilerimiz',project:'Projeler ve montaj',tools:'Katalog ve Atölye Araçları',modules:'ProfilX · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
  draw:'Kompozit Çizimi',balcony:'Cam Balkon Çizimi',pvc:'PVC Doğrama Çizimi',thermal:'Isı Yalıtımlı Doğrama'};
 let directoryReturn=null;
-function showRoute(route) {
+const routeStack=[];
+let desktopTitle='ProfilX';
+function showRoute(route,track=true) {
+ const previous=document.body.dataset.route;
+ if(track&&previous&&previous!==route&&previous!=='customers')routeStack.push(previous);
+ if(route==='modules')routeStack.length=0;
  if(route!=='customers')directoryReturn=null;
  $('directoryReturn').hidden=route!=='customers'||!directoryReturn;
  if(route!=='project'&&document.body.dataset.route==='project')ProfilXProjects.leave();
@@ -1144,7 +1182,7 @@ function showRoute(route) {
  document.body.dataset.route=route;
  $('modulePicker').hidden=route!=='modules'||nativeWorkspace;
  $('moduleHome').hidden=route==='modules'||nativeWorkspace;
- $('nativeBack').hidden=!nativeWorkspace;
+ $('nativeBack').hidden=route==='modules'&&!nativeWorkspace;
  $('compositeNav').hidden=!composite;
  $('pageTitle').textContent=routeTitles[route];
  $('opt').hidden=route!=='opt';$('draw').hidden=route!=='draw';
@@ -1179,7 +1217,7 @@ function openCustomers(directory){
 function returnFromDirectory(){
  if(!directoryReturn)return false;
  const {route,workshop,y}=directoryReturn;
- activeWorkshop=workshop;showRoute(route);
+ activeWorkshop=workshop;if(routeStack.at(-1)===route)routeStack.pop();showRoute(route,false);
  if(route==='project')ProfilXProjects.resume();
  if(route==='feedback')ProfilXProjects.openFeedback();
  requestAnimationFrame(()=>window.scrollTo(0,y));
@@ -1196,7 +1234,29 @@ $('screenProjectTab').onclick=()=>openAccessoryProject('screen');
 $('zipProjectTab').onclick=()=>openAccessoryProject('zip');
 function openProject(state,step=0){activeWorkshop=null;showRoute('project');ProfilXProjects.open(state,step);}
 $('moduleHome').onclick=()=>{activeWorkshop=null;showRoute('modules');};
-$('nativeBack').onclick=()=>{if(!returnFromDirectory())window.ProfilX?.back();};
+$('nativeBack').onclick=()=>{
+ if(returnFromDirectory())return;
+ if(nativeWorkspace&&!routeStack.length){window.ProfilX?.back();return;}
+ const route=routeStack.pop()||'modules';
+ activeWorkshop=['balcony','pvc','thermal','aldox','c60'].includes(route)?route:null;
+ showRoute(route,false);
+ if(activeWorkshop)Workshop.open(activeWorkshop);
+ if(route==='project')ProfilXProjects.resume();
+ if(route==='feedback')ProfilXProjects.openFeedback();
+ if(route==='desktop')$('pageTitle').textContent=desktopTitle;
+};
+function openSlidingPleated(){activeWorkshop=null;showRoute('project');ProfilXProjects.startSlidingPleated();}
+$('slidingPleatedTab').onclick=openSlidingPleated;
+function openWorkshopPreview(state){activeWorkshop=null;showRoute('project');ProfilXProjects.startWorkshopPreview(state);}
+window.openProfilXDrawing=(system,snapshot)=>{
+ if(window.ProfilX?.openDrawingEditor&&['aldox','c60','tam'].includes(system)){
+  window.ProfilX.openDrawingEditor(system);return;
+ }
+ const mode=({folding:'balcony',composite:'draw'})[system]||system;
+ if(mode==='draw'){if(snapshot)applyCompositeState(snapshot);tab(true);return;}
+ if(['balcony','pvc','thermal','aldox','c60'].includes(mode)){openJoinery(mode,snapshot);return;}
+ openProject({system});
+};
 $('addItem').onclick=()=>{addItem();invalidatePlan();save();};
 $('calculate').onclick=()=>{
  renderSheets();
@@ -1211,7 +1271,7 @@ $('stockBrand').onchange=()=>{
 };
 for(const id of ['drawW','drawH','color'])$(id).oninput=()=>{renderDrawing();save();};
 $('drawBrand').onchange=()=>{updateColors();renderDrawing();save();};
-$('finish').onchange=()=>{$('color').value=colors(getBrand('drawBrand'))[Number($('finish').value)][1];renderDrawing();save();};
+$('finish').onchange=()=>{$('color').value=colors(getBrand('drawBrand'))[Number($('finish').value)][1];syncCompositeColor();renderDrawing();save();};
 $('transfer').onclick=()=>{
  if(!draft)return;
  const grouped=new Map();
@@ -1295,7 +1355,7 @@ function saveCompositeHistory(mode,fromDrawing=false){
 }
 function applyCompositeState(saved){
  for(const id of savedFields.slice(0,7))if(saved.fields[id]!=null)$(id).value=saved.fields[id];
- updateColors();$('finish').value=saved.fields.finish;$('color').value=saved.fields.color;
+ updateColors();$('finish').value=saved.fields.finish;$('color').value=saved.fields.color;syncCompositeColor();
  if($('finish').selectedIndex<0)$('finish').selectedIndex=0;
  $('rotate').checked=saved.rotate;
  $('optFolder').value=saved.optFolder||'';$('drawFolder').value=saved.drawFolder||'';
@@ -1323,7 +1383,18 @@ function showModels(title,models,choose,manual){
   const button=text('button','',grid);
   const mini=document.createElement('canvas');mini.width=164;mini.height=124;button.append(mini);
   text('span',(index+1)+'. '+model.label,button);
-  chart(mini,model.w,model.h,model.parts);
+  if(model.plan){
+   const xs=model.plan.flatMap(p=>[p.x,p.endX]),ys=model.plan.flatMap(p=>[p.y,p.endY]);
+   const left=Math.min(...xs),top=Math.min(...ys),w=Math.max(...xs)-left,h=Math.max(...ys)-top;
+   const scale=Math.min(126/Math.max(1,w),88/Math.max(1,h));
+   const x=value=>(164-w*scale)/2+(value-left)*scale,y=value=>(124-h*scale)/2+(value-top)*scale;
+   const ctx=mini.getContext('2d');ctx.fillStyle='#e1eff4';ctx.fillRect(0,0,164,124);
+   ctx.strokeStyle='#24566b';ctx.lineWidth=5;
+   model.plan.forEach((p,i)=>{
+    ctx.beginPath();ctx.moveTo(x(p.x),y(p.y));ctx.lineTo(x(p.endX),y(p.endY));ctx.stroke();
+    ctx.fillStyle='#153441';ctx.fillText(model.frames[i].c+' kanat',(x(p.x)+x(p.endX))/2-15,(y(p.y)+y(p.endY))/2-8);
+   });
+  }else chart(mini,model.w,model.h,model.parts);
   button.onclick=()=>{$('modelDialog').close();choose(model);};
  });
  $('modelDialog').showModal();
@@ -1523,8 +1594,8 @@ if(!nativeWorkspace){
  showRoute('modules');
  if(typeof ProfilXDesktop!=='undefined'){
   ProfilXDesktop.init({
-   openRoute(title){activeWorkshop=null;showRoute('desktop');$('pageTitle').textContent=title;},
-   openJoinery,openProject,restoreHistory:(mode,state)=>window.restoreProfilXHistory(mode,JSON.stringify(state)),
+   openRoute(title){activeWorkshop=null;showRoute('desktop');desktopTitle=$('pageTitle').textContent=title;},
+   openJoinery,openProject,openDrawing:window.openProfilXDrawing,restoreHistory:(mode,state)=>window.restoreProfilXHistory(mode,JSON.stringify(state)),
    tools:()=>showRoute('tools')
   });
  }
@@ -1550,7 +1621,8 @@ window.restoreProfilXHistory = (mode,json)=>{
  }
 };
 window.openProfilXWorkspace = type=>{
- if(type==='project')openProject();
+ if(type==='sliding-pleated')openSlidingPleated();
+ else if(type==='project')openProject();
  else if(type==='feedback')openFeedback();
  else if(['customers','glass-firms','zip-firms','screen-firms','dealers'].includes(type))openCustomers(type);
  else if(type==='screen-project'||type==='zip-project')openAccessoryProject(type==='screen-project'?'screen':'zip');

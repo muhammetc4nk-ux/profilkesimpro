@@ -1,6 +1,6 @@
 package com.profilkesim.pro;
 
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -15,29 +15,24 @@ final class TemaDrawingTemplate {
  final int height;
  private final int sashMask;
 
- private TemaDrawingTemplate(int columns, int rows, int sashMask) {
+ private TemaDrawingTemplate(int columns, int rows, int width, int height, int sashMask) {
   this.columns = columns;
   this.rows = rows;
   this.sashMask = sashMask;
-  width = columns * 600;
-  height = rows * 700;
+  this.width = width;
+  this.height = height;
  }
 
- static List<TemaDrawingTemplate> suggestions() {
-  List<TemaDrawingTemplate> templates = new ArrayList<>(100);
-  for (int rows = 1; rows <= 3; rows++) {
-   for (int columns = 1; columns <= 5; columns++) {
-    int count = Math.min(10, 1 << (columns * rows));
-    for (int variant = 0; variant < count; variant++) {
-     int all = (1 << (columns * rows)) - 1;
-     // Alternate sparse sash layouts with mostly opening layouts.
-     int mask = variant % 2 == 0 ? variant / 2 : all ^ (variant / 2);
-     templates.add(new TemaDrawingTemplate(columns, rows, mask));
-     if (templates.size() == 100) return templates;
-    }
-   }
+ static List<TemaDrawingTemplate> suggestions(TemaCatalog.Series series) {
+  TemaDrawingTemplate single = new TemaDrawingTemplate(1, 1, 920, 1340, 1);
+  TemaDrawingTemplate door = new TemaDrawingTemplate(2, 1, 1620, 2180, 2);
+  TemaDrawingTemplate fanlight = new TemaDrawingTemplate(2, 2, 1810, 2150, 12);
+  TemaDrawingTemplate wide = new TemaDrawingTemplate(3, 1, 2400, 1450, 5);
+  if (series.pvc != null) return Arrays.asList(single, wide, fanlight, door);
+  if (series == TemaCatalog.Series.C60 || series.insulated) {
+   return Arrays.asList(door, new TemaDrawingTemplate(2, 1, 2080, 2360, 3), fanlight, single);
   }
-  return templates;
+  return Arrays.asList(single, door, fanlight, new TemaDrawingTemplate(4, 1, 2960, 2050, 10));
  }
 
  boolean hasSash(int cell) {
