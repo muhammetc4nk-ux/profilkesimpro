@@ -308,7 +308,7 @@ final class TamBalkonWorkshop {
  private void detail(int index) {
   TamBalkon.Position p = positions.get(index);
   showPosition(p, this::open);
-  app.button("Montaj projesi oluştur", () -> startProject(p, () -> detail(index)));
+  app.button("3B önizleme ve montaj", () -> startProject(p, () -> detail(index)));
   app.button("Profil kesim ölçüleri ve paylar", () -> cuts(index));
   app.button("Aksesuar ve sarf listesi", () -> accessories(index));
   app.button("Bu pozun PDF’sini önizle", () -> report(Collections.singletonList(p)));
@@ -325,7 +325,7 @@ final class TamBalkonWorkshop {
 
  private void startProject(TamBalkon.Position position, Runnable back) {
   try {
-   app.openProjectStudio(projectDrawing(position).toString(), back);
+   app.openProjectStudio(projectDrawing(position).put("preview3d", true).toString(), back);
   } catch (JSONException | IllegalArgumentException error) {
    message("Montaj projesi hazırlanamadı.");
   }

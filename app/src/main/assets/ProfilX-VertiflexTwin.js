@@ -14,6 +14,8 @@ const ProfilXVertiflexTwin = (() => {
  const depth = .154985;
  const motorSpeed = .065; // metres per second in the visual preview
  const ramp = 450;
+ const cleaningDuration = 4500;
+ const cleaningHold = 1100;
  const planLeft = 148.013606, planOutside = 1480.418764;
  const sectionOutside = 223.510550, sectionTop = 1107.480771;
  const fixedBottom = 565.158044;
@@ -22,7 +24,8 @@ const ProfilXVertiflexTwin = (() => {
  const sealColor = '#24292b';
  const names = {'137x127':'Motor kapağı','11x116':'Yan dikme','19x84':'Tekli kanal',
   '61x74':'İkili kanal','18x50':'Panel profili','35x34':'Kenet / çektirme profili',
-  '117x28':'Trabzan profili',seal:'Siyah conta ve fırçalar',handle:'Yan kollar',hinge:'Temizlik menteşesi'};
+  '117x28':'Trabzan profili','37x127':'Alt kasa profili',motorSeal:'Motor kutusu alt contaları',
+  seal:'Siyah conta ve fırçalar',handle:'Yan kollar',hinge:'Temizlik menteşesi'};
  let cachedWidth, cachedHeight, cached;
 
  function motorProgress(time,duration){
@@ -38,15 +41,50 @@ const ProfilXVertiflexTwin = (() => {
  function linkedOpen(height,upper){
   const driving=travel(height,0), middle=travel(height,1);
   if(middle<=0)return 0;
-  const contactGap=driving-middle;
-  return Math.max(0,Math.min(1,(driving*upper-contactGap)/middle));
+  // The bottom interlock of the upper sash takes up the clearance before it carries the middle sash.
+  // Reversing the driver retraces the same engagement point.
+  const interlockClearance=driving-middle;
+  const interlockTravel=driving*upper-interlockClearance;
+  return Math.max(0,Math.min(1,interlockTravel/middle));
  }
- const motorDuration=(distance,clean=false)=>Math.max(1,distance/(clean?.28:motorSpeed)*1000+ramp);
+ const motorDuration=(distance,clean=false)=>Math.max(1,distance/(clean?.13:motorSpeed)*1000+(clean?850:ramp));
  const cleanProgress=(value,start,end)=>{
   const t=Math.max(0,Math.min(1,(value-start)/(end-start)));
   return t*t*(3-2*t);
  };
 
+ // This schematic sill uses the 37×127 mm envelope from the Tam Balkon cut sheet.
+ const sillKey='37x127';
+ const sillSection=[[0,0,127,9],[0,9,6,28],[32,9,4,11],[70,9,4,11],[104,9,4,13],[122,9,5,19]];
+ const motorSealSection=[[-5,0],[-6,-4],[-3,-8],[0,-10],[3,-8],[6,-4],[5,0],[2,1],[2,4],[-2,4],[-2,1]];
+ const detailSections={
+  frame:[[0,0],[30,0],[30,14],[25,14],[25,5],[18,5],[18,12],[13,12],[13,5],[5,5],[5,14],[0,14]],
+  seal:[[-4,0],[-4,4],[-2,6],[2,6],[4,4],[4,0],[1,1],[-1,1]],
+  handle:[[-3,0],[3,0],[3,14],[7,14],[7,44],[4,49],[-4,49],[-7,44],[-7,14],[-3,14]],
+  hinge:[[0,0],[20,0],[20,5],[13,5],[13,12],[7,12],[7,5],[0,5]]
+ };
+ const profileSections=[...Object.keys(profiles),sillKey,'motorSeal'];
+ const sectionEdges=points=>points.map((_,i)=>[i,(i+1)%points.length]);
+ function drawSection(canvas,key){
+  let section=profiles[key];
+  if(key===sillKey)section={
+   pts:sillSection.flatMap(([z,y,w,h])=>[[z,y],[z+w,y],[z+w,y+h],[z,y+h]]),
+   edges:sillSection.flatMap((_,i)=>[[4*i,4*i+1],[4*i+1,4*i+2],[4*i+2,4*i+3],[4*i+3,4*i]])
+  };
+  if(key==='motorSeal')section={pts:motorSealSection,edges:sectionEdges(motorSealSection)};
+  if(detailSections[key])section={pts:detailSections[key],edges:sectionEdges(detailSections[key])};
+  const {pts,edges}=section;
+  const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
+  const left=Math.min(...xs),top=Math.max(...ys),width=Math.max(...xs)-left,height=top-Math.min(...ys);
+  const scale=Math.min((canvas.width-22)/width,(canvas.height-16)/height);
+  const x=(canvas.width-width*scale)/2,y=(canvas.height-height*scale)/2,ctx=canvas.getContext('2d');
+  ctx.beginPath();
+  for(const [a,b] of edges){
+   ctx.moveTo(x+(pts[a][0]-left)*scale,y+(top-pts[a][1])*scale);
+   ctx.lineTo(x+(pts[b][0]-left)*scale,y+(top-pts[b][1])*scale);
+  }
+  ctx.strokeStyle='#c3dce8';ctx.lineWidth=1.8;ctx.stroke();
+ }
  function mesh(key, start, end, transform, panel) {
   const {pts,edges,caps}=profiles[key], count=pts.length;
   return {mesh:[start,end].flatMap(pos=>pts.map(point=>transform(point,pos))),
@@ -70,6 +108,16 @@ const ProfilXVertiflexTwin = (() => {
  function detail(x,y,z,a,c,e,cadKey='seal',color=sealColor,panel){
   return {x,y,z,a,c,e,cadKey,color,material:0,panel};
  }
+ function motorSeals(w,y){
+  const n=motorSealSection.length;
+  const ends=[.018,w-.018];
+  return [.025,.072,.119].map(z=>{
+   const points=ends.flatMap(x=>motorSealSection.map(([u,v])=>[x,y+v/1000,z+u/1000]));
+   const faces=sectionEdges(motorSealSection).map(([a,b])=>[a,b,b+n,a+n]);
+   faces.push(motorSealSection.map((_,i)=>i),motorSealSection.map((_,i)=>2*n-i-1));
+   return {mesh:points,faces,cadKey:'motorSeal',color:'#2e3335',material:0};
+  });
+ }
  function handlePlate(x,y,z,w,h,thickness,corner,color){
   const shape=[[corner,0],[w-corner,0],[w,corner],[w,h-corner],[w-corner,h],[corner,h],[0,h-corner],[0,corner]];
   const points=[z,z+thickness].flatMap(d=>shape.map(([u,v])=>[x+u,y+v,d]));
@@ -77,17 +125,21 @@ const ProfilXVertiflexTwin = (() => {
    ...shape.map((_,i)=>{const n=(i+1)%shape.length;return [i,n,n+8,i+8];})],cadKey:'handle',color,material:0};
  }
  function sideHardware(w,h,clean=false){
-  const middle=Math.min(.43,h*.27), plate=.024;
+  const middle=Math.min(.49,h*.32),plate=Math.min(.042,w*.13),span=Math.min(.171,h*.28);
+  const baseY=middle-span/2;
   const items=[];
-  for(const [side,x] of [.022,w-.022-plate].entries()){
-   const mount=handlePlate(x,middle-.047,.117,plate,.094,.004,.005,'#252a2d');
-   const recess=handlePlate(x+.004,middle-.039,.121,plate-.008,.078,.003,.0035,'#171b1e');
-   const lever=handlePlate(x+.007,middle-.029,.124,plate-.014,.058,.004,.0025,'#3b4245');
+  for(const [side,x] of [.021,w-.021-plate].entries()){
+   const mount=handlePlate(x,baseY,.116,plate,span,.006,.006,'#343c40');
+   const recess=handlePlate(x+plate*.12,baseY+span*.075,.122,plate*.76,span*.85,.004,.004,'#171d20');
+   const pivotX=x+plate/2,pivotY=baseY+span*.73;
+   const pin=handlePlate(pivotX-.009,pivotY-.009,.126,.018,.018,.017,.005,'#7a878b');
+   const lever=handlePlate(x+plate*.26,baseY+span*.17,.139,plate*.48,span*.62,.014,.004,'#6f7c81');
+   const insert=handlePlate(x+plate*.35,baseY+span*.27,.153,plate*.30,span*.45,.003,.003,'#242c30');
    if(clean){
-    const pivotX=x+plate/2,pivotY=middle+.029;
-    lever.release={pivotX,pivotY,sign:side===0?1:-1};
+    const release={pivotX,pivotY,sign:side===0?1:-1};
+    lever.release=insert.release=release;
    }
-   items.push(mount,recess,lever);
+   items.push(mount,recess,pin,lever,insert);
   }
   return items;
  }
@@ -108,9 +160,12 @@ const ProfilXVertiflexTwin = (() => {
    );
    for(const z of [.007,.045,.083,.113])stationary.push(detail(reverse?w-.062:.058,.006,z,.004,trackTop-.006,.004));
   }
-  const handles=sideHardware(w,h,clean);
-  if(!clean)stationary.push(...handles);
-  for(const z of [.013,.051,.089,.112])stationary.push(detail(.008,.003,z,w-.016,.006,.004));
+  if(clean)stationary.push(...motorSeals(w,trackTop+.002));
+  if(clean)for(const [z,y,width,height] of sillSection){
+   stationary.push({x:.014,y:y/1000,z:.008+z/1000,a:w-.028,c:height/1000,e:width/1000,material:0,cadKey:sillKey});
+  }
+  stationary.push(...sideHardware(w,h,clean));
+  for(const z of [.013,.051,.089,.112])stationary.push(detail(.008,clean ? .009 : .003,z,w-.016,.006,.004));
   // The catalogue's cutaway shortens the glazing. Keep the profile offsets and
   // track spacing from the DWG, then fit the panes to the project's opening.
   const pitch=panePitch(h);
@@ -132,8 +187,8 @@ const ProfilXVertiflexTwin = (() => {
     members.push(section('35x34',w,[247.919092,286.069084][row],[800.157849,689.654252][row],bottomOrigin,Math.PI,id));
     for(const reverse of [false,true])members.push(upright('18x50',w,216.413492,[1460.437271,1422.287271][row],bottom,top,reverse,Math.PI*1.5,1,id));
    }
-   for(const layer of [0,.017])members.push({x:.0705,y:row===2?.034896:bottom,z:z-.011+layer,
-    a:w-.141,c:row===2?top-.034896:pitch,e:.005,material:1,panel:id});
+   for(const [index,offset] of [0,.017].entries())members.push({x:.0705,y:row===2?.034896:bottom,z:z-.011+offset,
+    a:w-.141,c:row===2?top-.034896:pitch,e:.005,material:1,panel:id,glassExterior:index===0});
    // The rubber edge follows its mating aluminium profile with the pane.
    members.push(detail(.068,top-.004,z+.010,w-.136,.0035,.003,'seal',sealColor,id));
    members.push(detail(.068,row===2?.032:bottom+.001,z+.010,w-.136,.004,.003,'seal',sealColor,id));
@@ -143,7 +198,6 @@ const ProfilXVertiflexTwin = (() => {
      members.push(detail(x,hingeY-.008,hingeZ-.012,.018,.017,.018,'hinge','#646e71',id));
      members.push(detail(x+.003,hingeY-.004,hingeZ+.004,.012,.009,.013,'hinge','#2d3436',id));
     }
-    if(row===2)members.push(...handles.map(handle=>({...handle,panel:id})));
    }
    panes.push({members,travel:-travel(h,row),hingeY,hingeZ});
   }
@@ -153,20 +207,24 @@ const ProfilXVertiflexTwin = (() => {
   if(!cached||w!==cachedWidth||h!==cachedHeight||clean!==cached.clean){
    cached={...build(w,h,clean),clean};cachedWidth=w;cachedHeight=h;
   }
-  const cleaning=clean&&(frame.open?.[1]??0)>=.999?frame.cleaning||0:0;
+  const upper=Math.max(0,Math.min(1,frame.open?.[1]??0));
+  const cleaning=clean&&upper>=.999?frame.cleaning||0:0;
   const release=cleanProgress(cleaning,0,.22);
-  return [...cached.stationary,...cached.panes.flatMap(({members,travel,hingeY,hingeZ},row)=>{
+  const stationary=release?cached.stationary.map(member=>{
+   if(!member.release)return member;
+   const {sign,pivotX,pivotY}=member.release;
+   return {...member,motion:{zAngle:sign*release*Math.PI/2,pivotX,localPivotY:pivotY}};
+  }):cached.stationary;
+  return [...stationary,...cached.panes.flatMap(({members,travel,hingeY,hingeZ},row)=>{
    const panel=panels[row];
-   const amount=panel?.motion==='down'?Math.max(0,Math.min(1,frame.open?.[panel.id]??0)):0;
-   const xAngle=[.20,.40,.60][row]*cleanProgress(cleaning,[.62,.43,.23][row],[1,.84,.66][row]);
-   if(!amount&&!xAngle&&!release)return members;
-   return members.map(member=>{
-    const local=member.release;
-    const motion={dy:travel*amount,xAngle,pivotY:hingeY,pivotZ:hingeZ};
-    if(local&&release)Object.assign(motion,{zAngle:local.sign*release*Math.PI/2,pivotX:local.pivotX,localPivotY:local.pivotY});
-    return {...member,motion};
-   });
+   const opening=clean&&row===1?linkedOpen(h,upper):frame.open?.[panel?.id]??0;
+   const amount=panel?.motion==='down'?Math.max(0,Math.min(1,opening)):0;
+   // The room-side pane clears the stack first. Positive rotation brings the glass toward the handles.
+   const xAngle=[24,47,70][row]*Math.PI/180*cleanProgress(cleaning,[.60,.42,.22][row],[1,.91,.74][row]);
+   if(!amount&&!xAngle)return members;
+   const motion={dy:travel*amount,xAngle,pivotY:hingeY,pivotZ:hingeZ};
+   return members.map(member=>({...member,motion}));
   })];
  }
- return {depth,names,geometry,travel,linkedOpen,motorDuration,motorProgress};
+ return {depth,names,profileSections,drawSection,geometry,travel,linkedOpen,motorDuration,motorProgress,cleaningDuration,cleaningHold};
 })();

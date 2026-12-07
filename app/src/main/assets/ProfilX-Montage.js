@@ -19,6 +19,8 @@ const ProfilXMontage = (() => {
   return ['fixed','swingL','swingR','slideL','slideR'];
  }
  function glaze(system){return !screens.has(system)&&!['pergola','bio','composite'].includes(system);}
+ const handledSystems=new Set(['folding','sliding','aldox','c60','pvc','thermal','screenSlide','screenHinged']);
+ const hasHandle=system=>handledSystems.has(system);
  function supportsBlind(project){
   return project.glassUnit==='insulated'&&glaze(project.system)&&project.system!=='glassRoof'&&!linkedGiyotin(project.system);
  }
@@ -56,15 +58,15 @@ const ProfilXMontage = (() => {
   const roof=roofs.has(system), glass=glaze(system), screen=screens.has(system);
   const t=Math.min(.065,w/12,h/12,depth/3), result=[];
   const list=panels(project,d);
-  const add=(x,y,z,a,c,e,material=0,motion=null,panel=null)=>{
-   if(a>0&&c>0&&e>0)result.push({x,y,z,a,c,e,material,motion,panel});
+  const add=(x,y,z,a,c,e,material=0,motion=null,panel=null,finishKey=null,color=null)=>{
+   if(a>0&&c>0&&e>0)result.push({x,y,z,a,c,e,material,motion,panel,finishKey,color});
   };
   if(roof){
    for(let i=0;i<=b;i++){
     const x=Math.min(w-t,w*i/b);
     add(x,0,0,t,h,t);add(x,0,depth-t,t,h,t);add(x,h-t,0,t,t,depth);
    }
-   add(0,h-t,0,w,t,t);add(0,h-t,depth-t,w,t,t);
+   add(0,h-t,0,w,t,t,0,null,null,'frame');add(0,h-t,depth-t,w,t,t,0,null,null,'frame');
    const step=(depth-2*t)/list.length;
    for(const panel of list){
     const z=t+panel.col*step, open=progress(panel,frame);
@@ -73,7 +75,13 @@ const ProfilXMontage = (() => {
     add(t,h-t*.6,z,w-2*t,t*.27,Math.max(step*.88,step-.008),glass?1:0,move,panel.id);
    }
   }else{
-   add(0,0,0,w,t,depth);add(0,h-t,0,w,t,depth);add(0,0,0,t,h,depth);add(w-t,0,0,t,h,depth);
+   for(const y of [0,h-t*.51])add(0,y,0,w,t*.51,depth,0,null,null,'frame');
+   for(const z of [0,depth*.45,depth*.88]){
+    add(0,t*.51,z,w,t*.49,depth*.12,0,null,null,'frame');
+    add(0,h-t,z,w,t*.49,depth*.12,0,null,null,'frame');
+   }
+   add(0,0,0,t,h,depth,0,null,null,'frame');
+   add(w-t,0,0,t,h,depth,0,null,null,'frame');
    for(const panel of list){
     const stepX=(w-2*t)/panel.columns,stepY=(h-2*t)/panel.rows;
     const x=t+panel.col*stepX,y=t+(panel.rows-panel.row-1)*stepY;
@@ -86,6 +94,24 @@ const ProfilXMontage = (() => {
     add(x,y,z,edge,stepY,thickness,0,move);
     add(x+stepX-edge,y,z,edge,stepY,thickness,0,move);
     add(x+edge,y+edge,z+thickness*.25,stepX-2*edge,stepY-2*edge,thickness*.45,glass?1:screen?3:0,move,panel.id);
+    if(glass){
+     const gasket=Math.min(.006,edge*.28),front=z-gasket*.24;
+     for(const yy of [y+edge-gasket,y+stepY-edge]){
+      add(x+edge-gasket,yy,front,stepX-2*(edge-gasket),gasket,thickness*.52,0,move,panel.id,'seal','#252d30');
+     }
+     for(const xx of [x+edge-gasket,x+stepX-edge]){
+      add(xx,y+edge,front,gasket,stepY-2*edge,thickness*.52,0,move,panel.id,'seal','#252d30');
+     }
+    }
+    if(hasHandle(system)&&(panel.motion!=='fixed'||list.length===1)){
+     const handleHeight=Math.min(.165,stepY*.34),plateWidth=Math.min(.038,edge*1.55);
+     const hx=['swingR','slideR','foldR'].includes(panel.motion)?x:x+stepX-plateWidth;
+     const hy=y+(stepY-handleHeight)*.48, projection=Math.min(.039,stepX*.18);
+     const hardware=(xx,yy,zz,a,c,e,color)=>add(xx,yy,zz,a,c,e,0,move,panel.id,'handle',color);
+     hardware(hx,hy,z-.008,plateWidth,handleHeight,.009,'#333c40');
+     for(const off of [.12,.73])hardware(hx+plateWidth*.22,hy+handleHeight*off,z-projection,plateWidth*.56,handleHeight*.15,projection,'#606c72');
+     hardware(hx+plateWidth*.19,hy+handleHeight*.09,z-projection-.009,plateWidth*.62,handleHeight*.81,.012,'#a2aeb3');
+    }
     if(panel.blind){
      const visibleHeight=stepY-2*edge;
      const count=Math.max(3,Math.min(18,Math.floor(180/list.length),Math.ceil(visibleHeight/.052)));
@@ -175,6 +201,6 @@ const ProfilXMontage = (() => {
   if(shape==='channel')return [base,left,right];
   return [base,wall(0,h-t,w,t),wall(0,t,t,h-2*t),wall(w-t,t,t,h-2*t)];
  }
- return {labels,options,supportsBlind,panels,geometry,vertices,motionSequence,sequenceProgress,profileGeometry,linkedGiyotin};
+ return {labels,options,glaze,hasHandle,supportsBlind,panels,geometry,vertices,motionSequence,sequenceProgress,profileGeometry,linkedGiyotin};
 })();
 
