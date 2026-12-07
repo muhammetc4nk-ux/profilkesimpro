@@ -17,10 +17,12 @@
  in vec3 coordinate;
  uniform vec3 center;
  uniform vec4 angle;
+ uniform float verticalOffset;
  uniform vec3 scale;
  out vec3 surface;
  void main(){
    vec3 p=coordinate-center;
+   p.y+=verticalOffset;
    float x=angle.x*p.x+angle.y*p.z;
    float z=-angle.y*p.x+angle.x*p.z;
    surface=vec3(x,angle.z*p.y+angle.w*z,-angle.w*p.y+angle.z*z);
@@ -71,7 +73,14 @@
    }
    const rgba=model.materials[part.material].pbrMetallicRoughness.baseColorFactor;
    if(rgba.length!==4||rgba.some(value=>!Number.isFinite(value)||value<0||value>1))throw Error('GLB material');
-   return {vertices,indices,rgba,center:low.map((value,axis)=>(value+high[axis])/2)};
+   const sashMotion=part.extras?.profilxSashMotion;
+   if(sashMotion){
+    const {travel,driver,duration}=sashMotion;
+    if(![travel,driver,duration].every(Number.isFinite)||travel<=0||driver<travel||driver>20||duration<1||duration>180000)
+     throw Error('GLB sash motion');
+    min[1]=Math.min(min[1],low[1]-travel);
+   }
+   return {vertices,indices,rgba,sashMotion,center:low.map((value,axis)=>(value+high[axis])/2)};
   });
   const radius=Math.hypot(...max.map((value,axis)=>(value-min[axis])/2));
   if(!Number.isFinite(radius)||radius<=0)throw Error('GLB bounds');
@@ -93,9 +102,9 @@
   if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
   const coordinate=gl.getAttribLocation(program,'coordinate');
-  const uniform=Object.fromEntries(['center','angle','scale','paint'].map(key=>[key,gl.getUniformLocation(program,key)]));
+  const uniform=Object.fromEntries(['center','angle','scale','paint','verticalOffset'].map(key=>[key,gl.getUniformLocation(program,key)]));
   gl.uniform3fv(uniform.center,model.center);
-  const batches=model.batches.map(({vertices,indices,rgba,center})=>{
+  const batches=model.batches.map(({vertices,indices,rgba,center,sashMotion})=>{
    const vao=gl.createVertexArray();
    gl.bindVertexArray(vao);
    const vertexBuffer=gl.createBuffer(),indexBuffer=gl.createBuffer();
@@ -105,18 +114,25 @@
    gl.vertexAttribPointer(coordinate,3,gl.FLOAT,false,0,0);
    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indexBuffer);
    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
-   return {vao,rgba,center,count:indices.length,type:indices instanceof Uint32Array?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT};
+   return {vao,rgba,center,sashMotion,count:indices.length,type:indices instanceof Uint32Array?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT};
   });
   const opaque=batches.filter(batch=>batch.rgba[3]===1), transparent=batches.filter(batch=>batch.rgba[3]<1);
-  const drawBatch=batch=>{
+  const offset=(batch,time)=>{
+   const motion=batch.sashMotion;
+   if(!motion)return 0;
+   const t=Math.min(1,time/motion.duration);
+   return -Math.min(motion.travel,motion.driver*t*t*(3-2*t));
+  };
+  const drawBatch=(batch,time)=>{
    gl.uniform4fv(uniform.paint,batch.rgba);
+   gl.uniform1f(uniform.verticalOffset,offset(batch,time));
    gl.bindVertexArray(batch.vao);
    gl.drawElements(gl.TRIANGLES,batch.count,batch.type,0);
   };
   gl.enable(gl.DEPTH_TEST);
   gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
   gl.clearColor(.09,.18,.23,1);
-  return ()=>{
+  return time=>{
    const ratio=Math.min(2,window.devicePixelRatio||1);
    const width=Math.max(1,Math.round(canvas.clientWidth*ratio));
    const height=Math.max(1,Math.round(canvas.clientHeight*ratio));
@@ -127,20 +143,63 @@
    gl.uniform4f(uniform.angle,c,s,cp,sp);
    const fit=.93*camera.zoom/model.radius;
    gl.uniform3f(uniform.scale,fit*Math.min(1,height/width),fit*Math.min(1,width/height),.99/model.radius);
-   opaque.forEach(drawBatch);
-   const depth=({center:[x,y,z]})=>cp*(-s*x+c*z)-sp*y;
+   opaque.forEach(batch=>drawBatch(batch,time));
+   const depth=batch=>{
+    const [x,y,z]=batch.center;
+    return cp*(-s*x+c*z)-sp*(y+offset(batch,time));
+   };
    transparent.sort((a,b)=>depth(a)-depth(b));
    gl.enable(gl.BLEND);gl.depthMask(false);
-   transparent.forEach(drawBatch);
+   transparent.forEach(batch=>drawBatch(batch,time));
    gl.depthMask(true);gl.disable(gl.BLEND);
   };
  }
 
- function connect(draw){
+ function connect(draw,travelTime){
+  const hold=650, duration=travelTime*2+hold*2;
+  let playing=false,position=0,lastFrame=0,slider,play;
+  const showFrame=()=>{
+   const stroke=Math.min(position,duration-position);
+   draw(Math.min(travelTime,Math.max(0,stroke-hold)));
+   if(slider)slider.value=String(position);
+  };
   const schedule=()=>{
    if(requestFrame)return;
-   requestFrame=requestAnimationFrame(()=>{requestFrame=0;draw();});
+   requestFrame=requestAnimationFrame(now=>{
+    requestFrame=0;
+    if(playing){
+     if(lastFrame)position=(position+Math.min(50,now-lastFrame))%duration;
+     lastFrame=now;
+    }
+    showFrame();
+    if(playing)schedule();
+   });
   };
+  if(travelTime){
+   play=document.createElement('button');
+   play.type='button';
+   const setPlayback=active=>{
+    playing=active;
+    lastFrame=0;
+    play.textContent=active?'Hareketi duraklat':'Aç / kapa hareketini oynat';
+    play.setAttribute('aria-pressed',String(active));
+    schedule();
+   };
+   play.addEventListener('click',()=>setPlayback(!playing));
+   setPlayback(false);
+   const label=document.createElement('label');
+   label.textContent='Cam hareketi ';
+   slider=document.createElement('input');
+   slider.type='range';slider.min='0';slider.max=String(duration);slider.step='1';slider.value='0';
+   slider.addEventListener('input',()=>{
+    position=Number(slider.value);
+    setPlayback(false);
+   });
+   label.append(slider);
+   controls.append(document.createElement('br'),play,label);
+   document.querySelector('video')?.addEventListener('play',()=>setPlayback(false));
+   canvas.addEventListener('webglcontextlost',()=>{playing=false;},{once:true});
+  }
   const turn=(dx,dy)=>{
    camera.yaw+=dx;
    camera.pitch=Math.max(-limit,Math.min(limit,camera.pitch+dy));
@@ -187,7 +246,7 @@
    schedule();
   });
   new ResizeObserver(schedule).observe(canvas);
-  draw();
+  showFrame();
  }
 
  function showPoster(){
@@ -200,12 +259,14 @@
   if(!gl)throw Error('WebGL 2');
   const response=await fetch(canvas.dataset.model);
   if(!response.ok)throw Error('Model download');
-  const render=makeRenderer(gl,readModel(await response.arrayBuffer()));
+  const model=readModel(await response.arrayBuffer());
+  const render=makeRenderer(gl,model);
+  const duration=model.batches.reduce((max,batch)=>Math.max(max,batch.sashMotion?.duration||0),0);
   canvas.addEventListener('webglcontextlost',showPoster,{once:true});
   canvas.hidden=controls.hidden=false;
   poster.hidden=true;
   status.textContent='';
-  connect(render);
+  connect(render,duration);
  }
  start().catch(showPoster);
 })();

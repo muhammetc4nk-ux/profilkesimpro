@@ -107,7 +107,7 @@ const ProfilXProjects = (() => {
  }
  const visibleLayers=()=>project.layers.filter(layer=>layer.visible!==false);
  const boxes=(frame={})=>{
-  const dim={...dims(),accessoryOnly:project.accessoryOnly};
+  const dim={...dims(),interior:isLinked(),accessoryOnly:project.accessoryOnly};
   return (project.accessoryOnly?[]:ProfilXMontage.geometry(project,dim,frame)).concat(
    visibleLayers().flatMap((layer,i)=>ProfilXFabrication.geometry(layer,dim,frame.layers?.[layer.id],i)),
    project.profilePlacements.flatMap(ProfilXMontage.profileGeometry));
@@ -238,7 +238,7 @@ const ProfilXProjects = (() => {
   left=frozen?.left??left;top=frozen?.top??top;
   if(capture)modelView={scale,c,s,cp,sp,left,top,x0,y0};
   const screenPoint=([x,y])=>options.front?[(x-left)*W/width,(y-top)*H/height]:[x0+(x-left)*scale,y0+(y-top)*scale];
-  if(!detail&&!options.transparent&&!options.front&&assemblies.length===1&&!hasSceneLayout()&&isTambalkon()&&!project.accessoryOnly){
+  if(!detail&&!options.transparent&&!options.front&&options.backdrop!==false&&assemblies.length===1&&!hasSceneLayout()&&isTambalkon()&&!project.accessoryOnly){
    const bounds=assemblies[0].bounds,transform=sceneTransform(assemblies[0]);
    tambalkonBackdrop(ctx,W,H,bounds,bounds.d,point=>screenPoint(projectPoint(transform(point))));
   }
@@ -746,16 +746,15 @@ const ProfilXProjects = (() => {
   const canvas=document.createElement('canvas');canvas.width=720;canvas.height=432;
   const plan=videoMotion(true),duration=sequenceDuration(plan,4100,6100);
   const scene={open:{},blind:{},tilt:{},layers:{}};
-  const angle=drawAngle,pitch=drawPitch;
+  const startAngle=-.52;
   function draw(t){
    cycleState(t,plan,scene);
-   if(isLinked()&&image&&project.corners.length===4)drawPhotoInto(canvas,scene,false);
-   else renderModel(canvas,scene,{pitch,angle:isLinked()?angle:angle+(plan.hasMotion ? .36 : .92)*Math.sin(t*Math.PI*2)});
+   renderModel(canvas,scene,{pitch:defaultPitch,angle:startAngle+t*Math.PI*2,backdrop:false});
   }
   draw(0);
   const stream=canvas.captureStream(22);
   let recorder;
-  try{recorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:Math.min(1200000,Math.floor(18800000000/duration))});}
+  try{recorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:Math.min(1200000,Math.floor(15300000000/duration))});}
   catch(error){stream.getTracks().forEach(track=>track.stop());throw Error('3B video kaydedicisi açılamadı.');}
   return new Promise((resolve,reject)=>{
    const chunks=[],started=performance.now();
@@ -851,7 +850,7 @@ const ProfilXProjects = (() => {
   });
   if(project!==dateProject||fingerprint()!==key){await request('revoke',{token:result.token});throw Error('Proje değişti. Bağlantıyı tekrar oluşturun.');}
   // Keep the content fingerprint separate from the mutable approval status.
-  project.approval={...result,fingerprint:key};
+  project.approval={...result,fingerprint:key,previewRevision:2};
   await save();refresh();status(result.hasModel?'Döndürülebilir 3B müşteri bağlantısı hazır.':result.hasVideo?'3B videolu müşteri bağlantısı hazır.':'Müşteri bağlantısı hazır.');
   return approvalState();
  }
@@ -911,7 +910,8 @@ const ProfilXProjects = (() => {
   const current=approvalState();
   const needsVideo=$('studioPublishVideo').checked;
   const needsModel=$('studioPublishModel').checked;
-  const reusable=current&&(!needsVideo||current.hasVideo)&&(!needsModel||current.hasModel)?current:null;
+  const reusable=current&&(!(needsVideo||needsModel)||current.previewRevision===2)
+   &&(!needsVideo||current.hasVideo)&&(!needsModel||current.hasModel)?current:null;
   const tab=useNative||!reusable?null:window.open('about:blank','_blank');
   if(tab)tab.opener=null;
   try{
@@ -956,10 +956,17 @@ const ProfilXProjects = (() => {
    const {model}=assembly, finish=glassFinish(model);
    const basic=[setup(model.color,1),[...finish.rgb,finish.alpha],[.89,.88,.83,1],[.36,.42,.41,.63]];
    const transform=sceneTransform(assembly);
+   const height=assembly.bounds.h;
+   const isMain=assembly.id==='main';
+   const plays=forShare&&model.system==='tam'&&(!isMain||!project.accessoryOnly&&panels()[0]?.motion==='down');
+   const driver=plays?ProfilXVertiflexTwin.travel(height,0):0;
+   const duration=plays?ProfilXVertiflexTwin.motorDuration(driver,true):0;
    for(const box of assembly.geometry({})){
     const rgba=box.color?setup(box.color,box.cloth ? .63 : 1):basic[box.material];
-    const key=JSON.stringify(rgba);
-    if(!groups.has(key))groups.set(key,{rgba,boxes:[]});
+    const travel=plays&&(box.panel===1||box.panel===2)?ProfilXVertiflexTwin.travel(height,box.panel-1):0;
+    const sashMotion=travel>0?{travel,driver,duration}:null;
+    const key=JSON.stringify([rgba,sashMotion]);
+    if(!groups.has(key))groups.set(key,{rgba,sashMotion,boxes:[]});
     const points=vertices(box);
     groups.get(key).boxes.push({faces:box.faces,points:layout?points.map(transform):points});
    }
@@ -971,7 +978,7 @@ const ProfilXProjects = (() => {
    chunks.push({at:size,bytes});size=(size+bytes.length+3)&~3;
    return slot;
   };
-  for(const {rgba,boxes:parts} of groups.values()){
+  for(const {rgba,sashMotion,boxes:parts} of groups.values()){
    const coords=[],indices=[],min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
    for(const box of parts){
     const offset=coords.length/3;
@@ -989,7 +996,9 @@ const ProfilXProjects = (() => {
    const index=accessors.push({bufferView:view(indexData,34963),componentType:wide?5125:5123,count:indices.length,type:'SCALAR'})-1;
    const material=materials.push({doubleSided:true,alphaMode:rgba[3]<1?'BLEND':'OPAQUE',
     pbrMetallicRoughness:{baseColorFactor:rgba,metallicFactor:0,roughnessFactor:.64}})-1;
-   primitives.push({attributes:{POSITION:position},indices:index,material});
+   const primitive={attributes:{POSITION:position},indices:index,material};
+   if(sashMotion)primitive.extras={profilxSashMotion:sashMotion};
+   primitives.push(primitive);
   }
   if(!size)throw Error('Önce görünür bir 3B model oluşturun.');
   const config={asset:{version:'2.0'},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0}],meshes:[{primitives}],
@@ -1298,7 +1307,7 @@ const ProfilXProjects = (() => {
  }
  function setTwinOpening(frame,upper,height){
   frame.open[1]=upper;
-  frame.open[2]=ProfilXVertiflexTwin.linkedOpen(height,upper);
+  frame.open[2]=ProfilXVertiflexTwin.linkedOpen(height,upper,isTambalkon());
   frame.open[3]=0;
  }
  function moveTwinPanels(ids,to){
@@ -1437,7 +1446,7 @@ const ProfilXProjects = (() => {
    return {id:item.id,model:item,pose:item.pose,interior,bounds:{...dimensions,x:0,y:0},geometry:frame=>{
     const amount=frame.systems?.[item.id]||0;
     const open=Object.fromEntries(panels.map(panel=>[panel.id,amount]));
-    if(interior)open[2]=ProfilXVertiflexTwin.linkedOpen(dimensions.h,amount);
+    if(interior)open[2]=ProfilXVertiflexTwin.linkedOpen(dimensions.h,amount,item.system==='tam');
     return ProfilXMontage.geometry(item,dimensions,{open});
    }};
   })];

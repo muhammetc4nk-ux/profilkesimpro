@@ -38,14 +38,14 @@ const ProfilXVertiflexTwin = (() => {
  function travel(height,index){
   return index<2?glassBase+(2-index)*panePitch(height)-stackBottom[index]:0;
  }
- function linkedOpen(height,upper){
+ function linkedOpen(height,upper,clean=false){
   const driving=travel(height,0), middle=travel(height,1);
   if(middle<=0)return 0;
-  // The bottom interlock of the upper sash takes up the clearance before it carries the middle sash.
-  // Reversing the driver retraces the same engagement point.
-  const interlockClearance=driving-middle;
-  const interlockTravel=driving*upper-interlockClearance;
-  return Math.max(0,Math.min(1,interlockTravel/middle));
+  // In Tambalkon, the upper sash rises alone from the stack. Once its lower
+  // interlock reaches the middle sash's upper interlock, both travel together.
+  // Downward progress starts at the raised position, with both interlocks engaged.
+  const middleDistance=driving*upper-(clean?0:driving-middle);
+  return Math.max(0,Math.min(1,middleDistance/middle));
  }
  const motorDuration=(distance,clean=false)=>Math.max(1,distance/(clean?.13:motorSpeed)*1000+(clean?850:ramp));
  const cleanProgress=(value,start,end)=>{
@@ -217,7 +217,7 @@ const ProfilXVertiflexTwin = (() => {
   }):cached.stationary;
   return [...stationary,...cached.panes.flatMap(({members,travel,hingeY,hingeZ},row)=>{
    const panel=panels[row];
-   const opening=clean&&row===1?linkedOpen(h,upper):frame.open?.[panel?.id]??0;
+   const opening=clean&&row===1?linkedOpen(h,upper,true):frame.open?.[panel?.id]??0;
    const amount=panel?.motion==='down'?Math.max(0,Math.min(1,opening)):0;
    // The room-side pane clears the stack first. Positive rotation brings the glass toward the handles.
    const xAngle=[24,47,70][row]*Math.PI/180*cleanProgress(cleaning,[.60,.42,.22][row],[1,.91,.74][row]);
