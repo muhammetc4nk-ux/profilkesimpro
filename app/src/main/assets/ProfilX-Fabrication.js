@@ -144,8 +144,10 @@ const ProfilXFabrication = (() => {
   const w=Number(layer.width)/1000,h=Number(layer.height)/1000,x=Number(layer.x)/1000,y=Number(layer.y)/1000;
   if(!(w>0&&w<=10&&h>0&&h<=10&&Number.isFinite(x)&&Number.isFinite(y)))return [];
   const offset=(Number(layer.z)||0)/1000;
-  const z=layer.kind==='zip'&&!d.accessoryOnly?d.d+.035+Math.max(0,offset)+stack*.065:offset-.055-stack*.065;
   const t=Math.min(layer.kind==='zip'?.045:.025,w/10,h/10);
+  const rearGap=.035+Math.max(0,offset)+stack*.065;
+  const rear=d.interior?-rearGap-t*1.4:d.d+rearGap;
+  const z=layer.kind==='zip'&&!d.accessoryOnly?rear:offset-.055-stack*.065;
   const result=[];
   const add=(X,Y,Z,a,c,e,cloth=false)=>{
    if(a>0&&c>0)result.push({x:X,y:Y,z:Z,a,c,e,material:0,
