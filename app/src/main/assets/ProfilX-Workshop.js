@@ -252,7 +252,7 @@ const Workshop = (() => {
    return [x+px*scale,y+(fraction*d.headRise+py*(d.h+fraction*(d.sillRise-d.headRise))/d.h)*scale];
   };
   const polygon=(coords,style)=>svg(g,'polygon',{points:coords.map(([px,py])=>project(px,py).join(',')).join(' '),...style});
-  polygon([[0,0],[d.w,0],[d.w,d.h],[0,d.h]],{fill:'#d5e6ed',stroke:'#183c53','stroke-width':3});
+  polygon([[0,0],[d.w,0],[d.w,d.h],[0,d.h]],{fill:'#d5e6ed',stroke:current.color||'#183c53','stroke-width':5});
   const marks=svg(g,'g',{class:'figure-dimensions'});
   for(const p of d.panels) {
    const pad=Math.min(3/scale,p.w/5,p.h/5);
@@ -265,7 +265,7 @@ const Workshop = (() => {
       fill:'none',stroke:'#486e83','stroke-width':1,'stroke-dasharray':'4 3','pointer-events':'none'});
    }
    if(p.w*scale>18&&p.h*scale>15)svg(g,'text',{x:center[0],y:center[1]+4,'text-anchor':'middle','font-size':Math.min(13,p.w*scale/3.8),fill:'#12384b','pointer-events':'none'},
-    (module==='balcony'?'K':'B')+p.id+(p.w*scale>34&&(module==='balcony'||sliding&&p.opening)?(frame.left?' ←':' →'):''));
+    (module==='balcony'?'K':'B')+p.id+(p.w*scale>34&&(module==='balcony'||sliding&&p.opening)?(module==='balcony'?({foldL:' ←',foldR:' →',fixed:' ·'}[frame.panelMotions?.[p.id]]||(frame.left?' ←':' →')):(frame.left?' ←':' →')):''));
   }
   g.append(marks);
   const below=y+high*scale+21;
@@ -500,6 +500,8 @@ const Workshop = (() => {
   field(project,window.ProfilX?'Proje / klasör adı':'Proje adı',state.title,v=>mutate(()=>{state.title=v;},false),{type:'text'});
   field(project,'Stok boyu (mm)',state.stock,v=>mutate(()=>{state.stock=v;},false),{min:1});
   field(project,'Testere payı (mm / kesim)',state.kerf,v=>mutate(()=>{state.kerf=v;},false),{min:0});
+  const color=field(project,'Profil rengi',state.color||'#3e4b53',v=>mutate(()=>{state.color=v;},false),{type:'color'});
+  attachColorCode(color,'Özel profil rengi');
   $('drawingCatalog').disabled=!system;
   for(const id of ['caseList','settingsCases']) {
    const list=$(id);list.replaceChildren();
@@ -521,7 +523,7 @@ const Workshop = (() => {
   field(editor,'Üst çizgi eğimi (°)',frame.head??0,v=>update('head',v,true),{min:-75,max:75});
   field(editor,'Alt çizgi eğimi (°)',frame.sill??0,v=>update('sill',v,true),{min:-75,max:75});
   const count=field(editor,module==='balcony'?'Kanat adedi':'Sütun adedi',frame.c,
-   v=>mutate(()=>{frame.c=v;frame.columns=[];frame.open=[];}),{step:1,min:module==='balcony'?2:1,max:module==='balcony'?24:12});
+   v=>mutate(()=>{frame.c=v;frame.columns=[];frame.open=[];frame.panelMotions={};}),{step:1,min:module==='balcony'?2:1,max:module==='balcony'?24:12});
   count.disabled=Boolean(system?.fixedPanels);
   if(module!=='balcony') field(editor,'Sıra adedi',frame.r,
    v=>mutate(()=>{frame.r=v;frame.rows=[];frame.open=[];}),{step:1,min:1,max:12});
@@ -531,7 +533,23 @@ const Workshop = (() => {
    const label=named(editor,'label',system?.sliding?'Kanat sürme yönü':'Kanat toplama yönü');
    const direction=named(label,'select');
    for(const value of ['Sol','Sağ'])named(direction,'option',value);
-   direction.value=frame.left?'Sol':'Sağ';direction.onchange=()=>update('left',direction.value==='Sol',true);
+   direction.value=frame.left?'Sol':'Sağ';direction.onchange=()=>mutate(()=>{
+    frame.left=direction.value==='Sol';frame.panelMotions={};
+   });
+   if(module==='balcony'){
+    const details=named(editor,'details');
+    named(details,'summary','Kanatların katlanma yönünü düzenle');
+    for(let id=1;id<=Math.min(24,Number(frame.c)||0);id++){
+     const choice=named(named(details,'label','Kanat '+id),'select');
+     for(const [key,caption] of [['','Kasa yönünü kullan'],['foldL','Sola katlanır'],['foldR','Sağa katlanır'],['fixed','Sabit']])
+      named(choice,'option',caption).value=key;
+     choice.value=frame.panelMotions?.[id]||'';
+     choice.onchange=()=>mutate(()=>{
+      frame.panelMotions={...frame.panelMotions};
+      if(choice.value)frame.panelMotions[id]=choice.value;else delete frame.panelMotions[id];
+     },false);
+    }
+   }
   }
   if(module!=='balcony') {
    try {
@@ -723,20 +741,43 @@ const Workshop = (() => {
   });
   $('caseL').onclick=()=>appendTurn(90);$('caseR').onclick=()=>appendTurn(-90);
   $('drawingTemplates').onclick=()=>{
-   const models=Array.from({length:100},(_,i)=>{
-    const balcony=module==='balcony';
-    const fixedPanels=systems[module].find(system=>system.id===current.brand)?.fixedPanels;
-    const c=balcony?(fixedPanels||2+i%5):1+i%5;
-    const r=balcony?1:1+Math.floor(i/5)%4;
-    const w=c*(440+Math.floor(i/20)*35)*10,h=(balcony?1650+Math.floor(i/20)*115:r*600+Math.floor(i/20)*25)*10;
-    const mask=balcony?null:BigInt(i%(1<<Math.min(c*r,12)));
-    return {w,h,c,r,mask,left:i%2===0,label:balcony?c+' kanat':c+' sütun × '+r+' sıra'};
-   });
-   showModels(module,models,model=>mutate(()=>{
+   const balcony=module==='balcony';
+   const brand=systems[module].find(system=>system.id===current.brand);
+   const examples=balcony?[
+    ['Düz balkon · 6 kanat · sola',[[3300,6,0,true]]],
+    ['Düz balkon · 8 kanat · sağa',[[4160,8,0,false]]],
+    ['Düz balkon · 6 kanat · iki yana',[[3480,6,0,true,['foldL','foldL','foldL','foldR','foldR','foldR']]]],
+    ['L balkon · 6 kanat · sağ dönüş',[[2200,4,0,true],[1060,2,90,false]]],
+    ['L balkon · 8 kanat · sol dönüş',[[2670,5,0,false],[1620,3,-90,true]]],
+    ['U balkon · 8 kanat · iki yana',[[1040,2,0,true],[2300,4,90,true,['foldL','foldL','foldR','foldR']],[1040,2,90,false]]],
+    ['U balkon · 6 kanat · sağa',[[1100,2,0,false],[1300,2,-90,false],[1100,2,-90,false]]]
+   ].map(([label,sides])=>{
+    const frames=sides.map(([w,c,turn,left,panelMotions])=>({...createFrame(module),w,h:2050,c,turn,left,
+     panelMotions:Object.fromEntries((panelMotions||[]).map((value,i)=>[i+1,value]))}));
+    return {label,frames,w:frames[0].w*10,h:20500,c:frames[0].c,r:1,
+     plan:frames.length>1?planPoints(frames.map(frame=>({d:frame}))):null};
+   }):[
+    ['Tek kanat pencere',850,1220,1,1,1n],
+    ['Sabit yan ışıklı kapı',1540,2240,2,1,2n],
+    ['Üstte sabit, altta çift kanat',1840,2040,2,2,12n],
+    [brand?.sliding?'Dört bölmeli sürme cephe':'Dört bölmeli vitrin',3180,2160,4,1,10n],
+    [module==='aldox'?'Aldox · eğimli üst ışıklık':'Eğimli üst ışıklık',1680,1830,2,2,8n,9]
+   ].map(([label,w,h,c,r,mask,head=0])=>({label,w:w*10,h:h*10,c,r,mask,head}));
+   showModels(module,examples,model=>mutate(()=>{
+    if(model.frames){
+     current.frames=model.frames;
+     current.selected=0;
+     if(brand?.fixedPanels&&model.frames.some(frame=>frame.c!==brand.fixedPanels))current.brand='';
+     return;
+    }
     const frame=current.frames[current.selected];
-    Object.assign(frame,{w:model.w/10,h:model.h/10,c:model.c,r:model.r,left:model.left,columns:[],rows:[],open:[]});
-    if(model.mask!=null)for(let i=0;i<model.c*model.r;i++)if(model.mask&(1n<<BigInt(i)))frame.open.push(i+1);
+    Object.assign(frame,{w:model.w/10,h:model.h/10,c:model.c,r:model.r,head:model.head,sill:0,columns:[],rows:[],open:[]});
+    for(let i=0;i<model.c*model.r;i++)if(model.mask&(1n<<BigInt(i)))frame.open.push(i+1);
    }));
+  };
+  $('workshopPreview').onclick=()=>{
+   try{openWorkshopPreview(projectDrawing(module,current));}
+   catch(error){const status=$('workshopStatus');status.hidden=false;status.textContent=error.message;}
   };
   $('caseAdd').onclick=()=>mutate(()=>{
    const frame=createFrame(module);
@@ -799,7 +840,10 @@ const Workshop = (() => {
   const frames=[],parts=[],glass=[],warnings=[];
   state.frames.forEach((frame,i)=>{
    const d=dimensions(frame,type,system), label='Kasa '+(i+1);
-   frames.push({name:label,width:d.w,height:d.h,rightHeight:round(d.rightH),turn:d.turn,columns:d.c,rows:d.r});
+   const panelSetup=Object.fromEntries(d.panels.map(p=>[p.id,{motion:type==='balcony'
+    ?frame.panelMotions?.[p.id]||(frame.left?'foldL':'foldR')
+    :p.opening?(system?.sliding?(frame.left?'slideL':'slideR'):(frame.left?'swingL':'swingR')):'fixed'}]));
+   frames.push({name:label,width:d.w,height:d.h,rightHeight:round(d.rightH),turn:d.turn,columns:d.c,rows:d.r,panelSetup});
    try{
     const result=calculate(frame,type,system,d);
     for(const pane of result.glasses)
@@ -815,7 +859,8 @@ const Workshop = (() => {
   const first=frames[0],title=name||state.title||labels[type];
   return {name:title,system:({balcony:'folding',aldox:'aldox',c60:'c60'})[type]||type,series:system?.title||'',drawingName:title,
    source:title+(system?' · '+system.title:''),width:first.width,height:first.height,panels:first.columns,
-   kerf:state.kerf??3,frames,parts,glass,drawingWarning:warnings.join(' ')};
+   kerf:state.kerf??3,frames,parts,glass,panelSetup:first.panelSetup,
+   ...(/^#[0-9a-f]{6}$/i.test(state.color)?{color:state.color}:{}),drawingWarning:warnings.join(' ')};
  }
  return {open,init,importSize,catalogProfiles,projectDrawing,pack,projectContext:()=>active?{title:current.title}:null};
 })();

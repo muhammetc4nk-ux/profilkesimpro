@@ -1897,6 +1897,8 @@ final class TemaWorkshop {
   return false;
  }
 
+ void startDrawing() { newPosition(null); }
+
  private void newPosition(DrawingDimensions imported) {
   if (series.balcony != null) {
    if (imported == null) chooseBalconyTemplate();
@@ -1911,12 +1913,15 @@ final class TemaWorkshop {
  }
 
  private void chooseBalconyTemplate() {
-  List<BalconyPlan> models = new ArrayList<>(100);
-  for (int i = 0; i < 100; i++) {
-   int panels = series.balcony == BalconyPlan.Rules.RFG46_PLUS ? 3 : 2 + i % 5;
-   int width = panels * (430 + (i / 5 % 5) * 45 + (i % 5) * 5);
-   int height = 1600 + (i / 25) * 150;
-   models.add(new BalconyPlan(BalconyPlan.Rules.OUTLINE, width * 10, height * 10, panels, i % 2 == 0));
+  boolean fixedThree = series.balcony == BalconyPlan.Rules.RFG46_PLUS;
+  int[][] sizes = fixedThree
+   ? new int[][]{{3, 1620, 1940}, {3, 1800, 2180}, {3, 1740, 2530}}
+   : new int[][]{{2, 980, 1660}, {4, 2140, 2070}, {6, 3300, 2120}, {8, 4160, 2240}};
+  List<BalconyPlan> models = new ArrayList<>();
+  for (int[] size : sizes) {
+   for (boolean left : new boolean[]{true, false}) {
+    models.add(new BalconyPlan(BalconyPlan.Rules.OUTLINE, size[1] * 10, size[2] * 10, size[0], left));
+   }
   }
   android.widget.ListView choices = new android.widget.ListView(app);
   choices.setAdapter(new android.widget.BaseAdapter() {
@@ -1947,7 +1952,7 @@ final class TemaWorkshop {
     return row;
    }
   });
-  AlertDialog dialog = new AlertDialog.Builder(app).setTitle("100 cam balkon modeli").setView(choices)
+  AlertDialog dialog = new AlertDialog.Builder(app).setTitle("Düz cam balkon örnekleri").setView(choices)
    .setPositiveButton("Hiçbiri · Kendin çiz", (ignored, which) -> createPosition(null, null, null))
    .setNegativeButton("Geri", null).create();
   choices.setOnItemClickListener((parent, row, index, id) -> {
@@ -1958,7 +1963,7 @@ final class TemaWorkshop {
  }
 
  private void chooseDrawingTemplate() {
-  List<TemaDrawingTemplate> templates = TemaDrawingTemplate.suggestions();
+  List<TemaDrawingTemplate> templates = TemaDrawingTemplate.suggestions(series);
   android.widget.ListView choices = new android.widget.ListView(app);
   choices.setDividerHeight(app.dp(5));
   choices.setAdapter(new android.widget.BaseAdapter() {
@@ -2016,7 +2021,7 @@ final class TemaWorkshop {
     return row;
    }
   });
-  AlertDialog dialog = new AlertDialog.Builder(app).setTitle("100 doğrama önerisi").setView(choices)
+  AlertDialog dialog = new AlertDialog.Builder(app).setTitle("Sistem için doğrama örnekleri").setView(choices)
    .setPositiveButton("Hiçbiri · Kendin çiz", (ignored, which) -> createPosition(null, null, null))
    .setNegativeButton("Geri", null).create();
   choices.setOnItemClickListener((parent, row, index, id) -> {
@@ -2224,6 +2229,11 @@ final class TemaWorkshop {
     BalconyPlan plan = balconyPlan(series.balcony, value("width"), value("height"),
      value("balconyPanels"), "1".equals(value("balconyLeft")));
     result.put("panels", plan.panels);
+    org.json.JSONObject setup = new org.json.JSONObject();
+    for (int i = 1; i <= plan.panels; i++) {
+     setup.put(Integer.toString(i), new org.json.JSONObject().put("motion", plan.opensLeft ? "foldL" : "foldR"));
+    }
+    result.put("panelSetup", setup);
     if (plan.glassWidth > 0 && plan.glassHeight > 0)
      glass.put(glassRow("Cam panel", plan.glassWidth, plan.glassHeight, plan.panels));
     for (BalconyPlan.Cut cut : plan.cuts)
