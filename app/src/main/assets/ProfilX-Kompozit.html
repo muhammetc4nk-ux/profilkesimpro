@@ -1124,6 +1124,7 @@ $('gridApply').onclick=()=>{
  }catch(error){$('gridStatus').textContent=error.message;}
 };
 const nativeWorkspace=Boolean(window.ProfilX);
+$('workspaceDirectoryNav').hidden=nativeWorkspace;
 for(const id of ['optFolderLabel','drawFolderLabel','saveDrawingHistory'])$(id).hidden=!nativeWorkspace;
 $('workshopHistoryActions').hidden=false;
 if(!nativeWorkspace)$('saveWorkshopHistory').textContent='Kayıtlı çizimlere ekle';
