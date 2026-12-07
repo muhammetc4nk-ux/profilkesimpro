@@ -55,7 +55,7 @@ func openDefaultBrowser() bool {
 
 func messageBox(message string, style uintptr) uintptr {
 	dialog := syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW")
-	title, _ := syscall.UTF16PtrFromString("ProfilX")
+	title, _ := syscall.UTF16PtrFromString("OptiProfil")
 	text, _ := syscall.UTF16PtrFromString(message)
 	result, _, _ := dialog.Call(0, uintptr(unsafe.Pointer(text)), uintptr(unsafe.Pointer(title)), style)
 	return result
@@ -127,12 +127,18 @@ func desktopShortcut(destination string) error {
 	script := `$ErrorActionPreference = 'Stop'
 $desktop = [Environment]::GetFolderPath('DesktopDirectory')
 $shell = New-Object -ComObject WScript.Shell
-$link = $shell.CreateShortcut((Join-Path $desktop 'ProfilX.lnk'))
+$link = $shell.CreateShortcut((Join-Path $desktop 'OptiProfil.lnk'))
 $link.TargetPath = $env:PROFILX_LAUNCHER_PATH
 $link.WorkingDirectory = Split-Path -Parent $env:PROFILX_LAUNCHER_PATH
 $link.IconLocation = $env:PROFILX_LAUNCHER_PATH + ',0'
-$link.Description = 'ProfilX'
-$link.Save()`
+$link.Description = 'OptiProfil'
+$link.Save()
+$oldPath = Join-Path $desktop 'ProfilX.lnk'
+if ((Test-Path -LiteralPath $oldPath -PathType Leaf) -and
+    $shell.CreateShortcut($oldPath).TargetPath -ieq $env:PROFILX_LAUNCHER_PATH) {
+    Remove-Item -LiteralPath $oldPath
+}
+`
 	units := utf16.Encode([]rune(script))
 	data := make([]byte, len(units)*2)
 	for i, unit := range units {
@@ -169,10 +175,10 @@ func main() {
 				return
 			}
 			if err := copyLauncher(source, destination); err != nil {
-				messageBox("ProfilX kurulamadı. Uygulama açılmaya devam edecek.", 0x30)
+				messageBox("OptiProfil kurulamadı. Uygulama açılmaya devam edecek.", 0x30)
 			} else {
 				if desktopShortcut(destination) != nil {
-					messageBox("ProfilX masaüstü kısayolu oluşturulamadı.", 0x30)
+					messageBox("OptiProfil masaüstü kısayolu oluşturulamadı.", 0x30)
 				}
 				if start(destination) == nil {
 					return
@@ -191,14 +197,14 @@ func main() {
 				if err == nil {
 					return
 				}
-				messageBox("ProfilX güncellemesi indirilemedi. Uygulamayı tekrar açarak yeniden deneyebilirsiniz.", 0x30)
+				messageBox("OptiProfil güncellemesi indirilemedi. Uygulamayı tekrar açarak yeniden deneyebilirsiniz.", 0x30)
 			}
 		}
 	}
 	if launchApplicationWindow() || openDefaultBrowser() {
 		return
 	}
-	messageBox("ProfilX açılamadı. İnternet tarayıcınızda şu adresi açın:\r\n"+appURL, 0x10)
+	messageBox("OptiProfil açılamadı. İnternet tarayıcınızda şu adresi açın:\r\n"+appURL, 0x10)
 }
 
 // TaskDialog button IDs use values from the application. The fallback keeps
@@ -206,8 +212,8 @@ func main() {
 func confirmUpdate(version string) bool {
 	const updateButton = 100
 	dialog := syscall.NewLazyDLL("comctl32.dll").NewProc("TaskDialogIndirect")
-	title, _ := syscall.UTF16PtrFromString("ProfilX")
-	mainText, _ := syscall.UTF16PtrFromString("ProfilX " + version + " hazır")
+	title, _ := syscall.UTF16PtrFromString("OptiProfil")
+	mainText, _ := syscall.UTF16PtrFromString("OptiProfil " + version + " hazır")
 	update, _ := syscall.UTF16PtrFromString("Güncelle")
 	later, _ := syscall.UTF16PtrFromString("Daha sonra")
 	// The Windows SDK defines these two task dialog structs with byte packing.
@@ -263,5 +269,5 @@ func confirmUpdate(version string) bool {
 			return choice == updateButton
 		}
 	}
-	return messageBox("ProfilX "+version+" hazır. Güncellemek ister misiniz?", 0x24) == 6
+	return messageBox("OptiProfil "+version+" hazır. Güncellemek ister misiniz?", 0x24) == 6
 }
