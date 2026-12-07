@@ -39,7 +39,7 @@ jobs:
           docker volume create profilx-test-data
           docker run --detach --name profilx-test --publish 127.0.0.1:8787:8787 \
             --mount source=profilx-test-data,target=/var/data \
-            --env "PROFILX_OWNER_GMAIL=profilx-${GITHUB_RUN_ID}@gmail.com" \
+            --env "PROFILX_OWNER_GMAIL=profilxci${GITHUB_RUN_ID}@gmail.com" \
             --env RENDER_EXTERNAL_URL=https://profilx-ci.example.invalid \
             --env PORT=8787 profilx-access
           curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 \
