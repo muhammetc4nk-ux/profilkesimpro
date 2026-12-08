@@ -1,4 +1,4 @@
-"""Chat replies, notification journal and two-party voice call signaling."""
+"""Chat replies, notification journal and two-party call signaling."""
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from http.client import HTTPException, HTTPSConnection
@@ -134,12 +134,17 @@ def set_location(db, member, values):
                (member, *values))
 
 
-def sdp(value):
+def call_media(value):
+    return [line.split()[0] for line in value.splitlines() if line.startswith('m=')]
+
+
+def sdp(value, expected=None):
     if not isinstance(value, str) or not 1 <= len(value) <= 18000 or not value.startswith('v=0'):
-        raise InteractionError('Sesli arama bilgisi geçersiz.')
-    media = [line.split()[0] for line in value.splitlines() if line.startswith('m=')]
-    if media != ['m=audio'] or '\x00' in value:
-        raise InteractionError('Bu aramada yalnızca ses kullanılabilir.')
+        raise InteractionError('Arama bilgisi geçersiz.')
+    media = call_media(value)
+    if (media not in (['m=audio'], ['m=audio', 'm=video']) or '\x00' in value
+            or (expected is not None and media != expected)):
+        raise InteractionError('Aramanın ses veya görüntü bilgisi geçersiz.')
     return value
 
 
@@ -245,6 +250,7 @@ def call_state(call, member, name):
         status = 'finished'
     return {'id': call['id'], 'peer': peer, 'name': name,
             'incoming': call['callee'] == member, 'status': status,
+            'video': 'm=video' in call_media(call['offer'] or ''),
             'offer': (call['offer'] or None) if status == 'ringing' and call['callee'] == member else None,
             'answer': call['answer'] if status == 'active' and call['caller'] == member else None}
 
@@ -260,7 +266,7 @@ def call_candidates(db, call_id, sender):
     return [json.loads(row['candidate']) for row in rows]
 
 
-def save_candidates(db, call_id, sender, batch):
+def save_candidates(db, call_id, sender, batch, media_count):
     if not isinstance(batch, list) or not 1 <= len(batch) <= 8:
         raise InteractionError('Sesli bağlantı adayları geçersiz.')
     remaining = 64 - db.execute('SELECT COUNT(*) AS total FROM chat_call_candidates WHERE call=? AND sender=?',
@@ -269,13 +275,14 @@ def save_candidates(db, call_id, sender, batch):
         if not isinstance(item, dict):
             raise InteractionError('Sesli bağlantı adayı geçersiz.')
         candidate, mid = item.get('candidate'), item.get('sdpMid')
+        index = item.get('sdpMLineIndex')
         if (not isinstance(candidate, str) or not 1 <= len(candidate) <= 768
                 or not candidate.startswith('candidate:') or not re.fullmatch(r'[ -~]+', candidate)
-                or item.get('sdpMLineIndex') != 0 or (mid is not None and
+                or type(index) is not int or not 0 <= index < media_count or (mid is not None and
                     (not isinstance(mid, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,32}', mid)))):
             raise InteractionError('Sesli bağlantı adayı geçersiz.')
         if remaining > 0:
-            value = json.dumps({'candidate': candidate, 'sdpMid': mid, 'sdpMLineIndex': 0}, separators=(',', ':'))
+            value = json.dumps({'candidate': candidate, 'sdpMid': mid, 'sdpMLineIndex': index}, separators=(',', ':'))
             remaining -= db.execute('''INSERT INTO chat_call_candidates VALUES(?,?,?)
                                        ON CONFLICT(call,sender,candidate) DO NOTHING''',
                                     (call_id, sender, value)).rowcount
@@ -309,7 +316,8 @@ def update_call(db, member, body, check_peer):
         check_peer(peer)
         if call_state(call, member, '')['status'] not in ('ringing', 'active'):
             raise InteractionError('Arama sona erdi.', 409)
-        save_candidates(db, call['id'], member, body.get('candidates'))
+        save_candidates(db, call['id'], member, body.get('candidates'),
+                        max(1, len(call_media(call['offer'] or ''))))
     elif action == 'call_offer':
         check_peer(peer)
         if call['caller'] != member or call['status'] != 'ringing' or call['expires'] <= now or call['offer']:
@@ -321,7 +329,7 @@ def update_call(db, member, body, check_peer):
             raise InteractionError('Arayanın ses bağlantısı henüz hazır değil.', 409)
         if call['callee'] != member or call['status'] != 'ringing' or call['expires'] <= now:
             raise InteractionError('Bu arama artık cevaplanamıyor.', 409)
-        answer = sdp(body.get('answer'))
+        answer = sdp(body.get('answer'), call_media(call['offer']))
         db.execute('UPDATE chat_calls SET status=?,answer=?,expires=?,caller_seen=?,callee_seen=? WHERE id=?',
                    ('active', answer, now + CALL_MS, now, now, call['id']))
         return {'ok': True, '_notify': call['id']}

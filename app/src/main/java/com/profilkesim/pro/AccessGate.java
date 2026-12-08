@@ -49,7 +49,7 @@ public final class AccessGate {
     private static final String CHAT = "/chat?app=android";
     private static final int CHOOSE_CHAT_FILE = 129;
     private static final int SAVE_CHAT_FILE = 130;
-    private static final int CHAT_MICROPHONE = 131;
+    private static final int CHAT_MEDIA_PERMISSION = 131;
     private static final int MAX_CHAT_FILE_BYTES = 5 * 1024 * 1024;
     private static final String[] CHAT_MIME_TYPES = {"application/pdf", "text/plain", "image/jpeg", "image/png",
             "image/webp", "audio/wav", "audio/mpeg", "audio/ogg", "audio/webm", "audio/mp4", "audio/x-m4a"};
@@ -64,7 +64,7 @@ public final class AccessGate {
     private BalconyBackdrop loginBackdrop;
     private WebView web;
     private ValueCallback<Uri[]> chatFile;
-    private PermissionRequest chatMicrophone;
+    private PermissionRequest chatMediaPermission;
     private String chatDownload;
     private boolean accountPage;
     private Dialog openingDialog;
@@ -139,9 +139,11 @@ public final class AccessGate {
     }
 
     static boolean onRequestPermissionsResult(Activity activity, int request, int[] results) {
-        if (request != CHAT_MICROPHONE) return false;
+        if (request != CHAT_MEDIA_PERMISSION) return false;
         AccessGate gate = GATES.get(activity);
-        if (gate != null) gate.finishChatMicrophone(results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED);
+        boolean granted = results.length > 0;
+        for (int result : results) granted &= result == PackageManager.PERMISSION_GRANTED;
+        if (gate != null) gate.finishChatMediaPermission(granted);
         return true;
     }
 
@@ -151,11 +153,11 @@ public final class AccessGate {
         if (callback != null) callback.onReceiveValue(selected);
     }
 
-    private void finishChatMicrophone(boolean granted) {
-        PermissionRequest request = chatMicrophone;
-        chatMicrophone = null;
+    private void finishChatMediaPermission(boolean granted) {
+        PermissionRequest request = chatMediaPermission;
+        chatMediaPermission = null;
         if (request == null) return;
-        if (granted && onChat(web)) request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+        if (granted && onChat(web)) request.grant(request.getResources());
         else request.deny();
     }
 
@@ -343,7 +345,7 @@ public final class AccessGate {
                     android.content.SharedPreferences prefs = activity.getSharedPreferences("call_startup_permissions", 0);
                     if (!prefs.getBoolean("microphoneAsked", false)) {
                         prefs.edit().putBoolean("microphoneAsked", true).apply();
-                        activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, CHAT_MICROPHONE);
+                        activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, CHAT_MEDIA_PERMISSION);
                         return;
                     }
                 }
@@ -374,7 +376,7 @@ public final class AccessGate {
     private void closeDialog() {
         if (onChat(web)) WorkshopMusic.setCallAudioActive(activity, false);
         finishChatFile(null);
-        finishChatMicrophone(false);
+        finishChatMediaPermission(false);
         chatDownload = null;
         if (loginBackdrop != null) {
             loginBackdrop.setActive(false);
@@ -564,23 +566,36 @@ public final class AccessGate {
             }
 
             @Override public void onPermissionRequest(PermissionRequest request) {
-                String audio = PermissionRequest.RESOURCE_AUDIO_CAPTURE;
                 if (!onChat(web) || !trusted(request.getOrigin().toString())
-                        || !java.util.Arrays.asList(request.getResources()).contains(audio)
-                        || chatMicrophone != null) {
+                        || request.getResources().length == 0 || chatMediaPermission != null) {
                     request.deny();
                     return;
                 }
-                chatMicrophone = request;
-                if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                    finishChatMicrophone(true);
+                java.util.ArrayList<String> missing = new java.util.ArrayList<>();
+                for (String resource : request.getResources()) {
+                    String permission;
+                    if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) {
+                        permission = Manifest.permission.RECORD_AUDIO;
+                    } else if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)) {
+                        permission = Manifest.permission.CAMERA;
+                    } else {
+                        request.deny();
+                        return;
+                    }
+                    if (activity.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+                        missing.add(permission);
+                    }
+                }
+                chatMediaPermission = request;
+                if (missing.isEmpty()) {
+                    finishChatMediaPermission(true);
                 } else {
-                    activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, CHAT_MICROPHONE);
+                    activity.requestPermissions(missing.toArray(new String[0]), CHAT_MEDIA_PERMISSION);
                 }
             }
 
             @Override public void onPermissionRequestCanceled(PermissionRequest request) {
-                if (chatMicrophone == request) chatMicrophone = null;
+                if (chatMediaPermission == request) chatMediaPermission = null;
             }
         });
         web.setDownloadListener((url, userAgent, disposition, mime, size) -> {

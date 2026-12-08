@@ -106,6 +106,9 @@ body:has(.chat-shell)>main{max-width:62rem;margin:0 auto;padding:.65rem}
 .chat-mention-picker button{padding:.35rem .5rem;margin:.2rem .2rem .1rem 0}
 .chat-call-box{position:absolute;z-index:3;top:.7rem;left:50%;transform:translateX(-50%);width:min(95%,26rem);margin:0;border-color:#83c8b1;background:#173833;box-shadow:0 .6rem 2rem #091d1b}
 .chat-call-box p{margin:.15rem 0 .45rem}
+.chat-call-videos{position:relative;margin-bottom:.45rem;background:#091d1b;border-radius:.5rem;overflow:hidden}
+#chat-call-remote{display:block;width:100%;aspect-ratio:4/3;max-height:48dvh;object-fit:contain}
+#chat-call-local{position:absolute;bottom:.45rem;right:.45rem;width:28%;aspect-ratio:4/3;object-fit:cover;border-radius:.35rem;background:#173833;transform:scaleX(-1)}
 #chat-person-dialog{width:min(92vw,25rem);max-height:90dvh;overflow:auto;border:1px solid #5aa48e;border-radius:.8rem;background:#15332d;color:#f0fcf6;padding:1rem}
 #chat-person-dialog form{display:flex;justify-content:flex-end}
 #chat-person-dialog .chat-avatar{width:4rem;height:4rem}

@@ -125,6 +125,7 @@
     get('person-location').textContent = '';
     get('person-hint').textContent = 'Profil yükleniyor…';
     get('person-call').hidden = true;
+    get('person-video').hidden = true;
     get('person-tag').hidden = true;
     privateMessage.hidden = false;
     privateMessage.textContent = 'Özel mesaj gönder';
@@ -169,6 +170,13 @@
         setView('private', details);
         sendForm.elements.message.focus();
       } catch (error) { personDialog.close(); status(error.message); }
+    };
+    const video = get('person-video');
+    video.hidden = !ready || self;
+    video.onclick = () => {
+      personDialog.close();
+      if (recording || microphonePending) return status('Arama için önce ses kaydını durdur.');
+      voice.start(details, true).catch(error => status(error.message));
     };
     call.hidden = !ready;
     call.textContent = self ? 'Kendimi ara' : 'Sesli ara';
@@ -291,6 +299,7 @@
       : contact ? contact.company + ' · ' + contact.first_name : 'Genel sohbet';
     get('room-profile').hidden = !contact;
     get('voice-call').hidden = !contact;
+    get('video-call').hidden = !contact || contact.id === profile?.id;
     const clearHistory = get('clear-history');
     clearHistory.hidden = view !== 'private' && (view !== 'general' || !profile?.admin);
     const clearLabel = view === 'private' ? 'Özel sohbeti benden sil' : 'Genel sohbeti herkesten sil';
@@ -1054,6 +1063,10 @@
 
   const voice = window.optiprofilVoice(api, status, contact => setView('private', contact),
     () => !recording && !microphonePending);
+  get('video-call').addEventListener('click', () => {
+    if (recording || microphonePending) return status('Arama için önce ses kaydını durdur.');
+    voice.start(peer, true).catch(error => status(error.message));
+  });
   get('voice-call').addEventListener('click', () => {
     if (recording || microphonePending) status('Arama için önce ses kaydını durdur.');
     else (peer?.id === profile?.id ? voice.test() : voice.start(peer)).catch(error => status(error.message));
@@ -1132,7 +1145,7 @@
     for (const entry of entries) {
       const item = document.createElement('li');
       const label = entry.kind === 'mention' ? 'Senden bahsetti'
-        : entry.kind === 'call' ? (entry.ringing ? 'Gelen arama' : 'Sesli arama')
+        : entry.kind === 'call' ? (entry.ringing ? 'Gelen arama' : 'Arama')
         : ({reply: 'Mesajını yanıtladı', friend_request: 'Arkadaşlık isteği gönderdi',
           friend_accepted: 'Arkadaşlık isteğini kabul etti', company_owner: 'Firma Sahibi rozeti verdi'}[entry.kind]
           || {audio: 'Ses kaydı gönderdi', image: 'Fotoğraf gönderdi', document: 'Belge gönderdi',

@@ -426,7 +426,7 @@ public final class ChatNotifications extends FirebaseMessagingService {
                         : "OptiProfil Canlı Sohbet";
                 String title;
                 switch (kind) {
-                    case "call": title = ringing ? "Gelen sesli arama" : "Cevapsız arama"; break;
+                    case "call": title = ringing ? "Gelen arama" : "Cevapsız arama"; break;
                     case "mention": title = "Bir kişi sizden bahsetti"; break;
                     case "reply": title = "Mesajınıza yanıt geldi"; break;
                     case "friend_request": title = "Yeni arkadaşlık isteği"; break;
@@ -474,7 +474,7 @@ public final class ChatNotifications extends FirebaseMessagingService {
                             .putExtra(CALLER_PROFILE, row.optString("peer")).putExtra(CALLER_NAME, caller)
                             .putExtra(CALLER_COMPANY, company);
                     if (caller.isEmpty()) caller = "OptiProfil";
-                    notice.setContentTitle(caller + " · OptiProfil").setContentText("Gelen sesli arama");
+                    notice.setContentTitle(caller + " · OptiProfil").setContentText("Gelen arama");
                     PendingIntent fullScreen = PendingIntent.getActivity(context, number, screen, flags);
                     notice.setContentIntent(fullScreen).setVisibility(Notification.VISIBILITY_PUBLIC).setCategory(Notification.CATEGORY_CALL)
                             .setOngoing(true).setAutoCancel(false);
