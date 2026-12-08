@@ -354,7 +354,7 @@ final class TamBalkonWorkshop {
    .put("series", "Vertiflex Clean Twin").put("customer", customer)
    .put("width", position.width).put("height", position.height).put("panels", 3)
    .put("color", String.format(java.util.Locale.ROOT, "#%06x", TamBalkon.SWATCHES[position.color] & 0xffffff))
-   .put("kerf", 5).put("source", "ProfilX Tam Balkon · " + position.name).put("drawingName", position.name)
+   .put("kerf", 5).put("source", "OptiProfil Tam Balkon · " + position.name).put("drawingName", position.name)
    .put("parts", profiles).put("glass", glass);
  }
 

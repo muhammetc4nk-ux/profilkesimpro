@@ -158,7 +158,7 @@ final class AndroidUpdates {
         if (!visible() || offered || available == null) return;
         offered = true;
         dialog = new AlertDialog.Builder(activity)
-                .setTitle("ProfilX güncellemesi")
+                .setTitle("OptiProfil güncellemesi")
                 .setMessage(available.version + " sürümü hazır. İndirmeyi telefonunuzun bildirimlerinden izleyebilirsiniz.")
                 .setNegativeButton("Daha sonra", null)
                 .setPositiveButton("Güncelle", (ignored, button) -> download())
@@ -171,8 +171,8 @@ final class AndroidUpdates {
         try {
             if (downloads == null) throw new IOException("DownloadManager unavailable");
             DownloadManager.Request request = new DownloadManager.Request(Uri.parse(release.apkUrl.toString()))
-                    .setTitle("ProfilX " + release.version + " güncellemesi")
-                    .setDescription("İndirme tamamlandığında kuruluma ProfilX’ten devam edin.")
+                    .setTitle("OptiProfil " + release.version + " güncellemesi")
+                    .setDescription("İndirme tamamlandığında kuruluma OptiProfil’ten devam edin.")
                     .setMimeType("application/octet-stream")
                     .setDestinationInExternalFilesDir(activity, Environment.DIRECTORY_DOWNLOADS,
                             "ProfilX-" + release.version + "-" + System.currentTimeMillis() + ".download")
@@ -330,7 +330,7 @@ final class AndroidUpdates {
         if (!visible()) return;
         dialog = new AlertDialog.Builder(activity)
                 .setTitle("Güncelleme indirildi")
-                .setMessage("Kurulumu başlatmak için ProfilX’e uygulama yükleme izni verebilirsiniz.")
+                .setMessage("Kurulumu başlatmak için OptiProfil’e uygulama yükleme izni verebilirsiniz.")
                 .setNegativeButton("Daha sonra", (ignored, button) -> discardStaged())
                 .setPositiveButton("Kuruluma devam et", (ignored, button) -> install())
                 .setOnCancelListener(ignored -> discardStaged())

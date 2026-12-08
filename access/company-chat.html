@@ -2,7 +2,8 @@
 <div class="chat-shell">
 <header class="chat-app-header">
   <a class="chat-icon" href="{{back}}" aria-label="Uygulamaya dön">←</a>
-  <h1>Firma sohbeti</h1>
+  <h1>Canlı Sohbet</h1>
+  <span id="chat-online" class="chat-online" role="status">Çevrimiçi sayısı bekleniyor</span>
 </header>
 <noscript><p>Sohbet için JavaScript etkin olmalı.</p></noscript>
 <p id="chat-status" role="status" aria-live="polite"></p>
@@ -37,14 +38,19 @@
 <div id="chat-workspace" hidden>
   <nav aria-label="Sohbet bölümleri" class="chat-tabs">
     <button type="button" data-view="general">Genel sohbet</button>
-    <button type="button" data-view="people">Firmalar ve arkadaşlar</button>
+    <button type="button" data-view="notices">Bildirimler</button>
+    <button type="button" data-view="people">Kişiler</button>
     <button type="button" data-view="profile">Profilim</button>
   </nav>
+  <section id="chat-notices" hidden>
+    <h2>Sohbet bildirimleri</h2>
+    <ul id="chat-notice-list" class="chat-list"></ul>
+  </section>
   <section id="chat-people" hidden>
     <h2>Arkadaşlar ve istekler</h2>
     <ul id="chat-friends" class="chat-list"></ul>
     <h2>Arkadaş ekle</h2>
-    <p class="subtle">Sohbet profili olan yetkili kullanıcılar.</p>
+    <p class="subtle">Uygulamaya kayıtlı hesaplar çevrimdışı olsalar da burada görünür.</p>
     <form id="chat-search" role="search">
       <label>Firma adı veya ad ile ara<input name="q" type="search" maxlength="100"></label>
       <button>Ara</button>
@@ -56,9 +62,9 @@
     <div class="chat-room-header">
       <h2 id="chat-thread-title">Genel sohbet</h2>
       <div class="chat-room-actions">
-        <button id="chat-room-profile" class="chat-icon" type="button" aria-label="Firma profili" hidden>♙</button>
-        <button id="chat-voice-call" class="chat-icon" type="button" aria-label="Sesli ara" hidden>☎</button>
-        <button id="chat-search-toggle" class="chat-icon" type="button" aria-label="Mesaj ara" aria-expanded="false">⌕</button>
+        <button id="chat-room-profile" class="chat-icon" type="button" aria-label="Firma profili" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/></svg></button>
+        <button id="chat-voice-call" class="chat-icon" type="button" aria-label="Sesli ara" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 18 18 0 0 1-7.9-2.8 18 18 0 0 1-5.6-5.6 18 18 0 0 1-2.8-7.9A2 2 0 0 1 5.5 3h3a2 2 0 0 1 2 1.7l.5 3a2 2 0 0 1-.6 2L9 11a14 14 0 0 0 4 4l1.3-1.4a2 2 0 0 1 2-.5l3 .5a2 2 0 0 1 2.7 3.3Z"/></svg></button>
+        <button id="chat-search-toggle" class="chat-icon" type="button" aria-label="Mesaj ara" aria-expanded="false"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5"/></svg></button>
       </div>
     </div>
     <form id="chat-message-search" class="chat-inline-search" role="search" hidden>
@@ -77,25 +83,34 @@
         <label>Kişiden bahset<input id="chat-mention-query" type="search" maxlength="60" placeholder="Firma ya da ad ara"></label>
         <div id="chat-mention-options"></div>
       </div>
-      <details id="chat-tools">
-        <summary>Dosya, ses veya bağlantı ekle</summary>
-        <label>Belge, fotoğraf veya ses dosyası
-          <input name="file" type="file" accept="application/pdf,text/plain,image/jpeg,image/png,image/webp,audio/wav,audio/mpeg,audio/ogg,audio/webm,audio/mp4,audio/x-m4a,.m4a">
+      <div id="chat-link-panel" class="chat-link-panel" hidden>
+        <label>Bağlantı
+          <input name="link" type="text" inputmode="url" maxlength="1000" placeholder="https://ornek.com">
         </label>
-        <button id="chat-record" type="button" class="access-secondary">Ses kaydet</button>
-        <span id="chat-selection" class="subtle" aria-live="polite"></span>
-        <button id="chat-remove-selection" type="button" class="access-secondary" hidden>Eki kaldır</button>
-        <label>HTTPS bağlantısı<input name="link" type="url" maxlength="1000" placeholder="https://"></label>
+        <button id="chat-link-clear" type="button" class="chat-icon" aria-label="Bağlantıyı kaldır">×</button>
+      </div>
+      <div id="chat-file-panel" class="chat-file-panel" hidden>
+        <div class="chat-file-heading">
+          <span id="chat-selection" aria-live="polite"></span>
+          <button id="chat-remove-selection" type="button" class="chat-icon" aria-label="Eki kaldır">×</button>
+        </div>
+        <audio id="chat-record-preview" controls preload="metadata" hidden aria-label="Ses kaydı önizleme"></audio>
         <label id="chat-review" class="chat-review" hidden>
           <input type="checkbox" name="review">
-          Bu dosyanın içeriğinin sohbet kurallarına uygunluğunu denetlemek için Google Gemini’ye gönderilmesini onaylıyorum.
+          Bu eki denetim için Google Gemini’ye göndermeyi onaylıyorum.
         </label>
-        <small>Dosya 5 MB, PDF 15 sayfa, ses kaydı 60 saniye ile sınırlı.</small>
-      </details>
+      </div>
+      <p id="chat-record-status" class="chat-record-status" role="status" hidden></p>
+      <input name="file" type="file" hidden accept="application/pdf,text/plain,image/jpeg,image/png,image/webp,audio/wav,audio/mpeg,audio/ogg,audio/webm,audio/mp4,audio/x-m4a,.m4a">
       <div class="chat-compose">
-        <button id="chat-mention-toggle" class="chat-icon" type="button" aria-label="Kişiden bahset" aria-expanded="false">@</button>
         <textarea aria-label="Mesaj" placeholder="Mesaj yaz" name="message" rows="1" maxlength="1000"></textarea>
-        <button type="submit">Gönder</button>
+        <div class="chat-compose-actions">
+          <button id="chat-mention-toggle" class="chat-icon" type="button" aria-label="Kişiden bahset" aria-expanded="false">@</button>
+          <button id="chat-attach" class="chat-icon" type="button" aria-label="Dosya ekle" title="Dosya ekle"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 13 5-5a2.1 2.1 0 1 1 3 3l-7.1 7.1a4 4 0 0 1-5.7-5.7l7.8-7.8a5.2 5.2 0 0 1 7.4 7.4L12 19.4"/></svg></button>
+          <button id="chat-link-toggle" class="chat-icon" type="button" aria-label="Bağlantı ekle" aria-expanded="false" aria-controls="chat-link-panel" title="Bağlantı ekle"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m10 13.8 4-4M8.8 15l-1 1a3 3 0 0 1-4.2-4.2l4-4a3 3 0 0 1 4.2 0m.4 8.4a3 3 0 0 0 4.2 0l4-4a3 3 0 1 0-4.2-4.2l-1 1"/></svg></button>
+          <button id="chat-record" class="chat-icon" type="button" aria-label="Ses kaydet" title="Ses kaydet"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21m-3 0h6"/></svg><svg hidden aria-hidden="true" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
+          <button class="chat-icon chat-send-icon" type="submit" aria-label="Gönder" title="Gönder"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3 4 18 8-18 8 3-8-3-8Zm3 8h15"/></svg></button>
+        </div>
       </div>
       <span id="chat-countdown" class="subtle"></span>
     </form>

@@ -322,7 +322,9 @@ public final class AccessGate {
             openingResult = () -> checked(request, status, updates, returnToApp, activeCount, account);
             return;
         }
-        if (activity instanceof MainActivity) ((MainActivity) activity).setActiveCount(activeCount);
+        if (activity instanceof MainActivity && (activeCount >= 0 || status == 401)) {
+            ((MainActivity) activity).setActiveCount(activeCount);
+        }
         if (status == 204) {
             if (updates != null) {
                 for (String cookie : updates) CookieManager.getInstance().setCookie(SESSION, cookie);
@@ -337,7 +339,7 @@ public final class AccessGate {
                 main.setHistoryAccount(account);
                 main.refreshWorkspaceBackdrop();
             }
-            handler.postDelayed(poll, 60000);
+            handler.postDelayed(poll, 30000);
         } else if (status == 401) {
             unlocked = false;
             FeedbackNotifications.bind(activity, null);
@@ -430,13 +432,13 @@ public final class AccessGate {
         TextView title = new TextView(activity);
         title.setTextColor(Color.WHITE);
         title.setTextSize(24);
-        title.setText("ProfilX hesabı");
+        title.setText("OptiProfil hesabı");
         panel.addView(title);
 
         TextView status = new TextView(activity);
         status.setTextColor(Color.WHITE);
         status.setTextSize(16);
-        status.setText("Kayıt ve giriş için ProfilX yöneticisinin giriş sunucusunu etkinleştirmesi gerekiyor.");
+        status.setText("Kayıt ve giriş için OptiProfil yöneticisinin giriş sunucusunu etkinleştirmesi gerekiyor.");
         panel.addView(status);
 
         panel.addView(musicToggle());
@@ -469,7 +471,7 @@ public final class AccessGate {
         status.setTextColor(Color.WHITE);
         status.setTextSize(19);
         status.setBackgroundColor(0xd90b1724);
-        status.setText(failed ? "Giriş sunucusuna ulaşılamadı. İnternet bağlantını kontrol et." : "ProfilX oturumu kontrol ediliyor…");
+        status.setText(failed ? "Giriş sunucusuna ulaşılamadı. İnternet bağlantını kontrol et." : "OptiProfil oturumu kontrol ediliyor…");
         panel.addView(status);
         if (failed) {
             Button retry = new Button(activity);

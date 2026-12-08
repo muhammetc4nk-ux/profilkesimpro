@@ -14,8 +14,8 @@ const ProfilXCustomers = (() => {
  const company=()=>directory!=='customers';
  const errors = {
   400:'Ad ve telefon bilgilerini kontrol edin.',
-  401:'Kayıtlara erişmek için ProfilX hesabınızla giriş yapın.',
-  403:'ProfilX oturumu doğrulanamadı.',
+  401:'Kayıtlara erişmek için OptiProfil hesabınızla giriş yapın.',
+  403:'OptiProfil oturumu doğrulanamadı.',
   404:'Kayıtlı müşteri bulunamadı.',
   409:'Kayıt başka bir cihazda güncellendi. Listeyi yenileyip yeniden açın.',
   413:'Kayıt bilgileri çok uzun.',

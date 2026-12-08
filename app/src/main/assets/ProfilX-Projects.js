@@ -766,7 +766,7 @@ const ProfilXProjects = (() => {
   dims();
   if(!project.name.trim())throw Error('Proje / klasör adı girin.');
   if(type==='parts'&&zipOnly())return downloadZipPdf();
-  const titles={proposal:'ProfilX Montaj Önizlemesi',quote:'ProfilX Fiyat Teklifi',glass:'ProfilX Cam Siparişi',parts:'ProfilX İmalat ve Kesim Planı'};
+  const titles={proposal:'OptiProfil Montaj Önizlemesi',quote:'OptiProfil Fiyat Teklifi',glass:'OptiProfil Cam Siparişi',parts:'OptiProfil İmalat ve Kesim Planı'};
   const root=$('studioPrint');root.replaceChildren();
   el('h1',titles[type],root);el('h2',project.name,root);
   if(project.customer.trim())el('p','Müşteri · '+project.customer,root);
@@ -838,7 +838,7 @@ const ProfilXProjects = (() => {
   });
  }
  function failure(code) {
-  return ({401:'ProfilX hesabınızla giriş yapın.',403:'Hesap doğrulanamadı.',404:'Bağlantı bulunamadı veya süresi doldu.',
+  return ({401:'OptiProfil hesabınızla giriş yapın.',403:'Hesap doğrulanamadı.',404:'Bağlantı bulunamadı veya süresi doldu.',
    413:'Önizleme veya video dosyası çok büyük.',429:'Çok sık bağlantı oluşturuldu. Bir süre sonra tekrar deneyin.',
    507:'Aktif bağlantı kotası doldu.'})[code]||'Proje bağlantısı hazırlanamadı.';
  }
@@ -2220,7 +2220,7 @@ const ProfilXProjects = (() => {
    clipBlob=blob;clipUrl=URL.createObjectURL(blob);
    $('studioSaveClip').hidden=!window.ProfilX?.saveStudioClip;
    const video=$('studioClip');video.src=clipUrl;video.hidden=false;
-   const link=$('studioClipDownload');link.href=clipUrl;link.download='ProfilX-montaj.'+(mimeType.includes('mp4')?'mp4':'webm');
+   const link=$('studioClipDownload');link.href=clipUrl;link.download='OptiProfil-montaj.'+(mimeType.includes('mp4')?'mp4':'webm');
    link.hidden=Boolean(window.ProfilX);
    $('studioClipStatus').textContent='Video hazır. Aşağıdaki oynatıcıdan izleyin.';
   }

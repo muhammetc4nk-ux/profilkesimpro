@@ -381,7 +381,7 @@ const ProfilXDesktop=(()=>{
     try{
      const response=await fetch('/api/desktop-dealer',{method:'POST',body:new URLSearchParams({password:password.value})});
      password.value='';
-     if(!response.ok)throw Error(({401:'ProfilX hesabınıza giriş yapın.',403:'Bayi şifresi hatalı.',429:'Bir süre sonra yeniden deneyin.'})[response.status]||'Bayi doğrulaması şu anda kullanılamıyor.');
+     if(!response.ok)throw Error(({401:'OptiProfil hesabınıza giriş yapın.',403:'Bayi şifresi hatalı.',429:'Bir süre sonra yeniden deneyin.'})[response.status]||'Bayi doğrulaması şu anda kullanılamıyor.');
      const privateCatalog=await response.json();
      if(!parent.isConnected||parent.hidden)return;
      show('Albert Genau İmalat Kesim Listesi',p=>{
@@ -399,7 +399,7 @@ const ProfilXDesktop=(()=>{
  function init(callbacks){
   actions=callbacks;
   const menu=$('modulePicker');
-  menu.setAttribute('aria-label','ProfilX klasörleri');
+  menu.setAttribute('aria-label','OptiProfil klasörleri');
   const main=menu.parentElement;
   root=document.createElement('section');
   root.id='desktopWorkshop';root.className='sheet controls';root.hidden=true;

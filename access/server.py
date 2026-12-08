@@ -1,4 +1,4 @@
-"""ProfilX access service. Run behind an HTTPS reverse proxy."""
+"""OptiProfil access service. Run behind an HTTPS reverse proxy."""
 import argparse
 import base64
 import contextlib
@@ -620,7 +620,7 @@ def send_mail(email, subject, body):
     api_key = os.getenv('PROFILX_BREVO_API_KEY')
     if api_key:
         message = json.dumps({
-            'sender': {'name': 'ProfilX', 'email': os.environ['PROFILX_BREVO_FROM']},
+            'sender': {'name': 'OptiProfil', 'email': os.environ['PROFILX_BREVO_FROM']},
             'to': [{'email': email}],
             'subject': subject,
             'textContent': body,
@@ -657,13 +657,13 @@ def send_mail(email, subject, body):
 
 
 def send_code(email, code):
-    send_mail(email, 'ProfilX kayıt doğrulama kodu',
-              f'ProfilX doğrulama kodun: {code}\nBu kod 15 dakika geçerlidir.')
+    send_mail(email, 'OptiProfil kayıt doğrulama kodu',
+              f'OptiProfil doğrulama kodun: {code}\nBu kod 15 dakika geçerlidir.')
 
 
 def send_registration_notice(owner, email, acknowledged_at):
     time_label = datetime.fromtimestamp(acknowledged_at, ACCESS_ZONE).strftime('%d.%m.%Y %H:%M %Z')
-    send_mail(owner, 'ProfilX · Yeni kayıt talebi ve KVKK bildirimi',
+    send_mail(owner, 'OptiProfil · Yeni kayıt talebi ve KVKK bildirimi',
               f'Kayıt talebinde belirtilen Gmail adresi: {email}\n'
               f'KVKK aydınlatma metni sürümü: {REGISTRATION_NOTICE_VERSION}\n'
               f'Okudum beyanı alındı: {time_label}\n'
@@ -761,6 +761,7 @@ class Access:
             )
             for statement in schema + company_chat.SCHEMA + chat_interaction.SCHEMA + chat_push.SCHEMA + chat_backup.SCHEMA:
                 db.execute(statement)
+            company_chat.backfill_directory(db)
             if self.database_url:
                 db.execute("ALTER TABLE customers ADD COLUMN IF NOT EXISTS directory TEXT NOT NULL DEFAULT 'customers'")
             elif not any(column['name'] == 'directory' for column in db.execute('PRAGMA table_info(customers)')):
@@ -882,6 +883,8 @@ class Access:
                 if signup:
                     company_chat.save_profile(db, row['email'],
                                               (signup['company'], signup['first_name'], signup['last_name']))
+                else:
+                    company_chat.add_directory_account(db, row['email'])
             db.execute('DELETE FROM challenges WHERE email=?', (row['email'],))
             return True
 
@@ -1051,9 +1054,9 @@ LOGIN_ASSETS = {
 }
 LOGIN_BRAND = '''
 <div class="login-edges" aria-hidden="true"><i class="edge-left"></i><i class="edge-right"></i><i class="edge-top"></i><i class="edge-bottom"></i></div>
-<section class="login-brand" aria-label="ProfilX">
+<section class="login-brand" aria-label="OptiProfil">
   <div class="login-rail" aria-hidden="true"></div>
-  <strong>ProfilX</strong>
+  <strong>OptiProfil</strong>
   <span class="signature">muhammet.c.k</span>
   <p class="login-slogan">Her milimetre hesapta, her kesim planda.</p>
   <p class="subtle">Giriş sorunları için <a href="tel:+905302668452">05302668452</a> numaralı hattımızdan destek isteyebilirsiniz.</p>
@@ -1065,7 +1068,7 @@ LOGIN_BRAND = '''
 <script src="/login-assets/player.js" defer></script>
 '''
 LOGIN_INTRO = """
-<div class="balcony-login-intro" role="dialog" aria-modal="true" aria-label="ProfilX açılışı" hidden>
+<div class="balcony-login-intro" role="dialog" aria-modal="true" aria-label="OptiProfil açılışı" hidden>
   <img class="intro-shot intro-shot-rail" src="/login-assets/intro-rail.webp" alt="">
   <img class="intro-shot intro-shot-glass" src="/login-assets/intro-glass.webp" alt="">
   <img class="intro-shot intro-shot-terrace" src="/login-assets/intro-terrace.webp" alt="">
@@ -1192,13 +1195,13 @@ def registration_notice(version):
       içeriği ve kaldırılan ekler sohbet yedeğinden de silinir.</p>
       <p><strong>Android işlem geçmişi.</strong> Kaydedilen çizim ve optimizasyon verileri, klasör adları
       ve kayıt zamanları cihaz değişiminde hesabınıza geri yüklemek için hesabınıza bağlı olarak
-      ProfilX veritabanında saklanır. Geçmişten sildiğiniz işlemin içeriği eşitleme tamamlandığında
+      OptiProfil veritabanında saklanır. Geçmişten sildiğiniz işlemin içeriği eşitleme tamamlandığında
       veritabanından da kaldırılır.</p>
       <p><strong>Hukuki sebepler.</strong> Hesap oluşturma ve hizmete erişim için 6698 sayılı Kanun’un
       5/2-c maddesindeki sözleşmenin kurulması veya ifasıyla doğrudan ilgili olma,
       güvenlik ve kötüye kullanımın önlenmesi için 5/2-f maddesindeki meşru menfaat işleme şartları esas alınır.</p>
       <p><strong>Verilerin alıcıları.</strong> Kayıt adresi ve metnin okunduğu bilgisi erişimi yönetmek için
-      ProfilX yöneticisine bildirilir. Hesap altyapısı ve iletilerin teslimi için gerekli veriler hizmetin
+      OptiProfil yöneticisine bildirilir. Hesap altyapısı ve iletilerin teslimi için gerekli veriler hizmetin
       barındırma, veritabanı ve e-posta sağlayıcıları (Render, Neon, yapılandırmaya göre Google veya Brevo)
       tarafından işlenebilir.</p>
       <p><strong>Hakların.</strong> Kanun’un 11. maddesi uyarınca verilerinin işlenip işlenmediğini ve
@@ -1334,7 +1337,7 @@ class Request(BaseHTTPRequestHandler):
         email,renew,self.access_seconds = self.app.session_details(token,self.cookie('device'))
         return email, [('session',token,SESSION_SECONDS)] if renew else []
 
-    def html(self, title, content, message='', *, cookies=(), status=200, theme='', show_heading=True, brand='ProfilX'):
+    def html(self, title, content, message='', *, cookies=(), status=200, theme='', show_heading=True, brand='OptiProfil'):
         notice = '<section class="alert" role="status">'+esc(message)+'</section>' if message else ''
         heading = f'<header><strong>{esc(brand)}</strong><h1>{esc(title)}</h1></header>' if show_heading else ''
         body = f'''<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -1358,8 +1361,8 @@ class Request(BaseHTTPRequestHandler):
         else:
             new = mode == 'register'
             title = 'Kayıt ol' if new else 'Giriş yap'
-            description = ('Gmail adresini doğrulayarak ProfilX hesabını oluştur.'
-                           if new else 'ProfilX çalışma alanına erişmek için hesabınla giriş yap.')
+            description = ('Gmail adresini doğrulayarak OptiProfil hesabını oluştur.'
+                           if new else 'OptiProfil çalışma alanına erişmek için hesabınla giriş yap.')
             complete = 'new-password' if new else 'current-password'
             password_hint = ' aria-describedby="auth-password-hint"' if new else ''
             fields = (f'<label>Gmail adresi<input type="email" name="email" value="{esc(selected)}" autocomplete="username" '
@@ -2055,7 +2058,7 @@ class Request(BaseHTTPRequestHandler):
         page = f'''<!doctype html><html lang="tr"><meta charset="utf-8">
           <meta name="viewport" content="width=device-width,initial-scale=1">
           <meta name="robots" content="noindex,nofollow">
-          <title>{esc(details['title'])} · ProfilX</title>
+          <title>{esc(details['title'])} · OptiProfil</title>
           <style>body{{background:#102332;color:#e9f5fc;font:17px system-ui;margin:24px}}
           main{{max-width:780px;margin:auto}}img,video{{width:100%;border-radius:10px}}
           canvas{{width:100%;height:clamp(280px,60vw,540px);background:#172f3e;border-radius:10px;touch-action:none;cursor:grab}}
@@ -2063,7 +2066,7 @@ class Request(BaseHTTPRequestHandler):
           button{{padding:12px 16px;margin:5px 4px 0 0;border:0;border-radius:7px;background:#8ae5d3;color:#102332;font:inherit}}
           button.secondary{{background:#e1edf6}}.quote-scroll{{overflow-x:auto}}
           table{{border-collapse:collapse;width:100%}}th,td{{padding:8px;text-align:left;border-bottom:1px solid #536e7c}}</style>
-          <main><p>ProfilX · Müşteri onayı</p><h1>{esc(details['title'])}</h1>
+          <main><p>OptiProfil · Müşteri onayı</p><h1>{esc(details['title'])}</h1>
           <p>{esc(details['system'])} · {esc(size)}</p>
           {viewer}{playback}
           {'<h2>Sistem ve malzeme</h2><ul>' + description + '</ul>' if description else ''}
@@ -2148,7 +2151,7 @@ class Request(BaseHTTPRequestHandler):
                 return
             page = (ROOT / 'company-chat.html').read_text(encoding='utf-8')
             destination = '/mobile/ready' if mobile else '/app/'
-            self.html('Firma sohbeti', page.replace('{{back}}', destination),
+            self.html('Canlı Sohbet', page.replace('{{back}}', destination),
                       cookies=cookies, show_heading=False, brand='OptiProfil')
         elif avatar_match := re.fullmatch(r'/chat/avatar/([0-9a-f]{32})', path):
             company_chat.avatar(self, email, avatar_match[1])
@@ -2190,7 +2193,7 @@ class Request(BaseHTTPRequestHandler):
             if not email:
                 self.reply(303,where='/login?app=android')
             else:
-                self.html('Oturum açık','<section><p>ProfilX çalışma alanı açılıyor.</p></section>',cookies=cookies,theme='embedded-login')
+                self.html('Oturum açık','<section><p>OptiProfil çalışma alanı açılıyor.</p></section>',cookies=cookies,theme='embedded-login')
         elif path == '/account':
             if not email:
                 self.reply(303, where='/login?app=android' if mobile else '/login')
@@ -2555,7 +2558,7 @@ class CloudSetupPending(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        message = 'ProfilX giriş sunucusunun kurulumu henüz tamamlanmadı.'.encode('utf-8')
+        message = 'OptiProfil giriş sunucusunun kurulumu henüz tamamlanmadı.'.encode('utf-8')
         self.send_response(HTTPStatus.SERVICE_UNAVAILABLE)
         self.send_header('Content-Type', 'text/plain; charset=utf-8')
         self.send_header('Content-Length', str(len(message)))
@@ -2573,7 +2576,7 @@ def build_server(access, host='127.0.0.1', port=8787):
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description='ProfilX erişim sunucusu')
+    parser = argparse.ArgumentParser(description='OptiProfil erişim sunucusu')
     parser.add_argument('action', nargs='?', choices=('serve','approve','revoke','reset'), default='serve')
     parser.add_argument('email', nargs='?')
     args = parser.parse_args()

@@ -15,7 +15,7 @@ EXCLUDED_PDF_KEYS = ('/Annots', '/AA', '/A', '/Thumb', '/Metadata', '/PieceInfo'
 AUDIO_FORMATS = {'audio/webm': 'matroska', 'audio/ogg': 'ogg', 'audio/wav': 'wav',
                  'audio/mpeg': 'mp3', 'audio/mp4': 'mov', 'audio/x-m4a': 'mov'}
 ACCEPTED_IMAGES = ('image/jpeg', 'image/png', 'image/webp')
-URL_IN_TEXT = re.compile(r'https?://[^\s<>"\']+', re.IGNORECASE)
+URL_IN_TEXT = re.compile(r'(?:https?://|\bwww\.)[^\s<>"\']+', re.IGNORECASE)
 ADULT_DOMAINS = {'pornhub.com', 'xvideos.com', 'xnxx.com', 'xhamster.com', 'onlyfans.com',
                  'redtube.com', 'youporn.com', 'spankbang.com'}
 
@@ -146,7 +146,8 @@ def link(value, blocked):
     if any(c.isspace() or unicodedata.category(c).startswith('C') or c == '\\' for c in value):
         raise ValueError('Geçerli bir HTTPS bağlantısı gir.')
     try:
-        parts = urlsplit(value)
+        address = value if re.match(r'^[a-z][a-z0-9+.-]*:', value, re.IGNORECASE) else 'https://' + value
+        parts = urlsplit(address)
         host = parts.hostname.encode('idna').decode('ascii') if parts.hostname else ''
         port = parts.port
         if (parts.scheme != 'https' or not host or not re.fullmatch(r'[a-z0-9.-]+', host)
@@ -156,7 +157,7 @@ def link(value, blocked):
     except (ValueError, UnicodeError):
         raise ValueError('Geçerli bir HTTPS bağlantısı gir.') from None
     host = host.rstrip('.')
-    decoded = value
+    decoded = address
     for _ in range(2):
         decoded = unquote(decoded)
     if any(host == domain or host.endswith('.' + domain) for domain in ADULT_DOMAINS) or blocked(decoded):

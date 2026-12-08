@@ -233,7 +233,7 @@ final class CompositeWorkspace extends WebView {
       if (isAttachedToWindow()) evaluateJavascript((studio ? "ProfilXProjects.photo(" : "window.loadProfilXShopPhoto(")
        + payload + ")", null);
      });
-    }, "ProfilX project photo").start();
+    }, "OptiProfil project photo").start();
     if (camera) app.captureProjectPhoto(picked);
     else app.pickGeminiPhoto(picked);
    });
@@ -280,20 +280,20 @@ final class CompositeWorkspace extends WebView {
     }
     String document;
     switch (name == null ? "" : name) {
-     case "ProfilX Kompozit Kesim Planı":
-     case "ProfilX Kompozit İmalat Raporu":
-     case "ProfilX 1-1 Şablon":
-     case "ProfilX Cam Balkon":
-     case "ProfilX PVC Doğrama":
-     case "ProfilX Isı Yalıtımlı Doğrama":
-     case "ProfilX Montaj Önizlemesi":
-     case "ProfilX Fiyat Teklifi":
-     case "ProfilX Cam Siparişi":
-     case "ProfilX İmalat ve Kesim Planı":
+     case "OptiProfil Kompozit Kesim Planı":
+     case "OptiProfil Kompozit İmalat Raporu":
+     case "OptiProfil 1-1 Şablon":
+     case "OptiProfil Cam Balkon":
+     case "OptiProfil PVC Doğrama":
+     case "OptiProfil Isı Yalıtımlı Doğrama":
+     case "OptiProfil Montaj Önizlemesi":
+     case "OptiProfil Fiyat Teklifi":
+     case "OptiProfil Cam Siparişi":
+     case "OptiProfil İmalat ve Kesim Planı":
       document = name;
       break;
      default:
-      document = "ProfilX Kompozit Derz Çizimi";
+      document = "OptiProfil Kompozit Derz Çizimi";
     }
     boolean[] finished = {false};
     try {
@@ -316,7 +316,7 @@ final class CompositeWorkspace extends WebView {
       pdfStatus("", false, false);
       evaluateJavascript("window.clearProfilXPrint && window.clearProfilXPrint()", null);
      }
-    }, "ProfilX 1-1 Şablon".equals(document)
+    }, "OptiProfil 1-1 Şablon".equals(document)
       ? new android.print.PrintAttributes.Builder()
          .setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4).build() : null);
     if (!finished[0]) pdfStatus("PDF kaydetme ekranı açıldı.", false, false);
@@ -397,7 +397,7 @@ final class CompositeWorkspace extends WebView {
     String endpoint = origin + (customers ? "/api/customers" : "/api/project-share");
     String cookies = android.webkit.CookieManager.getInstance().getCookie(endpoint);
     if (account == null || cookies == null) {
-     deliverAccountResult(id, "null", "ProfilX hesabınızla giriş yapın.", customers);
+     deliverAccountResult(id, "null", "OptiProfil hesabınızla giriş yapın.", customers);
      return;
     }
     if (request.length > (customers ? 16384 : 8 * 1024 * 1024)) {
@@ -434,7 +434,7 @@ final class CompositeWorkspace extends WebView {
        error = customerRequestError(code);
       } else {
        switch (code) {
-        case 401: case 403: error = "ProfilX oturumu doğrulanamadı."; break;
+        case 401: case 403: error = "OptiProfil oturumu doğrulanamadı."; break;
         case 404: error = "Bağlantı bulunamadı veya süresi doldu."; break;
         case 413: error = "Önizleme veya video dosyası çok büyük."; break;
         case 429: error = "Çok sık bağlantı oluşturuldu."; break;
@@ -452,7 +452,7 @@ final class CompositeWorkspace extends WebView {
       if (account.equals(app.historyAccount()) && AccessGate.isUnlocked(app)) {
        deliverAccountResult(id, result, message, customers);
       } else {
-       deliverAccountResult(id, "null", "ProfilX oturumu değişti. Tekrar giriş yapın.", customers);
+       deliverAccountResult(id, "null", "OptiProfil oturumu değişti. Tekrar giriş yapın.", customers);
       }
      });
     });
@@ -462,7 +462,7 @@ final class CompositeWorkspace extends WebView {
   private String customerRequestError(int code) {
    switch (code) {
     case 400: return "Ad ve telefon bilgilerini kontrol edin.";
-    case 401: case 403: return "ProfilX oturumu doğrulanamadı.";
+    case 401: case 403: return "OptiProfil oturumu doğrulanamadı.";
     case 404: return "Kayıtlı müşteri bulunamadı.";
     case 409: return "Kayıt başka bir cihazda güncellendi. Listeyi yenileyip yeniden açın.";
     case 413: return "Kayıt bilgileri çok uzun.";

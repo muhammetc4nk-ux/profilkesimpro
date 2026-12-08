@@ -33,6 +33,8 @@ body:has(.chat-shell)>main{max-width:62rem;margin:0 auto;padding:.65rem}
 .chat-app-header,.chat-room-header,.chat-room-actions,.chat-compose{display:flex;align-items:center;gap:.6rem}
 .chat-app-header{padding:.65rem .9rem;margin:0;color:#eafff7;background:#143e39;border:0}
 .chat-app-header h1{font-size:1.2rem;margin:0}
+.chat-online{margin-left:auto;padding:.22rem .5rem;border-radius:.65rem;background:#244c40;color:#c3f7d3;font-size:.8rem;text-align:right}
+#chat-notice-list button{text-align:left;max-width:100%;overflow-wrap:anywhere}
 .chat-shell>section,#chat-workspace>section{margin:.55rem;border-radius:.7rem}
 .chat-tabs{margin:.6rem .65rem}
 .chat-room-header{justify-content:space-between;background:#173733;padding:.4rem .65rem;border-radius:.55rem}
@@ -52,15 +54,30 @@ body:has(.chat-shell)>main{max-width:62rem;margin:0 auto;padding:.65rem}
 .chat-person-button{border:0;background:transparent;color:inherit;padding:0;margin:0;text-align:left;min-width:0}
 .chat-person-button:hover .chat-name{text-decoration:underline}
 .chat-admin .chat-name{color:#fff;background:#751636;border:1px solid #c27791;padding:.08rem .45rem;border-radius:.35rem;display:inline-block}
-.chat-admin-tag{display:block;color:#ffd0a4;font-size:.7rem;font-weight:800;letter-spacing:.04em}
+.chat-admin-tag{display:block;width:fit-content;margin:0 0 .24rem;padding:.15rem .48rem;border:1px solid #e1a5b9;border-radius:.45rem;background:#751636;color:#fff0d4;font-size:1.08rem;font-weight:900;line-height:1.25;letter-spacing:.02em}
 .chat-line-actions{display:flex;justify-content:flex-end;gap:.25rem;flex-wrap:wrap;margin-top:.22rem}
 .chat-line-actions button{padding:.2rem .38rem;margin:0;color:#dcf5ed;background:transparent;font-size:.76rem}
 .chat-quote,.chat-reply-preview{background:#0b2927c9;border-left:3px solid #7ee1bb;border-radius:.3rem;padding:.38rem .5rem;color:#def6ed;font-size:.85rem}
 .chat-quote{margin:.25rem 0;overflow-wrap:anywhere}
 .chat-reply-preview{display:flex;justify-content:space-between;align-items:center;margin:.35rem 0}
-.chat-compose textarea{flex:1;min-width:0;margin:0;border-radius:1rem}
-.chat-compose button[type=submit]{margin:0;flex:none;border-radius:1rem;font-weight:750}
-#chat-tools{margin:.35rem 0}
+.chat-compose{gap:.45rem;background:#173733;border:1px solid #3c675b;border-radius:1.15rem;padding:.32rem}
+.chat-compose textarea{flex:1;min-width:0;margin:0;max-height:7rem;border:0;border-radius:.85rem}
+.chat-compose-actions{display:flex;align-items:center;gap:.22rem;justify-content:flex-end}
+.chat-icon svg{width:1.25rem;height:1.25rem;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.chat-icon svg[hidden]{display:none}
+.chat-icon.chat-send-icon{background:#8ae4b8;color:#123c2c}
+.chat-icon:disabled{opacity:.48;cursor:default}
+#chat-record[data-recording]{background:#8e284c;color:white}
+.chat-file-panel,.chat-link-panel{margin:.38rem 0;padding:.4rem .55rem;border:1px solid #487064;border-radius:.7rem;background:#173733}
+.chat-file-heading,.chat-link-panel{display:flex;gap:.45rem;align-items:center;justify-content:space-between}
+.chat-file-heading span,.chat-link-panel label{min-width:0;overflow-wrap:anywhere}
+.chat-link-panel label{flex:1;margin:0}
+.chat-link-panel input{margin:.2rem 0 0}
+#chat-record-preview{width:min(100%,24rem);height:2.5rem;margin:.25rem 0}
+.chat-record-status{color:#ffd3dd;font-weight:750;margin:.3rem .25rem}
+.chat-link-card{display:grid;gap:.1rem;padding:.45rem .65rem;border-left:3px solid #86deb5;border-radius:.4rem;background:#15352d;max-width:100%;overflow-wrap:anywhere}
+.chat-link-card span{color:#d4e6dd;font-size:.82rem}
+@media(max-width:480px){.chat-compose{flex-wrap:wrap}.chat-compose textarea{flex-basis:100%}.chat-compose-actions{width:100%}.chat-compose-actions .chat-icon{width:2.65rem;height:2.65rem}}
 .chat-location{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
 .chat-mention-picker,.chat-inline-search{padding:.45rem;border-radius:.4rem;background:#1d3b38}
 .chat-mention-picker label,.chat-inline-search label{margin:0}

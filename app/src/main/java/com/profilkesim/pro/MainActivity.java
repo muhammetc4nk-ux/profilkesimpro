@@ -31,8 +31,11 @@ public class MainActivity extends Activity {
 
  void setActiveCount(int count) {
   activeCount = count;
-  if (activeUsers != null) activeUsers.setText(count < 0 ? "— aktif" : count + " aktif");
+  if (activeUsers != null) activeUsers.setText(presenceLabel(count));
   if (compositeWorkspace != null) compositeWorkspace.setActiveCount(count);
+ }
+ private String presenceLabel(int count) {
+  return count < 0 ? "Çevrimiçi sayısı bekleniyor" : count + " çevrimiçi";
  }
  private boolean rgbRunning;
  private TemaWorkshop temaWorkshop;
@@ -182,7 +185,7 @@ public class MainActivity extends Activity {
   header.setBackground(rgbPanel(0xf9142332, 0xf9193440, 0xff58838c));
   LinearLayout masthead = new LinearLayout(this);
   masthead.setGravity(Gravity.CENTER_VERTICAL);
-  masthead.setMinimumHeight(dp(73));
+  masthead.setMinimumHeight(dp(61));
   masthead.setPadding(dp(12), dp(8), dp(12), dp(8));
 
   ImageView appIcon = new ImageView(this);
@@ -200,7 +203,7 @@ public class MainActivity extends Activity {
   identitySize.setMarginEnd(dp(7));
   masthead.addView(identity, identitySize);
 
-  TextView brand = text("MUHAMMET CAN . K", 16);
+  TextView brand = text("OptiProfil", 21);
   brand.setTextColor(0xffffdfa6);
   brand.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
   brand.setLetterSpacing(.055f);
@@ -208,7 +211,7 @@ public class MainActivity extends Activity {
   identity.addView(brand);
 
   TextView tagline = new InterfaceMotion.Tagline(this, this::rgbRunning);
-  tagline.setText("ProfilX");
+  tagline.setText("MUHAMMET CAN . K");
   tagline.setTextSize(13);
   tagline.setTypeface(null, Typeface.BOLD);
   tagline.setTextColor(0xffc7f9ef);
@@ -228,13 +231,6 @@ public class MainActivity extends Activity {
   LinearLayout accountActions = new LinearLayout(this);
   accountActions.setOrientation(LinearLayout.VERTICAL);
   accountActions.setGravity(Gravity.CENTER_HORIZONTAL);
-  TextView onlineDot = text("●", 13);
-  onlineDot.setTextColor(0xff61efa0);
-  onlineDot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-  accountActions.addView(onlineDot);
-  activeUsers = text(activeCount < 0 ? "— aktif" : activeCount + " aktif", 11);
-  activeUsers.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-  accountActions.addView(activeUsers);
   masthead.addView(accountActions, new LinearLayout.LayoutParams(-2, -2));
   Button account = new Button(this);
   account.setText("Hesabım");
@@ -244,20 +240,20 @@ public class MainActivity extends Activity {
   account.setMinWidth(dp(76));
   account.setPadding(dp(9), 0, dp(9), 0);
   Runnable openAccount = AccessGate.accountAction(this);
-  account.setOnClickListener(view -> openAccount.run());
+  account.setOnClickListener(view -> {
+   android.widget.PopupMenu menu = new android.widget.PopupMenu(this, view);
+   menu.getMenu().add("Hesabım").setOnMenuItemClickListener(item -> {
+    openAccount.run();
+    return true;
+   });
+   menu.getMenu().add("Hesaptan çık").setOnMenuItemClickListener(item -> {
+    AccessGate.logoutAction(this).run();
+    return true;
+   });
+   menu.show();
+  });
   accountActions.addView(account, new LinearLayout.LayoutParams(-1, dp(44)));
   InterfaceMotion.buttonFeedback(account);
-  Button logout = new Button(this);
-  logout.setText("Hesaptan çık");
-  logout.setAllCaps(false);
-  logout.setTextSize(12);
-  WorkshopActions.style(this, logout, WorkshopActions.Tone.DOCUMENT);
-  logout.setPadding(dp(9), 0, dp(9), 0);
-  Runnable exitAccount = AccessGate.logoutAction(this);
-  logout.setOnClickListener(view -> exitAccount.run());
-  accountActions.addView(logout, new LinearLayout.LayoutParams(-1, dp(44)));
-  InterfaceMotion.buttonFeedback(logout);
-
   header.addView(masthead, new FrameLayout.LayoutParams(-1, -2));
   LedTrace trace = new LedTrace(this);
   mastheadTrace = trace;
@@ -268,24 +264,23 @@ public class MainActivity extends Activity {
   headerSize.setMargins(dp(10), dp(7), dp(10), dp(4));
   root.addView(header, headerSize);
   mastheadTrace.setActive(screenResumed && InterfaceMotion.enabled(this));
+  activeUsers = null;
   if (home) {
+   LinearLayout shortcuts = new LinearLayout(this);
+   shortcuts.setOrientation(LinearLayout.VERTICAL);
+   shortcuts.setPadding(dp(12), 0, dp(12), dp(3));
+   activeUsers = text(presenceLabel(activeCount), 13);
+   activeUsers.setTextColor(0xffb7f6ca);
+   activeUsers.setPadding(dp(5), dp(3), dp(5), dp(3));
+   activeUsers.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+   shortcuts.addView(activeUsers, new LinearLayout.LayoutParams(-1, -2));
    LinearLayout quickAccess = new LinearLayout(this);
-   quickAccess.setOrientation(LinearLayout.HORIZONTAL);
-   quickAccess.setPadding(dp(14), 0, dp(14), 0);
-   Button people = button(quickAccess, "Kişiler", this::openPeople);
-   people.setCompoundDrawablesRelativeWithIntrinsicBounds(android.R.drawable.ic_menu_myplaces, 0, 0, 0);
-   people.setCompoundDrawablePadding(dp(8));
-   Button chat = button(quickAccess, "Sohbet", AccessGate.chatAction(this));
-   chat.setCompoundDrawablesRelativeWithIntrinsicBounds(android.R.drawable.ic_dialog_email, 0, 0, 0);
-   chat.setCompoundDrawablePadding(dp(8));
-   for (Button shortcut : new Button[]{people, chat}) {
-    LinearLayout.LayoutParams size = (LinearLayout.LayoutParams) shortcut.getLayoutParams();
-    size.width = 0;
-    size.weight = 1;
-    if (shortcut == people) size.setMarginEnd(dp(8));
-    shortcut.setLayoutParams(size);
-   }
-   root.addView(quickAccess, new LinearLayout.LayoutParams(-1, -2));
+   shortcuts.addView(quickAccess, new LinearLayout.LayoutParams(-1, -2));
+   homeShortcut(quickAccess, "Bildirimler", R.drawable.ic_home_bell,
+    () -> openDrawingWorkspace("Bildirimler", "feedback", this::home));
+   homeShortcut(quickAccess, "Kişiler", R.drawable.ic_home_people, this::openPeople);
+   homeShortcut(quickAccess, "Canlı Sohbet", R.drawable.ic_live_chat, AccessGate.chatAction(this));
+   root.addView(shortcuts, new LinearLayout.LayoutParams(-1, -2));
   }
 
   ScrollView scroll=new ScrollView(this);
@@ -303,6 +298,22 @@ public class MainActivity extends Activity {
    addTextPanel(h, 0xff132432, 0xff173b47, 0xff548b95);
   }
   if (!home) reveal(body, 0);
+ }
+ private void homeShortcut(LinearLayout row, String title, int icon, Runnable action) {
+  Button shortcut = new Button(this);
+  shortcut.setText(title);
+  shortcut.setAllCaps(false);
+  shortcut.setTextSize(12);
+  shortcut.setMinWidth(0);
+  shortcut.setPadding(dp(3), dp(4), dp(3), dp(4));
+  WorkshopActions.style(this, shortcut, WorkshopActions.Tone.PRIMARY);
+  shortcut.setCompoundDrawablesWithIntrinsicBounds(0, icon, 0, 0);
+  shortcut.setCompoundDrawablePadding(dp(2));
+  shortcut.setOnClickListener(view -> action.run());
+  InterfaceMotion.buttonFeedback(shortcut);
+  LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, dp(54), 1);
+  if (row.getChildCount() > 0) size.setMarginStart(dp(5));
+  row.addView(shortcut, size);
  }
  private void buildHomeIdentity(String title) {
   LinearLayout card = planCard(body, 0xf5102440, 0xfa145562, 0xff8bd9d1);
@@ -926,8 +937,6 @@ public class MainActivity extends Activity {
   planLabel(body, "Projeler ve kayıtlar", 16, 0xffdff5ff);
   homeButton("Projeler ve montaj", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.PRIMARY,
    0xff70e7e0, () -> openProjectStudio(null, this::home));
-  homeButton("Bildirimler", android.R.drawable.ic_dialog_info, WorkshopActions.Tone.PRIMARY,
-   0xff7be3d6, () -> openDrawingWorkspace("Bildirimler", "feedback", this::home));
   homeButton("Geçmiş", android.R.drawable.ic_menu_recent_history, WorkshopActions.Tone.NAVIGATION,
    0xffa9c4e1, this::history);
 
@@ -1138,7 +1147,7 @@ public class MainActivity extends Activity {
     verifyStudioDealer(() -> {
      try {
       if (account == null || !account.equals(historyAccount())) {
-       failure.accept("ProfilX hesabınız değişti. Çizimi yeniden seçin.");
+       failure.accept("OptiProfil hesabınız değişti. Çizimi yeniden seçin.");
        return;
       }
       success.accept(tamBalkon().projectDrawing(data));
@@ -1584,7 +1593,7 @@ public class MainActivity extends Activity {
  private java.io.File albertReportFile(int i) { return new java.io.File(new java.io.File(getFilesDir(),"albert_reports"),"report_"+i+".pdf"); }
  private void openAlbertReports() {
   page(albertReview.title);
-  note("ProfilX " + BuildConfig.VERSION_NAME + " · Tam Balkon Çizim ve İmalat");
+  note("OptiProfil " + BuildConfig.VERSION_NAME + " · Tam Balkon Çizim ve İmalat");
   button(ALBERT_MOTOR_GUIDES_TITLE, this::openAlbertMotorGuides);
   button("Tam Balkon · Çizim yap", () -> tamBalkon().startDrawing());
   button("Tam Balkon · Fotoğraftan çizim oku", () -> tamBalkon().pickPhoto());
@@ -2180,7 +2189,7 @@ public class MainActivity extends Activity {
      runOnUiThread(() -> {
       if (!isDestroyed()) Toast.makeText(this, success ? "Montaj videosu kaydedildi." : "Montaj videosu kaydedilemedi.", Toast.LENGTH_LONG).show();
      });
-    }, "ProfilX montage video").start();
+    }, "OptiProfil montage video").start();
    }
    return;
   }
@@ -2625,7 +2634,7 @@ public class MainActivity extends Activity {
   pendingMontageClip = clip;
   String suffix = "video/mp4".equals(type) ? "mp4" : "webm";
   Intent picker = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(type)
-   .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "ProfilX-montaj." + suffix);
+   .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "OptiProfil-montaj." + suffix);
   try {
    startActivityForResult(picker, SAVE_MONTAGE_CLIP);
   } catch (RuntimeException error) {
@@ -3396,7 +3405,7 @@ public class MainActivity extends Activity {
     if (isDestroyed() || isFinishing()) { saved.delete(); return; }
     pendingTemaPdf = saved;
     Intent destination = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/pdf")
-     .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "ProfilX - Toplu Kesim Optimizasyonu.pdf");
+     .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "OptiProfil - Toplu Kesim Optimizasyonu.pdf");
     try {
      startActivityForResult(destination, SAVE_TEMA_PDF);
     } catch (RuntimeException error) {

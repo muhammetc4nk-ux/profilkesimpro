@@ -531,8 +531,8 @@ const MeasureTools = (() => {
    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(output)], { type: 'image/svg+xml;charset=utf-8' }));
    const link = document.createElement('a');
    link.href = url;
-   const title = (data.info.title || 'ProfilX-olcu').trim().replace(/[<>:"/\\|?*]/g, '-').slice(0, 90);
-   link.download = (title || 'ProfilX-olcu') + '.svg';
+   const title = (data.info.title || 'OptiProfil-olcu').trim().replace(/[<>:"/\\|?*]/g, '-').slice(0, 90);
+   link.download = (title || 'OptiProfil-olcu') + '.svg';
    link.click();
    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
