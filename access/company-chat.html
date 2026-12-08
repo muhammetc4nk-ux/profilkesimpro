@@ -39,7 +39,7 @@
   <nav aria-label="Sohbet bölümleri" class="chat-tabs">
     <button type="button" data-view="general">Genel sohbet</button>
     <button type="button" data-view="notices">Bildirimler</button>
-    <button type="button" data-view="people">Kişiler</button>
+    <button type="button" data-view="people">Kişiler <span id="chat-friend-badge" class="chat-friend-badge" hidden aria-hidden="true"></span></button>
     <button type="button" data-view="profile">Profilim</button>
   </nav>
   <section id="chat-notices" hidden>
@@ -48,6 +48,7 @@
   </section>
   <section id="chat-people" hidden>
     <h2>Arkadaşlar ve istekler</h2>
+    <p id="chat-request-summary" role="status" hidden></p>
     <ul id="chat-friends" class="chat-list"></ul>
     <h2>Arkadaş ekle</h2>
     <p class="subtle">Uygulamaya kayıtlı hesaplar çevrimdışı olsalar da burada görünür.</p>
@@ -94,6 +95,7 @@
           <span id="chat-selection" aria-live="polite"></span>
           <button id="chat-remove-selection" type="button" class="chat-icon" aria-label="Eki kaldır">×</button>
         </div>
+        <img id="chat-image-preview" alt="Gönderilecek fotoğraf" hidden>
         <audio id="chat-record-preview" controls preload="metadata" hidden aria-label="Ses kaydı önizleme"></audio>
         <label id="chat-review" class="chat-review" hidden>
           <input type="checkbox" name="review">
@@ -102,18 +104,19 @@
       </div>
       <p id="chat-compose-status" role="status" aria-live="polite"></p>
       <p id="chat-record-status" class="chat-record-status" role="status" hidden></p>
-      <input name="file" type="file" hidden accept="application/pdf,text/plain,image/jpeg,image/png,image/webp,audio/wav,audio/mpeg,audio/ogg,audio/webm,audio/mp4,audio/x-m4a,.m4a">
+      <input name="file" type="file" hidden accept="application/pdf,text/plain,audio/wav,audio/mpeg,audio/ogg,audio/webm,audio/mp4,audio/x-m4a,.m4a">
+      <input name="gallery" type="file" hidden accept="image/*">
       <div class="chat-compose">
         <textarea aria-label="Mesaj" placeholder="Mesaj yaz" name="message" rows="1" maxlength="1000"></textarea>
         <div class="chat-compose-actions">
           <button id="chat-mention-toggle" class="chat-icon" type="button" aria-label="Kişiden bahset" aria-expanded="false">@</button>
+          <button id="chat-gallery" class="chat-icon" type="button" aria-label="Galeriden fotoğraf seç" title="Galeriden fotoğraf seç"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m4 17 5-4 3 3 4-5 4 4"/></svg></button>
           <button id="chat-attach" class="chat-icon" type="button" aria-label="Dosya ekle" title="Dosya ekle"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 13 5-5a2.1 2.1 0 1 1 3 3l-7.1 7.1a4 4 0 0 1-5.7-5.7l7.8-7.8a5.2 5.2 0 0 1 7.4 7.4L12 19.4"/></svg></button>
           <button id="chat-link-toggle" class="chat-icon" type="button" aria-label="Bağlantı ekle" aria-expanded="false" aria-controls="chat-link-panel" title="Bağlantı ekle"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m10 13.8 4-4M8.8 15l-1 1a3 3 0 0 1-4.2-4.2l4-4a3 3 0 0 1 4.2 0m.4 8.4a3 3 0 0 0 4.2 0l4-4a3 3 0 1 0-4.2-4.2l-1 1"/></svg></button>
           <button id="chat-record" class="chat-icon" type="button" aria-label="Ses kaydet" title="Ses kaydet"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21m-3 0h6"/></svg><svg hidden aria-hidden="true" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
           <button class="chat-icon chat-send-icon" type="submit" aria-label="Gönder" title="Gönder"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3 4 18 8-18 8 3-8-3-8Zm3 8h15"/></svg></button>
         </div>
       </div>
-      <span id="chat-countdown" class="subtle"></span>
     </form>
   </section>
 </div>
@@ -121,8 +124,9 @@
   <form method="dialog"><button type="submit" class="chat-icon" aria-label="Profili kapat">×</button></form>
   <div id="chat-person-info"></div>
   <p id="chat-person-location"></p>
+  <p id="chat-person-hint" class="subtle" aria-live="polite"></p>
   <div class="chat-profile-actions">
-    <button id="chat-person-message" type="button" hidden>Özel mesaj yaz</button>
+    <button id="chat-person-message" type="button" hidden>Özel mesaj gönder</button>
     <button id="chat-person-call" type="button" hidden>Sesli ara</button>
     <button id="chat-person-tag" type="button" class="chat-company-tag" hidden>Firma Sahibi rozeti ver</button>
   </div>

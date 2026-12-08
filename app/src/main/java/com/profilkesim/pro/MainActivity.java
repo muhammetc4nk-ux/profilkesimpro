@@ -254,6 +254,14 @@ public class MainActivity extends Activity {
   });
   accountActions.addView(account, new LinearLayout.LayoutParams(-1, dp(44)));
   InterfaceMotion.buttonFeedback(account);
+  musicButton = WorkshopMusic.toggleButton(this);
+  musicButton.setTextSize(11);
+  musicButton.setMinWidth(0);
+  musicButton.setPadding(dp(3), 0, dp(3), 0);
+  WorkshopActions.style(this, musicButton, WorkshopActions.Tone.DOCUMENT);
+  accountActions.addView(musicButton, new LinearLayout.LayoutParams(-1, dp(36)));
+  updateMusicButton();
+
   header.addView(masthead, new FrameLayout.LayoutParams(-1, -2));
   LedTrace trace = new LedTrace(this);
   mastheadTrace = trace;
@@ -354,17 +362,6 @@ public class MainActivity extends Activity {
   homeTime.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
   homeDate = planLabel(clockPanel, "", 12, 0xfff7e0b6);
   homeTimeSource = planLabel(clockPanel, "", 10, 0xffb5d8e1);
-  musicButton = new Button(this);
-  WorkshopActions.style(this, musicButton, WorkshopActions.Tone.PRIMARY);
-  musicButton.setAllCaps(false);
-  musicButton.setTextSize(11);
-  musicButton.setPadding(dp(3), 0, dp(3), 0);
-  clockPanel.addView(musicButton, new LinearLayout.LayoutParams(-1, dp(44)));
-  musicButton.setOnClickListener(v -> {
-   WorkshopMusic.setEnabled(this, !WorkshopMusic.enabled(this));
-   updateMusicButton();
-  });
-  updateMusicButton();
   updateHomeClock();
  }
 
@@ -395,7 +392,7 @@ public class MainActivity extends Activity {
  }
 
  private void updateMusicButton() {
-  if (musicButton != null) musicButton.setText(WorkshopMusic.enabled(this) ? "Şarkıyı kapat" : "Şarkıyı aç");
+  if (musicButton != null) musicButton.setText(WorkshopMusic.enabled(this) ? "Müziği kapat" : "Müziği aç");
  }
 
  @Override public void onWindowFocusChanged(boolean hasFocus) {

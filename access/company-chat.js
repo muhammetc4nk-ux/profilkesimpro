@@ -27,7 +27,6 @@
   let messageQuery = '';
   let profileRequest = 0;
   let mentionRequest = 0;
-  let sentUntil = 0;
   let sending = false;
   let selected = null;
   let recording = null;
@@ -36,6 +35,8 @@
   const mobile = new URLSearchParams(location.search).get('app') === 'android';
   const recordButton = get('record');
   const recordPreview = get('record-preview');
+  const imagePreview = get('image-preview');
+  let preparingPhoto = false;
   const linkField = sendForm.elements.link;
   const linkToggle = get('link-toggle');
   let previewUrl = null;
@@ -60,7 +61,6 @@
     const result = await response.json();
     if (!response.ok) {
       const error = new Error(result.error || 'Sohbet isteği tamamlanamadı.');
-      error.wait = result.retry_after;
       throw error;
     }
     return result;
@@ -118,22 +118,40 @@
 
   async function previewProfile(user) {
     const request = ++profileRequest;
-    const {profile: details} = await api({view: 'public_profile', peer: user.id});
+    const privateMessage = get('person-message');
+    get('person-info').textContent = user.first_name;
+    get('person-location').textContent = '';
+    get('person-hint').textContent = 'Profil yükleniyor…';
+    get('person-call').hidden = true;
+    get('person-tag').hidden = true;
+    privateMessage.hidden = false;
+    privateMessage.textContent = 'Özel mesaj gönder';
+    privateMessage.disabled = true;
+    if (!personDialog.open) personDialog.showModal();
+    let details;
+    try {
+      ({profile: details} = await api({view: 'public_profile', peer: user.id}));
+    } catch (error) {
+      if (request === profileRequest) get('person-hint').textContent = error.message;
+      return;
+    }
     if (request !== profileRequest) return;
     const summary = person(details, false);
     const identity = summary.querySelector('.chat-person-button');
     identity.replaceWith(...identity.childNodes);
     get('person-info').replaceChildren(summary);
     get('person-location').textContent = details.city ? details.city + ' / ' + details.district : 'Konum bilgisi eklenmemiş.';
-    const privateMessage = get('person-message');
     const call = get('person-call');
     const tag = get('person-tag');
     const self = details.id === profile?.id;
     const ready = self || (details.friend && details.chat_available);
     privateMessage.hidden = false;
-    privateMessage.textContent = self ? 'Kendime mesaj yaz' : 'Özel mesaj yaz';
-    privateMessage.disabled = details.status === 'sent';
-    if (privateMessage.disabled) privateMessage.textContent = 'Arkadaşlık isteği gönderildi';
+    privateMessage.textContent = self ? 'Kendime mesaj yaz' : 'Özel mesaj gönder';
+    privateMessage.disabled = !ready && (details.status === 'sent' || !details.chat_available);
+    get('person-hint').textContent = ready ? '' : details.status === 'sent'
+      ? 'Arkadaşlık isteğin onay bekliyor.' : !details.chat_available
+      ? 'Bu üye sohbet profilini veya erişimini henüz tamamlamadı.'
+      : 'Özel mesaj için önce arkadaşlık isteği onaylanır.';
     privateMessage.onclick = async () => {
       try {
         if (!ready) {
@@ -170,8 +188,9 @@
       } catch (error) { personDialog.close(); status(error.message); }
       finally { tag.disabled = false; }
     };
-    if (!personDialog.open) personDialog.showModal();
   }
+
+  personDialog.addEventListener('close', () => { profileRequest++; });
 
   function pickReply(message, focus = true) {
     replyTo = message;
@@ -260,7 +279,9 @@
     get('profile').hidden = view !== 'profile';
     get('people').hidden = view !== 'people';
     get('notices').hidden = view !== 'notices';
-    get('thread').hidden = !['general', 'private'].includes(view);
+    const inThread = view === 'general' || view === 'private';
+    get('thread').hidden = !inThread;
+    document.querySelector('.chat-shell').classList.toggle('chat-thread-active', inThread);
     status();
     get('thread-title').textContent = contact?.id === profile?.id && contact ? 'Kendime mesaj'
       : contact ? contact.company + ' · ' + contact.first_name : 'Genel sohbet';
@@ -290,17 +311,10 @@
     }
   }
 
-  function limit(seconds) {
-    if (Number.isFinite(seconds) && seconds > 0) {
-      sentUntil = Math.max(sentUntil, Date.now() + seconds * 1000);
-    }
-    drawCountdown();
-  }
-
-  function drawCountdown() {
-    const wait = Math.max(0, Math.ceil((sentUntil - Date.now()) / 1000));
-    get('countdown').textContent = wait ? 'Yeni mesaj için ' + wait + ' sn' : '';
-    sendButton.disabled = !profile || sending || !!wait || !!recording || microphonePending;
+  function updateComposer() {
+    sendButton.disabled = !profile || sending || !!recording || microphonePending || preparingPhoto;
+    get('gallery').disabled = preparingPhoto || sending || !!recording;
+    get('attach').disabled = preparingPhoto || sending || !!recording;
     if (recording) {
       const seconds = Math.floor((Date.now() - recording.started) / 1000);
       get('record-status').textContent = 'Kaydediliyor · ' +
@@ -459,7 +473,7 @@
             replacement.append(actions);
             let swipe = null;
             replacement.addEventListener('pointerdown', event => {
-              if (event.pointerType !== 'mouse' && !event.target.closest('button,a,audio')) {
+              if (event.pointerType !== 'mouse' && !event.target.closest('.chat-person,button,a,audio')) {
                 swipe = [event.clientX, event.clientY, event.pointerId];
                 replacement.setPointerCapture(event.pointerId);
               }
@@ -489,7 +503,6 @@
     const result = await api({view: 'messages', ...(peer ? {peer: peer.id} : {}),
       ...(before ? {before} : {}), ...(messageQuery ? {q: messageQuery} : {})});
     if (epoch !== generation || requestId !== threadRead) return;
-    limit(result.retry_after);
     const previous = JSON.stringify([...history.values()]);
     const oldHeight = messages.scrollHeight;
     const oldTop = messages.scrollTop;
@@ -546,6 +559,28 @@
     }
   }
 
+  const peopleTab = document.querySelector('[data-view="people"]');
+  let badgePending = false;
+
+  function renderFriendBadge(count) {
+    const badge = get('friend-badge');
+    const summary = get('request-summary');
+    badge.hidden = summary.hidden = count < 1;
+    badge.textContent = count > 99 ? '99+' : String(count);
+    summary.textContent = count ? count + ' arkadaşlık isteğin bekliyor.' : '';
+    if (count) peopleTab.setAttribute('aria-label', 'Kişiler, ' + count + ' bekleyen arkadaşlık isteği');
+    else peopleTab.removeAttribute('aria-label');
+  }
+
+  async function refreshFriendBadge() {
+    if (!profile || badgePending || document.hidden) return;
+    badgePending = true;
+    try {
+      const result = await api({view: 'friend_requests'});
+      renderFriendBadge(result.pending);
+    } finally { badgePending = false; }
+  }
+
   let peopleRead = 0;
   async function refreshPeople(loadMore = false) {
     const epoch = generation;
@@ -556,6 +591,7 @@
     const offset = loadMore ? directory.next : 0;
     const result = await api({view: 'people', q: search, offset});
     if (epoch !== generation || requestId !== peopleRead) return;
+    renderFriendBadge(result.friends.filter(user => user.status === 'received').length);
     const relations = new Map(result.friends.map(user => [user.id, user]));
     const head = new Map(result.directory.map(user => [user.id, user]));
     if (loadMore) {
@@ -633,20 +669,28 @@
     if (!file || !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 20 * 1024 * 1024) {
       throw new Error('20 MB veya daha küçük bir JPEG, PNG ya da WebP fotoğraf seç.');
     }
+    const canvas = await photoCanvas(file, 480, '#182e3a');
+    return canvas.toDataURL('image/jpeg', 0.88);
+  }
+
+  async function photoCanvas(file, maxSide, background) {
     const url = URL.createObjectURL(file);
     try {
       const image = new Image();
       image.src = url;
       await image.decode();
+      if (!image.naturalWidth || !image.naturalHeight || image.naturalWidth * image.naturalHeight > 80_000_000) {
+        throw new Error('Fotoğraf boyutu desteklenmiyor.');
+      }
       const canvas = document.createElement('canvas');
-      const scale = Math.min(1, 480 / Math.max(image.naturalWidth, image.naturalHeight));
+      const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
       canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
       canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
       const paint = canvas.getContext('2d');
-      paint.fillStyle = '#182e3a';
+      paint.fillStyle = background;
       paint.fillRect(0, 0, canvas.width, canvas.height);
       paint.drawImage(image, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL('image/jpeg', 0.88);
+      return canvas;
     } finally {
       URL.revokeObjectURL(url);
     }
@@ -693,6 +737,34 @@
     showLink(false);
   });
   get('attach').addEventListener('click', () => sendForm.elements.file.click());
+  const gallery = sendForm.elements.gallery;
+  get('gallery').addEventListener('click', () => gallery.click());
+
+  gallery.addEventListener('change', async () => {
+    const file = gallery.files[0];
+    gallery.value = '';
+    if (!file) return;
+    const epoch = generation;
+    preparingPhoto = true;
+    updateComposer();
+    status('Fotoğraf hazırlanıyor…');
+    try {
+      if ((file.type && !file.type.startsWith('image/')) || file.size > 25 * 1024 * 1024) {
+        throw new Error('Galeriden 25 MB veya daha küçük bir fotoğraf seç.');
+      }
+      const canvas = await photoCanvas(file, 1800, '#ffffff');
+      const photo = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .89));
+      if (!photo || !photo.size || photo.size > maxBytes) throw new Error('Fotoğraf hazırlanamadı.');
+      if (epoch !== generation) return;
+      chooseFile(new File([photo], 'Fotoğraf.jpg', {type: 'image/jpeg'}));
+      status();
+    } catch {
+      if (epoch === generation) status('Fotoğraf açılamadı. Galeriden farklı bir fotoğraf seç.');
+    } finally {
+      preparingPhoto = false;
+      updateComposer();
+    }
+  });
 
   function chooseFile(file, reviewed = false) {
     selected = file;
@@ -706,14 +778,17 @@
       recordPreview.pause();
       recordPreview.removeAttribute('src');
       recordPreview.load();
+      imagePreview.removeAttribute('src');
       URL.revokeObjectURL(previewUrl);
       previewUrl = null;
     }
-    if (file && mimeFor(file).startsWith('audio/')) {
+    const kind = file ? mimeFor(file).split('/')[0] : '';
+    if (kind === 'audio' || kind === 'image') {
       previewUrl = URL.createObjectURL(file);
-      recordPreview.src = previewUrl;
+      (kind === 'audio' ? recordPreview : imagePreview).src = previewUrl;
     }
-    recordPreview.hidden = !previewUrl;
+    recordPreview.hidden = kind !== 'audio';
+    imagePreview.hidden = kind !== 'image';
   }
 
   sendForm.elements.file.addEventListener('change', () => {
@@ -752,13 +827,14 @@
       return;
     }
     if (microphonePending) return;
+    if (preparingPhoto) return;
     if (voice.usingMicrophone()) {
       status('Ses kaydı için önce aramayı bitir.');
       return;
     }
     const epoch = generation;
     microphonePending = true;
-    drawCountdown();
+    updateComposer();
     let stream;
     try {
       if (!window.MediaRecorder || !navigator.mediaDevices?.getUserMedia) {
@@ -800,7 +876,7 @@
             } else status('Ses kaydı 5 MB sınırını aşıyor.');
           } else status('Ses kaydı okunamadı. Tekrar kaydetmeyi dene.');
         }
-        drawCountdown();
+        updateComposer();
       };
       recorder.start();
       active.timer = setTimeout(() => stopRecording(), 59000);
@@ -813,7 +889,7 @@
       status(error.name === 'NotAllowedError' ? 'OptiProfil için mikrofon izni verip tekrar dene.' : error.message);
     } finally {
       microphonePending = false;
-      drawCountdown();
+      updateComposer();
     }
   });
   document.addEventListener('visibilitychange', () => {
@@ -832,7 +908,7 @@
 
   sendForm.addEventListener('submit', async event => {
     event.preventDefault();
-    if (sending || recording || microphonePending || Date.now() < sentUntil) return;
+    if (sending || recording || microphonePending || preparingPhoto) return;
     const form = sendForm.elements;
     const draft = {message: form.message.value, link: form.link.value.trim(), file: selected,
       review: form.review.checked, reply: replyTo,
@@ -859,11 +935,11 @@
     const room = peer?.id ?? null;
     const epoch = generation;
     sending = true;
-    drawCountdown();
+    updateComposer();
     status(draft.file ? 'Ek denetleniyor…' : '');
     try {
       const attachment = draft.file ? await encodeFile(draft.file) : undefined;
-      const result = await api(null, {action: 'send', message, link: target?.href || '',
+      await api(null, {action: 'send', message, link: target?.href || '',
         attachment, review: draft.review, peer: room, reply_to: draft.reply?.id ?? null, mentions: draft.mentions});
       if (epoch === generation && form.message.value === draft.message && form.link.value.trim() === draft.link
           && selected === draft.file && replyTo === draft.reply) {
@@ -880,14 +956,12 @@
         drafts.delete(room ?? '');
       }
       if (epoch !== generation) status();
-      limit(result.retry_after);
       if (epoch === generation) await refreshThread();
     } catch (error) {
-      limit(error.wait);
       if (epoch === generation) status(error.message);
     } finally {
       sending = false;
-      drawCountdown();
+      updateComposer();
     }
   });
   get('older').addEventListener('click', async () => {
@@ -1016,10 +1090,12 @@
     if (call) {
       stopRecording(true);
       voice.openCall(call);
+      if (!contact) return;
     }
     noticeRoom(contact).catch(error => status(error.message));
   });
   updateProfile().then(() => {
+    refreshFriendBadge().catch(() => {});
     const query = new URLSearchParams(location.search);
     const initialView = query.get('view');
     if (profile && ['people', 'notices'].includes(initialView)) setView(initialView);
@@ -1028,10 +1104,11 @@
     initialError = true;
     status(error.message);
   });
-  setInterval(drawCountdown, 250);
+  setInterval(updateComposer, 250);
   setInterval(() => {
     if (document.hidden || initialError || !profile) return;
     if (view === 'people' && !morePending) refreshPeople().catch(error => status(error.message));
+    else refreshFriendBadge().catch(() => {});
     if (!loadingOlder && !messageQuery && ['general', 'private'].includes(view)) refreshThread().catch(error => status(error.message));
   }, 3500);
 })();

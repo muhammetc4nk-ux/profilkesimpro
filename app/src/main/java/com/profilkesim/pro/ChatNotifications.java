@@ -92,6 +92,7 @@ public final class ChatNotifications extends FirebaseMessagingService {
             HttpsURLConnection connection = null;
             try {
                 if (token.equals(preferences.getString("token", ""))
+                        && !preferences.getString("profile", "").isEmpty()
                         && System.currentTimeMillis() - preferences.getLong("registered", 0) < 86_400_000) return;
                 String cookies = CookieManager.getInstance().getCookie(API);
                 if (cookies == null || cookies.isEmpty()) return;
@@ -105,8 +106,16 @@ public final class ChatNotifications extends FirebaseMessagingService {
                         .getBytes(StandardCharsets.UTF_8);
                 connection.setFixedLengthStreamingMode(value.length);
                 try (OutputStream stream = connection.getOutputStream()) { stream.write(value); }
-                if (connection.getResponseCode() == 200 && account.equals(preferences.getString("account", ""))) {
-                    preferences.edit().putString("token", token).putLong("registered", System.currentTimeMillis()).apply();
+                if (connection.getResponseCode() == 200) {
+                    String profileId = readJson(connection, 4096).optString("profile_id");
+                    synchronized (LOCK) {
+                        if (account.equals(preferences.getString("account", ""))) {
+                            SharedPreferences.Editor edit = preferences.edit().putString("token", token)
+                                    .putLong("registered", System.currentTimeMillis());
+                            if (profileId.matches("[0-9a-f]{32}")) edit.putString("profile", profileId);
+                            edit.apply();
+                        }
+                    }
                 }
             } catch (Exception ignored) {
             } finally {
@@ -122,9 +131,49 @@ public final class ChatNotifications extends FirebaseMessagingService {
     @Override public void onMessageReceived(RemoteMessage message) {
         String event = message.getData().get("event");
         if ("chat".equals(message.getData().get("type")) && event != null && event.matches("[0-9a-f]{32}")) {
-            if (!check(this, settings(this).getString("account", ""), event)) {
+            if (!ringImmediately(message.getData(), event)
+                    && !check(this, settings(this).getString("account", ""), event)) {
                 FeedbackNotifications.retryChat(this);
             }
+        }
+    }
+
+    private boolean ringImmediately(java.util.Map<String, String> data, String event) {
+        String call = data.get("call");
+        String recipient = data.get("recipient");
+        String deadline = data.get("expires");
+        if (call == null || !call.matches("[0-9a-f]{32}") || recipient == null
+                || !recipient.matches("[0-9a-f]{32}") || deadline == null || !deadline.matches("[0-9]{13}")
+                || !permitted(this)) return false;
+        long now = System.currentTimeMillis();
+        long expires = Long.parseLong(deadline);
+        if (expires <= now || expires - now > 60_000) return false;
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (Build.VERSION.SDK_INT >= 24 && !manager.areNotificationsEnabled()) return false;
+        synchronized (LOCK) {
+            SharedPreferences preferences = settings(this);
+            String account = preferences.getString("account", "");
+            if (account.isEmpty() || !recipient.equals(preferences.getString("profile", ""))) return false;
+            try {
+                JSONObject row = new JSONObject().put("id", event).put("created", now)
+                        .put("kind", "call").put("ringing", true).put("call_id", call).put("expires", expires);
+                deliver(this, preferences, account, new JSONArray().put(row), false);
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+    }
+
+    private static JSONObject readJson(HttpsURLConnection connection, int limit) throws Exception {
+        try (InputStream input = connection.getInputStream(); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int size;
+            while ((size = input.read(buffer)) != -1) {
+                if (bytes.size() + size > limit) throw new IOException("Response too large");
+                bytes.write(buffer, 0, size);
+            }
+            return new JSONObject(bytes.toString("UTF-8"));
         }
     }
 
@@ -142,16 +191,7 @@ public final class ChatNotifications extends FirebaseMessagingService {
             if (cookies == null || cookies.isEmpty()) return false;
             connection = connection(endpoint, cookies);
             if (connection.getResponseCode() != 200 || !account.equals(connection.getHeaderField("X-ProfilX-Account"))) return false;
-            JSONArray entries;
-            try (InputStream input = connection.getInputStream(); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
-                byte[] buffer = new byte[4096];
-                int size;
-                while ((size = input.read(buffer)) != -1) {
-                    if (bytes.size() + size > 128 * 1024) throw new IOException("Response too large");
-                    bytes.write(buffer, 0, size);
-                }
-                entries = new JSONObject(bytes.toString("UTF-8")).getJSONArray("entries");
-            }
+            JSONArray entries = readJson(connection, 128 * 1024).getJSONArray("entries");
             deliver(context, preferences, account, entries, event == null);
             return true;
         } catch (Exception ignored) {
@@ -184,7 +224,8 @@ public final class ChatNotifications extends FirebaseMessagingService {
                 String kind = row.optString("kind");
                 boolean call = "call".equals(kind);
                 boolean ringing = call && row.optBoolean("ringing");
-                String source = row.optString("company") + " · " + row.optString("first_name");
+                String source = row.has("company") ? row.optString("company") + " · " + row.optString("first_name")
+                        : "Yanıtlamak için dokun";
                 String title;
                 switch (kind) {
                     case "call": title = ringing ? "Gelen sesli arama" : "Cevapsız arama"; break;
@@ -218,7 +259,10 @@ public final class ChatNotifications extends FirebaseMessagingService {
                         .setPriority(ringing ? Notification.PRIORITY_HIGH : Notification.PRIORITY_DEFAULT);
                 if (ringing) {
                     notice.setCategory(Notification.CATEGORY_CALL).setDefaults(Notification.DEFAULT_ALL);
-                    if (Build.VERSION.SDK_INT >= 26) notice.setTimeoutAfter(45_000);
+                    if (Build.VERSION.SDK_INT >= 26) {
+                        long expires = row.optLong("expires", System.currentTimeMillis() + 45_000);
+                        notice.setTimeoutAfter(Math.max(1000, expires - System.currentTimeMillis()));
+                    }
                 }
                 manager.notify("company-chat", number, notice.build());
             }

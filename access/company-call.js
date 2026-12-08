@@ -19,6 +19,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
   function show(text, inbound = false) {
     label.textContent = text;
     accept.hidden = !inbound;
+    accept.disabled = inbound && !current?.offer;
     end.textContent = inbound ? 'Reddet' : 'Kapat';
     box.hidden = false;
   }
@@ -63,7 +64,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
         resolve();
       };
       const check = () => { if (peer.iceGatheringState === 'complete') done(); };
-      const timeout = setTimeout(done, 4000);
+      const timeout = setTimeout(done, 8000);
       peer.addEventListener('icegatheringstatechange', check);
       check();
     });
@@ -81,14 +82,18 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
       const setup = await api({view: 'calls'});
       if (setup.call) {
         current = setup.call;
-        show(current.name + ' seni arıyor.', true);
+        show(current.name + ' seni arıyor.' + (current.offer ? '' : ' Ses bağlantısı hazırlanıyor…'), true);
         return;
       }
       await newPeer(setup.ice);
-      const offer = await localSdp(await rtc.createOffer());
-      const result = await api(null, {action: 'call_start', peer: profile.id, offer});
+      const result = await api(null, {action: 'call_start', peer: profile.id});
       current = {id: result.id, name: profile.first_name, status: 'ringing'};
+      const offer = await localSdp(await rtc.createOffer());
+      await api(null, {action: 'call_offer', id: result.id, offer});
     } catch (error) {
+      if (current?.id && !current.incoming) {
+        await api(null, {action: 'call_end', id: current.id}).catch(() => {});
+      }
       clear(error.name === 'NotAllowedError' ? 'Mikrofon izni verilmedi.' : error.message);
     } finally {
       end.disabled = false;
@@ -176,9 +181,10 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
         return;
       }
       const entering = !current;
+      const offerArrived = !current?.offer && !!call.offer;
       current = call;
-      if (entering && call.incoming && call.status === 'ringing') {
-        show(call.name + ' seni arıyor.', true);
+      if ((entering || offerArrived) && call.incoming && call.status === 'ringing') {
+        show(call.name + ' seni arıyor.' + (call.offer ? '' : ' Ses bağlantısı hazırlanıyor…'), true);
       }
       if (rtc && call.status === 'active' && Date.now() - lastPing >= 10000) {
         await api(null, {action: 'call_ping', id: call.id});

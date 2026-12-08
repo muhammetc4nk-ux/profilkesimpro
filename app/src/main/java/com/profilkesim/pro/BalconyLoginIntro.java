@@ -53,6 +53,12 @@ final class BalconyLoginIntro extends FrameLayout {
         buttonLayout.setMargins(inset, inset, inset, 0);
         addView(skip, buttonLayout);
         skip.setOnClickListener(view -> dismiss.run());
+        Button music = WorkshopMusic.toggleButton(context);
+        music.setTextColor(0xfff7f9fa);
+        LayoutParams musicLayout = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.START);
+        musicLayout.setMargins(inset, inset, inset, 0);
+        addView(music, musicLayout);
         setOnClickListener(view -> dismiss.run());
         setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
 

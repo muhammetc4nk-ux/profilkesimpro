@@ -59,20 +59,22 @@ def deliver(app, subject):
     try:
         now = int(time.time())
         with app.db() as db:
-            rows = db.execute('''SELECT n.id,n.kind,d.token FROM chat_notices n
+            rows = db.execute('''SELECT n.id,n.kind,d.token,d.profile,c.expires AS call_expires FROM chat_notices n
+              LEFT JOIN chat_calls c ON c.id=n.subject AND n.kind='call'
               JOIN chat_push_devices d ON (n.recipient=d.profile OR n.recipient IS NULL)
               JOIN chat_profiles p ON p.id=d.profile
               JOIN approvals a ON a.email=p.email
               LEFT JOIN access_plans ap ON ap.email=p.email
               WHERE n.subject=? AND n.sender<>p.id
+              AND (n.kind<>'call' OR (c.status='ringing' AND c.expires>?))
               AND (p.email=? OR ((ap.starts IS NULL OR ap.starts<=?) AND (ap.ends IS NULL OR ap.ends>?)))
               AND (EXISTS (SELECT 1 FROM member_sessions s WHERE s.email=p.email AND s.device=d.device AND s.expires>?)
               OR EXISTS (SELECT 1 FROM owner_sessions s WHERE s.email=p.email AND s.device=d.device AND s.expires>?))
               ORDER BY CASE WHEN n.recipient IS NOT NULL THEN 0 ELSE 1 END, n.id LIMIT 1000''',
-                              (subject, app.owner, now, now, now, now)).fetchall()
+                              (subject, now * 1000, app.owner, now, now, now, now)).fetchall()
         targets = {}
         for item in rows:
-            targets.setdefault(item['token'], (item['id'], item['kind']))
+            targets.setdefault(item['token'], item)
         if not targets:
             return
         project, token = bearer()
@@ -80,9 +82,16 @@ def deliver(app, subject):
             return
         endpoint = f'https://fcm.googleapis.com/v1/projects/{project}/messages:send'
         stale = []
-        for registration, (event, kind) in targets.items():
-            payload = {'message': {'token': registration, 'data': {'type': 'chat', 'event': event},
-                                   'android': {'priority': 'high', 'ttl': '45s' if kind == 'call' else '86400s'}}}
+        for registration, item in targets.items():
+            data = {'type': 'chat', 'event': item['id']}
+            ttl = 86400
+            if item['kind'] == 'call':
+                ttl = max(0, (item['call_expires'] - int(time.time() * 1000) + 999) // 1000)
+                if not ttl:
+                    continue
+                data.update(call=subject, recipient=item['profile'], expires=str(item['call_expires']))
+            payload = {'message': {'token': registration, 'data': data,
+                                   'android': {'priority': 'high', 'ttl': f'{ttl}s'}}}
             request = Request(endpoint, data=json.dumps(payload).encode(), method='POST',
                               headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
             try:
