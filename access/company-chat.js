@@ -47,7 +47,9 @@
   let initialError = false;
 
   function status(message = '') {
-    get('status').textContent = message;
+    const inThread = view === 'general' || view === 'private';
+    get('status').textContent = inThread ? '' : message;
+    get('compose-status').textContent = inThread ? message : '';
   }
 
   async function api(query, data) {
@@ -64,7 +66,7 @@
     return result;
   }
 
-  function person(user) {
+  function person(user, interactive = true) {
     const row = document.createElement('div');
     row.className = 'chat-person' + (user.admin ? ' chat-admin' : '');
     const avatar = document.createElement(user.has_avatar ? 'img' : 'span');
@@ -90,14 +92,26 @@
     details.type = 'button';
     details.className = 'chat-person-button';
     details.setAttribute('aria-label', user.company + ' · ' + user.first_name + ' profilini aç');
-    if (user.admin) {
-      const mark = document.createElement('span');
-      mark.className = 'chat-admin-tag';
-      mark.textContent = '✦  Yönetici  ✦';
-      details.append(mark);
+    if (user.admin || user.company_owner) {
+      const badges = document.createElement('span');
+      badges.className = 'chat-badges';
+      for (const [enabled, style, label] of [[user.admin, 'chat-admin-tag', '✦ Yönetici ✦'],
+          [user.company_owner, 'chat-company-tag', 'Firma Sahibi']]) {
+        if (!enabled) continue;
+        const mark = document.createElement('span');
+        mark.className = style;
+        mark.textContent = label;
+        badges.append(mark);
+      }
+      details.append(badges);
     }
     details.append(company, separator, name);
-    details.addEventListener('click', () => previewProfile(user).catch(error => status(error.message)));
+    if (interactive) {
+      const open = () => previewProfile(user).catch(error => status(error.message));
+      details.addEventListener('click', open);
+      avatar.classList.add('chat-avatar-click');
+      avatar.addEventListener('click', open);
+    }
     row.append(avatar, details);
     return row;
   }
@@ -106,16 +120,55 @@
     const request = ++profileRequest;
     const {profile: details} = await api({view: 'public_profile', peer: user.id});
     if (request !== profileRequest) return;
-    const summary = person(details);
+    const summary = person(details, false);
     const identity = summary.querySelector('.chat-person-button');
     identity.replaceWith(...identity.childNodes);
     get('person-info').replaceChildren(summary);
     get('person-location').textContent = details.city ? details.city + ' / ' + details.district : 'Konum bilgisi eklenmemiş.';
     const privateMessage = get('person-message');
-    privateMessage.hidden = !details.friend || !details.chat_available;
-    privateMessage.onclick = () => {
+    const call = get('person-call');
+    const tag = get('person-tag');
+    const self = details.id === profile?.id;
+    const ready = self || (details.friend && details.chat_available);
+    privateMessage.hidden = false;
+    privateMessage.textContent = self ? 'Kendime mesaj yaz' : 'Özel mesaj yaz';
+    privateMessage.disabled = details.status === 'sent';
+    if (privateMessage.disabled) privateMessage.textContent = 'Arkadaşlık isteği gönderildi';
+    privateMessage.onclick = async () => {
+      try {
+        if (!ready) {
+          if (!details.chat_available) throw new Error('Bu üye sohbet profilini veya erişimini henüz tamamlamadı.');
+          await api(null, {action: details.status === 'received' ? 'accept' : 'request', peer: details.id});
+          if (details.status !== 'received') {
+            personDialog.close();
+            status('Arkadaşlık isteği gönderildi. Onaylanınca özel mesaj yazabilirsin.');
+            return;
+          }
+        }
+        personDialog.close();
+        setView('private', details);
+        sendForm.elements.message.focus();
+      } catch (error) { personDialog.close(); status(error.message); }
+    };
+    call.hidden = !ready;
+    call.textContent = self ? 'Kendimi ara' : 'Sesli ara';
+    call.onclick = () => {
       personDialog.close();
-      setView('private', details);
+      if (recording || microphonePending) return status('Arama için önce ses kaydını durdur.');
+      (self ? voice.test() : voice.start(details)).catch(error => status(error.message));
+    };
+    tag.hidden = !profile?.admin || !details.chat_available;
+    tag.textContent = details.company_owner ? 'Firma Sahibi rozetini kaldır' : 'Firma Sahibi rozeti ver';
+    tag.onclick = async () => {
+      tag.disabled = true;
+      try {
+        await api(null, {action: 'company_owner', peer: details.id, enabled: !details.company_owner});
+        if (self) await updateProfile();
+        if (view === 'people') await refreshPeople();
+        if (view === 'general' || view === 'private') await refreshThread();
+        await previewProfile(details);
+      } catch (error) { personDialog.close(); status(error.message); }
+      finally { tag.disabled = false; }
     };
     if (!personDialog.open) personDialog.showModal();
   }
@@ -208,7 +261,9 @@
     get('people').hidden = view !== 'people';
     get('notices').hidden = view !== 'notices';
     get('thread').hidden = !['general', 'private'].includes(view);
-    get('thread-title').textContent = contact ? contact.company + ' · ' + contact.first_name : 'Genel sohbet';
+    status();
+    get('thread-title').textContent = contact?.id === profile?.id && contact ? 'Kendime mesaj'
+      : contact ? contact.company + ' · ' + contact.first_name : 'Genel sohbet';
     get('room-profile').hidden = !contact;
     get('voice-call').hidden = !contact;
     document.querySelectorAll('.chat-tabs button').forEach(control => {
@@ -851,7 +906,7 @@
     () => !recording && !microphonePending);
   get('voice-call').addEventListener('click', () => {
     if (recording || microphonePending) status('Arama için önce ses kaydını durdur.');
-    else voice.start(peer).catch(error => status(error.message));
+    else (peer?.id === profile?.id ? voice.test() : voice.start(peer)).catch(error => status(error.message));
   });
   get('room-profile').addEventListener('click', () => previewProfile(peer).catch(error => status(error.message)));
   get('reply-clear').addEventListener('click', () => pickReply(null));
@@ -922,10 +977,15 @@
       const item = document.createElement('li');
       const label = entry.kind === 'mention' ? 'Senden bahsetti'
         : entry.kind === 'call' ? (entry.ringing ? 'Gelen arama' : 'Sesli arama')
-        : (entry.peer ? 'Özel mesaj' : 'Genel sohbet mesajı');
+        : ({reply: 'Mesajını yanıtladı', friend_request: 'Arkadaşlık isteği gönderdi',
+          friend_accepted: 'Arkadaşlık isteğini kabul etti', company_owner: 'Firma Sahibi rozeti verdi'}[entry.kind]
+          || {audio: 'Ses kaydı gönderdi', image: 'Fotoğraf gönderdi', document: 'Belge gönderdi',
+            link: 'Bağlantı gönderdi'}[entry.content_kind]
+          || (entry.peer ? 'Özel mesaj' : 'Genel sohbet mesajı'));
       item.append(button(entry.company + ' · ' + entry.first_name + ' · ' + label, async () => {
         if (entry.ringing && entry.call_id) voice.openCall(entry.call_id);
-        await noticeRoom(entry.peer);
+        if (entry.target === 'people') setView('people');
+        else await noticeRoom(entry.peer);
       }, true));
       const time = document.createElement('time');
       time.textContent = clock.format(new Date(entry.created));
@@ -946,12 +1006,13 @@
     if (!profile) return setView('profile');
     if (contact) {
       const details = (await api({view: 'public_profile', peer: contact})).profile;
-      if (details.friend && details.chat_available) return setView('private', details);
+      if (details.id === profile.id || (details.friend && details.chat_available)) return setView('private', details);
     }
     setView('general');
   }
   window.addEventListener('optiprofil-chat-notice', event => {
-    const {peer: contact, call} = event.detail;
+    const {peer: contact, call, target} = event.detail;
+    if (target === 'people' && profile) return setView('people');
     if (call) {
       stopRecording(true);
       voice.openCall(call);

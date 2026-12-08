@@ -615,6 +615,7 @@ public class MainActivity extends Activity {
  @Override protected void onNewIntent(Intent intent) {
   super.onNewIntent(intent);
   setIntent(intent);
+  ((ProfilXApplication) getApplication()).openUpdateFromIntent(this);
   openPendingFeedback();
  }
 
@@ -622,7 +623,8 @@ public class MainActivity extends Activity {
   Intent intent = getIntent();
   if (intent != null && intent.getBooleanExtra(ChatNotifications.OPEN_CHAT, false) && AccessGate.isUnlocked(this)) {
    intent.removeExtra(ChatNotifications.OPEN_CHAT);
-   AccessGate.chatFromNotice(this, intent.getStringExtra(ChatNotifications.PEER), intent.getStringExtra(ChatNotifications.CALL));
+   AccessGate.chatFromNotice(this, intent.getStringExtra(ChatNotifications.PEER),
+    intent.getStringExtra(ChatNotifications.CALL), intent.getStringExtra(ChatNotifications.TARGET));
    return;
   }
   if (intent != null && intent.getBooleanExtra(FeedbackNotifications.OPEN_FEEDBACK, false) && AccessGate.isUnlocked(this)) {
@@ -1875,6 +1877,7 @@ public class MainActivity extends Activity {
   if (request == FeedbackNotifications.PERMISSION_REQUEST) {
    if (results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
     FeedbackNotifications.bind(this, historyAccount());
+    ((ProfilXApplication) getApplication()).updateNotificationPermissionGranted(this);
    }
    return;
   }

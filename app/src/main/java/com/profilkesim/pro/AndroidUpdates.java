@@ -17,13 +17,9 @@ import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import androidx.core.content.ContextCompat;
 import android.provider.Settings;
-import android.view.Gravity;
-import android.view.View;
-import android.view.ViewGroup;
-import android.widget.FrameLayout;
-import android.widget.ProgressBar;
 import android.widget.Toast;
 import androidx.core.content.FileProvider;
 import org.json.JSONObject;
@@ -39,6 +35,7 @@ import java.security.MessageDigest;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import javax.net.ssl.HttpsURLConnection;
 
 final class AndroidUpdates {
@@ -66,17 +63,20 @@ final class AndroidUpdates {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private boolean foreground;
     private volatile boolean closed;
-    private boolean checked;
+    private boolean checking;
+    private long lastCheck = -TimeUnit.MINUTES.toMillis(15);
     private boolean offered;
     private boolean waitingForPermission;
     private long downloadId = NO_DOWNLOAD;
     private boolean verifying;
     private boolean progressMinimized;
     private String downloadStatus;
+    private int downloadPercent = -1;
     private Release available;
     private File staged;
     private AlertDialog dialog;
     private AlertDialog downloadProgress;
+    private UpdateShowcase showcase;
 
     AndroidUpdates(Activity activity) {
         this.activity = activity;
@@ -98,7 +98,9 @@ final class AndroidUpdates {
 
     void resume() {
         foreground = true;
-        if (!PACKAGE.equals(activity.getPackageName()) || BuildConfig.DEBUG) return;
+        if (!supported(activity)) return;
+        UpdateNotifications.schedule(activity);
+        FeedbackNotifications.requestPermission(activity);
         if (waitingForPermission) {
             waitingForPermission = false;
             if (!canInstall()) {
@@ -115,23 +117,65 @@ final class AndroidUpdates {
             showDownloadProgress();
             return;
         }
-        showOffer();
-        if (checked) return;
-        checked = true;
+        if (!openFromIntent()) {
+            showOffer();
+            checkForUpdate(false);
+        }
+    }
+
+    boolean openFromIntent() {
+        Intent intent = activity.getIntent();
+        if (!supported(activity) || intent == null || !intent.getBooleanExtra(UpdateNotifications.OPEN_UPDATE, false)) return false;
+        if (!visible()) return true;
+        intent.removeExtra(UpdateNotifications.OPEN_UPDATE);
+        if (downloadId != NO_DOWNLOAD || staged != null) return true;
+        offered = false;
+        checkForUpdate(true);
+        return true;
+    }
+
+    void notificationPermissionGranted() {
+        if (supported(activity) && downloadId == NO_DOWNLOAD && staged == null) checkForUpdate(true);
+    }
+
+    private void checkForUpdate(boolean immediate) {
+        long now = SystemClock.elapsedRealtime();
+        if (checking || (!immediate && now - lastCheck < TimeUnit.MINUTES.toMillis(15))) return;
+        checking = true;
+        lastCheck = now;
         worker.execute(() -> {
             try {
-                Release release = fetchRelease();
-                PackageInfo installed = activity.getPackageManager().getPackageInfo(PACKAGE, signingFlags());
-                if (release.versionCode <= versionCode(installed)
-                        || !release.signer.equals(signerDigest(installed))) return;
+                Release release = findAvailable(activity);
                 activity.runOnUiThread(() -> {
+                    checking = false;
+                    if (closed) return;
+                    if (downloadId != NO_DOWNLOAD || staged != null) return;
+                    UpdateNotifications.announce(activity, release);
+                    if (release != null && (available == null || available.versionCode != release.versionCode)) {
+                        offered = false;
+                    }
                     available = release;
                     showOffer();
                 });
             } catch (Exception ignored) {
-                // An unreachable update feed should never block opening ProfilX.
+                activity.runOnUiThread(() -> {
+                    checking = false;
+                    lastCheck = SystemClock.elapsedRealtime() - TimeUnit.MINUTES.toMillis(14);
+                    if (!closed) showOffer();
+                });
             }
         });
+    }
+
+    static boolean supported(Context context) {
+        return PACKAGE.equals(context.getPackageName()) && !BuildConfig.DEBUG;
+    }
+
+    static Release findAvailable(Context context) throws Exception {
+        PackageInfo installed = context.getPackageManager().getPackageInfo(PACKAGE, signingFlags());
+        Release release = fetchRelease();
+        return release.versionCode > versionCode(installed) && release.signer.equals(signerDigest(installed))
+                ? release : null;
     }
 
     void pause() {
@@ -155,7 +199,7 @@ final class AndroidUpdates {
     }
 
     private void showOffer() {
-        if (!visible() || offered || available == null) return;
+        if (!visible() || offered || available == null || (dialog != null && dialog.isShowing())) return;
         offered = true;
         dialog = new AlertDialog.Builder(activity)
                 .setTitle("OptiProfil güncellemesi")
@@ -183,7 +227,8 @@ final class AndroidUpdates {
                 throw new IOException("Could not remember download");
             }
             progressMinimized = false;
-            downloadStatus = "İndirme başlatılıyor…";
+            UpdateNotifications.cleared(activity);
+            updateDownloadStatus("İndirme başlatılıyor…", -1);
             showDownloadProgress();
             checkDownload();
         } catch (Exception failure) {
@@ -210,7 +255,7 @@ final class AndroidUpdates {
                     failDownload(id, release, false);
                     return;
                 case DownloadManager.STATUS_PAUSED:
-                    updateDownloadStatus("İndirme bağlantı bekliyor…");
+                    updateDownloadStatus("İndirme bağlantı bekliyor…", -1);
                     break;
                 default:
                     long bytes = result.getLong(result.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
@@ -218,7 +263,8 @@ final class AndroidUpdates {
                         failDownload(id, release, true);
                         return;
                     }
-                    updateDownloadStatus("İndiriliyor… %" + Math.max(0, Math.min(99, bytes * 100 / release.bytes)));
+                    int percent = (int) Math.max(0, Math.min(99, bytes * 100 / release.bytes));
+                    updateDownloadStatus("İndiriliyor… %" + percent, percent);
             }
             if (foreground) handler.postDelayed(poll, 1000);
         } catch (RuntimeException failure) {
@@ -228,7 +274,7 @@ final class AndroidUpdates {
 
     private void verifyDownload(long id, Release release) {
         verifying = true;
-        updateDownloadStatus("Güncelleme dosyası doğrulanıyor…");
+        updateDownloadStatus("Güncelleme dosyası doğrulanıyor…", -1);
         worker.execute(() -> {
             try {
                 File apk = stageVerifiedApk(id, release);
@@ -287,39 +333,33 @@ final class AndroidUpdates {
         }
     }
 
-    private void updateDownloadStatus(String status) {
+    private void updateDownloadStatus(String status, int percent) {
         downloadStatus = status;
-        if (downloadProgress != null) downloadProgress.setMessage(status);
+        downloadPercent = percent;
+        if (showcase != null) showcase.showStatus(status, percent);
     }
 
     private void showDownloadProgress() {
         if (!visible() || progressMinimized || downloadId == NO_DOWNLOAD || downloadProgress != null) return;
-        FrameLayout content = new FrameLayout(activity);
-        int padding = Math.round(24 * activity.getResources().getDisplayMetrics().density);
-        content.setPadding(padding, padding, padding, padding);
-
-        ProgressBar spinner = new ProgressBar(activity);
-        spinner.setIndeterminate(true);
-        spinner.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        content.addView(spinner, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        showcase = new UpdateShowcase(activity, available.version);
+        showcase.showStatus(downloadStatus, downloadPercent);
 
         downloadProgress = new AlertDialog.Builder(activity)
                 .setTitle("Güncelleniyor…")
-                .setMessage(downloadStatus)
-                .setView(content)
+                .setView(showcase)
                 .setNegativeButton("Arka planda sürdür", (ignored, button) -> {
                     progressMinimized = true;
                     downloadProgress = null;
+                    showcase = null;
                 })
                 .setCancelable(false)
                 .show();
     }
 
     private void dismissDownloadProgress() {
-        if (downloadProgress == null) return;
-        downloadProgress.dismiss();
+        if (downloadProgress != null) downloadProgress.dismiss();
         downloadProgress = null;
+        showcase = null;
     }
 
     private boolean canInstall() {
@@ -499,7 +539,7 @@ final class AndroidUpdates {
         }
     }
 
-    private static final class Release {
+    static final class Release {
         final String manifest;
         final String version;
         final int versionCode;

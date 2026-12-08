@@ -36,6 +36,7 @@ public final class ChatNotifications extends FirebaseMessagingService {
     static final String OPEN_CHAT = "com.profilkesim.pro.OPEN_CHAT";
     static final String PEER = "chat_peer";
     static final String CALL = "chat_call";
+    static final String TARGET = "chat_target";
     private static final String MESSAGES = "company_chat_messages";
     private static final String CALLS = "company_chat_calls";
     private static final String API = BuildConfig.ACCESS_ORIGIN + "/api/chat";
@@ -121,24 +122,26 @@ public final class ChatNotifications extends FirebaseMessagingService {
     @Override public void onMessageReceived(RemoteMessage message) {
         String event = message.getData().get("event");
         if ("chat".equals(message.getData().get("type")) && event != null && event.matches("[0-9a-f]{32}")) {
-            check(this, settings(this).getString("account", ""), event);
+            if (!check(this, settings(this).getString("account", ""), event)) {
+                FeedbackNotifications.retryChat(this);
+            }
         }
     }
 
-    static void check(Context context, String account, String event) {
-        if (account.isEmpty() || BuildConfig.ACCESS_ORIGIN.isEmpty() || !permitted(context)) return;
+    static boolean check(Context context, String account, String event) {
+        if (account.isEmpty() || BuildConfig.ACCESS_ORIGIN.isEmpty() || !permitted(context)) return false;
         NotificationManager manager = context.getSystemService(NotificationManager.class);
-        if (Build.VERSION.SDK_INT >= 24 && !manager.areNotificationsEnabled()) return;
+        if (Build.VERSION.SDK_INT >= 24 && !manager.areNotificationsEnabled()) return false;
         SharedPreferences preferences = settings(context);
-        if (!account.equals(preferences.getString("account", ""))) return;
+        if (!account.equals(preferences.getString("account", ""))) return false;
         long cursor = preferences.getLong("cursor", System.currentTimeMillis());
         String endpoint = API + "?view=notices&" + (event == null ? "since=" + cursor : "event=" + event);
         HttpsURLConnection connection = null;
         try {
             String cookies = CookieManager.getInstance().getCookie(API);
-            if (cookies == null || cookies.isEmpty()) return;
+            if (cookies == null || cookies.isEmpty()) return false;
             connection = connection(endpoint, cookies);
-            if (connection.getResponseCode() != 200 || !account.equals(connection.getHeaderField("X-ProfilX-Account"))) return;
+            if (connection.getResponseCode() != 200 || !account.equals(connection.getHeaderField("X-ProfilX-Account"))) return false;
             JSONArray entries;
             try (InputStream input = connection.getInputStream(); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
                 byte[] buffer = new byte[4096];
@@ -150,7 +153,9 @@ public final class ChatNotifications extends FirebaseMessagingService {
                 entries = new JSONObject(bytes.toString("UTF-8")).getJSONArray("entries");
             }
             deliver(context, preferences, account, entries, event == null);
+            return true;
         } catch (Exception ignored) {
+            return false;
         } finally {
             if (connection != null) connection.disconnect();
         }
@@ -161,8 +166,8 @@ public final class ChatNotifications extends FirebaseMessagingService {
             if (!account.equals(preferences.getString("account", ""))) return;
             NotificationManager manager = context.getSystemService(NotificationManager.class);
             if (Build.VERSION.SDK_INT >= 26) {
-                manager.createNotificationChannel(new NotificationChannel(MESSAGES, "Firma sohbeti", NotificationManager.IMPORTANCE_DEFAULT));
-                manager.createNotificationChannel(new NotificationChannel(CALLS, "Firma sohbeti aramaları", NotificationManager.IMPORTANCE_HIGH));
+                manager.createNotificationChannel(new NotificationChannel(MESSAGES, "Canlı Sohbet", NotificationManager.IMPORTANCE_DEFAULT));
+                manager.createNotificationChannel(new NotificationChannel(CALLS, "Canlı Sohbet aramaları", NotificationManager.IMPORTANCE_HIGH));
             }
             LinkedHashSet<String> seen = new LinkedHashSet<>(java.util.Arrays.asList(
                     preferences.getString("seen", "").split(",")));
@@ -179,13 +184,30 @@ public final class ChatNotifications extends FirebaseMessagingService {
                 String kind = row.optString("kind");
                 boolean call = "call".equals(kind);
                 boolean ringing = call && row.optBoolean("ringing");
-                if (!call && !("mention".equals(kind) || "message".equals(kind))) continue;
                 String source = row.optString("company") + " · " + row.optString("first_name");
-                String title = call ? ringing ? "Gelen sesli arama" : "Cevapsız arama"
-                        : "mention".equals(kind) ? "Bir kişi sizden bahsetti" : "Yeni sohbet mesajı";
+                String title;
+                switch (kind) {
+                    case "call": title = ringing ? "Gelen sesli arama" : "Cevapsız arama"; break;
+                    case "mention": title = "Bir kişi sizden bahsetti"; break;
+                    case "reply": title = "Mesajınıza yanıt geldi"; break;
+                    case "friend_request": title = "Yeni arkadaşlık isteği"; break;
+                    case "friend_accepted": title = "Arkadaşlık isteğiniz kabul edildi"; break;
+                    case "company_owner": title = "Firma Sahibi rozeti verildi"; break;
+                    case "message":
+                        switch (row.optString("content_kind")) {
+                            case "audio": title = "Yeni ses kaydı"; break;
+                            case "image": title = "Yeni fotoğraf"; break;
+                            case "document": title = "Yeni belge"; break;
+                            case "link": title = "Yeni bağlantı"; break;
+                            default: title = "Yeni sohbet mesajı";
+                        }
+                        break;
+                    default: continue;
+                }
                 int number = id.hashCode();
                 Intent route = new Intent(context, MainActivity.class).putExtra(OPEN_CHAT, true)
                         .putExtra(PEER, row.optString("peer")).putExtra(CALL, ringing ? row.optString("call_id") : "")
+                        .putExtra(TARGET, row.optString("target"))
                         .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                 PendingIntent open = PendingIntent.getActivity(context, number, route,
                         PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);

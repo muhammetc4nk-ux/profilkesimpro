@@ -6,6 +6,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import wave
 import tempfile
 import threading
@@ -349,7 +350,9 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.action(0, 'call_answer', id=call, answer=offer)[0], 409)
         incoming = self.api(1, view='calls')[1]['call']
         self.assertEqual((incoming['id'], incoming['offer'], incoming['incoming']), (call, offer, True))
-        notice = self.api(1, view='notices')[1]['entries'][0]
+        notices = self.api(1, view='notices')[1]['entries']
+        self.assertTrue(any(item['kind'] == 'friend_request' for item in notices))
+        notice = next(item for item in notices if item['kind'] == 'call')
         self.assertTrue(notice['ringing'])
         self.assertEqual(self.api(2, view='notices', event=notice['id'])[1]['entries'], [])
         self.assertEqual(self.action(1, 'call_answer', id=call, answer=offer)[0], 200)
@@ -358,6 +361,46 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.api(0, view='calls', call=call)[1]['call']['status'], 'finished')
         self.assertEqual(self.api(1, view='notices', event=notice['id'])[1]['entries'], [])
 
+
+    def test_self_chat_is_private_and_included_in_owner_backup(self):
+        member = self.profile(0)['id']
+        self.assertEqual(self.action(0, 'send', peer=member, message='Kendime not')[0], 200)
+        self.assertEqual(self.api(0, view='messages', peer=member)[1]['messages'][0]['body'], 'Kendime not')
+        self.assertEqual(self.api(0, view='messages')[1]['messages'], [])
+        self.assertEqual(self.api(1, view='messages', peer=member)[0], 403)
+        self.assertEqual(self.api(1, view='notices')[1]['entries'], [])
+        self.assertEqual(self.action(0, 'backup_create')[1]['count'], 1)
+        self.assertEqual(self.action(1, 'backup_create')[1]['count'], 0)
+
+    def test_company_owner_badge_is_admin_only_and_removed_on_company_change(self):
+        member = self.profile(1)['id']
+        self.assertEqual(self.action(1, 'company_owner', peer=member, enabled=True)[0], 403)
+        self.assertEqual(self.action(0, 'company_owner', peer=member, enabled=True)[0], 200)
+        self.assertTrue(self.api(0, view='public_profile', peer=member)[1]['profile']['company_owner'])
+        self.assertEqual(self.api(1, view='notices')[1]['entries'][0]['kind'], 'company_owner')
+        self.assertEqual(self.action(1, 'profile', company='Yeni Firma', first_name='Deniz', last_name='Test')[0], 200)
+        self.assertNotIn('company_owner', self.api(0, view='public_profile', peer=member)[1]['profile'])
+
+    def test_general_reply_emits_one_notification_for_the_original_author(self):
+        self.assertEqual(self.action(0, 'send', message='Cam ölçüsü')[0], 200)
+        original = self.api(1, view='messages')[1]['messages'][0]['id']
+        self.assertEqual(self.action(1, 'send', message='Ölçüyü aldım', reply_to=original)[0], 200)
+        notices = self.api(0, view='notices')[1]['entries']
+        self.assertEqual([item['kind'] for item in notices], ['reply'])
+
+    @unittest.skipUnless(shutil.which('ffmpeg'), 'ffmpeg is installed in the deployed containers')
+    def test_m4a_with_index_after_audio_can_be_uploaded(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'phone.m4a'
+            subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-f', 'lavfi',
+                            '-i', 'sine=frequency=440:duration=15', '-c:a', 'aac', '-b:a', '96k', str(path)], check=True)
+            data = path.read_bytes()
+            self.assertLess(data.find(b'mdat'), data.find(b'moov'))
+        with patch.object(self.app, 'chat_media_verdict', return_value='allowed'):
+            attachment = self.attachment(data, 'audio/mp4', 'phone.m4a')
+            self.assertEqual(self.action(0, 'send', attachment=attachment, review=True)[0], 200)
+        message = self.api(1, view='messages')[1]['messages'][0]
+        self.assertEqual(message['attachment']['kind'], 'audio')
 
     def test_push_registration_is_bound_to_the_signed_in_device(self):
         device_token = 'registered-device-token:' + 'a' * 60

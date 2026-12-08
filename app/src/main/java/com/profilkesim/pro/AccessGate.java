@@ -102,16 +102,17 @@ public final class AccessGate {
         };
     }
 
-    static void chatFromNotice(Activity activity, String peer, String call) {
+    static void chatFromNotice(Activity activity, String peer, String call, String target) {
         AccessGate gate = forActivity(activity);
         if (!gate.unlocked) return;
         String safePeer = peer != null && peer.matches("[0-9a-f]{32}") ? peer : "";
         String safeCall = call != null && call.matches("[0-9a-f]{32}") ? call : "";
+        String view = "people".equals(target) ? "people" : "";
         if (gate.onChat(gate.web)) {
             gate.web.evaluateJavascript("window.dispatchEvent(new CustomEvent('optiprofil-chat-notice',{detail:{peer:'"
-                    + safePeer + "',call:'" + safeCall + "'}}));", null);
+                    + safePeer + "',call:'" + safeCall + "',target:'" + view + "'}}));", null);
         } else {
-            gate.showWeb(CHAT + "&peer=" + safePeer + "&call=" + safeCall, true);
+            gate.showWeb(CHAT + "&peer=" + safePeer + "&call=" + safeCall + "&view=" + view, true);
         }
     }
 
@@ -535,7 +536,7 @@ public final class AccessGate {
             @Override public void onPermissionRequest(PermissionRequest request) {
                 String audio = PermissionRequest.RESOURCE_AUDIO_CAPTURE;
                 if (!onChat(web) || !trusted(request.getOrigin().toString())
-                        || request.getResources().length != 1 || !audio.equals(request.getResources()[0])
+                        || !java.util.Arrays.asList(request.getResources()).contains(audio)
                         || chatMicrophone != null) {
                     request.deny();
                     return;
