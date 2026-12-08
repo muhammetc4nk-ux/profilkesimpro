@@ -81,8 +81,8 @@ public final class ChatNotifications extends FirebaseMessagingService {
         if (Build.VERSION.SDK_INT < 34 || !permitted(activity)
                 || activity.getSystemService(NotificationManager.class).canUseFullScreenIntent()) return;
         SharedPreferences preferences = settings(activity);
-        if (preferences.getBoolean("fullScreenExplained", false)) return;
-        preferences.edit().putBoolean("fullScreenExplained", true).apply();
+        if (preferences.getLong("fullScreenPromptAt", 0) > System.currentTimeMillis() - 300_000) return;
+        preferences.edit().putLong("fullScreenPromptAt", System.currentTimeMillis()).apply();
         new android.app.AlertDialog.Builder(activity).setTitle("Tam ekran aramalar")
                 .setMessage("OptiProfil aramalarının kilit ekranında açılması için Android ayarlarında tam ekran aramalarına izin ver.")
                 .setPositiveButton("Ayarları aç", (dialog, button) -> openFullScreenSettings(activity))
@@ -111,7 +111,7 @@ public final class ChatNotifications extends FirebaseMessagingService {
             FirebaseMessaging messaging = FirebaseMessaging.getInstance();
             boolean receive = !next.isEmpty() && permitted(app);
             if (messaging.isAutoInitEnabled() != receive) messaging.setAutoInitEnabled(receive);
-            if (!receive || now - previous < 60_000) return;
+            if (!receive || now - previous < (preferences.getString("profile", "").isEmpty() ? 5_000 : 60_000)) return;
             preferences.edit().putLong("registration", now).apply();
         }
         FirebaseMessaging.getInstance().getToken().addOnSuccessListener(token -> register(app, next, token));
