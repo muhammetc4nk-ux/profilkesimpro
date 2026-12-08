@@ -57,7 +57,7 @@ public final class IncomingChatCall extends Activity {
         TextView brand = label("OptiProfil", 19, 0xffa7eed2);
         brand.setTypeface(Typeface.DEFAULT_BOLD);
         content.addView(brand);
-        content.addView(label("Gelen sesli arama", 15, 0xffb9ced5));
+        content.addView(label("Gelen arama", 15, 0xffb9ced5));
 
         ImageView avatar = new ImageView(this);
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
