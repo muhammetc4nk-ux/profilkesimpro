@@ -130,36 +130,47 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.api(1, view='people')[1]['friends'][0]['status'], 'received')
         self.assertEqual(self.action(1, 'accept', peer=first)[0], 200)
         self.assertEqual(self.action(0, 'send', peer=second, message='Özel ölçü görüşmesi')[0], 200)
-        self.assertEqual(self.action(0, 'send', message='Genel mesaj')[0], 429)
+        self.assertEqual(self.action(0, 'send', message='Genel mesaj')[0], 200)
         received = self.api(1, view='messages', peer=first)[1]['messages']
         self.assertEqual([message['body'] for message in received], ['Özel ölçü görüşmesi'])
         self.assertNotIn('last_name', received[0]['author'])
         self.assertNotIn('email', received[0]['author'])
         self.assertEqual(self.api(2, view='messages', peer=first)[0], 403)
         self.assertEqual(self.api(2, view='messages', peer=second)[0], 403)
-        self.assertEqual(self.api(2, view='messages')[1]['messages'], [])
+        self.assertEqual([item['body'] for item in self.api(2, view='messages')[1]['messages']], ['Genel mesaj'])
         self.assertEqual(self.api(1, view='messages', peer=outsider)[0], 403)
         self.assertEqual(self.action(1, 'remove', peer=first)[0], 200)
         self.assertEqual(self.api(0, view='messages', peer=second)[0], 403)
 
-    def test_automatic_filter_and_server_cooldown_are_shared(self):
+    def test_automatic_filter_still_applies_without_message_wait(self):
         profile_id = self.profile(0)['id']
         for content in ('S.İ.K.T.İ.R', 'p0rn0', 'Siyaset konuşalım', 'AK Parti için oy ver',
                         'cinsel içerik', 'p o r n o'):
             self.assertEqual(self.action(0, 'send', message=content)[0], 422, content)
         self.assertFalse(company_chat.blocked('Kapı sıkışıyor, iki kanatlı cam balkon montajı.'))
-        started = 1_800_000_000_000
-        with patch.object(company_chat.time, 'time_ns', return_value=started * 1_000_000):
+        with patch.object(company_chat.time, 'time_ns', return_value=1_800_000_000_000_000_000):
             with ThreadPoolExecutor(max_workers=3) as pool:
                 results = list(pool.map(lambda _: self.action(0, 'send', message='Kapı ölçüsü 1400 mm.'), range(3)))
-        self.assertCountEqual([status for status, _ in results], [200, 429, 429])
-        with patch.object(company_chat.time, 'time_ns', return_value=(started + 19_999) * 1_000_000):
-            self.assertEqual(self.action(0, 'send', message='Bir saniye önce')[1]['retry_after'], 1)
-        with patch.object(company_chat.time, 'time_ns', return_value=(started + 20_000) * 1_000_000):
-            self.assertEqual(self.action(0, 'send', message='Tam zamanında')[0], 200)
+        self.assertEqual([status for status, _ in results], [200, 200, 200])
+        self.assertTrue(all('retry_after' not in result for _, result in results))
         messages = self.api(1, view='messages')[1]['messages']
-        self.assertEqual([item['author']['id'] for item in messages], [profile_id, profile_id])
-        self.assertEqual([item['body'] for item in messages], ['Kapı ölçüsü 1400 mm.', 'Tam zamanında'])
+        self.assertEqual([item['author']['id'] for item in messages], [profile_id] * 3)
+
+    def test_pending_friend_count_and_push_are_scoped_to_recipient(self):
+        first, second = self.profile(0)['id'], self.profile(1)['id']
+        self.assertEqual(self.api(1, view='friend_requests'), (200, {'pending': 0}))
+        with patch.object(company_chat.chat_push, 'wake') as wake:
+            self.assertEqual(self.action(0, 'request', peer=second)[0], 200)
+            self.assertEqual(self.action(0, 'request', peer=second)[0], 200)
+            wake.assert_called_once()
+            with self.app.db() as db:
+                self.assertEqual(db.execute('SELECT subject FROM chat_notices WHERE recipient=? AND kind=?',
+                                            (second, 'friend_request')).fetchone()['subject'],
+                                 wake.call_args.args[1])
+        self.assertEqual(self.api(0, view='friend_requests'), (200, {'pending': 0}))
+        self.assertEqual(self.api(1, view='friend_requests'), (200, {'pending': 1}))
+        self.assertEqual(self.action(1, 'accept', peer=first)[0], 200)
+        self.assertEqual(self.api(1, view='friend_requests'), (200, {'pending': 0}))
 
     @unittest.skipUnless(importlib.util.find_spec('PIL'), 'Pillow is installed in the deployed containers')
     def test_avatar_is_private_to_members_normalized_and_removable(self):
@@ -194,7 +205,7 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.action(1, 'send', attachment=document)[0], 200)
         self.assertEqual(self.action(0, 'send', peer=friend, attachment=document,
                                      link='https://example.com/olcu')[0], 200)
-        self.assertEqual(self.action(0, 'send', message='Tekrar')[0], 429)
+        self.assertEqual(self.action(0, 'send', message='Tekrar')[0], 200)
         private = self.api(1, view='messages', peer=member)[1]['messages'][0]
         self.assertEqual(private['attachment'], {'kind': 'document', 'name': 'Kesim Ölçüsü.txt'})
         self.assertEqual(private['link'], 'https://example.com/olcu')
@@ -202,7 +213,7 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.http(route)[0], 401)
         self.assertEqual(self.http(route, 2)[0], 404)
         self.assertEqual(self.http(route, 1), (200, 'Cam ölçüsü 1500 mm'.encode()))
-        general = self.api(2, view='messages')[1]['messages'][0]
+        general = next(item for item in self.api(2, view='messages')[1]['messages'] if 'attachment' in item)
         self.assertNotEqual(private['id'], general['id'])
         self.assertEqual(self.http('/chat/attachment/' + general['id'], 2)[0], 200)
         self.assertEqual(self.action(1, 'remove_attachment', message_id=private['id'])[0], 404)

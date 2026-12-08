@@ -17,7 +17,6 @@ import chat_media
 import chat_push
 
 ROOT = Path(__file__).resolve().parent
-INTERVAL_MS = 20_000
 AVATAR_LIMIT = 1024 * 1024
 REQUEST_LIMIT = 4 * ((chat_media.MAX_BYTES + 2) // 3) + 20000
 ATTACHMENT_QUOTA = 50 * 1024 * 1024
@@ -57,8 +56,6 @@ SCHEMA = (
     '''CREATE INDEX IF NOT EXISTS chat_attachments_author ON chat_attachments(author)''',
     '''CREATE TABLE IF NOT EXISTS chat_links (
        message TEXT PRIMARY KEY REFERENCES chat_messages(id) ON DELETE CASCADE, url TEXT NOT NULL)''',
-    '''CREATE TABLE IF NOT EXISTS chat_cooldowns (
-       id TEXT PRIMARY KEY REFERENCES chat_profiles(id) ON DELETE CASCADE, sent BIGINT NOT NULL)''',
 )
 
 PUBLIC_COLUMNS = '''p.id,p.email,p.company,p.first_name,
@@ -212,11 +209,6 @@ def room_for(db, app, member, peer):
     return ':'.join(sorted((member, peer)))
 
 
-def cooldown(db, member, now):
-    row = db.execute('SELECT sent FROM chat_cooldowns WHERE id=?', (member,)).fetchone()
-    return max(0, (row['sent'] + INTERVAL_MS - now + 999) // 1000) if row else 0
-
-
 def escape_like(query):
     return query.replace('!', '!!').replace('%', '!%').replace('_', '!_')
 
@@ -270,7 +262,7 @@ def thread(request, db, member, query):
                               WHERE m.room=? ORDER BY r.retracted_at DESC,r.message DESC LIMIT 150''',
                            (room,)).fetchall()
     return {'messages': result, 'retracted': [row['message'] for row in retracted],
-            'older': len(rows) > 60, 'retry_after': cooldown(db, member, time.time_ns() // 1_000_000)}
+            'older': len(rows) > 60}
 
 
 def contacts(request, db, member, query):
@@ -362,11 +354,7 @@ def sending_room(db, app, email, peer):
         raise ChatError('Geçerli bir sohbet seç.')
     member = own['id']
     room = room_for(db, app, member, peer)
-    now = time.time_ns() // 1_000_000
-    retry = cooldown(db, member, now)
-    if retry:
-        raise ChatError(f'Yeni mesaj için {retry} saniye bekle.', 429, retry_after=retry)
-    return member, room, now
+    return member, room, interaction.now_ms()
 
 
 def check_storage(db, member, size=1):
@@ -472,9 +460,7 @@ def send(request, email, body):
                         prepared.mime, prepared.data, len(prepared.data)))
         if url:
             db.execute('INSERT INTO chat_links VALUES(?,?)', (message_id, url))
-        db.execute('''INSERT INTO chat_cooldowns(id,sent) VALUES(?,?)
-                      ON CONFLICT(id) DO UPDATE SET sent=excluded.sent''', (member, now))
-    result = {'ok': True, 'retry_after': INTERVAL_MS // 1000}
+    result = {'ok': True}
     if peer != member:
         result['_notify'] = message_id
     return result
@@ -622,6 +608,12 @@ def read(request, email, query):
                 return {'call': None}
             return {'call': {**interaction.call_state(row, member, person['first_name']),
                              'profile': public(person, request.app.owner)}, 'ice': interaction.ice_servers()}
+        if view == 'friend_requests':
+            member = own['id']
+            pending = db.execute('''SELECT COUNT(*) AS pending FROM chat_friends
+                                    WHERE accepted=0 AND requester<>? AND (first_id=? OR second_id=?)''',
+                                 (member, member, member)).fetchone()['pending']
+            return {'pending': pending}
         if view == 'people':
             return contacts(request, db, own['id'], query)
         if view == 'messages':

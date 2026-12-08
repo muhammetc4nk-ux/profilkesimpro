@@ -10,6 +10,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
 import android.view.KeyEvent;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -519,11 +520,20 @@ public final class AccessGate {
                 }
                 chatFile = callback;
                 String[] accepted = params.getAcceptTypes();
-                boolean profilePhoto = accepted.length > 0
+                boolean photo = accepted.length > 0
                         && java.util.Arrays.stream(accepted).allMatch(type -> type.startsWith("image/"));
-                Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(profilePhoto ? "image/*" : "*/*")
+                if (photo && android.os.Build.VERSION.SDK_INT >= 33) {
+                    try {
+                        activity.startActivityForResult(
+                                new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*"), CHOOSE_CHAT_FILE);
+                        return true;
+                    } catch (ActivityNotFoundException ignored) {
+                        // Older or customized Android builds may only provide the document picker.
+                    }
+                }
+                Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(photo ? "image/*" : "*/*")
                         .addCategory(Intent.CATEGORY_OPENABLE)
-                        .putExtra(Intent.EXTRA_MIME_TYPES, profilePhoto ? PROFILE_MIME_TYPES : CHAT_MIME_TYPES)
+                        .putExtra(Intent.EXTRA_MIME_TYPES, photo ? PROFILE_MIME_TYPES : CHAT_MIME_TYPES)
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 try {
                     activity.startActivityForResult(picker, CHOOSE_CHAT_FILE);
