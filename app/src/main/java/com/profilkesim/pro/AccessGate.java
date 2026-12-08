@@ -337,6 +337,18 @@ public final class AccessGate {
             }
             unlocked = true;
             FeedbackNotifications.bind(activity, account);
+            handler.postDelayed(() -> {
+                if (!active || !unlocked || activity.isFinishing() || !ChatNotifications.permitted(activity)) return;
+                if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    android.content.SharedPreferences prefs = activity.getSharedPreferences("call_startup_permissions", 0);
+                    if (!prefs.getBoolean("microphoneAsked", false)) {
+                        prefs.edit().putBoolean("microphoneAsked", true).apply();
+                        activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, CHAT_MICROPHONE);
+                        return;
+                    }
+                }
+                ChatNotifications.promptForFullScreen(activity);
+            }, 1200);
             lastVerified = android.os.SystemClock.elapsedRealtime();
             if (!accountPage || returnToApp) closeDialog();
             if (activity instanceof MainActivity) {
