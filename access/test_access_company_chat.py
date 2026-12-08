@@ -156,6 +156,42 @@ class CompanyChatTest(unittest.TestCase):
         messages = self.api(1, view='messages')[1]['messages']
         self.assertEqual([item['author']['id'] for item in messages], [profile_id] * 3)
 
+    def test_general_history_clear_is_owner_only_and_cannot_be_restored(self):
+        self.assertEqual(self.action(1, 'send', message='Eski genel mesaj')[0], 200)
+        self.assertEqual(self.action(0, 'backup_create')[0], 200)
+        existing = self.api(0, view='messages')[1]['messages'][0]['id']
+        self.assertEqual(self.action(1, 'clear_general')[0], 403)
+        status, cleared = self.action(0, 'clear_general')
+        self.assertEqual(status, 200)
+        for user in (0, 1):
+            history = self.api(user, view='messages')[1]
+            self.assertEqual(history['messages'], [])
+            self.assertEqual(history['cleared'], cleared['cleared'])
+            self.assertEqual(self.api(user, view='messages', before=existing)[1]['messages'], [])
+            self.assertEqual(self.action(user, 'backup_restore')[1]['restored'], 0)
+        self.assertEqual(self.api(0, view='notices')[1]['entries'], [])
+        self.assertEqual(self.action(1, 'send', message='Yeni genel mesaj')[0], 200)
+        self.assertEqual(self.api(0, view='messages')[1]['messages'][0]['body'], 'Yeni genel mesaj')
+
+    def test_private_history_clear_hides_old_messages_only_for_the_requester(self):
+        owner, peer = [self.profile(user)['id'] for user in (0, 1)]
+        self.assertEqual(self.action(0, 'request', peer=peer)[0], 200)
+        self.assertEqual(self.action(1, 'accept', peer=owner)[0], 200)
+        self.assertEqual(self.action(1, 'send', peer=owner, message='Eski özel mesaj')[0], 200)
+        old = self.api(0, view='messages', peer=peer)[1]['messages'][0]['id']
+        self.assertEqual(self.action(0, 'backup_create')[1]['count'], 1)
+        self.assertEqual(self.action(0, 'clear_private', peer=peer)[0], 200)
+        self.assertEqual(self.api(0, view='messages', peer=peer, q='Eski')[1]['messages'], [])
+        self.assertEqual(self.api(1, view='messages', peer=owner)[1]['messages'][0]['id'], old)
+        self.assertEqual(self.api(0, view='backup')[1]['count'], 0)
+        self.assertEqual(self.action(0, 'backup_restore')[1]['restored'], 0)
+        self.assertFalse(any(item['kind'] == 'message' for item in self.api(0, view='notices')[1]['entries']))
+        self.assertEqual(self.action(0, 'send', peer=peer, message='Yanıt', reply_to=old)[0], 404)
+        self.assertEqual(self.action(1, 'send', peer=owner, message='Yeni özel mesaj', reply_to=old)[0], 200)
+        messages = self.api(0, view='messages', peer=peer)[1]['messages']
+        self.assertEqual([item['body'] for item in messages], ['Yeni özel mesaj'])
+        self.assertNotIn('reply', messages[0])
+
     def test_private_chat_selector_lists_only_eligible_accepted_friends(self):
         first, second = [self.profile(user)['id'] for user in (0, 1)]
         self.assertEqual(self.action(0, 'request', peer=second)[0], 200)
@@ -461,9 +497,11 @@ class CompanyChatTest(unittest.TestCase):
         turn.turnix_credentials.cache_clear()
         self.addCleanup(turn.turnix_credentials.cache_clear)
         config = {'PROFILX_TURNIX_API_TOKEN': 'provider-test-only'}
-        with patch.dict(os.environ, config), patch.object(turn, 'HTTPSConnection') as connection:
+        with patch.dict(os.environ, config), patch.object(turn, 'HTTPSConnection') as connection, \
+                patch.object(turn, 'warm_call_ice') as warm:
             call = self.action(0, 'call_start', peer=callee)[1]
             self.assertTrue(call['managed_turn'])
+            warm.assert_called_once_with(call['id'], callee)
             self.assertEqual(self.api(2, view='call_ice', call=call['id'])[0], 404)
             connection.assert_not_called()
             endpoint = connection.return_value

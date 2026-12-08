@@ -124,6 +124,8 @@ def deliver(app, subject, *, broadcast=False, slots=SLOTS):
               JOIN approvals a ON a.email=p.email
               LEFT JOIN access_plans ap ON ap.email=p.email
               WHERE n.subject=? AND n.sender<>p.id
+              AND NOT EXISTS (SELECT 1 FROM chat_history_clears hidden
+                  WHERE hidden.room=m.room AND hidden.viewer=p.id AND m.created<=hidden.cleared)
               AND (n.kind<>'call' OR (c.status='ringing' AND c.expires>?) OR c.status IN ('active','ended','declined'))
               AND (p.email=? OR ((ap.starts IS NULL OR ap.starts<=?) AND (ap.ends IS NULL OR ap.ends>?)))
               AND (EXISTS (SELECT 1 FROM member_sessions s WHERE s.email=p.email AND s.device=d.device AND s.expires>?)

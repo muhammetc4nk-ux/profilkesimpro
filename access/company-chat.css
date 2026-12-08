@@ -47,6 +47,7 @@ body:has(.chat-shell)>main{max-width:62rem;margin:0 auto;padding:.65rem}
 .chat-room-header{justify-content:space-between;background:#173733;padding:.4rem .65rem;border-radius:.55rem}
 .chat-room-header h2{font-size:1.05rem;margin:.2rem 0;overflow-wrap:anywhere}
 .chat-icon{width:2.25rem;height:2.25rem;flex:none;display:grid;place-items:center;border-radius:50%;background:#24564b;color:#f2fbf6;text-decoration:none;font-size:1.15rem;padding:0;margin:0;cursor:pointer}
+.chat-icon.chat-clear-history{color:#ffc6d2}.chat-icon.chat-clear-history:hover{background:#653044}
 .chat-icon:hover,.chat-icon:focus-visible{background:#327664}
 #chat-thread{padding:.45rem;background:#122b2a}
 #chat-messages{flex:1;min-height:0;margin:.25rem 0;padding:.42rem .4rem;

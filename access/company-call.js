@@ -228,8 +228,8 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     try {
       await newPeer(iceForCall(incoming.id, iceServers, managedTurn));
       await rtc.setRemoteDescription({type: 'offer', sdp: incoming.offer});
-      await receiveCandidates(incoming.candidates);
       const answer = await localSdp(await rtc.createAnswer());
+      receiveCandidates(incoming.candidates);
       await api(null, {action: 'call_answer', id: incoming.id, answer});
       current = {...incoming, status: 'active'};
       flushCandidates();
@@ -287,10 +287,6 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
         await answer();
         return;
       }
-      if (rtc && call.status === 'active' && Date.now() - lastPing >= 10000) {
-        await api(null, {action: 'call_ping', id: call.id});
-        lastPing = Date.now();
-      }
       if (rtc && !call.incoming && call.status === 'active' && call.answer && !rtc.remoteDescription) {
         show('Sesli bağlantı kuruluyor…');
         await rtc.setRemoteDescription({type: 'answer', sdp: call.answer});
@@ -298,6 +294,10 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
       }
       await receiveCandidates(call.candidates);
       flushCandidates();
+      if (rtc && call.status === 'active' && Date.now() - lastPing >= 10000) {
+        lastPing = Date.now();
+        api(null, {action: 'call_ping', id: call.id}).catch(() => {});
+      }
     } catch (error) {
       if (!current && id) announce(error.message);
     } finally {

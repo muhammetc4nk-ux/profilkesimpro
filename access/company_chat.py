@@ -48,6 +48,8 @@ SCHEMA = (
        id TEXT PRIMARY KEY, author TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
        recipient TEXT REFERENCES chat_profiles(id) ON DELETE CASCADE,
        room TEXT NOT NULL, body TEXT NOT NULL, created BIGINT NOT NULL)''',
+    '''CREATE TABLE IF NOT EXISTS chat_history_clears (
+       room TEXT NOT NULL, viewer TEXT NOT NULL, cleared BIGINT NOT NULL, PRIMARY KEY(room, viewer))''',
     '''CREATE INDEX IF NOT EXISTS chat_messages_room ON chat_messages(room, created DESC, id DESC)''',
     '''CREATE TABLE IF NOT EXISTS chat_attachments (
        message TEXT PRIMARY KEY REFERENCES chat_messages(id) ON DELETE CASCADE,
@@ -209,6 +211,26 @@ def room_for(db, app, member, peer):
     return ':'.join(sorted((member, peer)))
 
 
+def clear_marker(db, room, member):
+    row = db.execute('SELECT cleared FROM chat_history_clears WHERE room=? AND viewer=?',
+                     (room, '' if room == 'general' else member)).fetchone()
+    return row['cleared'] if row else 0
+
+
+def clear_history(db, room, member):
+    viewer = '' if room == 'general' else member
+    stamp = max(interaction.now_ms(), clear_marker(db, room, member) + 1)
+    db.execute('''INSERT INTO chat_history_clears VALUES(?,?,?)
+                  ON CONFLICT(room,viewer) DO UPDATE SET cleared=excluded.cleared''', (room, viewer, stamp))
+    if room == 'general':
+        db.execute('''DELETE FROM chat_notices WHERE kind IN ('message','mention','reply') AND subject IN (
+                      SELECT id FROM chat_messages WHERE room=? UNION SELECT id FROM chat_backup_messages WHERE room=?)''',
+                   (room, room))
+        db.execute('DELETE FROM chat_messages WHERE room=?', (room,))
+        db.execute('DELETE FROM chat_backup_messages WHERE room=?', (room,))
+    return {'ok': True, 'cleared': stamp}
+
+
 def escape_like(query):
     return query.replace('!', '!!').replace('%', '!%').replace('_', '!_')
 
@@ -216,12 +238,16 @@ def escape_like(query):
 def thread(request, db, member, query):
     peer = query.get('peer', [''])[0]
     room = room_for(db, request.app, member, peer)
+    cleared = clear_marker(db, room, member)
+    cutoff = cleared if peer else 0
     before = query.get('before', [''])[0]
     anchor = None
     if re.fullmatch('[0-9a-f]{32}', before):
-        anchor = db.execute('SELECT id,created FROM chat_messages WHERE id=? AND room=?',
-                            (before, room)).fetchone()
+        anchor = db.execute('SELECT id,created FROM chat_messages WHERE id=? AND room=? AND created>?',
+                            (before, room, cutoff)).fetchone()
     if before and not anchor:
+        if cleared:
+            return {'messages': [], 'retracted': [], 'older': False, 'cleared': cleared}
         raise ChatError('Mesaj bulunamadı.', 404)
     where = ' AND (m.created<? OR (m.created=? AND m.id<?))' if anchor else ''
     args = (anchor['created'], anchor['created'], anchor['id']) if anchor else ()
@@ -239,11 +265,11 @@ def thread(request, db, member, query):
                           LEFT JOIN chat_links l ON l.message=m.id
                           LEFT JOIN chat_retractions removed ON removed.message=m.id
                           LEFT JOIN chat_replies reply ON reply.message=m.id
-                          LEFT JOIN chat_messages original ON original.id=reply.original
+                          LEFT JOIN chat_messages original ON original.id=reply.original AND original.created>?
                           LEFT JOIN chat_profiles qp ON qp.id=original.author
                           LEFT JOIN chat_retractions erased ON erased.message=original.id
-                          WHERE m.room=?{where} ORDER BY m.created DESC,m.id DESC LIMIT 61''',
-                      (room, *args)).fetchall()
+                          WHERE m.room=? AND m.created>?{where} ORDER BY m.created DESC,m.id DESC LIMIT 61''',
+                      (cutoff, room, cutoff, *args)).fetchall()
     result = []
     for row in reversed(rows[:60]):
         message = {'id': row['message_id'], 'body': row['body'], 'created': row['created'], 'author': public(row, request.app.owner)}
@@ -259,9 +285,9 @@ def thread(request, db, member, query):
             message['link'] = row['url']
         result.append(message)
     retracted = db.execute('''SELECT r.message FROM chat_retractions r JOIN chat_messages m ON m.id=r.message
-                              WHERE m.room=? ORDER BY r.retracted_at DESC,r.message DESC LIMIT 150''',
-                           (room,)).fetchall()
-    return {'messages': result, 'retracted': [row['message'] for row in retracted],
+                              WHERE m.room=? AND m.created>? ORDER BY r.retracted_at DESC,r.message DESC LIMIT 150''',
+                           (room, cutoff)).fetchall()
+    return {'cleared': cleared, 'messages': result, 'retracted': [row['message'] for row in retracted],
             'older': len(rows) > 60}
 
 
@@ -356,7 +382,8 @@ def sending_room(db, app, email, peer):
         raise ChatError('Geçerli bir sohbet seç.')
     member = own['id']
     room = room_for(db, app, member, peer)
-    return member, room, interaction.now_ms()
+    after = max(clear_marker(db, room, member), clear_marker(db, room, peer)) if peer else 0
+    return member, room, max(interaction.now_ms(), after + 1)
 
 
 def check_storage(db, member, size=1):
@@ -428,8 +455,9 @@ def send(request, email, body):
         replied = None
         if original is not None:
             if interaction.valid_id(original):
-                replied = db.execute('SELECT author FROM chat_messages WHERE id=? AND room=?',
-                                     (original, room)).fetchone()
+                cutoff = clear_marker(db, room, member) if peer else 0
+                replied = db.execute('SELECT author FROM chat_messages WHERE id=? AND room=? AND created>?',
+                                     (original, room, cutoff)).fetchone()
             if not replied:
                 raise ChatError('Yanıtlanacak mesaj bu sohbette bulunamadı.', 404)
         tags = body.get('mentions', [])
@@ -488,6 +516,15 @@ def change(request, email, body):
             return chat_backup.manual(db, member)
         if action == 'backup_restore':
             return {'restored': chat_backup.restore(db, member), **chat_backup.status(db, member)}
+        if action == 'clear_general':
+            if email != request.app.owner:
+                raise ChatError('Genel sohbeti yalnızca yönetici temizleyebilir.', 403)
+            return clear_history(db, 'general', member)
+        if action == 'clear_private':
+            peer = body.get('peer')
+            if not interaction.valid_id(peer):
+                raise ChatError('Geçerli bir özel sohbet seç.')
+            return clear_history(db, room_for(db, request.app, member, peer), member)
         if action == 'avatar':
             db.execute('UPDATE chat_profiles SET avatar=? WHERE email=?', (avatar, email))
         elif action == 'push_token':
@@ -662,6 +699,8 @@ def api(request, email, cookies, query='', *, write=False):
         action = body['action']
         chat_push.wake(request.app, notify, broadcast=action == 'send' and not body.get('peer'),
                        call=action.startswith('call_'))
+    if warm := result.pop('_warm_ice', None):
+        interaction.warm_call_ice(*warm)
     request.reply(status, json.dumps(result, ensure_ascii=False).encode(),
                   'application/json; charset=utf-8', cookies=cookies, account=account)
 
@@ -690,7 +729,7 @@ def download(request, email, message_id, force=False):
     with request.app.db() as db:
         own = current(db, email)
         target = db.execute(
-            '''SELECT a.name,a.mime,m.author,m.recipient FROM chat_messages m
+            '''SELECT a.name,a.mime,m.author,m.recipient,m.room,m.created FROM chat_messages m
                JOIN chat_attachments a ON a.message=m.id WHERE m.id=?''', (message_id,),
         ).fetchone() if own and own['last_name'] else None
         if not target:
@@ -698,7 +737,8 @@ def download(request, email, message_id, force=False):
             return
         if target['recipient'] is not None:
             member = own['id']
-            if member not in (target['author'], target['recipient']):
+            if (member not in (target['author'], target['recipient'])
+                    or target['created'] <= clear_marker(db, target['room'], member)):
                 request.reply(404)
                 return
             peer = target['recipient'] if member == target['author'] else target['author']

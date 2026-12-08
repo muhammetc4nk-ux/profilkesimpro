@@ -19,6 +19,7 @@
   let older = false;
   let loadingOlder = false;
   let history = new Map();
+  let clearedAt = 0;
   const drafts = new Map();
   const personDialog = get('person-dialog');
   const messageSearch = get('message-search');
@@ -269,6 +270,7 @@
       showLink(!!draft?.link);
       generation++;
       history = new Map();
+      clearedAt = 0;
       messages.replaceChildren();
       older = false;
       loadingOlder = false;
@@ -289,6 +291,11 @@
       : contact ? contact.company + ' · ' + contact.first_name : 'Genel sohbet';
     get('room-profile').hidden = !contact;
     get('voice-call').hidden = !contact;
+    const clearHistory = get('clear-history');
+    clearHistory.hidden = view !== 'private' && (view !== 'general' || !profile?.admin);
+    const clearLabel = view === 'private' ? 'Özel sohbeti benden sil' : 'Genel sohbeti herkesten sil';
+    clearHistory.setAttribute('aria-label', clearLabel);
+    clearHistory.title = clearLabel;
     document.querySelectorAll('.chat-tabs button').forEach(control => {
       control.setAttribute('aria-pressed', String(control.dataset.view === (view === 'private' ? 'private-list' : view)));
     });
@@ -501,6 +508,31 @@
     get('older').hidden = !older;
   }
 
+  get('clear-history').addEventListener('click', async () => {
+    const epoch = generation;
+    const contact = peer?.id;
+    const prompt = contact
+      ? 'Bu özel sohbetin eski mesajları kendi geçmişinden silinsin mi?'
+      : 'Genel sohbetteki bütün mesajlar ve ekler, yedekler dahil, herkes için silinecek. Onaylıyor musun?';
+    if (!window.confirm(prompt)) return;
+    const control = get('clear-history');
+    control.disabled = true;
+    try {
+      await api(null, contact ? {action: 'clear_private', peer: contact} : {action: 'clear_general'});
+      if (epoch !== generation) return;
+      history.clear();
+      older = false;
+      pickReply(null);
+      renderMessages();
+      await refreshThread();
+      if (epoch === generation) status('Sohbet geçmişi temizlendi.');
+    } catch (error) {
+      if (epoch === generation) status(error.message);
+    } finally {
+      control.disabled = false;
+    }
+  });
+
   let threadRead = 0;
   async function refreshThread(before = '') {
     const epoch = generation;
@@ -512,6 +544,13 @@
     const oldHeight = messages.scrollHeight;
     const oldTop = messages.scrollTop;
     const oldOlder = older;
+    if ((result.cleared ?? 0) !== clearedAt) {
+      clearedAt = result.cleared ?? 0;
+      history.clear();
+      older = false;
+      pickReply(null);
+      if (before) return refreshThread();
+    }
     if (before || !history.size) older = result.older;
     const combined = messageQuery && !before ? result.messages :
       [...(before ? result.messages : history.values()), ...(before ? history.values() : result.messages)];
@@ -1159,6 +1198,6 @@
     if (document.hidden || initialError || !profile) return;
     if (view === 'private-list') refreshPrivateContacts().catch(error => status(error.message));
     if (view === 'people' && !morePending) refreshPeople().catch(error => status(error.message));
-    if (!loadingOlder && !messageQuery && ['general', 'private'].includes(view)) refreshThread().catch(error => status(error.message));
+    if (!loadingOlder && ['general', 'private'].includes(view)) refreshThread().catch(error => status(error.message));
   }, 3500);
 })();
