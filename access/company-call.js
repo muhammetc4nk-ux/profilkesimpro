@@ -88,8 +88,9 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
       throw new Error('Bu cihazda sesli arama kullanılamıyor.');
     }
     setAppMusicPaused(true);
-    microphone = captured || await window.optiprofilOpenMicrophone();
-    rtc = new RTCPeerConnection({iceServers: await ice || []});
+    const [stream, servers] = await Promise.all([captured || window.optiprofilOpenMicrophone(), ice]);
+    microphone = stream;
+    rtc = new RTCPeerConnection({iceServers: servers || []});
     rtc.onicecandidate = event => {
       if (!event.candidate) return;
       const candidate = event.candidate.toJSON();
