@@ -1,0 +1,204 @@
+"""Chat replies, notification journal and two-party voice call signaling."""
+import json
+import os
+import re
+import time
+import uuid
+
+ID = re.compile('[0-9a-f]{32}')
+RING_MS = 45_000
+CALL_MS = 3 * 60 * 60 * 1000
+HEARTBEAT_MS = 35_000
+NOTICE_MS = 3 * 24 * 60 * 60 * 1000
+
+SCHEMA = (
+    '''CREATE TABLE IF NOT EXISTS chat_locations (
+       profile TEXT PRIMARY KEY REFERENCES chat_profiles(id) ON DELETE CASCADE,
+       city TEXT NOT NULL, district TEXT NOT NULL)''',
+    '''CREATE TABLE IF NOT EXISTS chat_replies (
+       message TEXT PRIMARY KEY REFERENCES chat_messages(id) ON DELETE CASCADE,
+       original TEXT NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE)''',
+    '''CREATE TABLE IF NOT EXISTS chat_retractions (
+       message TEXT PRIMARY KEY REFERENCES chat_messages(id) ON DELETE CASCADE,
+       retracted_at BIGINT NOT NULL)''',
+    '''CREATE INDEX IF NOT EXISTS chat_retractions_recent ON chat_retractions(retracted_at DESC)''',
+    '''CREATE TABLE IF NOT EXISTS chat_mentions (
+       message TEXT REFERENCES chat_messages(id) ON DELETE CASCADE,
+       profile TEXT REFERENCES chat_profiles(id) ON DELETE CASCADE,
+       PRIMARY KEY(message,profile))''',
+    '''CREATE TABLE IF NOT EXISTS chat_calls (
+       id TEXT PRIMARY KEY, caller TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
+       callee TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
+       status TEXT NOT NULL, created BIGINT NOT NULL, expires BIGINT NOT NULL,
+       offer TEXT NOT NULL, answer TEXT, caller_seen BIGINT NOT NULL, callee_seen BIGINT NOT NULL)''',
+    '''CREATE INDEX IF NOT EXISTS chat_calls_caller ON chat_calls(caller,expires)''',
+    '''CREATE INDEX IF NOT EXISTS chat_calls_callee ON chat_calls(callee,expires)''',
+    '''CREATE TABLE IF NOT EXISTS chat_notices (
+       id TEXT PRIMARY KEY, subject TEXT NOT NULL, kind TEXT NOT NULL,
+       sender TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
+       recipient TEXT REFERENCES chat_profiles(id) ON DELETE CASCADE,
+       created BIGINT NOT NULL)''',
+    '''CREATE INDEX IF NOT EXISTS chat_notices_recent ON chat_notices(created,id)''',
+    '''CREATE INDEX IF NOT EXISTS chat_notices_recipient ON chat_notices(recipient,created,id)''',
+)
+
+
+class InteractionError(ValueError):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+        self.extra = {}
+
+
+def now_ms():
+    return time.time_ns() // 1_000_000
+
+
+def valid_id(value):
+    return isinstance(value, str) and ID.fullmatch(value) is not None
+
+
+def notice(db, subject, kind, sender, recipient, now):
+    db.execute('DELETE FROM chat_notices WHERE created<?', (now - NOTICE_MS,))
+    db.execute('INSERT INTO chat_notices(id,subject,kind,sender,recipient,created) VALUES(?,?,?,?,?,?)',
+               (uuid.uuid4().hex, subject, kind, sender, recipient, now))
+
+
+def notices(db, member, since, event=None):
+    now = now_ms()
+    constraint = ' AND n.id=?' if event else ''
+    arguments = (max(since, now - NOTICE_MS), member, member, member) + ((event,) if event else ())
+    rows = db.execute(f'''SELECT n.id,n.subject,n.kind,n.created,n.sender,p.company,p.first_name,
+                         m.recipient AS private_peer,c.status AS call_status,c.expires AS call_expires
+                         FROM chat_notices n JOIN chat_profiles p ON p.id=n.sender
+                         LEFT JOIN chat_messages m ON m.id=n.subject
+                         LEFT JOIN chat_calls c ON c.id=n.subject AND n.kind='call'
+                         WHERE n.created>=? AND n.sender<>? AND (n.recipient=? OR n.recipient IS NULL)
+                         AND (n.recipient IS NOT NULL OR NOT EXISTS (
+                             SELECT 1 FROM chat_mentions tag WHERE tag.message=n.subject AND tag.profile=?))
+                         AND (n.kind<>'call' OR c.status IN ('ringing','ended'))
+                         {constraint} ORDER BY n.created,n.id LIMIT 100''', arguments).fetchall()
+    return [
+        {'id': row['id'], 'kind': row['kind'], 'created': row['created'],
+         'company': row['company'], 'first_name': row['first_name'],
+         'peer': row['sender'] if row['private_peer'] or row['kind'] == 'call' else '',
+         'call_id': row['subject'] if row['kind'] == 'call' else '',
+         'ringing': row['call_status'] == 'ringing' and row['call_expires'] > now}
+        for row in rows
+    ]
+
+
+def location(body):
+    raw_values = [body.get(field, '') for field in ('city', 'district')]
+    if any(not isinstance(value, str) for value in raw_values):
+        raise InteractionError('Geçerli bir il ve ilçe gir.')
+    city, district = (' '.join(value.split()) for value in raw_values)
+    for value in (city, district):
+        if len(value) > 50 or any(not (c.isalpha() or c in " -.'’") for c in value):
+            raise InteractionError('İl ve ilçe adları en fazla 50 karakter olabilir ve harf içermelidir.')
+    if bool(city) != bool(district):
+        raise InteractionError('İl ve ilçeyi birlikte gir.')
+    return city, district
+
+
+def set_location(db, member, values):
+    db.execute('''INSERT INTO chat_locations(profile,city,district) VALUES(?,?,?)
+                  ON CONFLICT(profile) DO UPDATE SET city=excluded.city,district=excluded.district''',
+               (member, *values))
+
+
+def sdp(value):
+    if not isinstance(value, str) or not 1 <= len(value) <= 18000 or not value.startswith('v=0'):
+        raise InteractionError('Sesli arama bilgisi geçersiz.')
+    media = [line.split()[0] for line in value.splitlines() if line.startswith('m=')]
+    if media != ['m=audio'] or '\x00' in value:
+        raise InteractionError('Bu aramada yalnızca ses kullanılabilir.')
+    return value
+
+
+def ice_servers():
+    raw = os.getenv('PROFILX_CHAT_ICE_SERVERS', '')
+    if raw:
+        try:
+            items = json.loads(raw)
+            if isinstance(items, list) and 0 < len(items) <= 5 and all(
+                    isinstance(item, dict) and isinstance(item.get('urls'), str)
+                    and item['urls'].startswith(('stun:', 'turn:', 'turns:')) for item in items):
+                return items
+        except ValueError:
+            pass
+    return [{'urls': 'stun:stun.l.google.com:19302'}]
+
+
+def call_row(db, member, call_id):
+    if not valid_id(call_id):
+        raise InteractionError('Arama bulunamadı.', 404)
+    call = db.execute('SELECT * FROM chat_calls WHERE id=? AND (caller=? OR callee=?)',
+                      (call_id, member, member)).fetchone()
+    if not call:
+        raise InteractionError('Arama bulunamadı.', 404)
+    return call
+
+
+def call_state(call, member, name):
+    now = now_ms()
+    peer = call['callee'] if call['caller'] == member else call['caller']
+    status = call['status']
+    if status == 'ringing' and call['expires'] <= now:
+        status = 'missed'
+    if status == 'active' and (call['expires'] <= now
+            or min(call['caller_seen'], call['callee_seen']) + HEARTBEAT_MS <= now):
+        status = 'finished'
+    return {'id': call['id'], 'peer': peer, 'name': name,
+            'incoming': call['callee'] == member, 'status': status,
+            'offer': call['offer'] if status == 'ringing' and call['callee'] == member else None,
+            'answer': call['answer'] if status == 'active' and call['caller'] == member else None}
+
+
+def incoming_call(db, member):
+    return db.execute('''SELECT * FROM chat_calls WHERE callee=? AND status='ringing' AND expires>?
+                         ORDER BY created DESC LIMIT 1''', (member, now_ms())).fetchone()
+
+
+def update_call(db, member, body, check_peer):
+    action = body['action']
+    now = now_ms()
+    if action == 'call_start':
+        peer = body.get('peer')
+        if not valid_id(peer) or peer == member:
+            raise InteractionError('Aranacak kişiyi seç.')
+        check_peer(peer)
+        offer = sdp(body.get('offer'))
+        db.execute('DELETE FROM chat_calls WHERE expires<?', (now - NOTICE_MS,))
+        busy = db.execute('''SELECT 1 FROM chat_calls WHERE (caller IN (?,?) OR callee IN (?,?))
+                             AND expires>? AND
+                             (status='ringing' OR (status='active' AND caller_seen>? AND callee_seen>?))''',
+                          (member, peer, member, peer, now, now - HEARTBEAT_MS, now - HEARTBEAT_MS)).fetchone()
+        if busy:
+            raise InteractionError('Bir arama zaten devam ediyor.', 409)
+        call_id = uuid.uuid4().hex
+        db.execute('INSERT INTO chat_calls VALUES(?,?,?,?,?,?,?,NULL,?,?)',
+                   (call_id, member, peer, 'ringing', now, now + RING_MS, offer, now, now))
+        notice(db, call_id, 'call', member, peer, now)
+        return {'id': call_id, '_notify': call_id}
+    call = call_row(db, member, body.get('id'))
+    peer = call['callee'] if call['caller'] == member else call['caller']
+    if action == 'call_answer':
+        check_peer(peer)
+        if call['callee'] != member or call['status'] != 'ringing' or call['expires'] <= now:
+            raise InteractionError('Bu arama artık cevaplanamıyor.', 409)
+        answer = sdp(body.get('answer'))
+        db.execute('UPDATE chat_calls SET status=?,answer=?,expires=?,caller_seen=?,callee_seen=? WHERE id=?',
+                   ('active', answer, now + CALL_MS, now, now, call['id']))
+    elif action == 'call_ping':
+        check_peer(peer)
+        if call_state(call, member, '')['status'] != 'active':
+            raise InteractionError('Arama sona erdi.', 409)
+        seen = 'caller_seen' if call['caller'] == member else 'callee_seen'
+        db.execute(f'UPDATE chat_calls SET {seen}=? WHERE id=?', (now, call['id']))
+    else:
+        state = 'finished' if call['status'] == 'active' else (
+            'declined' if call['status'] == 'ringing' and member == call['callee'] else 'ended')
+        db.execute('UPDATE chat_calls SET status=?,offer=?,answer=NULL,expires=? WHERE id=?',
+                   (state, '', now + RING_MS, call['id']))
+    return {'ok': True}

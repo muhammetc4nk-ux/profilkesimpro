@@ -48,6 +48,7 @@ public final class FeedbackNotifications extends JobService {
  private final Map<Integer, Attempt> running = new java.util.HashMap<>();
 
  static void bind(android.app.Activity activity, String account) {
+  ChatNotifications.bind(activity, account);
   SharedPreferences preferences = preferences(activity);
   JobScheduler jobs = activity.getSystemService(JobScheduler.class);
   NotificationManager notices = activity.getSystemService(NotificationManager.class);
@@ -96,8 +97,9 @@ public final class FeedbackNotifications extends JobService {
    NotificationChannel channel = new NotificationChannel(CHANNEL, "Müşteri geri bildirimleri", NotificationManager.IMPORTANCE_HIGH);
    channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
    notices.createNotificationChannel(channel);
-   if (notices.getNotificationChannel(CHANNEL).getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
   }
+  boolean feedbackEnabled = Build.VERSION.SDK_INT < 26
+   || notices.getNotificationChannel(CHANNEL).getImportance() != NotificationManager.IMPORTANCE_NONE;
   for (int job : running.keySet()) if (job != params.getJobId()) return false;
   long latest = settings.getLong("latest", 0);
   String endpoint = BuildConfig.ACCESS_ORIGIN + "/api/android-feedback?since=" + latest;
@@ -108,7 +110,8 @@ public final class FeedbackNotifications extends JobService {
   running.put(params.getJobId(), attempt);
   attempt.task = NETWORK.submit(() -> {
    try {
-    Response response = fetch(endpoint, cookies, account);
+    ChatNotifications.check(this, account, null);
+    Response response = feedbackEnabled ? fetch(endpoint, cookies, account) : null;
     main.post(() -> finish(params, attempt, account, endpoint, response, false));
    } catch (Exception error) {
     main.post(() -> finish(params, attempt, account, endpoint, null, params.getJobId() == PERIODIC_JOB));

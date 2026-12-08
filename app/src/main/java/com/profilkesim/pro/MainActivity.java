@@ -609,6 +609,11 @@ public class MainActivity extends Activity {
 
  private void openPendingFeedback() {
   Intent intent = getIntent();
+  if (intent != null && intent.getBooleanExtra(ChatNotifications.OPEN_CHAT, false) && AccessGate.isUnlocked(this)) {
+   intent.removeExtra(ChatNotifications.OPEN_CHAT);
+   AccessGate.chatFromNotice(this, intent.getStringExtra(ChatNotifications.PEER), intent.getStringExtra(ChatNotifications.CALL));
+   return;
+  }
   if (intent != null && intent.getBooleanExtra(FeedbackNotifications.OPEN_FEEDBACK, false) && AccessGate.isUnlocked(this)) {
    intent.removeExtra(FeedbackNotifications.OPEN_FEEDBACK);
    openDrawingWorkspace("Bildirimler", "feedback", this::home);
@@ -1857,6 +1862,7 @@ public class MainActivity extends Activity {
 
  @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
   super.onRequestPermissionsResult(request, permissions, results);
+  if (AccessGate.onRequestPermissionsResult(this, request, results)) return;
   if (request == FeedbackNotifications.PERMISSION_REQUEST) {
    if (results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
     FeedbackNotifications.bind(this, historyAccount());

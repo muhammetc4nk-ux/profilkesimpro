@@ -84,3 +84,23 @@ okuyabilir. Tanıyıcı, Yann LeCun ve Corinna Cortes'in [CC BY-SA 3.0](https://
 lisanslı [MNIST veri seti](https://keras.io/api/datasets/mnist/) ile eğitildi.
 `handwritten_digits.npz` model ağırlıkları aynı lisansla dağıtılır. Eğitimde döndürme,
 inceltme ve sentetik 1 örnekleri kullanıldı. Tahminleri kesimden önce kontrol edin.
+
+
+## Firma sohbeti bildirimleri ve aramaları
+
+Android'de anlık mesaj, bahsetme ve arama bildirimleri için Firebase'de
+com.profilkesim.pro uygulamasına ait açık yapılandırma değerlerini GitHub
+Actions değişkenlerine ekleyin. Değişkenler PROFILX_FCM_APP_ID,
+PROFILX_FCM_SENDER_ID, PROFILX_FCM_API_KEY ve PROFILX_FCM_PROJECT_ID.
+Sunucuya aynı Firebase projesinin Cloud Messaging gönderim yetkisine sahip
+servis hesabı JSON'ını PROFILX_FCM_SERVICE_ACCOUNT gizli ortam değişkeni
+olarak tanımlayın. Özel anahtarı depoya eklemeyin. Firebase cihazı uyarır.
+Bildirim verisi mevcut OptiProfil oturumuyla sunucudan alınır.
+Firebase kurulumu eksikse Android zamanlayıcısı bildirimleri gecikmeli
+kontrol eder.
+
+Sesli arama için varsayılan STUN kullanılır. Mobil operatör veya katı güvenlik
+duvarı arkasında bağlantı için PROFILX_CHAT_ICE_SERVERS değişkenine yetkili
+kullanıcılara verilebilen STUN/TURN seçeneklerini JSON dizi olarak tanımlayın.
+Bu değerlerde sağlayıcının yönetim anahtarı yerine arama rölesi için ayrılmış
+kısıtlı kimlik bilgileri kullanın.

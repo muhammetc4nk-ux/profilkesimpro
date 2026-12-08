@@ -8,6 +8,9 @@
   const photoForm = get('photo-form');
   const messages = get('messages');
   const clock = new Intl.DateTimeFormat('tr-TR', {dateStyle: 'short', timeStyle: 'short'});
+  const backupClock = new Intl.DateTimeFormat('tr-TR', {
+    dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Istanbul',
+  });
   let profile = null;
   let view = 'profile';
   let peer = null;
@@ -16,10 +19,27 @@
   let loadingOlder = false;
   let history = new Map();
   const drafts = new Map();
+  const personDialog = get('person-dialog');
+  const messageSearch = get('message-search');
+  const mentionQuery = get('mention-query');
+  let replyTo = null;
+  let selectedMentions = new Map();
+  let messageQuery = '';
+  let profileRequest = 0;
+  let mentionRequest = 0;
   let sentUntil = 0;
   let sending = false;
+  let selected = null;
+  let recording = null;
+  let microphonePending = false;
+  const maxBytes = 5 * 1024 * 1024;
+  const mobile = new URLSearchParams(location.search).get('app') === 'android';
+  const recordButton = get('record');
+  const sendButton = sendForm.querySelector('button[type="submit"]');
   let photoVersion = 0;
   let peopleSnapshot = '';
+  let directory = {search: null, items: [], next: null};
+  let morePending = false;
   let initialError = false;
 
   function status(message = '') {
@@ -42,7 +62,7 @@
 
   function person(user) {
     const row = document.createElement('div');
-    row.className = 'chat-person';
+    row.className = 'chat-person' + (user.admin ? ' chat-admin' : '');
     const avatar = document.createElement(user.has_avatar ? 'img' : 'span');
     avatar.className = 'chat-avatar';
     if (user.has_avatar) {
@@ -55,9 +75,81 @@
     }
     const name = document.createElement('strong');
     name.className = 'chat-name';
-    name.textContent = user.company + ' · ' + user.first_name;
-    row.append(avatar, name);
+    name.textContent = user.first_name;
+    const company = document.createElement('span');
+    company.className = 'chat-company';
+    company.textContent = user.company;
+    const separator = document.createElement('span');
+    separator.className = 'chat-identity-separator';
+    separator.textContent = ' · ';
+    const details = document.createElement('button');
+    details.type = 'button';
+    details.className = 'chat-person-button';
+    details.setAttribute('aria-label', user.company + ' · ' + user.first_name + ' profilini aç');
+    if (user.admin) {
+      const mark = document.createElement('span');
+      mark.className = 'chat-admin-tag';
+      mark.textContent = '✦  Yönetici  ✦';
+      details.append(mark);
+    }
+    details.append(company, separator, name);
+    details.addEventListener('click', () => previewProfile(user).catch(error => status(error.message)));
+    row.append(avatar, details);
     return row;
+  }
+
+  async function previewProfile(user) {
+    const request = ++profileRequest;
+    const {profile: details} = await api({view: 'public_profile', peer: user.id});
+    if (request !== profileRequest) return;
+    const summary = person(details);
+    const identity = summary.querySelector('.chat-person-button');
+    identity.replaceWith(...identity.childNodes);
+    get('person-info').replaceChildren(summary);
+    get('person-location').textContent = details.city ? details.city + ' / ' + details.district : 'Konum bilgisi eklenmemiş.';
+    const privateMessage = get('person-message');
+    privateMessage.hidden = !details.friend;
+    privateMessage.onclick = () => {
+      personDialog.close();
+      setView('private', details);
+    };
+    if (!personDialog.open) personDialog.showModal();
+  }
+
+  function pickReply(message, focus = true) {
+    replyTo = message;
+    get('reply-draft').hidden = !message;
+    get('reply-text').textContent = message ? message.author.first_name + ' · ' + (message.body || 'Ek veya bağlantı').slice(0, 90) : '';
+    if (message && focus) sendForm.elements.message.focus();
+  }
+
+  async function showMentions(open) {
+    get('mentions').hidden = !open;
+    get('mention-toggle').setAttribute('aria-expanded', String(open));
+    if (!open) {
+      mentionRequest++;
+      return;
+    }
+    const epoch = generation;
+    const request = ++mentionRequest;
+    const search = mentionQuery.value.trim();
+    const items = peer ? [peer] : (await api({view: 'people', q: search})).directory;
+    if (epoch !== generation || request !== mentionRequest) return;
+    const options = items.slice(0, 8).map(user => button(user.company + ' · ' + user.first_name, () => {
+      if (!selectedMentions.has(user.id) && selectedMentions.size >= 5) {
+        throw new Error('Bir mesajda en fazla beş kişiden bahsedebilirsin.');
+      }
+      const field = sendForm.elements.message;
+      let start = field.selectionStart ?? field.value.length;
+      const end = field.selectionEnd ?? start;
+      if (start > 0 && field.value[start - 1] === '@') start--;
+      field.setRangeText('@' + user.first_name + ' ', start, end, 'end');
+      selectedMentions.set(user.id, user.first_name);
+      showMentions(false);
+      field.focus();
+    }, true));
+    if (!options.length) get('mention-options').textContent = 'Kişi bulunamadı.';
+    else get('mention-options').replaceChildren(...options);
   }
 
   function button(label, action, secondary = false) {
@@ -76,12 +168,28 @@
   function setView(next, contact = null) {
     const changed = next !== view || contact?.id !== peer?.id;
     if (changed && ['general', 'private'].includes(view)) {
-      drafts.set(peer?.id ?? '', sendForm.elements.message.value);
+      stopRecording(true);
+      drafts.set(peer?.id ?? '', {
+        message: sendForm.elements.message.value, link: sendForm.elements.link.value,
+        file: selected, review: sendForm.elements.review.checked, reply: replyTo,
+        mentions: [...selectedMentions],
+      });
     }
     view = next;
     peer = contact;
     if (changed) {
-      sendForm.elements.message.value = drafts.get(peer?.id ?? '') || '';
+      const draft = drafts.get(peer?.id ?? '');
+      sendForm.elements.message.value = draft?.message || '';
+      sendForm.elements.link.value = draft?.link || '';
+      chooseFile(draft?.file ?? null, !!draft?.review);
+      selectedMentions = new Map(draft?.mentions);
+      pickReply(draft?.reply ?? null, false);
+      showMentions(false);
+      messageQuery = '';
+      messageSearch.reset();
+      messageSearch.hidden = true;
+      get('search-toggle').setAttribute('aria-expanded', 'false');
+      if (draft?.file || draft?.link) get('tools').open = true;
       generation++;
       history = new Map();
       messages.replaceChildren();
@@ -89,27 +197,35 @@
       loadingOlder = false;
       get('older').hidden = true;
       peopleSnapshot = '';
+      directory = {search: null, items: [], next: null};
     }
     get('workspace').hidden = !profile;
     get('profile').hidden = view !== 'profile';
     get('people').hidden = view !== 'people';
     get('thread').hidden = !['general', 'private'].includes(view);
     get('thread-title').textContent = contact ? contact.company + ' · ' + contact.first_name : 'Genel sohbet';
+    get('room-profile').hidden = !contact;
+    get('voice-call').hidden = !contact;
     document.querySelectorAll('.chat-tabs button').forEach(control => {
       control.setAttribute('aria-pressed', String(control.dataset.view === (view === 'private' ? 'people' : view)));
     });
     if (view === 'people') refreshPeople().catch(error => status(error.message));
+    if (view === 'profile' && profile) refreshBackup().catch(error => status(error.message));
     if (['general', 'private'].includes(view)) refreshThread().catch(error => status(error.message));
   }
 
   async function updateProfile() {
     ({profile} = await api({view: 'profile'}));
     get('photo').hidden = !profile;
+    get('backup-panel').hidden = !profile;
     get('photo-remove').hidden = !profile?.has_avatar;
     get('own-card').replaceChildren();
     if (profile) {
       get('own-card').append(person(profile));
-      for (const field of ['company', 'first_name', 'last_name']) profileForm.elements[field].value = profile[field];
+      for (const field of ['company', 'first_name', 'last_name', 'city', 'district']) {
+        profileForm.elements[field].value = profile[field] || '';
+      }
+      voice.enable();
     }
   }
 
@@ -123,33 +239,145 @@
   function drawCountdown() {
     const wait = Math.max(0, Math.ceil((sentUntil - Date.now()) / 1000));
     get('countdown').textContent = wait ? 'Yeni mesaj için ' + wait + ' sn' : '';
-    sendForm.querySelector('button').disabled = !profile || sending || !!wait;
+    sendButton.disabled = !profile || sending || !!wait || !!recording || microphonePending;
+  }
+
+  function externalLink(value) {
+    const parsed = new URL(value);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null;
+    const link = document.createElement('a');
+    link.href = parsed.href;
+    link.textContent = value;
+    if (!mobile) link.target = '_blank';
+    link.rel = 'noopener noreferrer ugc';
+    return link;
+  }
+
+  function appendAttachment(item, message) {
+    const {attachment, link} = message;
+    if (!attachment && !link) return;
+    const panel = document.createElement('div');
+    panel.className = 'chat-attachment';
+    if (attachment) {
+      const path = '/chat/attachment/' + encodeURIComponent(message.id);
+      if (attachment.kind === 'image') {
+        const image = document.createElement('img');
+        image.loading = 'lazy';
+        image.alt = attachment.name;
+        image.src = path;
+        panel.append(image);
+      } else if (attachment.kind === 'audio') {
+        const player = document.createElement('audio');
+        player.controls = true;
+        player.preload = 'none';
+        player.src = path;
+        panel.append(player);
+      }
+      const download = document.createElement('a');
+      download.href = path + '?download=1';
+      download.textContent = attachment.name + ' · İndir';
+      panel.append(download);
+      if (message.author.id === profile?.id) {
+        panel.append(button('Gönderdiğim eki kaldır', async () => {
+          if (!window.confirm('Bu ek sohbetten kaldırılacak. Devam edilsin mi?')) return;
+          await api(null, {action: 'remove_attachment', message_id: message.id});
+          await refreshThread();
+          const cached = history.get(message.id);
+          if (cached?.attachment) {
+            delete cached.attachment;
+            renderMessages();
+          }
+        }, true));
+      }
+    }
+    if (link) {
+      const anchor = externalLink(link);
+      if (anchor) panel.append(anchor);
+    }
+    item.append(panel);
   }
 
   function renderMessages() {
     const bottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 30;
     const oldTop = messages.scrollTop;
-    const items = [];
     if (!history.size) {
       const empty = document.createElement('li');
       empty.textContent = 'Henüz mesaj yok.';
-      items.push(empty);
+      messages.replaceChildren(empty);
+    } else {
+      for (const node of [...messages.children]) {
+        if (!history.has(node.dataset.id)) node.remove();
+      }
+      const existing = new Map([...messages.children].map(node => [node.dataset.id, node]));
+      let index = 0;
+      for (const message of history.values()) {
+        let item = existing.get(message.id);
+        const fingerprint = JSON.stringify(message);
+        if (item?.dataset.state !== fingerprint) {
+          const replacement = document.createElement('li');
+          replacement.dataset.id = message.id;
+          replacement.dataset.state = fingerprint;
+          replacement.classList.toggle('chat-own', message.author.id === profile?.id);
+          replacement.classList.toggle('chat-erased', !!message.retracted);
+          const time = document.createElement('time');
+          time.className = 'chat-meta';
+          time.dateTime = new Date(message.created).toISOString();
+          time.textContent = clock.format(new Date(message.created));
+          const header = person(message.author);
+          header.append(time);
+          replacement.append(header);
+          if (message.reply && !message.retracted) {
+            const quote = document.createElement('blockquote');
+            quote.className = 'chat-quote';
+            quote.textContent = message.reply.retracted ? 'Geri alınan mesaja yanıt' :
+              message.reply.author + ' · ' + (message.reply.body || 'Ek veya bağlantı');
+            replacement.append(quote);
+          }
+          if (message.body || message.retracted) {
+            const body = document.createElement('p');
+            body.className = 'chat-body';
+            body.textContent = message.retracted ? 'Bu mesaj geri alındı.' : message.body;
+            replacement.append(body);
+          }
+          appendAttachment(replacement, message);
+          if (!message.retracted) {
+            const actions = document.createElement('div');
+            actions.className = 'chat-line-actions';
+            actions.append(button('Yanıtla', () => pickReply(message), true));
+            if (message.author.id === profile?.id) actions.append(button('Geri al', async () => {
+              if (!window.confirm('Mesaj herkes için geri alınacak. Devam edilsin mi?')) return;
+              await api(null, {action: 'retract', message_id: message.id});
+              const cached = history.get(message.id);
+              if (cached) {
+                if (messageQuery) history.delete(message.id);
+                else history.set(message.id, {id: cached.id, author: cached.author, created: cached.created,
+                  body: '', retracted: true});
+                renderMessages();
+              }
+              await refreshThread();
+            }, true));
+            replacement.append(actions);
+            let swipe = null;
+            replacement.addEventListener('pointerdown', event => {
+              if (event.pointerType !== 'mouse' && !event.target.closest('button,a,audio')) {
+                swipe = [event.clientX, event.clientY, event.pointerId];
+                replacement.setPointerCapture(event.pointerId);
+              }
+            });
+            replacement.addEventListener('pointercancel', () => { swipe = null; });
+            replacement.addEventListener('pointerup', event => {
+              if (swipe && swipe[2] === event.pointerId && event.clientX - swipe[0] > 48 &&
+                  Math.abs(event.clientY - swipe[1]) < 32) pickReply(message);
+              swipe = null;
+            });
+          }
+          if (item) item.replaceWith(replacement);
+          item = replacement;
+        }
+        if (messages.children[index] !== item) messages.insertBefore(item, messages.children[index] ?? null);
+        index++;
+      }
     }
-    for (const message of history.values()) {
-      const item = document.createElement('li');
-      const time = document.createElement('time');
-      time.className = 'chat-meta';
-      time.dateTime = new Date(message.created).toISOString();
-      time.textContent = clock.format(new Date(message.created));
-      const header = person(message.author);
-      header.append(time);
-      const body = document.createElement('p');
-      body.className = 'chat-body';
-      body.textContent = message.body;
-      item.append(header, body);
-      items.push(item);
-    }
-    messages.replaceChildren(...items);
     messages.scrollTop = bottom ? messages.scrollHeight : oldTop;
     get('older').hidden = !older;
   }
@@ -158,18 +386,29 @@
   async function refreshThread(before = '') {
     const epoch = generation;
     const requestId = ++threadRead;
-    const result = await api({view: 'messages', ...(peer ? {peer: peer.id} : {}), ...(before ? {before} : {})});
+    const result = await api({view: 'messages', ...(peer ? {peer: peer.id} : {}),
+      ...(before ? {before} : {}), ...(messageQuery ? {q: messageQuery} : {})});
     if (epoch !== generation || requestId !== threadRead) return;
     limit(result.retry_after);
-    const previous = [...history.keys()].join();
+    const previous = JSON.stringify([...history.values()]);
     const oldHeight = messages.scrollHeight;
     const oldTop = messages.scrollTop;
     const oldOlder = older;
     if (before || !history.size) older = result.older;
-    const combined = [...(before ? result.messages : history.values()), ...(before ? history.values() : result.messages)];
+    const combined = messageQuery && !before ? result.messages :
+      [...(before ? result.messages : history.values()), ...(before ? history.values() : result.messages)];
     combined.sort((a, b) => a.created - b.created || a.id.localeCompare(b.id));
-    history = new Map(combined.map(item => [item.id, item]));
-    if (previous !== [...history.keys()].join() || !messages.childElementCount || oldOlder !== older) renderMessages();
+    const retracted = new Set(result.retracted || []);
+    history = new Map(combined.filter(item => !messageQuery || !retracted.has(item.id)).map(item => {
+      if (retracted.has(item.id)) {
+        return [item.id, {id: item.id, author: item.author, created: item.created, body: '', retracted: true}];
+      }
+      if (item.reply && retracted.has(item.reply.id)) {
+        item = {...item, reply: {...item.reply, body: '', retracted: true}};
+      }
+      return [item.id, item];
+    }));
+    if (previous !== JSON.stringify([...history.values()]) || !messages.childElementCount || oldOlder !== older) renderMessages();
     if (before) messages.scrollTop = oldTop + messages.scrollHeight - oldHeight;
   }
 
@@ -207,17 +446,79 @@
   }
 
   let peopleRead = 0;
-  async function refreshPeople() {
+  async function refreshPeople(loadMore = false) {
     const epoch = generation;
     const requestId = ++peopleRead;
-    const result = await api({view: 'people', q: searchForm.elements.q.value.trim()});
+    const search = searchForm.elements.q.value.trim();
+    const sameSearch = directory.search === search;
+    if (loadMore && (!sameSearch || directory.next === null)) return;
+    const offset = loadMore ? directory.next : 0;
+    const result = await api({view: 'people', q: search, offset});
     if (epoch !== generation || requestId !== peopleRead) return;
-    const snapshot = JSON.stringify(result);
+    const relations = new Map(result.friends.map(user => [user.id, user]));
+    const head = new Map(result.directory.map(user => [user.id, user]));
+    if (loadMore) {
+      const merged = new Map(directory.items.map(user => [user.id, relations.get(user.id) || user]));
+      for (const [id, user] of head) merged.set(id, user);
+      directory = {search, items: [...merged.values()], next: result.next_offset ?? null};
+    } else if (sameSearch && directory.items.length > 50) {
+      const order = [...head.values(), ...directory.items.slice(50).filter(user => !head.has(user.id))
+        .map(user => relations.get(user.id) || {...user, status: 'none'})];
+      directory = {search, items: order, next: directory.next};
+    } else {
+      directory = {search, items: result.directory, next: result.next_offset ?? null};
+    }
+    get('directory-more').hidden = directory.next === null;
+    const snapshot = JSON.stringify([result.friends, directory.items]);
     if (snapshot === peopleSnapshot) return;
     peopleSnapshot = snapshot;
     renderPeople(get('friends'), result.friends, 'Henüz arkadaşın veya arkadaşlık isteğin yok.');
-    renderPeople(get('directory'), result.directory, 'Aramana uyan firma bulunamadı.');
+    renderPeople(get('directory'), directory.items, 'Aramana uyan kullanıcı bulunamadı.');
   }
+
+  get('directory-more').addEventListener('click', async () => {
+    if (morePending) return;
+    morePending = true;
+    get('directory-more').disabled = true;
+    try { await refreshPeople(true); } catch (error) { status(error.message); }
+    finally {
+      morePending = false;
+      get('directory-more').disabled = false;
+    }
+  });
+
+  function backupInfo(result) {
+    const date = epoch => epoch ? backupClock.format(new Date(epoch * 1000)) : 'Henüz alınmadı';
+    get('backup-info').textContent = 'Günlük yedek · ' + date(result.daily) +
+      ' | Elle alınan yedek · ' + date(result.manual) + ' | Yedeklenen mesaj · ' + result.count;
+  }
+
+  let backupRequest = 0;
+  async function refreshBackup() {
+    const revision = ++backupRequest;
+    const result = await api({view: 'backup'});
+    if (revision === backupRequest) backupInfo(result);
+  }
+
+  async function runBackup(action) {
+    const revision = ++backupRequest;
+    get('backup-now').disabled = true;
+    get('backup-restore').disabled = true;
+    status();
+    try {
+      const result = await api(null, {action});
+      if (revision === backupRequest) backupInfo(result);
+      status(action === 'backup_create' ? 'Sohbet yedeğin güncellendi.' :
+        result.restored ? result.restored + ' eksik mesaj geri yüklendi.' : 'Sohbet geçmişin güncel.');
+    } catch (error) {
+      status(error.message);
+    } finally {
+      get('backup-now').disabled = false;
+      get('backup-restore').disabled = false;
+    }
+  }
+  get('backup-now').addEventListener('click', () => runBackup('backup_create'));
+  get('backup-restore').addEventListener('click', () => runBackup('backup_restore'));
 
   async function savePhoto(image) {
     await api(null, {action: 'avatar', image});
@@ -271,21 +572,149 @@
   });
   submit(photoForm, async () => savePhoto(await scaledImage(photoForm.elements.photo.files[0])));
   get('photo-remove').addEventListener('click', () => savePhoto('').catch(error => status(error.message)));
-  submit(searchForm, refreshPeople);
+  submit(searchForm, () => refreshPeople());
+  const extensions = {pdf: 'application/pdf', txt: 'text/plain', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+    png: 'image/png', webp: 'image/webp', mp3: 'audio/mpeg', wav: 'audio/wav',
+    ogg: 'audio/ogg', webm: 'audio/webm', m4a: 'audio/mp4'};
+  const mimeFor = file => extensions[file.name.split('.').at(-1).toLowerCase()] || file.type.split(';')[0];
+
+  function chooseFile(file, reviewed = false) {
+    selected = file;
+    sendForm.elements.file.value = '';
+    sendForm.elements.review.checked = reviewed;
+    const mustReview = !!file && mimeFor(file) !== 'text/plain';
+    get('review').hidden = !mustReview;
+    sendForm.elements.review.required = mustReview;
+    get('remove-selection').hidden = !file;
+    get('selection').textContent = file?.name || '';
+  }
+
+  sendForm.elements.file.addEventListener('change', () => {
+    const file = sendForm.elements.file.files[0];
+    if (!file) return;
+    if (file.size > maxBytes || !Object.values(extensions).includes(mimeFor(file))) {
+      sendForm.elements.file.value = '';
+      status('Desteklenen ve 5 MB veya daha küçük bir dosya seç.');
+      return;
+    }
+    status();
+    chooseFile(file);
+  });
+  get('remove-selection').addEventListener('click', () => chooseFile(null));
+
+  function stopRecording(discard = false) {
+    const active = recording;
+    if (!active) return;
+    active.discard ||= discard;
+    if (active.recorder.state !== 'inactive') active.recorder.stop();
+  }
+
+  recordButton.addEventListener('click', async () => {
+    if (recording) {
+      stopRecording();
+      return;
+    }
+    if (microphonePending) return;
+    if (voice.usingMicrophone()) {
+      status('Ses kaydı için önce aramayı bitir.');
+      return;
+    }
+    const epoch = generation;
+    microphonePending = true;
+    drawCountdown();
+    let stream;
+    try {
+      const option = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4']
+        .find(type => window.MediaRecorder?.isTypeSupported(type));
+      if (!option || !navigator.mediaDevices?.getUserMedia) throw new Error('Bu cihazdan hazır ses dosyası ekleyebilirsin.');
+      stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1}});
+      if (epoch !== generation || document.hidden) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      const recorder = new MediaRecorder(stream, {mimeType: option, audioBitsPerSecond: 64000});
+      const chunks = [];
+      const active = {recorder, discard: false};
+      recording = active;
+      recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+      recorder.onerror = () => {
+        active.discard = true;
+        status('Ses kaydı tamamlanamadı.');
+        stopRecording(true);
+      };
+      recorder.onstop = () => {
+        clearTimeout(active.timer);
+        stream.getTracks().forEach(track => track.stop());
+        recording = null;
+        recordButton.textContent = 'Ses kaydet';
+        if (!active.discard && epoch === generation && chunks.length) {
+          const mime = option.split(';')[0];
+          const extension = mime === 'audio/mp4' ? 'm4a' : mime.split('/')[1];
+          chooseFile(new File(chunks, 'ses-kaydi.' + extension, {type: mime}));
+        }
+        drawCountdown();
+      };
+      recorder.start();
+      active.timer = setTimeout(() => stopRecording(), 59000);
+      recordButton.textContent = 'Kaydı durdur';
+      status('Ses kaydediliyor.');
+    } catch (error) {
+      stream?.getTracks().forEach(track => track.stop());
+      recording = null;
+      status(error.name === 'NotAllowedError' ? 'Mikrofon izni verilmedi.' : error.message);
+    } finally {
+      microphonePending = false;
+      drawCountdown();
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopRecording();
+  });
+  window.addEventListener('pagehide', () => stopRecording(true));
+
+  function encodeFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve({name: file.name, mime: mimeFor(file), data: reader.result.split(',')[1]});
+      reader.onerror = () => reject(new Error('Dosya okunamadı.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
   sendForm.addEventListener('submit', async event => {
     event.preventDefault();
-    if (sending || Date.now() < sentUntil) return;
-    const field = sendForm.elements.message;
-    const draft = field.value;
+    if (sending || recording || microphonePending || Date.now() < sentUntil) return;
+    const form = sendForm.elements;
+    const draft = {message: form.message.value, link: form.link.value.trim(), file: selected,
+      review: form.review.checked, reply: replyTo,
+      mentions: [...selectedMentions].filter(([, name]) => form.message.value.includes('@' + name)).map(([id]) => id)};
+    if (!draft.message.trim() && !draft.link && !draft.file) {
+      status('Mesaj yaz, bağlantı ekle veya bir dosya seç.');
+      return;
+    }
     const room = peer?.id ?? null;
     const epoch = generation;
     sending = true;
     drawCountdown();
-    status();
+    status(draft.file ? 'Ek denetleniyor…' : '');
     try {
-      const result = await api(null, {action: 'send', message: draft, peer: room});
-      if (epoch === generation && field.value === draft) field.value = '';
-      if (drafts.get(room ?? '') === draft) drafts.delete(room ?? '');
+      const attachment = draft.file ? await encodeFile(draft.file) : undefined;
+      const result = await api(null, {action: 'send', message: draft.message, link: draft.link,
+        attachment, review: draft.review, peer: room, reply_to: draft.reply?.id ?? null, mentions: draft.mentions});
+      if (epoch === generation && form.message.value === draft.message && form.link.value.trim() === draft.link
+          && selected === draft.file && replyTo === draft.reply) {
+        form.message.value = '';
+        form.link.value = '';
+        chooseFile(null);
+        selectedMentions.clear();
+        pickReply(null);
+        status();
+      }
+      const cached = drafts.get(room ?? '');
+      if (cached?.message === draft.message && cached.link === draft.link && cached.file === draft.file) {
+        drafts.delete(room ?? '');
+      }
+      if (epoch !== generation) status();
       limit(result.retry_after);
       if (epoch === generation) await refreshThread();
     } catch (error) {
@@ -308,14 +737,67 @@
     setView(control.dataset.view);
   }));
 
-  updateProfile().then(() => setView(profile ? 'general' : 'profile')).catch(error => {
+  const voice = window.optiprofilVoice(api, status, contact => setView('private', contact),
+    () => !recording && !microphonePending);
+  get('voice-call').addEventListener('click', () => {
+    if (recording || microphonePending) status('Arama için önce ses kaydını durdur.');
+    else voice.start(peer).catch(error => status(error.message));
+  });
+  get('room-profile').addEventListener('click', () => previewProfile(peer).catch(error => status(error.message)));
+  get('reply-clear').addEventListener('click', () => pickReply(null));
+  get('mention-toggle').addEventListener('click', () => {
+    const open = get('mentions').hidden;
+    showMentions(open).catch(error => status(error.message));
+    if (open) mentionQuery.focus();
+  });
+  mentionQuery.addEventListener('input', () => showMentions(true).catch(error => status(error.message)));
+  sendForm.elements.message.addEventListener('keyup', event => {
+    if (event.key === '@') showMentions(true).catch(error => status(error.message));
+  });
+  get('search-toggle').addEventListener('click', () => {
+    messageSearch.hidden = !messageSearch.hidden;
+    get('search-toggle').setAttribute('aria-expanded', String(!messageSearch.hidden));
+    if (!messageSearch.hidden) messageSearch.elements.q.focus();
+    else if (messageQuery) {
+      messageSearch.reset();
+      runMessageSearch('');
+    }
+  });
+  function runMessageSearch(value) {
+    messageQuery = value.trim();
+    generation++;
+    history = new Map();
+    messages.replaceChildren();
+    older = false;
+    get('older').hidden = true;
+    refreshThread().catch(error => status(error.message));
+  }
+  messageSearch.addEventListener('submit', event => { event.preventDefault(); runMessageSearch(messageSearch.elements.q.value); });
+  get('search-clear').addEventListener('click', () => { messageSearch.reset(); runMessageSearch(''); });
+  async function noticeRoom(contact) {
+    if (!profile) return setView('profile');
+    if (contact) {
+      const details = (await api({view: 'public_profile', peer: contact})).profile;
+      if (details.friend) return setView('private', details);
+    }
+    setView('general');
+  }
+  window.addEventListener('optiprofil-chat-notice', event => {
+    const {peer: contact, call} = event.detail;
+    if (call) {
+      stopRecording(true);
+      voice.openCall(call);
+    }
+    noticeRoom(contact).catch(error => status(error.message));
+  });
+  updateProfile().then(() => noticeRoom(new URLSearchParams(location.search).get('peer'))).catch(error => {
     initialError = true;
     status(error.message);
   });
   setInterval(drawCountdown, 250);
   setInterval(() => {
     if (document.hidden || initialError || !profile) return;
-    if (view === 'people') refreshPeople().catch(error => status(error.message));
-    if (!loadingOlder && ['general', 'private'].includes(view)) refreshThread().catch(error => status(error.message));
+    if (view === 'people' && !morePending) refreshPeople().catch(error => status(error.message));
+    if (!loadingOlder && !messageQuery && ['general', 'private'].includes(view)) refreshThread().catch(error => status(error.message));
   }, 3500);
 })();
