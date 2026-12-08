@@ -157,7 +157,7 @@ public final class ChatNotifications extends FirebaseMessagingService {
             try {
                 if (token.equals(preferences.getString("token", ""))
                         && !preferences.getString("profile", "").isEmpty()
-                        && System.currentTimeMillis() - preferences.getLong("registered", 0) < 86_400_000) return;
+                        && System.currentTimeMillis() - preferences.getLong("registered", 0) < 300_000) return;
                 String cookies = CookieManager.getInstance().getCookie(API);
                 if (cookies == null || cookies.isEmpty()) {
                     preferences.edit().remove("registration").apply();
@@ -177,6 +177,11 @@ public final class ChatNotifications extends FirebaseMessagingService {
                 int status = connection.getResponseCode();
                 if (status == 200) {
                     String profileId = readJson(connection, 4096).optString("profile_id");
+                    if (!profileId.matches("[0-9a-f]{32}")) {
+                        preferences.edit().remove("registration").remove("registered").apply();
+                        android.util.Log.w("ChatPush", "Registration response missing profile");
+                        return;
+                    }
                     synchronized (LOCK) {
                         if (account.equals(preferences.getString("account", ""))) {
                             SharedPreferences.Editor edit = preferences.edit().putString("token", token)
@@ -243,7 +248,7 @@ public final class ChatNotifications extends FirebaseMessagingService {
                     String deadline = data.get("expires");
                     if (!call.matches("[0-9a-f]{32}") || deadline == null || !deadline.matches("[0-9]{13}")) return false;
                     long expires = Long.parseLong(deadline);
-                    if (expires <= now || expires - now > 60_000) return false;
+                    if (expires <= now || expires - now > 120_000) return false;
                     row.put("created", now).put("kind", "call").put("ringing", true)
                             .put("call_id", call).put("expires", expires);
                     String caller = data.get("caller");
@@ -471,7 +476,7 @@ public final class ChatNotifications extends FirebaseMessagingService {
                     if (caller.isEmpty()) caller = "OptiProfil";
                     notice.setContentTitle(caller + " · OptiProfil").setContentText("Gelen sesli arama");
                     PendingIntent fullScreen = PendingIntent.getActivity(context, number, screen, flags);
-                    notice.setContentIntent(fullScreen).setCategory(Notification.CATEGORY_CALL)
+                    notice.setContentIntent(fullScreen).setVisibility(Notification.VISIBILITY_PUBLIC).setCategory(Notification.CATEGORY_CALL)
                             .setOngoing(true).setAutoCancel(false);
                     if (Build.VERSION.SDK_INT >= 26) {
                         notice.setTimeoutAfter(Math.max(1L, expires - System.currentTimeMillis()));
