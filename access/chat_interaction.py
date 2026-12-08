@@ -1,4 +1,5 @@
 """Chat replies, notification journal and two-party voice call signaling."""
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from http.client import HTTPException, HTTPSConnection
 import json
@@ -15,6 +16,9 @@ CALL_MS = 3 * 60 * 60 * 1000
 HEARTBEAT_MS = 35_000
 TURN_TTL_SECONDS = CALL_MS // 1000 + 3600
 TURN_REQUESTS = threading.BoundedSemaphore(6)
+TURN_WARM_SLOTS = threading.BoundedSemaphore(3)
+TURN_WARM_WORKERS = ThreadPoolExecutor(max_workers=3, thread_name_prefix='call-ice-warm')
+TURN_CACHE_LOCKS = tuple(threading.Lock() for _ in range(64))
 TURNIX_RELAY_URL = re.compile(
     r'turns?:[a-z0-9-]+\.turnix\.io:(?:3478|443)(?:\?transport=(?:udp|tcp))?')
 NOTICE_MS = 3 * 24 * 60 * 60 * 1000
@@ -81,7 +85,7 @@ def notices(db, member, since, event=None, *, newest=False):
     now = now_ms()
     constraint = ' AND n.id=?' if event else ''
     order = 'n.created DESC,n.id DESC' if newest else 'n.created,n.id'
-    arguments = (max(since, now - NOTICE_MS), member, member, member) + ((event,) if event else ())
+    arguments = (max(since, now - NOTICE_MS), member, member, member, member) + ((event,) if event else ())
     rows = db.execute(f'''SELECT n.id,n.subject,n.kind,n.created,n.sender,p.company,p.first_name,
                          m.recipient AS private_peer,c.status AS call_status,c.expires AS call_expires,
                          a.kind AS attachment_kind,l.message AS has_link
@@ -94,6 +98,8 @@ def notices(db, member, since, event=None, *, newest=False):
                          AND (n.recipient IS NOT NULL OR NOT EXISTS (
                              SELECT 1 FROM chat_notices specific
                              WHERE specific.subject=n.subject AND specific.recipient=?))
+                         AND NOT EXISTS (SELECT 1 FROM chat_history_clears hidden
+                             WHERE hidden.room=m.room AND hidden.viewer=? AND m.created<=hidden.cleared)
                          AND (n.kind<>'call' OR c.status IN ('ringing','ended'))
                          {constraint} ORDER BY {order} LIMIT 100''', arguments).fetchall()
     return [
@@ -192,15 +198,30 @@ def turnix_token():
 def call_ice_servers(call_id, member):
     servers = ice_servers()
     token = turnix_token()
-    if not token or not TURN_REQUESTS.acquire(blocking=False):
+    if not token:
         return servers
+    lock = TURN_CACHE_LOCKS[hash((call_id, member)) % len(TURN_CACHE_LOCKS)]
+    with lock:
+        if not TURN_REQUESTS.acquire(blocking=False):
+            return servers
+        try:
+            return servers + turnix_credentials(token, call_id, member)
+        except (HTTPException, OSError, ValueError, AttributeError):
+            logging.warning('Turnix TURN geçici kimlik bilgileri alınamadı.')
+            return servers
+        finally:
+            TURN_REQUESTS.release()
+
+
+def warm_call_ice(call_id, callee):
+    if not turnix_token() or not TURN_WARM_SLOTS.acquire(blocking=False):
+        return
     try:
-        return servers + turnix_credentials(token, call_id, member)
-    except (HTTPException, OSError, ValueError, AttributeError):
-        logging.warning('Turnix TURN geçici kimlik bilgileri alınamadı.')
-        return servers
-    finally:
-        TURN_REQUESTS.release()
+        future = TURN_WARM_WORKERS.submit(call_ice_servers, call_id, callee)
+    except RuntimeError:
+        TURN_WARM_SLOTS.release()
+    else:
+        future.add_done_callback(lambda done: TURN_WARM_SLOTS.release())
 
 
 def call_row(db, member, call_id):
@@ -281,7 +302,7 @@ def update_call(db, member, body, check_peer):
                    (call_id, member, peer, 'ringing', now, now + RING_MS, offer, now, now))
         notice(db, call_id, 'call', member, peer, now)
         return {'id': call_id, 'ice': ice_servers(), 'managed_turn': bool(turnix_token()),
-                '_notify': call_id}
+                '_notify': call_id, '_warm_ice': (call_id, peer)}
     call = call_row(db, member, body.get('id'))
     peer = call['callee'] if call['caller'] == member else call['caller']
     if action == 'call_candidates':
