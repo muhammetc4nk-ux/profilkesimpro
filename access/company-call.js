@@ -36,7 +36,12 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
   const localVideo = document.getElementById('chat-call-local');
   const remoteVideo = document.getElementById('chat-call-remote');
   const camera = document.getElementById('chat-call-camera');
+  const flipCamera = document.createElement('button');
+  flipCamera.type = 'button';
+  flipCamera.hidden = true;
+  camera.after(flipCamera);
   let current = null;
+  let facingMode = 'user';
   let rtc = null;
   let microphone = null;
   let busy = false;
@@ -88,6 +93,10 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     remoteVideo.srcObject = null;
     videos.hidden = true;
     camera.hidden = true;
+    camera.disabled = false;
+    flipCamera.hidden = true;
+    flipCamera.disabled = false;
+    facingMode = 'user';
     camera.textContent = 'Kamerayı kapat';
     audio.volume = 1;
     current = null;
@@ -147,6 +156,11 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
       flushCandidates();
     };
     for (const track of stream.getTracks()) rtc.addTrack(track, stream);
+    if (video) {
+      facingMode = stream.getVideoTracks()[0]?.getSettings().facingMode || 'user';
+      updateFlipCamera();
+      flipCamera.hidden = false;
+    }
     rtc.ontrack = event => {
       if (event.track.kind === 'video') {
         remoteVideo.srcObject = new MediaStream([event.track]);
@@ -365,6 +379,70 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
       polling = false;
     }
   }
+
+  function updateFlipCamera() {
+    flipCamera.textContent = facingMode === 'environment' ? 'Ön kameraya geç' : 'Arka kameraya geç';
+  }
+
+  flipCamera.addEventListener('click', async () => {
+    const connection = rtc;
+    const stream = microphone;
+    const previous = stream?.getVideoTracks()[0];
+    const sender = connection?.getSenders().find(item => item.track === previous);
+    if (!previous || !sender || flipCamera.disabled) return;
+
+    const target = facingMode === 'environment' ? 'user' : 'environment';
+    const previousFacing = facingMode;
+    const previousDevice = previous.getSettings().deviceId;
+    const enabled = previous.enabled;
+    const isCurrent = () => rtc === connection && microphone === stream;
+
+    async function replaceCamera(constraints) {
+      const videoStream = await navigator.mediaDevices.getUserMedia({video: constraints, audio: false});
+      const track = videoStream.getVideoTracks()[0];
+      try {
+        if (!isCurrent()) return;
+        track.enabled = enabled;
+        await sender.replaceTrack(track);
+        if (!isCurrent()) return;
+        stream.removeTrack(previous);
+        stream.addTrack(track);
+        localVideo.srcObject = stream;
+        localVideo.hidden = !enabled;
+      } finally {
+        if (!stream.getVideoTracks().includes(track)) {
+          videoStream.getTracks().forEach(item => item.stop());
+        }
+      }
+    }
+
+    camera.disabled = true;
+    flipCamera.disabled = true;
+    // Mobile devices may only allow one active camera at a time.
+    previous.stop();
+    try {
+      await replaceCamera({facingMode: {exact: target}});
+      if (isCurrent()) {
+        facingMode = target;
+        updateFlipCamera();
+      }
+    } catch {
+      if (!isCurrent()) return;
+      try {
+        await replaceCamera(previousDevice
+          ? {deviceId: {exact: previousDevice}}
+          : {facingMode: {ideal: previousFacing}});
+      } catch {
+        if (isCurrent()) localVideo.hidden = true;
+      }
+      if (isCurrent()) announce(target === 'environment' ? 'Arka kameraya geçilemedi.' : 'Ön kameraya geçilemedi.');
+    } finally {
+      if (isCurrent()) {
+        camera.disabled = false;
+        flipCamera.disabled = false;
+      }
+    }
+  });
 
   camera.addEventListener('click', () => {
     const track = microphone?.getVideoTracks()[0];
