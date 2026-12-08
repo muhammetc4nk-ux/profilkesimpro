@@ -29,6 +29,8 @@ from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 from urllib.request import Request as HttpRequest, urlopen
 from zoneinfo import ZoneInfo
 
+import company_chat
+
 ROOT = Path(__file__).resolve().parent
 SESSION_SECONDS = 90 * 24 * 3600
 DEVICE_SECONDS = 10 * 365 * 24 * 3600
@@ -49,7 +51,7 @@ PROJECT_SHARE_TOKEN = r'[A-Za-z0-9_-]{32}'
 COOKIE_NAMES = ('session', 'device', 'verify')
 ACCESS_ZONE = ZoneInfo('Europe/Istanbul')
 MAX_DEVICES = 100
-REGISTRATION_NOTICE_VERSION = '2026-12-05.1'
+REGISTRATION_NOTICE_VERSION = '2026-12-08.1'
 
 
 def access_window(start, end, device_limit):
@@ -726,7 +728,7 @@ class Access:
                    email TEXT PRIMARY KEY REFERENCES accounts(email) ON DELETE CASCADE, seen BIGINT NOT NULL)''',
                 'CREATE TABLE IF NOT EXISTS limits (key TEXT PRIMARY KEY, time BIGINT NOT NULL, count INTEGER NOT NULL)',
             )
-            for statement in schema:
+            for statement in schema + company_chat.SCHEMA:
                 db.execute(statement)
             if self.database_url:
                 db.execute("ALTER TABLE customers ADD COLUMN IF NOT EXISTS directory TEXT NOT NULL DEFAULT 'customers'")
@@ -781,7 +783,7 @@ class Access:
                            DO UPDATE SET time=excluded.time, count=excluded.count''', (key,start,count))
             return count <= maximum
 
-    def register(self, email, password, *, notice_version=None):
+    def register(self, email, password, *, notice_version=None, profile=None):
         if notice_version != REGISTRATION_NOTICE_VERSION:
             return None, 'Devam etmek için KVKK aydınlatma metnini oku ve kutuyu işaretle.'
         if not 12 <= len(password) <= 128 or len(password.encode()) > 512:
@@ -800,6 +802,9 @@ class Access:
             db.execute('INSERT INTO challenges VALUES (?,?,?,?,?,?,5)',
                        (digest(secret), email, salt, hashed, digest(secret + code),
                         acknowledged_at + CHALLENGE_SECONDS))
+            if profile:
+                db.execute('INSERT INTO chat_signup(challenge,company,first_name,last_name) VALUES(?,?,?,?)',
+                           (digest(secret), *profile))
         try:
             self.mailer(email, code)
         except (OSError, smtplib.SMTPException, KeyError, ValueError):
@@ -821,8 +826,14 @@ class Access:
             if not hmac.compare_digest(row['code'],digest(secret + code)):
                 db.execute('UPDATE challenges SET remaining=remaining-1 WHERE id=?', (key,))
                 return False
-            db.execute('INSERT INTO accounts VALUES (?,?,?,?,NULL) ON CONFLICT (email) DO NOTHING',
-                       (row['email'],row['salt'],row['password'],timestamp()))
+            created = db.execute('INSERT INTO accounts VALUES (?,?,?,?,NULL) ON CONFLICT (email) DO NOTHING',
+                                 (row['email'],row['salt'],row['password'],timestamp())).rowcount
+            if created:
+                signup = db.execute('SELECT company,first_name,last_name FROM chat_signup WHERE challenge=?',
+                                    (key,)).fetchone()
+                if signup:
+                    company_chat.save_profile(db, row['email'],
+                                              (signup['company'], signup['first_name'], signup['last_name']))
             db.execute('DELETE FROM challenges WHERE email=?', (row['email'],))
             return True
 
@@ -1118,6 +1129,12 @@ def registration_notice(version):
       Şifre, doğrulama kodu ve oturum belirteçleri özetlenmiş biçimde saklanır. Gmail adresi hesap açma,
       doğrulama kodunu gönderme, kayıt talebini yöneticiye bildirme ve erişim yetkisini yönetme amacıyla
       işlenir. Oturum ve istek bilgileri hesabı korumak ve kötüye kullanımı sınırlamak için işlenir.</p>
+      <p><strong>Firma profili ve sohbet.</strong> Kayıt formunda bayi veya firma adı, ad ve soyad alınır.
+      Sohbette firma adı, ad ve yüklediğin profil fotoğrafı diğer yetkili kullanıcılar tarafından görülebilir.
+      Soyadın sohbet profilinde diğer kullanıcılara gösterilmez. Genel sohbet mesajları yetkili sohbet
+      kullanıcılarına, özel mesajlar konuşmanın taraflarına gösterilir. Arkadaşlık istekleri,
+      mesajlar ve gönderim zamanı sohbeti çalıştırmak için saklanır. Yasaklı içerik otomatik olarak
+      denetlenir. Engellenen mesaj sohbet geçmişine eklenmez.</p>
       <p><strong>Android işlem geçmişi.</strong> Kaydedilen çizim ve optimizasyon verileri, klasör adları
       ve kayıt zamanları cihaz değişiminde hesabınıza geri yüklemek için hesabınıza bağlı olarak
       ProfilX veritabanında saklanır. Geçmişten sildiğiniz işlemin içeriği eşitleme tamamlandığında
@@ -1259,14 +1276,14 @@ class Request(BaseHTTPRequestHandler):
         email,renew,self.access_seconds = self.app.session_details(token,self.cookie('device'))
         return email, [('session',token,SESSION_SECONDS)] if renew else []
 
-    def html(self, title, content, message='', *, cookies=(), status=200, theme='', show_heading=True):
+    def html(self, title, content, message='', *, cookies=(), status=200, theme='', show_heading=True, brand='ProfilX'):
         notice = '<section class="alert" role="status">'+esc(message)+'</section>' if message else ''
-        heading = f'<header><strong>ProfilX</strong><h1>{esc(title)}</h1></header>' if show_heading else ''
+        heading = f'<header><strong>{esc(brand)}</strong><h1>{esc(title)}</h1></header>' if show_heading else ''
         body = f'''<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{esc(title)} · ProfilX</title><style>{STYLE}</style><body class="{theme}"><main>{heading}{notice}{content}</main></body></html>'''
+<title>{esc(title)} · {esc(brand)}</title><style>{STYLE}</style><body class="{theme}"><main>{heading}{notice}{content}</main></body></html>'''
         self.reply(status,body.encode(),cookies=cookies)
 
-    def form(self, mode, mobile, message='', *, cookies=(), selected='', current=None):
+    def form(self, mode, mobile, message='', *, cookies=(), selected='', current=None, registration=None):
         tail = '?app=android' if mobile else ''
         login_tail = '?app=android&choose=1' if mobile else ''
         platform = '<input type="hidden" name="app" value="android">' if mobile else ''
@@ -1292,6 +1309,12 @@ class Request(BaseHTTPRequestHandler):
                       f'<label for="auth-password">Şifre<input id="auth-password" type="password" name="password" '
                       f'autocomplete="{complete}" minlength="12" maxlength="128"{password_hint} required></label>')
             if new:
+                registration = registration or {}
+                fields = ''.join(
+                    f'<label>{label}<input name="{name}" value="{esc(registration.get(name, "")[:maximum])}" '
+                    f'autocomplete="{autocomplete}" maxlength="{maximum}" required></label>'
+                    for name, label, maximum, autocomplete in company_chat.PROFILE_FIELDS
+                ) + fields
                 fields += ('<button type="button" class="password-toggle" data-password-toggle hidden '
                            'aria-controls="auth-password" data-show-label="Şifreyi göster" data-hide-label="Şifreyi gizle">Şifreyi göster</button>'
                            '<p class="auth-hint" id="auth-password-hint">Şifren 12–128 karakter olmalı.</p>'
@@ -1346,7 +1369,7 @@ class Request(BaseHTTPRequestHandler):
                 first, last = access_dates(plan)
                 details = f'<p class="subtle">Erişim: {first} – {last} (Türkiye saati) · {plan["device_limit"]} cihaz</p>'
         self.html('Hesabım', f'<section><p>{esc(email)}</p>{details}<a class="button" href="{destination}">Uygulamaya dön</a>'
-                  f'{admin}{self.logout_form(mobile)}</section>', cookies=cookies)
+                  f'<a class="button" href="/chat{tail}">Firma sohbeti</a>{admin}{self.logout_form(mobile)}</section>', cookies=cookies)
 
     def admin(self, mobile, cookies=(), message='', submitted=None):
         tail = '?app=android' if mobile else ''
@@ -2047,8 +2070,26 @@ class Request(BaseHTTPRequestHandler):
             else:
                 self.reply(200, asset.read_bytes(), content_type)
             return
+        chat_asset = {'/chat-assets/company-chat.js': ('company-chat.js', 'text/javascript; charset=utf-8'),
+                      '/chat-assets/company-chat.css': ('company-chat.css', 'text/css; charset=utf-8')}.get(path)
+        if chat_asset:
+            filename, content_type = chat_asset
+            self.reply(200, (ROOT / filename).read_bytes(), content_type)
+            return
         email,cookies = self.authenticated()
-        if path == '/api/cut-vision':
+        if path == '/api/chat':
+            company_chat.api(self, email, cookies, parsed.query)
+        elif path == '/chat':
+            if not email:
+                self.reply(303, where='/login?app=android' if mobile else '/login')
+                return
+            page = (ROOT / 'company-chat.html').read_text(encoding='utf-8')
+            destination = '/mobile/ready' if mobile else '/app/'
+            self.html('Firma sohbeti', page.replace('{{back}}', destination),
+                      cookies=cookies, show_heading=False, brand='OptiProfil')
+        elif avatar_match := re.fullmatch(r'/chat/avatar/([0-9a-f]{32})', path):
+            company_chat.avatar(self, email, avatar_match[1])
+        elif path == '/api/cut-vision':
             if not email:
                 self.reply(401)
             elif self.headers.get(CUT_VISION_PROVIDER_HEADER) != 'gemini':
@@ -2331,6 +2372,10 @@ class Request(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
+        if path == '/api/chat':
+            email, cookies = self.authenticated()
+            company_chat.api(self, email, cookies, write=True)
+            return
         if path == '/api/customers':
             self.customers_action()
             return
@@ -2407,18 +2452,26 @@ class Request(BaseHTTPRequestHandler):
         mode = path[1:]
         password = form.get('password','')
         if mode == 'register' and (not password or password != form.get('password_repeat', '')):
-            self.form(mode,mobile,'Şifreler eşleşmiyor. Aynı şifreyi tekrar gir.',selected=email)
+            self.form(mode,mobile,'Şifreler eşleşmiyor. Aynı şifreyi tekrar gir.',selected=email,registration=form)
             return
         maximum,window = (4,1800) if mode=='register' else (8,900)
         if not self.app.rate(mode+':ip:'+self.client_ip(),60,900) or not self.app.rate(mode+':email:'+email,maximum,window):
             self.form(mode,mobile,'Çok fazla deneme. Bir süre sonra tekrar dene.')
             return
         if mode == 'register':
-            token,message = self.app.register(email,password,notice_version=form.get('registration_notice'))
+            if form.get('registration_notice') == REGISTRATION_NOTICE_VERSION:
+                try:
+                    profile = company_chat.profile_values(form)
+                except company_chat.ChatError as error:
+                    self.form(mode,mobile,str(error),selected=email,registration=form)
+                    return
+            else:
+                profile = None
+            token,message = self.app.register(email,password,notice_version=form.get('registration_notice'),profile=profile)
             if token:
                 self.form('verify',mobile,'Gmail adresine doğrulama kodu gönderildi.',cookies=[('verify',token,CHALLENGE_SECONDS)])
             else:
-                self.form(mode,mobile,message,selected=email)
+                self.form(mode,mobile,message,selected=email,registration=form)
             return
         existing = self.cookie('device')
         device = existing or secrets.token_urlsafe(32)

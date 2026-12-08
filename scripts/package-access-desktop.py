@@ -23,7 +23,7 @@ def package(destination):
     .profilx-account-bar a{pointer-events:auto;min-height:44px;display:inline-flex;align-items:center;padding:0 14px;border:1px solid #65f0d7;border-radius:8px;background:#143a47;color:#edfaff;font-weight:650;text-decoration:none}
     @media print{.profilx-account-bar{display:none}}
   </style>
-  <nav class="profilx-account-bar" aria-label="ProfilX hesabı"><a href="/account">Hesabım</a><a href="/logout">Hesaptan çık</a></nav>
+  <nav class="profilx-account-bar" aria-label="ProfilX hesabı"><a href="/chat">Sohbet</a><a href="/account">Hesabım</a><a href="/logout">Hesaptan çık</a></nav>
   <script src="/app/ProfilX-Access.js" defer></script>'''
     (destination / 'ProfilX-PC.html').write_text(editor.replace(header, account + '\\n' + header, 1), encoding='utf-8')
     for asset in sorted(assets.iterdir()):

@@ -1,0 +1,18 @@
+[hidden]{display:none!important}
+.chat-tabs{gap:.35rem}
+.chat-tabs button{margin:0}
+.chat-tabs button[aria-pressed=false]{color:#e5f7fa;background:#31485d}
+.chat-list{padding:0;margin:.5rem 0;list-style:none}
+.chat-list li{border-bottom:1px solid #39596d;padding:.7rem 0;overflow-wrap:anywhere}
+.chat-person{display:flex;align-items:center;gap:.6rem}
+.chat-avatar{width:2.5rem;height:2.5rem;border-radius:50%;object-fit:cover;background:#2b575c;color:#dffaf7;display:grid;place-items:center;flex:none;font-weight:700}
+.chat-name{min-width:0;overflow-wrap:anywhere}
+.chat-meta{font-size:.82rem;color:#bed3e0}
+.chat-body{white-space:pre-wrap;margin:.35rem 0 0 3.1rem}
+#chat-messages{max-height:48vh;overflow:auto;padding-right:.5rem}
+#chat-status:empty{display:none}
+#chat-status:not(:empty){background:#244252;border-radius:.4rem;padding:.6rem;overflow-wrap:anywhere}
+#chat-send textarea{display:block;width:100%;min-height:3.5rem;resize:vertical;border:1px solid #55778b;border-radius:.4rem;padding:.6rem;background:#0b1b29;color:inherit;font:inherit}
+#chat-send button:disabled{opacity:.65;cursor:default}
+#chat-profile small{display:block;color:#bed3e0}
+@media(max-width:480px){#chat-thread,#chat-people,#chat-profile{padding:.8rem}.chat-tabs button{padding:.55rem .65rem;font-size:.9rem}}

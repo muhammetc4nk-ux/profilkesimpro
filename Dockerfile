@@ -22,7 +22,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     OPENBLAS_NUM_THREADS=1 \
     PROFILX_BIND=0.0.0.0 \
     PROFILX_DATA=/var/data/profilx
-COPY access/server.py access/desktop_server.py access/handwritten_lengths.py access/handwritten_digits.npz .
+COPY access/server.py access/company_chat.py access/company-chat.* access/desktop_server.py access/handwritten_lengths.py access/handwritten_digits.npz .
 RUN pip install --no-cache-dir 'psycopg[binary]==3.2.13' 'numpy==2.3.5' 'Pillow==13.0.0' tzdata
 COPY --from=desktop /build/desktop ./app
 COPY --from=desktop /build/desktop-dealer.sha256 /build/desktop-dealer.json ./

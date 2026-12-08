@@ -1,0 +1,53 @@
+<link rel="stylesheet" href="/chat-assets/company-chat.css">
+<header><h1>Firma sohbeti</h1></header>
+<nav aria-label="Uygulama">
+  <a class="button" href="{{back}}">Uygulamaya dön</a>
+</nav>
+<noscript><p>Sohbet için JavaScript etkin olmalı.</p></noscript>
+<p id="chat-status" role="status" aria-live="polite"></p>
+<section id="chat-profile" hidden>
+  <h2>Sohbet profili</h2>
+  <div id="chat-own-card"></div>
+  <form id="chat-profile-form">
+    <label>Bayi / firma adı<input name="company" maxlength="100" autocomplete="organization" required></label>
+    <label>Ad<input name="first_name" maxlength="50" autocomplete="given-name" required></label>
+    <label>Soyad <small>Yalnızca profil düzenleme ekranında görünür.</small><input name="last_name" maxlength="50" autocomplete="family-name" required></label>
+    <button>Profili kaydet</button>
+  </form>
+  <div id="chat-photo" hidden>
+    <form id="chat-photo-form">
+      <label>Profil fotoğrafı<input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required></label>
+      <button>Fotoğrafı yükle</button>
+      <button type="button" class="access-secondary" id="chat-photo-remove" hidden>Fotoğrafı kaldır</button>
+    </form>
+  </div>
+</section>
+<div id="chat-workspace" hidden>
+  <nav aria-label="Sohbet bölümleri" class="chat-tabs">
+    <button type="button" data-view="general">Genel sohbet</button>
+    <button type="button" data-view="people">Firmalar ve arkadaşlar</button>
+    <button type="button" data-view="profile">Profilim</button>
+  </nav>
+  <section id="chat-people" hidden>
+    <h2>Arkadaşlar ve istekler</h2>
+    <ul id="chat-friends" class="chat-list"></ul>
+    <h2>Firmalar</h2>
+    <form id="chat-search" role="search">
+      <label>Firma adı veya ad ile ara<input name="q" type="search" maxlength="100"></label>
+      <button>Ara</button>
+    </form>
+    <ul id="chat-directory" class="chat-list"></ul>
+  </section>
+  <section id="chat-thread" hidden>
+    <h2 id="chat-thread-title">Genel sohbet</h2>
+    <p class="subtle">Küfür, siyaset ve cinsel içerik yasaktır. 20 saniyede bir mesaj gönderebilirsin.</p>
+    <button type="button" class="access-secondary" id="chat-older" hidden>Daha eski mesajlar</button>
+    <ol id="chat-messages" class="chat-list" aria-label="Mesajlar" tabindex="0"></ol>
+    <form id="chat-send">
+      <label>Mesaj<textarea name="message" rows="2" maxlength="1000" required></textarea></label>
+      <button>Gönder</button>
+      <span id="chat-countdown" class="subtle"></span>
+    </form>
+  </section>
+</div>
+<script src="/chat-assets/company-chat.js" defer></script>

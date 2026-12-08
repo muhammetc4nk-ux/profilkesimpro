@@ -2,13 +2,18 @@ package com.profilkesim.pro;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.KeyEvent;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
@@ -30,6 +35,8 @@ public final class AccessGate {
     private static final String SESSION = ORIGIN + "/session/android";
     private static final String LOGIN = "/login?app=android";
     private static final String ACCOUNT = "/account?app=android";
+    private static final String CHAT = "/chat?app=android";
+    private static final int CHOOSE_CHAT_PHOTO = 129;
     private static final String LOGOUT = "/logout?app=android";
     private static final Map<Activity, AccessGate> GATES = new WeakHashMap<>();
     private static final ExecutorService NETWORK = Executors.newSingleThreadExecutor();
@@ -39,6 +46,7 @@ public final class AccessGate {
     private Dialog dialog;
     private BalconyBackdrop loginBackdrop;
     private WebView web;
+    private ValueCallback<Uri[]> chatPhoto;
     private boolean accountPage;
     private Dialog openingDialog;
     private Runnable openingResult;
@@ -67,6 +75,28 @@ public final class AccessGate {
             AccessGate gate = forActivity(activity);
             if (gate.unlocked) gate.showWeb(ACCOUNT, true);
         };
+    }
+
+    public static Runnable chatAction(Activity activity) {
+        return () -> {
+            AccessGate gate = forActivity(activity);
+            if (gate.unlocked) gate.showWeb(CHAT, true);
+        };
+    }
+
+    static boolean onActivityResult(Activity activity, int request, int result, Intent data) {
+        if (request != CHOOSE_CHAT_PHOTO) return false;
+        AccessGate gate = GATES.get(activity);
+        Uri selected = result == Activity.RESULT_OK && data != null ? data.getData() : null;
+        if (gate != null) gate.finishChatPhoto(selected != null && "content".equals(selected.getScheme())
+                ? new Uri[]{selected} : null);
+        return true;
+    }
+
+    private void finishChatPhoto(Uri[] selected) {
+        ValueCallback<Uri[]> callback = chatPhoto;
+        chatPhoto = null;
+        if (callback != null) callback.onReceiveValue(selected);
     }
 
     public static Runnable logoutAction(Activity activity) {
@@ -219,6 +249,7 @@ public final class AccessGate {
     }
 
     private void closeDialog() {
+        finishChatPhoto(null);
         if (loginBackdrop != null) {
             loginBackdrop.setActive(false);
             loginBackdrop = null;
@@ -369,6 +400,30 @@ public final class AccessGate {
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setAllowFileAccess(false);
         web.getSettings().setAllowContentAccess(false);
+        if (account) web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                                                       FileChooserParams params) {
+                String url = view.getUrl();
+                if (view != web || !unlocked || url == null || !trusted(url)
+                        || !"/chat".equals(URI.create(url).getPath())
+                        || params.getMode() != FileChooserParams.MODE_OPEN) return false;
+                if (chatPhoto != null) {
+                    callback.onReceiveValue(null);
+                    return true;
+                }
+                chatPhoto = callback;
+                Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/jpeg", "image/png", "image/webp"})
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                try {
+                    activity.startActivityForResult(picker, CHOOSE_CHAT_PHOTO);
+                } catch (ActivityNotFoundException error) {
+                    finishChatPhoto(null);
+                }
+                return true;
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 return !trusted(url);

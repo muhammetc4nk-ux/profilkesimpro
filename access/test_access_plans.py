@@ -235,7 +235,8 @@ class AccessPlanTest(unittest.TestCase):
             self.assertFalse(sent)
             self.assertFalse(notices)
 
-            matched = {**form, 'password_repeat': self.password}
+            matched = {**form, 'password_repeat': self.password,
+                       'company': 'Cam Atölyesi', 'first_name': 'Ayşe', 'last_name': 'Kaya'}
             for submitted in (matched, {**matched, 'registration_notice': 'previous-version'}):
                 _, cookie, page = request('POST', '/register', submitted)
                 self.assertIsNone(cookie)
