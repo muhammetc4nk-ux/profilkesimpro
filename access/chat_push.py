@@ -38,7 +38,11 @@ def register(db, device, profile, token):
 def wake(app, subject, *, broadcast=False, call=False):
     slots, executor = ((CALL_SLOTS, CALL_EXECUTOR) if call else
                        (BROADCAST_SLOTS, BROADCAST_EXECUTOR) if broadcast else (SLOTS, EXECUTOR))
-    if not os.getenv('PROFILX_FCM_SERVICE_ACCOUNT') or not slots.acquire(blocking=False):
+    if not os.getenv('PROFILX_FCM_SERVICE_ACCOUNT'):
+        if call: logging.warning('Call push unavailable: FCM credentials missing')
+        return
+    if not slots.acquire(blocking=False):
+        if call: logging.warning('Call push queue full')
         return
     try:
         executor.submit(deliver, app, subject, broadcast=broadcast, slots=slots)
@@ -72,7 +76,7 @@ def send_notice(endpoint, token, registration, item, subject):
             if not ttl:
                 return None
             data.update(expires=str(item['call_expires']), caller=item['sender'],
-                        caller_name=item['caller_name'], caller_company=item['caller_company'])
+                        caller_name=str(item['caller_name'] or ''), caller_company=str(item['caller_company'] or ''))
         else:
             ttl = 45
             data['call_closed'] = '1'
@@ -91,6 +95,7 @@ def send_notice(endpoint, token, registration, item, subject):
     try:
         with urlopen(request, timeout=7) as response:
             response.read(4096)
+            if item['kind'] == 'call': logging.info('Call push accepted by FCM')
     except HTTPError as error:
         if error.code == 404 and b'UNREGISTERED' in error.read(16384):
             return registration
@@ -129,6 +134,7 @@ def deliver(app, subject, *, broadcast=False, slots=SLOTS):
         for item in rows:
             targets.setdefault(item['token'], item)
         if not targets:
+            logging.info('Push skipped: no eligible registered devices')
             return
         project, token = bearer()
         if not re.fullmatch(r'[a-z0-9-]{4,64}', project or ''):
