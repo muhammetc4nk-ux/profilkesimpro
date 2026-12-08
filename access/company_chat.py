@@ -200,7 +200,8 @@ def partner(db, app, peer, *, directory=False):
     if not isinstance(peer, str) or not re.fullmatch('[0-9a-f]{32}', peer):
         raise ChatError('Firma profili bulunamadı.', 404)
     if directory:
-        row = db.execute(f'''SELECT {PUBLIC_COLUMNS}, CASE WHEN {CHAT_READY} THEN 1 ELSE 0 END AS chat_available
+        row = db.execute(f'''SELECT {PUBLIC_COLUMNS},p.last_name,
+                             CASE WHEN {CHAT_READY} THEN 1 ELSE 0 END AS chat_available
                              FROM chat_profiles p {LOCATION} {DIRECTORY_ACCESS} WHERE p.id=?''',
                          (*active_params(app), peer)).fetchone()
     else:
@@ -568,6 +569,12 @@ def change(request, email, body):
             if 'city' in body or 'district' in body:
                 interaction.set_location(db, current(db, email)['id'], interaction.location(body))
             return {'ok': True}
+        if action == 'admin_edit_profile':
+            if email != request.app.owner:
+                raise ChatError('Başka bir hesabın profilini yalnızca yönetici düzenleyebilir.', 403)
+            target = partner(db, request.app, body.get('peer'), directory=True)
+            save_profile(db, target['email'], profile_values(body))
+            return {'ok': True}
         own = current(db, email)
         if not own or not own['last_name']:
             raise ChatError('Önce sohbet profilini tamamla.', 409)
@@ -712,7 +719,10 @@ def read(request, email, query):
             state = ('friend' if relation and relation['accepted'] else
                      'sent' if relation and relation['requester'] == own['id'] else
                      'received' if relation else 'none')
-            return {'profile': {**public(row, request.app.owner), 'friend': state == 'friend', 'status': state}}
+            result = {'profile': {**public(row, request.app.owner), 'friend': state == 'friend', 'status': state}}
+            if email == request.app.owner:
+                result['editable_profile'] = {field: row[field] for field, *_ in PROFILE_FIELDS}
+            return result
         if view == 'notices':
             since = query.get('since', ['0'])[0]
             if not re.fullmatch('[0-9]{1,14}', since):

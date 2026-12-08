@@ -125,6 +125,12 @@
     const request = ++profileRequest;
     const privateMessage = get('person-message');
     const roleForm = get('person-role');
+    const editor = get('person-edit');
+    const editForm = get('person-edit-form');
+    const editStatus = get('person-edit-status');
+    editor.hidden = true;
+    editor.open = false;
+    editStatus.textContent = '';
     roleForm.hidden = true;
     get('person-info').textContent = user.first_name;
     get('person-location').textContent = '';
@@ -136,9 +142,9 @@
     privateMessage.textContent = 'Özel mesaj gönder';
     privateMessage.disabled = true;
     if (!personDialog.open) personDialog.showModal();
-    let details;
+    let details, editableProfile;
     try {
-      ({profile: details} = await api({view: 'public_profile', peer: user.id}));
+      ({profile: details, editable_profile: editableProfile} = await api({view: 'public_profile', peer: user.id}));
     } catch (error) {
       if (request === profileRequest) get('person-hint').textContent = error.message;
       return;
@@ -152,6 +158,42 @@
     const call = get('person-call');
     const tag = get('person-tag');
     const self = details.id === profile?.id;
+    if (editableProfile) {
+      for (const field of ['company', 'first_name', 'last_name']) {
+        editForm.elements[field].value = editableProfile[field];
+      }
+      editor.hidden = false;
+      editForm.onsubmit = async event => {
+        event.preventDefault();
+        const save = editForm.querySelector('button');
+        if (save.disabled) return;
+        save.disabled = true;
+        editStatus.textContent = '';
+        try {
+          await api(null, {action: 'admin_edit_profile', peer: details.id,
+            ...Object.fromEntries(new FormData(editForm))});
+          if (self) await updateProfile();
+          if (view === 'people') {
+            directory = {search: null, items: [], next: null};
+            await refreshPeople();
+          }
+          if (view === 'private-list') await refreshPrivateContacts();
+          if (view === 'general' || view === 'private') await refreshThread();
+          if (request === profileRequest) {
+            await previewProfile(details);
+            if (personDialog.open && profileRequest === request + 1) {
+              editor.open = true;
+              editStatus.textContent = 'Profil bilgileri kaydedildi.';
+            }
+          }
+        } catch (error) {
+          if (request === profileRequest) editStatus.textContent = error.message;
+          else status(error.message);
+        } finally {
+          save.disabled = false;
+        }
+      };
+    }
     const ready = self || (details.friend && details.chat_available);
     privateMessage.hidden = false;
     privateMessage.textContent = self ? 'Kendime mesaj yaz' : 'Özel mesaj gönder';

@@ -641,6 +641,26 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.action(1, 'profile', company='Yeni Firma', first_name='Deniz', last_name='Test')[0], 200)
         self.assertNotIn('company_owner', self.api(0, view='public_profile', peer=member)[1]['profile'])
 
+    def test_admin_can_edit_profile_names_without_exposing_surname_to_other_members(self):
+        member = self.profile(1)['id']
+        fields = dict(peer=member, company='Yeni Firma', first_name='Deniz', last_name='Yılmaz')
+        self.assertEqual(self.action(1, 'admin_edit_profile', **fields)[0], 403)
+        before = self.api(0, view='public_profile', peer=member)[1]
+        self.assertEqual(before['editable_profile']['last_name'], 'GizliSoyad1')
+        self.assertNotIn('last_name', before['profile'])
+        self.assertEqual(self.action(0, 'admin_edit_profile', **{**fields, 'last_name': ''})[0], 400)
+        self.assertEqual(self.action(0, 'admin_edit_profile', **fields)[0], 200)
+        updated = self.profile(1)
+        self.assertEqual((updated['id'], updated['company'], updated['first_name'], updated['last_name']),
+                         (member, 'YENİ FİRMA', 'Deniz', 'Yılmaz'))
+        self.assertEqual(self.action(2, 'profile', company='Ada Cam', first_name='Arda', last_name='Test')[0], 200)
+        visible = self.api(2, view='public_profile', peer=member)[1]
+        self.assertEqual(visible['profile']['first_name'], 'Deniz')
+        self.assertNotIn('editable_profile', visible)
+        self.assertNotIn('last_name', visible['profile'])
+        directory = self.api(2, view='people', q='Deniz')[1]['directory']
+        self.assertEqual([person['id'] for person in directory], [member])
+
     def test_trade_role_is_admin_managed_and_visible_on_message_authors(self):
         member = self.profile(1)['id']
         self.assertEqual(self.action(1, 'trade_role', peer=member, role='Usta')[0], 403)

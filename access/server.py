@@ -1216,7 +1216,7 @@ def registration_notice(version):
       işlenir. Oturum ve istek bilgileri hesabı korumak ve kötüye kullanımı sınırlamak için işlenir.</p>
       <p><strong>Firma profili ve sohbet.</strong> Kayıt formunda bayi veya firma adı, ad ve soyad alınır.
       Sohbette firma adı, ad ve yüklediğin profil fotoğrafı diğer yetkili kullanıcılar tarafından görülebilir.
-      Profiline eklediğin il ve ilçe firma profilinde görünür. Soyadın diğer kullanıcılara gösterilmez.
+      Profiline eklediğin il ve ilçe firma profilinde görünür. Soyadını profil düzenleme ekranında sen ve hesap bilgilerini düzenleyebilen yönetici görebilir.
       Sesli aramalar için görüşmeye katılınca mikrofon iznin kullanılır. Arama kurulumu ve bildirim
       için arayan ve aranan hesap ile arama zamanı işlenir. Android bildirimleri etkinleştirildiğinde
       Firebase’e cihaz bildirim belirteci ve bildirim kimliği iletilebilir. Genel sohbet mesajları yetkili sohbet

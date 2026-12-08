@@ -138,6 +138,16 @@
   <div id="chat-person-info"></div>
   <p id="chat-person-location"></p>
   <p id="chat-person-hint" class="subtle" aria-live="polite"></p>
+  <details id="chat-person-edit" hidden>
+    <summary>Profil bilgilerini düzenle</summary>
+    <form id="chat-person-edit-form">
+      <label>Bayi / firma adı<input name="company" maxlength="100" required></label>
+      <label>Ad<input name="first_name" maxlength="50" required></label>
+      <label>Soyad<input name="last_name" maxlength="50" required></label>
+      <button type="submit" class="access-secondary">Bilgileri kaydet</button>
+      <p id="chat-person-edit-status" role="status"></p>
+    </form>
+  </details>
   <div class="chat-profile-actions">
     <button id="chat-person-message" type="button" hidden>Özel mesaj gönder</button>
     <button id="chat-person-call" type="button" hidden>Sesli ara</button>
