@@ -67,7 +67,7 @@ SCHEMA = (
        message TEXT PRIMARY KEY REFERENCES chat_messages(id) ON DELETE CASCADE, url TEXT NOT NULL)''',
 )
 
-TRADE_ROLES = ('Çırak', 'Kalfa', 'Usta', 'Ustabaşı', 'Firma Ortağı')
+TRADE_ROLES = ('Çırak', 'Kalfa', 'Usta', 'Ustabaşı', 'Firma Ortağı', 'Muhasebeci')
 PUBLIC_COLUMNS = '''p.id,p.email,p.company,p.first_name,
                     CASE WHEN p.avatar IS NULL THEN 0 ELSE 1 END AS has_avatar,lx.city,lx.district,
                     co.profile AS company_owner,tr.role AS trade_role'''

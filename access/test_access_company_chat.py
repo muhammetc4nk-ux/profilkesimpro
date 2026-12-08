@@ -650,6 +650,8 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.api(0, view='messages')[1]['messages'][0]['author']['trade_role'], 'Usta')
         self.assertEqual(self.action(0, 'trade_role', peer=member, role='Firma Ortağı')[0], 200)
         self.assertEqual(self.profile(1)['trade_role'], 'Firma Ortağı')
+        self.assertEqual(self.action(0, 'trade_role', peer=member, role='Muhasebeci')[0], 200)
+        self.assertEqual(self.profile(1)['trade_role'], 'Muhasebeci')
         self.assertEqual(self.action(0, 'trade_role', peer=member, role='')[0], 200)
         self.assertNotIn('trade_role', self.profile(1))
         self.assertEqual(self.action(0, 'trade_role', peer=member, role='Kalfa')[0], 200)
