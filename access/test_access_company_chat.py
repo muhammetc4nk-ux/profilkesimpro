@@ -142,6 +142,30 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.action(1, 'remove', peer=first)[0], 200)
         self.assertEqual(self.api(0, view='messages', peer=second)[0], 403)
 
+    def test_message_reads_are_scoped_to_the_reader_and_room(self):
+        owner, member = (self.profile(index)['id'] for index in (0, 1))
+        self.assertEqual(self.action(0, 'request', peer=member)[0], 200)
+        self.assertEqual(self.action(1, 'accept', peer=owner)[0], 200)
+        self.assertEqual(self.action(0, 'send', message='Genel mesaj')[0], 200)
+        self.assertEqual(self.action(0, 'send', peer=member, message='Özel mesaj')[0], 200)
+        general = self.api(1, view='messages')[1]['messages'][0]['id']
+        private = self.api(1, view='messages', peer=owner)[1]['messages'][0]['id']
+        self.assertEqual(self.action(0, 'mark_read', message_ids=[general])[0], 200)
+        self.assertEqual(self.api(0, view='message_viewers', message=general), (200, {'viewers': []}))
+        self.assertEqual(self.action(1, 'mark_read', message_ids=[private])[0], 200)
+        self.assertNotIn('seen', self.api(0, view='messages', peer=member)[1]['messages'][0])
+
+        for _ in range(2):
+            self.assertEqual(self.action(1, 'mark_read', peer=owner, message_ids=[private])[0], 200)
+            self.assertEqual(self.action(1, 'mark_read', message_ids=[general])[0], 200)
+        self.assertTrue(self.api(0, view='messages', peer=member)[1]['messages'][0]['seen'])
+        self.assertNotIn('seen', self.api(1, view='messages', peer=owner)[1]['messages'][0])
+        self.assertEqual(self.api(0, view='message_viewers', message=private)[0], 404)
+        self.assertEqual(self.api(0, view='message_viewers', message=general)[1],
+                         {'viewers': [{'first_name': 'Test1', 'company': 'Çağrı Yapı'}]})
+        self.assertEqual(self.action(0, 'retract', message_id=general)[0], 200)
+        self.assertEqual(self.api(0, view='message_viewers', message=general)[0], 404)
+
     def test_automatic_filter_still_applies_without_message_wait(self):
         profile_id = self.profile(0)['id']
         for content in ('S.İ.K.T.İ.R', 'p0rn0', 'Siyaset konuşalım', 'AK Parti için oy ver',

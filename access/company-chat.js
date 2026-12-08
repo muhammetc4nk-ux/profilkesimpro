@@ -19,6 +19,8 @@
   let older = false;
   let loadingOlder = false;
   let history = new Map();
+  let recordedReads = new Set();
+  let sendingReads = false;
   let clearedAt = 0;
   const drafts = new Map();
   const personDialog = get('person-dialog');
@@ -278,6 +280,8 @@
       showLink(!!draft?.link);
       generation++;
       history = new Map();
+      recordedReads = new Set();
+      sendingReads = false;
       clearedAt = 0;
       messages.replaceChildren();
       older = false;
@@ -429,6 +433,73 @@
     element.append(text.slice(offset));
   }
 
+  function messageViewers(message) {
+    const details = document.createElement('details');
+    details.className = 'chat-read-receipt';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Görenler';
+    const names = document.createElement('p');
+    details.append(summary, names);
+    details.addEventListener('toggle', async () => {
+      if (!details.open) return;
+      names.textContent = 'Yükleniyor…';
+      try {
+        const {viewers} = await api({view: 'message_viewers', message: message.id});
+        names.textContent = viewers.length
+          ? viewers.map(person => person.first_name + ' · ' + person.company).join(', ')
+          : 'Henüz gören yok.';
+      } catch (error) {
+        names.textContent = error.message;
+      }
+    });
+    return details;
+  }
+
+  let readFrame = 0;
+  function checkVisibleReads() {
+    if (readFrame) return;
+    readFrame = requestAnimationFrame(() => {
+      readFrame = 0;
+      recordVisibleReads();
+    });
+  }
+
+  async function recordVisibleReads() {
+    if (document.hidden || sendingReads || !profile || !['general', 'private'].includes(view)) return;
+    const ids = visibleMessageIds(item => item.author.id !== profile.id && !recordedReads.has(item.id));
+    if (!ids.length) return;
+    const epoch = generation;
+    sendingReads = true;
+    try {
+      await api(null, {action: 'mark_read', peer: peer?.id ?? '', message_ids: ids});
+      if (epoch === generation) ids.forEach(id => recordedReads.add(id));
+    } catch {
+      // Retry on the next active refresh.
+    } finally {
+      if (epoch === generation) sendingReads = false;
+    }
+  }
+
+  function visibleMessageIds(matches) {
+    const bounds = messages.getBoundingClientRect();
+    const top = Math.max(bounds.top, 0);
+    const bottom = Math.min(bounds.bottom, window.innerHeight);
+    const ids = [];
+    for (const node of messages.children) {
+      const item = history.get(node.dataset.id);
+      if (!item || item.retracted || !matches(item)) continue;
+      const rect = node.getBoundingClientRect();
+      if (Math.min(rect.bottom, bottom) - Math.max(rect.top, top) >= Math.min(24, rect.height) && rect.height > 0) {
+        ids.push(item.id);
+      }
+      if (ids.length === 60) break;
+    }
+    return ids;
+  }
+
+  messages.addEventListener('scroll', checkVisibleReads, {passive: true});
+  document.addEventListener('visibilitychange', checkVisibleReads);
+
   function renderMessages() {
     const bottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 30;
     const oldTop = messages.scrollTop;
@@ -479,6 +550,13 @@
           actions.append(time);
           replacement.append(actions);
           if (!message.retracted) {
+            if (view === 'general') replacement.append(messageViewers(message));
+            else if (message.seen) {
+              const seen = document.createElement('span');
+              seen.className = 'chat-read-receipt';
+              seen.textContent = 'Görüldü';
+              actions.append(seen);
+            }
             actions.append(button('Yanıtla', () => pickReply(message), true));
             if (message.author.id === profile?.id) actions.append(button('Geri al', async () => {
               if (!window.confirm('Mesaj herkes için geri alınacak. Devam edilsin mi?')) return;
@@ -494,7 +572,7 @@
             }, true));
             let swipe = null;
             replacement.addEventListener('pointerdown', event => {
-              if (event.pointerType !== 'mouse' && !event.target.closest('.chat-person,button,a,audio')) {
+              if (event.pointerType !== 'mouse' && !event.target.closest('.chat-person,button,a,audio,.chat-read-receipt')) {
                 swipe = [event.clientX, event.clientY, event.pointerId];
                 replacement.setPointerCapture(event.pointerId);
               }
@@ -515,6 +593,7 @@
     }
     messages.scrollTop = bottom ? messages.scrollHeight : oldTop;
     get('older').hidden = !older;
+    checkVisibleReads();
   }
 
   get('clear-history').addEventListener('click', async () => {
@@ -546,8 +625,9 @@
   async function refreshThread(before = '') {
     const epoch = generation;
     const requestId = ++threadRead;
+    const watch = peer && visibleMessageIds(item => item.author.id === profile.id && !item.seen).join(',');
     const result = await api({view: 'messages', ...(peer ? {peer: peer.id} : {}),
-      ...(before ? {before} : {}), ...(messageQuery ? {q: messageQuery} : {})});
+      ...(before ? {before} : {}), ...(messageQuery ? {q: messageQuery} : {}), ...(watch ? {watch} : {})});
     if (epoch !== generation || requestId !== threadRead) return;
     const previous = JSON.stringify([...history.values()]);
     const oldHeight = messages.scrollHeight;
@@ -565,6 +645,7 @@
       [...(before ? result.messages : history.values()), ...(before ? history.values() : result.messages)];
     combined.sort((a, b) => a.created - b.created || a.id.localeCompare(b.id));
     const retracted = new Set(result.retracted || []);
+    const seen = new Set(result.seen || []);
     history = new Map(combined.filter(item => !messageQuery || !retracted.has(item.id)).map(item => {
       if (retracted.has(item.id)) {
         return [item.id, {id: item.id, author: item.author, created: item.created, body: '', retracted: true}];
@@ -572,10 +653,12 @@
       if (item.reply && retracted.has(item.reply.id)) {
         item = {...item, reply: {...item.reply, body: '', retracted: true}};
       }
+      if (seen.has(item.id) && !item.retracted && !item.seen) item = {...item, seen: true};
       return [item.id, item];
     }));
     if (previous !== JSON.stringify([...history.values()]) || !messages.childElementCount || oldOlder !== older) renderMessages();
     if (before) messages.scrollTop = oldTop + messages.scrollHeight - oldHeight;
+    checkVisibleReads();
   }
 
   get('private-people').addEventListener('click', () => setView('people'));
