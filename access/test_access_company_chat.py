@@ -452,6 +452,52 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.api(1, view='calls')[1]['call']['offer'], offer)
         self.assertEqual(self.action(1, 'call_answer', id=call_id, answer=offer)[0], 200)
 
+    def test_turn_credentials_are_short_lived_and_scoped_to_call_participants(self):
+        caller, callee = [self.profile(user)['id'] for user in (0, 1)]
+        self.assertEqual(self.action(2, 'profile', company='Başka Firma', first_name='Ada', last_name='Soyad')[0], 200)
+        self.assertEqual(self.action(0, 'request', peer=callee)[0], 200)
+        self.assertEqual(self.action(1, 'accept', peer=caller)[0], 200)
+        turn = company_chat.interaction
+        turn.turnix_credentials.cache_clear()
+        self.addCleanup(turn.turnix_credentials.cache_clear)
+        config = {'PROFILX_TURNIX_API_TOKEN': 'provider-test-only'}
+        with patch.dict(os.environ, config), patch.object(turn, 'HTTPSConnection') as connection:
+            call = self.action(0, 'call_start', peer=callee)[1]
+            self.assertTrue(call['managed_turn'])
+            self.assertEqual(self.api(2, view='call_ice', call=call['id'])[0], 404)
+            connection.assert_not_called()
+            endpoint = connection.return_value
+            response = endpoint.getresponse.return_value
+            response.status = 200
+            valid_url = 'turns:eu-west.turnix.io:443?transport=tcp'
+
+            def provider_result(username):
+                return json.dumps({'iceServers': [{'urls': [valid_url, 'turn:eu-west.turnix.io:53',
+                                                           'turn:other.example:443'],
+                                                  'username': username, 'credential': 'temporary-password'}]}).encode()
+
+            response.read.side_effect = [provider_result('caller-token'), provider_result('callee-token')]
+            status, caller_ice = self.api(0, view='call_ice', call=call['id'])
+            self.assertEqual(status, 200)
+            status, callee_ice = self.api(1, view='call_ice', call=call['id'])
+            self.assertEqual(status, 200)
+            self.assertEqual(caller_ice['ice'][-1]['username'], 'caller-token')
+            self.assertEqual(callee_ice['ice'][-1]['username'], 'callee-token')
+            self.assertEqual(callee_ice['ice'][-1]['urls'], [valid_url])
+            self.assertNotIn(config['PROFILX_TURNIX_API_TOKEN'], json.dumps(caller_ice))
+            self.assertEqual(self.api(0, view='call_ice', call=call['id']), (200, caller_ice))
+            self.assertEqual(connection.call_count, 2)
+            self.assertEqual(endpoint.request.call_args.args, ('POST', '/api/v1/credentials/ice'))
+            self.assertEqual(json.loads(endpoint.request.call_args.kwargs['body'])['ttl'], 14_400)
+            self.assertEqual(self.action(0, 'call_end', id=call['id'])[0], 200)
+            self.assertEqual(self.api(1, view='call_ice', call=call['id'])[0], 409)
+            self.assertEqual(connection.call_count, 2)
+
+            next_call = self.action(0, 'call_start', peer=callee)[1]['id']
+            response.status = 503
+            with self.assertLogs(level='WARNING'):
+                self.assertEqual(self.api(0, view='call_ice', call=next_call), (200, {'ice': turn.ice_servers()}))
+
     def test_call_candidates_are_streamed_only_to_the_other_participant(self):
         caller, callee = [self.profile(user)['id'] for user in (0, 1)]
         self.assertEqual(self.action(0, 'request', peer=callee)[0], 200)

@@ -598,6 +598,14 @@ def read(request, email, query):
                 raise ChatError('Bildirim bulunamadı.', 404)
             return {'entries': interaction.notices(db, own['id'], int(since), event or None,
                                                    newest=query.get('recent') == ['1'])}
+        if view == 'call_ice':
+            member = own['id']
+            row = interaction.call_row(db, member, query.get('call', [''])[0])
+            other = row['callee'] if row['caller'] == member else row['caller']
+            room_for(db, request.app, member, other)
+            if interaction.call_state(row, member, '')['status'] != 'ringing':
+                raise ChatError('Arama artık bağlanmıyor.', 409)
+            return {'_ice': (row['id'], member)}
         if view == 'calls':
             member = own['id']
             call_id = query.get('call', [''])[0]
@@ -613,7 +621,7 @@ def read(request, email, query):
             return {'call': {**interaction.call_state(row, member, person['first_name']),
                              'profile': public(person, request.app.owner),
                              'candidates': interaction.call_candidates(db, row['id'], other)},
-                    'ice': interaction.ice_servers()}
+                    'ice': interaction.ice_servers(), 'managed_turn': bool(interaction.turnix_token())}
         if view == 'friend_requests':
             member = own['id']
             pending = db.execute('''SELECT COUNT(*) AS pending FROM chat_friends
@@ -648,6 +656,8 @@ def api(request, email, cookies, query='', *, write=False):
         status, result = error.status, {'error': str(error), **error.extra}
     except ValueError:
         status, result = 400, {'error': 'İstek okunamadı.'}
+    if ice_request := result.pop('_ice', None):
+        result['ice'] = interaction.call_ice_servers(*ice_request)
     if notify:
         action = body['action']
         chat_push.wake(request.app, notify, broadcast=action == 'send' and not body.get('peer'),
