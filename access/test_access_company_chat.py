@@ -4,14 +4,20 @@ import http.client
 import importlib.util
 import io
 import json
+import os
+import shutil
+import wave
 import tempfile
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlencode
 
+import chat_backup
+import chat_media
 import company_chat
 import server
 
@@ -51,10 +57,12 @@ class CompanyChatTest(unittest.TestCase):
         self.addCleanup(thread.join)
         self.addCleanup(self.service.shutdown)
 
-    def http(self, path, user=None, data=None, *, origin=None):
+    def http(self, path, user=None, data=None, *, origin=None, account=None):
         headers = {}
         if user is not None:
             headers['Cookie'] = self.cookies[user]
+        if account is not None:
+            headers['X-ProfilX-Account'] = account
         if data is not None:
             headers['Origin'] = origin or self.origin
             headers['Content-Type'] = 'application/json' if isinstance(data, dict) else 'application/x-www-form-urlencoded'
@@ -169,3 +177,257 @@ class CompanyChatTest(unittest.TestCase):
             self.assertEqual((image.format, image.size), ('JPEG', (320, 240)))
         self.assertEqual(self.action(0, 'avatar', image='')[0], 200)
         self.assertEqual(self.http(route, 1)[0], 404)
+
+
+    @staticmethod
+    def attachment(data, mime, name):
+        return {'mime': mime, 'name': name, 'data': base64.b64encode(data).decode()}
+
+    def test_general_and_private_documents_keep_room_permissions(self):
+        member, friend = [self.profile(user)['id'] for user in (0, 1)]
+        self.assertEqual(self.action(2, 'profile', company='Bayii', first_name='Ada', last_name='Özel')[0], 200)
+        self.assertEqual(self.action(0, 'request', peer=friend)[0], 200)
+        self.assertEqual(self.action(1, 'accept', peer=member)[0], 200)
+        document = self.attachment('Cam ölçüsü 1500 mm'.encode(), 'text/plain', 'Kesim Ölçüsü.txt')
+        self.assertEqual(self.action(1, 'send', attachment=document)[0], 200)
+        self.assertEqual(self.action(0, 'send', peer=friend, attachment=document,
+                                     link='https://example.com/olcu')[0], 200)
+        self.assertEqual(self.action(0, 'send', message='Tekrar')[0], 429)
+        private = self.api(1, view='messages', peer=member)[1]['messages'][0]
+        self.assertEqual(private['attachment'], {'kind': 'document', 'name': 'Kesim Ölçüsü.txt'})
+        self.assertEqual(private['link'], 'https://example.com/olcu')
+        route = '/chat/attachment/' + private['id']
+        self.assertEqual(self.http(route)[0], 401)
+        self.assertEqual(self.http(route, 2)[0], 404)
+        self.assertEqual(self.http(route, 1), (200, 'Cam ölçüsü 1500 mm'.encode()))
+        general = self.api(2, view='messages')[1]['messages'][0]
+        self.assertNotEqual(private['id'], general['id'])
+        self.assertEqual(self.http('/chat/attachment/' + general['id'], 2)[0], 200)
+        self.assertEqual(self.action(1, 'remove_attachment', message_id=private['id'])[0], 404)
+        self.assertEqual(self.action(0, 'remove_attachment', message_id=private['id'])[0], 200)
+        self.assertEqual(self.http(route, 1)[0], 404)
+
+    def test_insults_and_prohibited_links_and_document_text_are_rejected(self):
+        for payload, expected in (
+            ({'message': 'Sen aptalsın'}, 422),
+            ({'link': 'https://xnxx.com/video'}, 422),
+            ({'message': 'https://example.com/%2570%256f%2572%256e%256f'}, 422),
+            ({'link': 'javascript:alert(1)'}, 400),
+            ({'link': 'https://example.com@evils.example/a'}, 400),
+            ({'attachment': self.attachment(b'Genel secim kampanyasi', 'text/plain', 'liste.txt')}, 422),
+        ):
+            self.assertEqual(self.action(0, 'send', **payload)[0], expected, payload.keys())
+        self.assertEqual(self.api(1, view='messages')[1]['messages'], [])
+        self.assertEqual(self.action(0, 'send', link='https://example.com/katalog')[0], 200)
+
+    @unittest.skipUnless(importlib.util.find_spec('PIL'), 'Pillow is installed in the deployed containers')
+    def test_media_requires_review_and_is_not_visible_after_rejection_or_failure(self):
+        from PIL import Image
+        with io.BytesIO() as photo:
+            Image.new('RGB', (320, 240), 'blue').save(photo, 'PNG')
+            file = self.attachment(photo.getvalue(), 'image/png', 'çekim.png')
+        with patch.object(self.app, 'chat_media_verdict', side_effect=('blocked', 'unavailable', 'allowed')) as review:
+            self.assertEqual(self.action(0, 'send', attachment=file)[0], 400)
+            review.assert_not_called()
+            self.assertEqual(self.action(0, 'send', attachment=file, review=True)[0], 422)
+            self.assertEqual(self.action(0, 'send', attachment=file, review=True)[0], 503)
+            self.assertEqual(self.api(1, view='messages')[1]['messages'], [])
+            self.assertEqual(self.action(0, 'send', attachment=file, review=True)[0], 200)
+            self.assertEqual(review.call_args.args[0].mime, 'image/jpeg')
+        sent = self.api(1, view='messages')[1]['messages'][0]
+        self.assertEqual(sent['attachment']['kind'], 'image')
+        status, data = self.http('/chat/attachment/' + sent['id'], 1)
+        self.assertEqual(status, 200)
+        self.assertTrue(data.startswith(bytes.fromhex('ffd8')))
+
+    @unittest.skipUnless(shutil.which('ffmpeg'), 'ffmpeg is installed in the deployed containers')
+    def test_audio_is_sanitized_and_playable_with_byte_ranges(self):
+        with io.BytesIO() as audio:
+            with wave.open(audio, 'wb') as writer:
+                writer.setparams((1, 2, 8000, 0, 'NONE', 'not compressed'))
+                writer.writeframes(b'\x00\x00' * 8000)
+            attachment = self.attachment(audio.getvalue(), 'audio/wav', 'merhaba.wav')
+        with patch.object(self.app, 'chat_media_verdict', return_value='allowed'):
+            self.assertEqual(self.action(0, 'send', attachment=attachment, review=True)[0], 200)
+        sent = self.api(1, view='messages')[1]['messages'][0]
+        self.assertEqual(sent['attachment']['kind'], 'audio')
+        route = '/chat/attachment/' + sent['id']
+        status, audio = self.http(route, 1)
+        self.assertEqual(status, 200)
+        with wave.open(io.BytesIO(audio)) as reader:
+            self.assertEqual(reader.getframerate(), chat_media.AUDIO_RATE)
+        conn = http.client.HTTPConnection('127.0.0.1', self.service.server_port, timeout=4)
+        try:
+            conn.request('GET', route, headers={'Cookie': self.cookies[1], 'Range': 'bytes=0-3'})
+            response = conn.getresponse()
+            self.assertEqual(response.status, 206)
+            self.assertEqual(response.read(), b'RIFF')
+        finally:
+            conn.close()
+
+    @unittest.skipUnless(importlib.util.find_spec('pypdf'), 'pypdf is installed in the deployed containers')
+    def test_pdf_preserves_pages_and_strips_javascript_and_embeds(self):
+        from pypdf import PdfReader, PdfWriter
+        writer = PdfWriter()
+        writer.add_blank_page(100, 200)
+        writer.add_js('app.alert(1)')
+        writer.add_attachment('data.txt', b'attached')
+        with io.BytesIO() as stream:
+            writer.write(stream)
+            payload = self.attachment(stream.getvalue(), 'application/pdf', 'cizim.pdf')
+        with patch.object(self.app, 'chat_media_verdict', return_value='allowed'):
+            self.assertEqual(self.action(0, 'send', attachment=payload, review=True)[0], 200)
+        sent = self.api(1, view='messages')[1]['messages'][0]
+        status, pdf = self.http('/chat/attachment/' + sent['id'], 1)
+        self.assertEqual(status, 200)
+        reader = PdfReader(io.BytesIO(pdf))
+        self.assertEqual(len(reader.pages), 1)
+        self.assertNotIn('/Names', reader.root_object)
+        self.assertNotIn('/OpenAction', reader.root_object)
+
+
+    def test_moderation_provider_is_fail_closed(self):
+        media = chat_media.Attachment('image', 'ornek.jpg', 'image/jpeg', b'synthetic fixture')
+        with patch.dict(os.environ, {'PROFILX_GEMINI_API_KEY': ''}):
+            self.assertEqual(self.app.chat_media_verdict(media), 'unavailable')
+        with patch.dict(os.environ, {'PROFILX_GEMINI_API_KEY': 'test-only'}):
+            with patch.object(server, 'gemini_inline', side_effect=[
+                server.GeminiContentBlocked('safety'),
+                ValueError('truncated'),
+                {'verdict': 'unexpected'},
+                {'verdict': 'uncertain'},
+                {'verdict': 'allowed'},
+            ]):
+                actual = [self.app.chat_media_verdict(media) for _ in range(5)]
+        self.assertEqual(actual, ['blocked', 'unavailable', 'unavailable', 'uncertain', 'allowed'])
+
+    def test_profile_mentions_replies_and_retraction_are_room_scoped(self):
+        member, friend = [self.profile(user)['id'] for user in (0, 1)]
+        self.assertEqual(self.action(2, 'profile', company='Üçüncü Firma', first_name='Ada',
+                                     last_name='Kaya', city='İstanbul', district='Küçükçekmece')[0], 200)
+        target = self.profile(2)['id']
+        visible = self.api(0, view='public_profile', peer=target)[1]['profile']
+        self.assertEqual((visible['city'], visible['district']), ('İstanbul', 'Küçükçekmece'))
+        self.assertNotIn('last_name', visible)
+        self.assertTrue(self.api(1, view='public_profile', peer=member)[1]['profile']['admin'])
+        self.assertNotIn('admin', visible)
+        self.assertEqual(self.action(0, 'send', message='Ölçü @Ada', mentions=[target])[0], 200)
+        message = self.api(1, view='messages')[1]['messages'][0]
+        self.assertEqual(self.api(2, view='notices')[1]['entries'][0]['kind'], 'mention')
+        self.assertEqual(len(self.api(2, view='notices')[1]['entries']), 1)
+        self.assertEqual(self.api(1, view='notices')[1]['entries'][0]['kind'], 'message')
+        self.assertEqual(self.action(0, 'request', peer=friend)[0], 200)
+        self.assertEqual(self.action(1, 'accept', peer=member)[0], 200)
+        self.assertEqual(self.action(1, 'send', peer=member, message='Kaç mm?', reply_to=message['id'])[0], 404)
+        self.assertEqual(self.action(1, 'send', peer=member, message='@Ada merhaba', mentions=[target])[0], 403)
+        self.assertEqual(self.action(1, 'send', message='Kaç mm?', reply_to=message['id'])[0], 200)
+        self.assertEqual(self.action(1, 'retract', message_id=message['id'])[0], 404)
+        self.assertEqual(self.action(0, 'retract', message_id=message['id'])[0], 200)
+        history = self.api(2, view='messages')[1]
+        self.assertIn(message['id'], history['retracted'])
+        self.assertEqual(history['messages'][0]['body'], '')
+        self.assertTrue(history['messages'][1]['reply']['retracted'])
+        self.assertEqual(history['messages'][1]['reply']['body'], '')
+        self.assertFalse(any(event['kind'] == 'mention' for event in self.api(2, view='notices')[1]['entries']))
+
+    def test_calls_require_friendship_and_only_callee_can_answer(self):
+        member, friend = [self.profile(user)['id'] for user in (0, 1)]
+        self.assertEqual(self.action(2, 'profile', company='Dış Firma', first_name='Ada', last_name='Aydın')[0], 200)
+        offer = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'
+        self.assertEqual(self.action(0, 'call_start', peer=friend, offer=offer)[0], 403)
+        self.assertEqual(self.action(0, 'request', peer=friend)[0], 200)
+        self.assertEqual(self.action(1, 'accept', peer=member)[0], 200)
+        self.assertEqual(self.action(0, 'call_start', peer=friend, offer=offer+'m=video 9 RTP/AVP 98')[0], 400)
+        status, result = self.action(0, 'call_start', peer=friend, offer=offer)
+        self.assertEqual(status, 200)
+        call = result['id']
+        self.assertEqual(self.api(2, view='calls', call=call)[0], 404)
+        self.assertEqual(self.action(0, 'call_answer', id=call, answer=offer)[0], 409)
+        incoming = self.api(1, view='calls')[1]['call']
+        self.assertEqual((incoming['id'], incoming['offer'], incoming['incoming']), (call, offer, True))
+        notice = self.api(1, view='notices')[1]['entries'][0]
+        self.assertTrue(notice['ringing'])
+        self.assertEqual(self.api(2, view='notices', event=notice['id'])[1]['entries'], [])
+        self.assertEqual(self.action(1, 'call_answer', id=call, answer=offer)[0], 200)
+        self.assertEqual(self.api(0, view='calls', call=call)[1]['call']['answer'], offer)
+        self.assertEqual(self.action(1, 'call_end', id=call)[0], 200)
+        self.assertEqual(self.api(0, view='calls', call=call)[1]['call']['status'], 'finished')
+        self.assertEqual(self.api(1, view='notices', event=notice['id'])[1]['entries'], [])
+
+
+    def test_push_registration_is_bound_to_the_signed_in_device(self):
+        device_token = 'registered-device-token:' + 'a' * 60
+        action = {'action': 'push_token', 'token': device_token}
+        self.assertEqual(self.http('/api/chat', 1, action, account=self.users[0])[0], 403)
+        self.assertEqual(self.http('/api/chat', 1, action, account=self.users[1])[0], 200)
+        profile = self.profile(1)
+        with self.app.db() as db:
+            registration = db.execute('SELECT device,profile FROM chat_push_devices WHERE token=?',
+                                      (device_token,)).fetchone()
+            self.assertEqual((registration['device'], registration['profile']),
+                             (server.digest('1' * 43), profile['id']))
+
+
+    def test_daily_and_manual_backups_restore_only_visible_missing_messages(self):
+        first, second = (self.profile(user)['id'] for user in (0, 1))
+        self.assertEqual(self.action(2, 'profile', company='Diğer Firma', first_name='Ada', last_name='Aydın')[0], 200)
+        self.assertEqual(self.action(0, 'request', peer=second)[0], 200)
+        self.assertEqual(self.action(1, 'accept', peer=first)[0], 200)
+        attachment = self.attachment(b'Kesim 1200 mm', 'text/plain', 'liste.txt')
+        self.assertEqual(self.action(0, 'send', peer=second, attachment=attachment,
+                                     message='Firma icin', link='https://example.com/katalog')[0], 200)
+        self.assertEqual(self.action(1, 'send', message='Genel bilgi')[0], 200)
+        general = self.api(2, view='messages')[1]['messages'][0]['id']
+        private = self.api(1, view='messages', peer=first)[1]['messages'][0]['id']
+        beginning = datetime(2026, 12, 8, 2, 59, tzinfo=chat_backup.ZONE)
+        chat_backup.daily(self.app, beginning)
+        self.assertIsNone(self.api(1, view='backup')[1]['daily'])
+        due = beginning.replace(hour=3, minute=17)
+        chat_backup.daily(self.app, due)
+        chat_backup.daily(self.app, due.replace(minute=25))
+        self.assertEqual(self.api(1, view='backup')[1]['daily'], int(due.timestamp()))
+        self.assertEqual(self.api(2, view='backup')[1]['count'], 1)
+        self.assertEqual(self.action(1, 'backup_create')[1]['count'], 2)
+        with self.app.db() as db:
+            db.execute('DELETE FROM chat_messages WHERE id IN (?,?)', (private, general))
+        self.assertEqual(self.action(2, 'backup_restore')[1]['restored'], 1)
+        self.assertEqual(self.http('/chat/attachment/' + private, 2)[0], 404)
+        self.assertEqual(self.action(1, 'backup_restore')[1]['restored'], 1)
+        self.assertEqual(self.action(1, 'backup_restore')[1]['restored'], 0)
+        self.assertEqual(self.api(0, view='messages', peer=second)[1]['messages'][0]['link'],
+                         'https://example.com/katalog')
+        self.assertEqual(self.http('/chat/attachment/' + private, 1), (200, b'Kesim 1200 mm'))
+
+    def test_retracted_and_removed_content_is_scrubbed_from_backup(self):
+        attachment = self.attachment(b'Kesim 1400 mm', 'text/plain', 'liste.txt')
+        self.assertEqual(self.action(0, 'send', message='Geri alinacak', attachment=attachment,
+                                     link='https://example.com/olcu')[0], 200)
+        self.assertEqual(self.action(1, 'send', message='Ek kaldirilsin', attachment=attachment)[0], 200)
+        messages = {message['body']: message['id'] for message in self.api(0, view='messages')[1]['messages']}
+        first, second = messages['Geri alinacak'], messages['Ek kaldirilsin']
+        self.assertEqual(self.action(0, 'backup_create')[0], 200)
+        self.assertEqual(self.action(0, 'retract', message_id=first)[0], 200)
+        self.assertEqual(self.action(1, 'remove_attachment', message_id=second)[0], 200)
+        with self.app.db() as db:
+            db.execute('DELETE FROM chat_messages WHERE id IN (?,?)', (first, second))
+        self.assertEqual(self.action(0, 'backup_restore')[1]['restored'], 2)
+        messages = {message['id']: message for message in self.api(0, view='messages')[1]['messages']}
+        self.assertTrue(messages[first]['retracted'])
+        self.assertEqual(messages[first]['body'], '')
+        self.assertNotIn('link', messages[first])
+        self.assertNotIn('attachment', messages[second])
+
+    def test_directory_pages_reach_every_eligible_profile(self):
+        with self.app.db(serialize=True) as db:
+            for index in range(101):
+                email = f'bayi{index}@gmail.com'
+                db.execute('INSERT INTO accounts VALUES(?,?,?,?,NULL)', (email, b'salt', b'hash', 1))
+                db.execute('INSERT INTO approvals VALUES(?,?)', (email, 1))
+                company_chat.save_profile(db, email, (f'Bayi {index:03}', 'Deniz', 'Soyad'))
+        results, offset = [], 0
+        while offset is not None:
+            result = self.api(0, view='people', q='bayi', offset=offset)[1]
+            results.extend(profile['id'] for profile in result['directory'])
+            offset = result['next_offset']
+        self.assertEqual(len(results), 101)
+        self.assertEqual(len(set(results)), 101)

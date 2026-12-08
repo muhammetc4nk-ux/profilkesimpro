@@ -1,9 +1,11 @@
 package com.profilkesim.pro;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Handler;
@@ -12,6 +14,9 @@ import android.view.KeyEvent;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.webkit.PermissionRequest;
+import android.webkit.URLUtil;
+import android.webkit.WebResourceRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebView;
@@ -21,6 +26,11 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.URI;
 import java.net.URL;
 import java.util.List;
@@ -36,7 +46,13 @@ public final class AccessGate {
     private static final String LOGIN = "/login?app=android";
     private static final String ACCOUNT = "/account?app=android";
     private static final String CHAT = "/chat?app=android";
-    private static final int CHOOSE_CHAT_PHOTO = 129;
+    private static final int CHOOSE_CHAT_FILE = 129;
+    private static final int SAVE_CHAT_FILE = 130;
+    private static final int CHAT_MICROPHONE = 131;
+    private static final int MAX_CHAT_FILE_BYTES = 5 * 1024 * 1024;
+    private static final String[] CHAT_MIME_TYPES = {"application/pdf", "text/plain", "image/jpeg", "image/png",
+            "image/webp", "audio/wav", "audio/mpeg", "audio/ogg", "audio/webm", "audio/mp4", "audio/x-m4a"};
+    private static final String[] PROFILE_MIME_TYPES = {"image/jpeg", "image/png", "image/webp"};
     private static final String LOGOUT = "/logout?app=android";
     private static final Map<Activity, AccessGate> GATES = new WeakHashMap<>();
     private static final ExecutorService NETWORK = Executors.newSingleThreadExecutor();
@@ -46,7 +62,9 @@ public final class AccessGate {
     private Dialog dialog;
     private BalconyBackdrop loginBackdrop;
     private WebView web;
-    private ValueCallback<Uri[]> chatPhoto;
+    private ValueCallback<Uri[]> chatFile;
+    private PermissionRequest chatMicrophone;
+    private String chatDownload;
     private boolean accountPage;
     private Dialog openingDialog;
     private Runnable openingResult;
@@ -84,19 +102,105 @@ public final class AccessGate {
         };
     }
 
+    static void chatFromNotice(Activity activity, String peer, String call) {
+        AccessGate gate = forActivity(activity);
+        if (!gate.unlocked) return;
+        String safePeer = peer != null && peer.matches("[0-9a-f]{32}") ? peer : "";
+        String safeCall = call != null && call.matches("[0-9a-f]{32}") ? call : "";
+        if (gate.onChat(gate.web)) {
+            gate.web.evaluateJavascript("window.dispatchEvent(new CustomEvent('optiprofil-chat-notice',{detail:{peer:'"
+                    + safePeer + "',call:'" + safeCall + "'}}));", null);
+        } else {
+            gate.showWeb(CHAT + "&peer=" + safePeer + "&call=" + safeCall, true);
+        }
+    }
+
     static boolean onActivityResult(Activity activity, int request, int result, Intent data) {
-        if (request != CHOOSE_CHAT_PHOTO) return false;
+        if (request != CHOOSE_CHAT_FILE && request != SAVE_CHAT_FILE) return false;
         AccessGate gate = GATES.get(activity);
+        if (gate == null) return true;
         Uri selected = result == Activity.RESULT_OK && data != null ? data.getData() : null;
-        if (gate != null) gate.finishChatPhoto(selected != null && "content".equals(selected.getScheme())
-                ? new Uri[]{selected} : null);
+        if (selected != null && !"content".equals(selected.getScheme())) selected = null;
+        if (request == CHOOSE_CHAT_FILE) {
+            gate.finishChatFile(selected == null ? null : new Uri[]{selected});
+        } else {
+            String download = gate.chatDownload;
+            gate.chatDownload = null;
+            if (selected != null && download != null && gate.onChat(gate.web)) {
+                gate.saveChatFile(download, selected);
+            }
+        }
         return true;
     }
 
-    private void finishChatPhoto(Uri[] selected) {
-        ValueCallback<Uri[]> callback = chatPhoto;
-        chatPhoto = null;
+    static boolean onRequestPermissionsResult(Activity activity, int request, int[] results) {
+        if (request != CHAT_MICROPHONE) return false;
+        AccessGate gate = GATES.get(activity);
+        if (gate != null) gate.finishChatMicrophone(results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED);
+        return true;
+    }
+
+    private void finishChatFile(Uri[] selected) {
+        ValueCallback<Uri[]> callback = chatFile;
+        chatFile = null;
         if (callback != null) callback.onReceiveValue(selected);
+    }
+
+    private void finishChatMicrophone(boolean granted) {
+        PermissionRequest request = chatMicrophone;
+        chatMicrophone = null;
+        if (request == null) return;
+        if (granted && onChat(web)) request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+        else request.deny();
+    }
+
+    private boolean onChat(WebView view) {
+        if (view == null || view != web || !unlocked) return false;
+        String source = view.getUrl();
+        return source != null && trusted(source) && "/chat".equals(URI.create(source).getPath());
+    }
+
+    private void saveChatFile(String download, Uri destination) {
+        String cookies = CookieManager.getInstance().getCookie(download);
+        if (cookies == null || cookies.isEmpty()) return;
+        new Thread(() -> {
+            boolean saved = false;
+            HttpsURLConnection connection = null;
+            try {
+                connection = (HttpsURLConnection) new URL(download).openConnection();
+                connection.setInstanceFollowRedirects(false);
+                connection.setConnectTimeout(12000);
+                connection.setReadTimeout(20000);
+                connection.setRequestProperty("Cookie", cookies);
+                int status = connection.getResponseCode();
+                int length = connection.getContentLength();
+                if (status != 200 || length < 1 || length > MAX_CHAT_FILE_BYTES) throw new IOException("Chat attachment unavailable");
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream(length);
+                try (InputStream stream = connection.getInputStream()) {
+                    byte[] buffer = new byte[8192];
+                    int count;
+                    while ((count = stream.read(buffer)) != -1) {
+                        if (bytes.size() + count > length) throw new IOException("Chat attachment too large");
+                        bytes.write(buffer, 0, count);
+                    }
+                }
+                if (bytes.size() != length) throw new IOException("Incomplete chat attachment");
+                try (OutputStream output = activity.getContentResolver().openOutputStream(destination, "w")) {
+                    if (output == null) throw new IOException("Destination unavailable");
+                    bytes.writeTo(output);
+                }
+                saved = true;
+            } catch (IOException | RuntimeException ignored) {
+                saved = false;
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+            boolean done = saved;
+            activity.runOnUiThread(() -> {
+                if (!activity.isDestroyed()) Toast.makeText(activity, done ? "Sohbet eki kaydedildi."
+                        : "Sohbet eki kaydedilemedi.", Toast.LENGTH_LONG).show();
+            });
+        }, "OptiProfil chat attachment").start();
     }
 
     public static Runnable logoutAction(Activity activity) {
@@ -249,7 +353,9 @@ public final class AccessGate {
     }
 
     private void closeDialog() {
-        finishChatPhoto(null);
+        finishChatFile(null);
+        finishChatMicrophone(false);
+        chatDownload = null;
         if (loginBackdrop != null) {
             loginBackdrop.setActive(false);
             loginBackdrop = null;
@@ -403,30 +509,77 @@ public final class AccessGate {
         if (account) web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
                                                        FileChooserParams params) {
-                String url = view.getUrl();
-                if (view != web || !unlocked || url == null || !trusted(url)
-                        || !"/chat".equals(URI.create(url).getPath())
-                        || params.getMode() != FileChooserParams.MODE_OPEN) return false;
-                if (chatPhoto != null) {
+                if (!onChat(view) || params.getMode() != FileChooserParams.MODE_OPEN) return false;
+                if (chatFile != null) {
                     callback.onReceiveValue(null);
                     return true;
                 }
-                chatPhoto = callback;
-                Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
+                chatFile = callback;
+                String[] accepted = params.getAcceptTypes();
+                boolean profilePhoto = accepted.length > 0
+                        && java.util.Arrays.stream(accepted).allMatch(type -> type.startsWith("image/"));
+                Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(profilePhoto ? "image/*" : "*/*")
                         .addCategory(Intent.CATEGORY_OPENABLE)
-                        .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/jpeg", "image/png", "image/webp"})
+                        .putExtra(Intent.EXTRA_MIME_TYPES, profilePhoto ? PROFILE_MIME_TYPES : CHAT_MIME_TYPES)
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 try {
-                    activity.startActivityForResult(picker, CHOOSE_CHAT_PHOTO);
+                    activity.startActivityForResult(picker, CHOOSE_CHAT_FILE);
                 } catch (ActivityNotFoundException error) {
-                    finishChatPhoto(null);
+                    finishChatFile(null);
                 }
                 return true;
+            }
+
+            @Override public void onPermissionRequest(PermissionRequest request) {
+                String audio = PermissionRequest.RESOURCE_AUDIO_CAPTURE;
+                if (!onChat(web) || !trusted(request.getOrigin().toString())
+                        || request.getResources().length != 1 || !audio.equals(request.getResources()[0])
+                        || chatMicrophone != null) {
+                    request.deny();
+                    return;
+                }
+                chatMicrophone = request;
+                if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    finishChatMicrophone(true);
+                } else {
+                    activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, CHAT_MICROPHONE);
+                }
+            }
+
+            @Override public void onPermissionRequestCanceled(PermissionRequest request) {
+                if (chatMicrophone == request) chatMicrophone = null;
+            }
+        });
+        web.setDownloadListener((url, userAgent, disposition, mime, size) -> {
+            if (!onChat(web) || !trusted(url) || chatDownload != null) return;
+            URI target = URI.create(url);
+            if (!target.getPath().matches("/chat/attachment/[0-9a-f]{32}")
+                    || !"download=1".equals(target.getRawQuery())) return;
+            String name = URLUtil.guessFileName(url, disposition, mime);
+            Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(mime == null ? "application/octet-stream" : mime)
+                    .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, name);
+            chatDownload = url;
+            try {
+                activity.startActivityForResult(save, SAVE_CHAT_FILE);
+            } catch (ActivityNotFoundException error) {
+                chatDownload = null;
             }
         });
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 return !trusted(url);
+            }
+
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri url = request.getUrl();
+                if (!trusted(url.toString()) && request.isForMainFrame() && request.hasGesture()
+                        && onChat(view) && "https".equals(url.getScheme()) && url.getHost() != null
+                        && url.getUserInfo() == null) {
+                    try {
+                        activity.startActivity(new Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE));
+                    } catch (ActivityNotFoundException ignored) { }
+                }
+                return !trusted(url.toString());
             }
 
             @Override public void onPageFinished(WebView view, String url) {

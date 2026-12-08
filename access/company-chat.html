@@ -1,8 +1,9 @@
 <link rel="stylesheet" href="/chat-assets/company-chat.css">
-<header><h1>Firma sohbeti</h1></header>
-<nav aria-label="Uygulama">
-  <a class="button" href="{{back}}">Uygulamaya dön</a>
-</nav>
+<div class="chat-shell">
+<header class="chat-app-header">
+  <a class="chat-icon" href="{{back}}" aria-label="Uygulamaya dön">←</a>
+  <h1>Firma sohbeti</h1>
+</header>
 <noscript><p>Sohbet için JavaScript etkin olmalı.</p></noscript>
 <p id="chat-status" role="status" aria-live="polite"></p>
 <section id="chat-profile" hidden>
@@ -12,6 +13,10 @@
     <label>Bayi / firma adı<input name="company" maxlength="100" autocomplete="organization" required></label>
     <label>Ad<input name="first_name" maxlength="50" autocomplete="given-name" required></label>
     <label>Soyad <small>Yalnızca profil düzenleme ekranında görünür.</small><input name="last_name" maxlength="50" autocomplete="family-name" required></label>
+    <div class="chat-location">
+      <label>İl<input name="city" maxlength="50" autocomplete="address-level1"></label>
+      <label>İlçe<input name="district" maxlength="50" autocomplete="address-level2"></label>
+    </div>
     <button>Profili kaydet</button>
   </form>
   <div id="chat-photo" hidden>
@@ -20,6 +25,13 @@
       <button>Fotoğrafı yükle</button>
       <button type="button" class="access-secondary" id="chat-photo-remove" hidden>Fotoğrafı kaldır</button>
     </form>
+  </div>
+  <div id="chat-backup-panel" class="chat-backup-panel" hidden>
+    <h2>Sohbet yedeği</h2>
+    <p>Telefon değişse veya uygulama yeniden yüklense de aynı hesapla giriş yapınca sohbet geçmişin açılır.</p>
+    <p id="chat-backup-info" class="subtle" aria-live="polite"></p>
+    <button id="chat-backup-now" type="button">Şimdi yedekle</button>
+    <button id="chat-backup-restore" class="access-secondary" type="button">Eksik mesajları geri yükle</button>
   </div>
 </section>
 <div id="chat-workspace" hidden>
@@ -31,23 +43,76 @@
   <section id="chat-people" hidden>
     <h2>Arkadaşlar ve istekler</h2>
     <ul id="chat-friends" class="chat-list"></ul>
-    <h2>Firmalar</h2>
+    <h2>Arkadaş ekle</h2>
+    <p class="subtle">Sohbet profili olan yetkili kullanıcılar.</p>
     <form id="chat-search" role="search">
       <label>Firma adı veya ad ile ara<input name="q" type="search" maxlength="100"></label>
       <button>Ara</button>
     </form>
     <ul id="chat-directory" class="chat-list"></ul>
+    <button type="button" id="chat-directory-more" class="access-secondary" hidden>Daha fazla kullanıcı</button>
   </section>
   <section id="chat-thread" hidden>
-    <h2 id="chat-thread-title">Genel sohbet</h2>
-    <p class="subtle">Küfür, siyaset ve cinsel içerik yasaktır. 20 saniyede bir mesaj gönderebilirsin.</p>
+    <div class="chat-room-header">
+      <h2 id="chat-thread-title">Genel sohbet</h2>
+      <div class="chat-room-actions">
+        <button id="chat-room-profile" class="chat-icon" type="button" aria-label="Firma profili" hidden>♙</button>
+        <button id="chat-voice-call" class="chat-icon" type="button" aria-label="Sesli ara" hidden>☎</button>
+        <button id="chat-search-toggle" class="chat-icon" type="button" aria-label="Mesaj ara" aria-expanded="false">⌕</button>
+      </div>
+    </div>
+    <form id="chat-message-search" class="chat-inline-search" role="search" hidden>
+      <label>Mesaj ara<input name="q" type="search" maxlength="100"></label>
+      <button type="submit">Ara</button>
+      <button id="chat-search-clear" type="button" class="access-secondary">Temizle</button>
+    </form>
     <button type="button" class="access-secondary" id="chat-older" hidden>Daha eski mesajlar</button>
     <ol id="chat-messages" class="chat-list" aria-label="Mesajlar" tabindex="0"></ol>
     <form id="chat-send">
-      <label>Mesaj<textarea name="message" rows="2" maxlength="1000" required></textarea></label>
-      <button>Gönder</button>
+      <div id="chat-reply-draft" class="chat-reply-preview" hidden>
+        <span id="chat-reply-text"></span>
+        <button id="chat-reply-clear" type="button" class="chat-icon" aria-label="Yanıtı temizle">×</button>
+      </div>
+      <div id="chat-mentions" class="chat-mention-picker" hidden>
+        <label>Kişiden bahset<input id="chat-mention-query" type="search" maxlength="60" placeholder="Firma ya da ad ara"></label>
+        <div id="chat-mention-options"></div>
+      </div>
+      <details id="chat-tools">
+        <summary>Dosya, ses veya bağlantı ekle</summary>
+        <label>Belge, fotoğraf veya ses dosyası
+          <input name="file" type="file" accept="application/pdf,text/plain,image/jpeg,image/png,image/webp,audio/wav,audio/mpeg,audio/ogg,audio/webm,audio/mp4,audio/x-m4a,.m4a">
+        </label>
+        <button id="chat-record" type="button" class="access-secondary">Ses kaydet</button>
+        <span id="chat-selection" class="subtle" aria-live="polite"></span>
+        <button id="chat-remove-selection" type="button" class="access-secondary" hidden>Eki kaldır</button>
+        <label>HTTPS bağlantısı<input name="link" type="url" maxlength="1000" placeholder="https://"></label>
+        <label id="chat-review" class="chat-review" hidden>
+          <input type="checkbox" name="review">
+          Bu dosyanın içeriğinin sohbet kurallarına uygunluğunu denetlemek için Google Gemini’ye gönderilmesini onaylıyorum.
+        </label>
+        <small>Dosya 5 MB, PDF 15 sayfa, ses kaydı 60 saniye ile sınırlı.</small>
+      </details>
+      <div class="chat-compose">
+        <button id="chat-mention-toggle" class="chat-icon" type="button" aria-label="Kişiden bahset" aria-expanded="false">@</button>
+        <textarea aria-label="Mesaj" placeholder="Mesaj yaz" name="message" rows="1" maxlength="1000"></textarea>
+        <button type="submit">Gönder</button>
+      </div>
       <span id="chat-countdown" class="subtle"></span>
     </form>
   </section>
 </div>
+<dialog id="chat-person-dialog">
+  <form method="dialog"><button type="submit" class="chat-icon" aria-label="Profili kapat">×</button></form>
+  <div id="chat-person-info"></div>
+  <p id="chat-person-location"></p>
+  <button id="chat-person-message" type="button" hidden>Özel mesaj</button>
+</dialog>
+<section id="chat-call-box" class="chat-call-box" aria-live="polite" hidden>
+  <p id="chat-call-status"></p>
+  <button id="chat-call-accept" type="button" hidden>Kabul et</button>
+  <button id="chat-call-end" type="button" class="access-danger">Kapat</button>
+  <audio id="chat-call-audio" autoplay></audio>
+</section>
+</div>
+<script src="/chat-assets/company-call.js" defer></script>
 <script src="/chat-assets/company-chat.js" defer></script>

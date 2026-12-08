@@ -4,16 +4,24 @@ import binascii
 import io
 import json
 import re
+import threading
 import time
 import unicodedata
 import uuid
 from pathlib import Path
 from urllib.parse import parse_qs
 
+import chat_backup
+import chat_interaction as interaction
+import chat_media
+import chat_push
+
 ROOT = Path(__file__).resolve().parent
 INTERVAL_MS = 20_000
 AVATAR_LIMIT = 1024 * 1024
-REQUEST_LIMIT = (4 * AVATAR_LIMIT + 2) // 3 + 4096
+REQUEST_LIMIT = 4 * ((chat_media.MAX_BYTES + 2) // 3) + 20000
+ATTACHMENT_QUOTA = 50 * 1024 * 1024
+ATTACHMENT_SLOTS = threading.BoundedSemaphore(2)
 PROFILE_FIELDS = (
     ('company', 'Bayi / firma adı', 100, 'organization'),
     ('first_name', 'Ad', 50, 'given-name'),
@@ -39,11 +47,20 @@ SCHEMA = (
        recipient TEXT REFERENCES chat_profiles(id) ON DELETE CASCADE,
        room TEXT NOT NULL, body TEXT NOT NULL, created BIGINT NOT NULL)''',
     '''CREATE INDEX IF NOT EXISTS chat_messages_room ON chat_messages(room, created DESC, id DESC)''',
+    '''CREATE TABLE IF NOT EXISTS chat_attachments (
+       message TEXT PRIMARY KEY REFERENCES chat_messages(id) ON DELETE CASCADE,
+       author TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
+       kind TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, data BYTEA NOT NULL, size INTEGER NOT NULL)''',
+    '''CREATE INDEX IF NOT EXISTS chat_attachments_author ON chat_attachments(author)''',
+    '''CREATE TABLE IF NOT EXISTS chat_links (
+       message TEXT PRIMARY KEY REFERENCES chat_messages(id) ON DELETE CASCADE, url TEXT NOT NULL)''',
     '''CREATE TABLE IF NOT EXISTS chat_cooldowns (
        id TEXT PRIMARY KEY REFERENCES chat_profiles(id) ON DELETE CASCADE, sent BIGINT NOT NULL)''',
 )
 
-PUBLIC_COLUMNS = 'p.id,p.company,p.first_name,CASE WHEN p.avatar IS NULL THEN 0 ELSE 1 END AS has_avatar'
+PUBLIC_COLUMNS = '''p.id,p.email,p.company,p.first_name,
+                    CASE WHEN p.avatar IS NULL THEN 0 ELSE 1 END AS has_avatar,lx.city,lx.district'''
+LOCATION = 'LEFT JOIN chat_locations lx ON lx.profile=p.id'
 ACTIVE = '''JOIN approvals a ON a.email=p.email
             LEFT JOIN access_plans ap ON ap.email=p.email
             WHERE (p.email=? OR ((ap.starts IS NULL OR ap.starts<=?) AND (ap.ends IS NULL OR ap.ends>?)))'''
@@ -54,7 +71,8 @@ FILTER = re.compile(
     r'siktir\w*|sik(?:eyim|erim|tir|tig\w*|im\w*)|gotveren\w*|'
     r'yarrak\w*|yarak\w*|ibne\w*|amina\s+koy\w*|anan[i]?\s+sik\w*|'
     r'fuck\w*|bitch\w*|motherfucker\w*|asshole\w*|shit\w*|'
-    r'serefsiz\w*|kahpe\w*|haysiyetsiz\w*|salak\w*|'
+    r'serefsiz\w*|kahpe\w*|haysiyetsiz\w*|salak\w*|aptal\w*|gerizekali\w*|'
+    r'zeka\s+ozurlu\w*|beyinsiz\w*|defol\w*|onursuz\w*|yuzsuz\w*|'
     r'seks\w*|sex\w*|porno\w*|porn\w*|masturbasyon\w*|cinsel\w*|'
     r'ciplak\w*|nudes?|escort\w*|vajina\w*|penis\w*|erotik\w*|orgazm\w*|nsfw|'
     r'siyaset\w*|politik\w*|akp|ak\s+parti|chp|mhp|hdp|'
@@ -115,9 +133,14 @@ def save_profile(db, email, values):
                (email, uuid.uuid4().hex, company, first_name, last_name, fold(f'{company} {first_name}')))
 
 
-def public(row):
-    return {'id': row['id'], 'company': row['company'], 'first_name': row['first_name'],
+def public(row, owner):
+    result = {'id': row['id'], 'company': row['company'], 'first_name': row['first_name'],
             'has_avatar': bool(row['has_avatar'])}
+    if row['email'] == owner:
+        result['admin'] = True
+    if row['city'] and row['district']:
+        result.update(city=row['city'], district=row['district'])
+    return result
 
 
 def active_params(app):
@@ -126,14 +149,14 @@ def active_params(app):
 
 
 def current(db, email):
-    return db.execute(f'SELECT {PUBLIC_COLUMNS},p.last_name FROM chat_profiles p WHERE p.email=?',
+    return db.execute(f'SELECT {PUBLIC_COLUMNS},p.last_name FROM chat_profiles p {LOCATION} WHERE p.email=?',
                       (email,)).fetchone()
 
 
 def partner(db, app, peer):
     if not isinstance(peer, str) or not re.fullmatch('[0-9a-f]{32}', peer):
         raise ChatError('Firma profili bulunamadı.', 404)
-    row = db.execute(f'SELECT {PUBLIC_COLUMNS} FROM chat_profiles p {ACTIVE} AND p.id=?',
+    row = db.execute(f'SELECT {PUBLIC_COLUMNS} FROM chat_profiles p {LOCATION} {ACTIVE} AND p.id=?',
                      (*active_params(app), peer)).fetchone()
     if not row:
         raise ChatError('Firma profili bulunamadı.', 404)
@@ -160,6 +183,10 @@ def cooldown(db, member, now):
     return max(0, (row['sent'] + INTERVAL_MS - now + 999) // 1000) if row else 0
 
 
+def escape_like(query):
+    return query.replace('!', '!!').replace('%', '!%').replace('_', '!_')
+
+
 def thread(request, db, member, query):
     peer = query.get('peer', [''])[0]
     room = room_for(db, request.app, member, peer)
@@ -172,24 +199,59 @@ def thread(request, db, member, query):
         raise ChatError('Mesaj bulunamadı.', 404)
     where = ' AND (m.created<? OR (m.created=? AND m.id<?))' if anchor else ''
     args = (anchor['created'], anchor['created'], anchor['id']) if anchor else ()
-    rows = db.execute(f'''SELECT m.id AS message_id,m.body,m.created,{PUBLIC_COLUMNS}
+    search = query.get('q', [''])[0][:100].strip()
+    if search:
+        where += " AND removed.message IS NULL AND LOWER(m.body) LIKE LOWER(?) ESCAPE '!'"
+        args += (f'%{escape_like(search)}%',)
+    rows = db.execute(f'''SELECT m.id AS message_id,m.body,m.created,{PUBLIC_COLUMNS},
+                          f.kind AS attachment_kind,f.name AS attachment_name,l.url,removed.message AS retracted,
+                          original.id AS reply_id,original.body AS reply_body,qp.first_name AS reply_author,
+                          erased.message AS reply_retracted
                           FROM chat_messages m JOIN chat_profiles p ON p.id=m.author
+                          {LOCATION}
+                          LEFT JOIN chat_attachments f ON f.message=m.id
+                          LEFT JOIN chat_links l ON l.message=m.id
+                          LEFT JOIN chat_retractions removed ON removed.message=m.id
+                          LEFT JOIN chat_replies reply ON reply.message=m.id
+                          LEFT JOIN chat_messages original ON original.id=reply.original
+                          LEFT JOIN chat_profiles qp ON qp.id=original.author
+                          LEFT JOIN chat_retractions erased ON erased.message=original.id
                           WHERE m.room=?{where} ORDER BY m.created DESC,m.id DESC LIMIT 61''',
                       (room, *args)).fetchall()
-    return {'messages': [{'id': row['message_id'], 'body': row['body'], 'created': row['created'],
-                          'author': public(row)} for row in reversed(rows[:60])],
+    result = []
+    for row in reversed(rows[:60]):
+        message = {'id': row['message_id'], 'body': row['body'], 'created': row['created'], 'author': public(row, request.app.owner)}
+        if row['retracted']:
+            message['retracted'] = True
+        if row['reply_id']:
+            message['reply'] = {'id': row['reply_id'], 'author': row['reply_author'],
+                                'body': '' if row['reply_retracted'] else row['reply_body'][:140],
+                                'retracted': bool(row['reply_retracted'])}
+        if row['attachment_kind']:
+            message['attachment'] = {'kind': row['attachment_kind'], 'name': row['attachment_name']}
+        if row['url']:
+            message['link'] = row['url']
+        result.append(message)
+    retracted = db.execute('''SELECT r.message FROM chat_retractions r JOIN chat_messages m ON m.id=r.message
+                              WHERE m.room=? ORDER BY r.retracted_at DESC,r.message DESC LIMIT 150''',
+                           (room,)).fetchall()
+    return {'messages': result, 'retracted': [row['message'] for row in retracted],
             'older': len(rows) > 60, 'retry_after': cooldown(db, member, time.time_ns() // 1_000_000)}
 
 
 def contacts(request, db, member, query):
-    search = fold(query.get('q', [''])[0][:100]).replace('!', '!!').replace('%', '!%').replace('_', '!_')
-    rows = db.execute(f'''SELECT {PUBLIC_COLUMNS},f.requester,f.accepted FROM chat_profiles p
+    search = escape_like(fold(query.get('q', [''])[0][:100]))
+    raw_offset = query.get('offset', ['0'])[0]
+    if not re.fullmatch('[0-9]{1,7}', raw_offset):
+        raise ChatError('Kullanıcı listesi okunamadı.')
+    offset = int(raw_offset)
+    rows = db.execute(f'''SELECT {PUBLIC_COLUMNS},f.requester,f.accepted FROM chat_profiles p {LOCATION}
                           LEFT JOIN chat_friends f ON (f.first_id=? AND f.second_id=p.id)
                                                    OR (f.second_id=? AND f.first_id=p.id)
                           {ACTIVE} AND p.id<>? AND p.search_name LIKE ? ESCAPE '!'
-                          ORDER BY p.company,p.first_name,p.id LIMIT 50''',
-                      (member, member, *active_params(request.app), member, f'%{search}%')).fetchall()
-    friends = db.execute(f'''SELECT {PUBLIC_COLUMNS},f.requester,f.accepted FROM chat_profiles p
+                          ORDER BY p.company,p.first_name,p.id LIMIT 51 OFFSET ?''',
+                      (member, member, *active_params(request.app), member, f'%{search}%', offset)).fetchall()
+    friends = db.execute(f'''SELECT {PUBLIC_COLUMNS},f.requester,f.accepted FROM chat_profiles p {LOCATION}
                              JOIN chat_friends f ON (f.first_id=? AND f.second_id=p.id)
                                                  OR (f.second_id=? AND f.first_id=p.id)
                              {ACTIVE} ORDER BY f.accepted,p.company,p.first_name,p.id''',
@@ -198,9 +260,10 @@ def contacts(request, db, member, query):
     def item(row):
         status = ('friend' if row['accepted'] else 'sent' if row['requester'] == member
                   else 'received' if row['requester'] else 'none')
-        return {**public(row), 'status': status}
+        return {**public(row, request.app.owner), 'status': status}
 
-    return {'directory': list(map(item, rows)), 'friends': list(map(item, friends))}
+    return {'directory': list(map(item, rows[:50])), 'friends': list(map(item, friends)),
+            'next_offset': offset + 50 if len(rows) > 50 else None}
 
 
 def picture(value):
@@ -249,45 +312,177 @@ def read_body(request):
         raise ChatError('İstek okunamadı.') from None
 
 
+def sending_room(db, app, email, peer):
+    own = current(db, email)
+    if not own:
+        raise ChatError('Önce sohbet profilini tamamla.', 409)
+    if peer is not None and (not isinstance(peer, str) or not peer):
+        raise ChatError('Geçerli bir sohbet seç.')
+    member = own['id']
+    room = room_for(db, app, member, peer)
+    now = time.time_ns() // 1_000_000
+    retry = cooldown(db, member, now)
+    if retry:
+        raise ChatError(f'Yeni mesaj için {retry} saniye bekle.', 429, retry_after=retry)
+    return member, room, now
+
+
+def check_storage(db, member, size=1):
+    used = db.execute('SELECT COALESCE(SUM(size),0) AS total FROM chat_attachments WHERE author=?',
+                      (member,)).fetchone()['total']
+    if used + size > ATTACHMENT_QUOTA:
+        raise ChatError('50 MB ek kotan doldu. Gönderdiğin bir eki kaldırıp tekrar dene.', 409)
+
+
+def send(request, email, body):
+    message = body.get('message', '')
+    if not isinstance(message, str) or len(message.strip()) > 1000:
+        raise ChatError('Mesaj en fazla 1000 karakter olabilir.')
+    message = unicodedata.normalize('NFKC', message.strip())
+    if len(message) > 1000 or any(unicodedata.category(c) in ('Cc', 'Cs') and c not in '\n\t' for c in message):
+        raise ChatError('Mesaj geçersiz karakter içeriyor.')
+    if blocked(message):
+        raise ChatError('Mesaj engellendi. Küfür, hakaret, siyaset ve cinsel içerik yasaktır.', 422)
+    file = body.get('attachment')
+    url = body.get('link') or None
+    if not (message or url or file is not None):
+        raise ChatError('Mesaj yaz, bağlantı ekle veya bir dosya seç.')
+    try:
+        if url is not None:
+            url = chat_media.link(url, blocked)
+        for candidate in chat_media.URL_IN_TEXT.findall(message):
+            chat_media.link(candidate.rstrip('.,!?);]'), blocked)
+    except PermissionError as error:
+        raise ChatError(str(error), 422) from None
+    except ValueError as error:
+        raise ChatError(str(error)) from None
+
+    peer = body.get('peer')
+    prepared = None
+    if file is not None:
+        with request.app.db() as db:
+            member, _, _ = sending_room(db, request.app, email, peer)
+            check_storage(db, member)
+        if not isinstance(file, dict):
+            raise ChatError('Geçerli bir ek seç.')
+        if file.get('mime') != 'text/plain' and body.get('review') is not True:
+            raise ChatError('Fotoğraf, PDF veya ses kaydı göndermek için içerik denetimini onayla.')
+        if not request.app.rate('chat-media:' + member, 3, 60):
+            raise ChatError('Bir dakika içinde en fazla üç ek denetlenebilir.', 429)
+        if not ATTACHMENT_SLOTS.acquire(blocking=False):
+            raise ChatError('Ek işleme şu anda meşgul. Biraz sonra tekrar dene.', 503)
+        try:
+            prepared = chat_media.attachment(file, blocked)
+        except PermissionError as error:
+            raise ChatError(str(error), 422) from None
+        except ValueError as error:
+            raise ChatError(str(error)) from None
+        finally:
+            ATTACHMENT_SLOTS.release()
+        if prepared.mime != 'text/plain':
+            verdict = request.app.chat_media_verdict(prepared)
+            if verdict == 'blocked':
+                raise ChatError('Ek engellendi. Küfür, hakaret, siyaset ve cinsel içerik yasaktır.', 422)
+            if verdict != 'allowed':
+                raise ChatError('İçerik denetimi tamamlanamadı. Ek gönderilmedi.', 503)
+        if request.authenticated()[0] != email:
+            raise ChatError('Sohbeti kullanmak için tekrar giriş yap.', 401)
+
+    with request.app.db(serialize=True) as db:
+        member, room, now = sending_room(db, request.app, email, peer)
+        if prepared:
+            check_storage(db, member, len(prepared.data))
+        original = body.get('reply_to')
+        if original is not None and (not interaction.valid_id(original) or not db.execute(
+                'SELECT 1 FROM chat_messages WHERE id=? AND room=?', (original, room)).fetchone()):
+            raise ChatError('Yanıtlanacak mesaj bu sohbette bulunamadı.', 404)
+        tags = body.get('mentions', [])
+        if not isinstance(tags, list) or len(tags) > 5 or any(not interaction.valid_id(tag) for tag in tags):
+            raise ChatError('Bir mesajda en fazla beş kişiden bahsedebilirsin.')
+        tagged = []
+        for tag in dict.fromkeys(tags):
+            if tag == member or (peer and tag != peer):
+                raise ChatError('Bu kişiden bu sohbette bahsedemezsin.', 403)
+            person = partner(db, request.app, tag)
+            if f'@{person["first_name"]}' not in message:
+                raise ChatError('Bahsedilen kişiyi mesaj metnine ekle.')
+            tagged.append(tag)
+        message_id = uuid.uuid4().hex
+        db.execute('INSERT INTO chat_messages(id,author,recipient,room,body,created) VALUES(?,?,?,?,?,?)',
+                   (message_id, member, peer, room, message, now))
+        if original:
+            db.execute('INSERT INTO chat_replies VALUES(?,?)', (message_id, original))
+        for tag in tagged:
+            db.execute('INSERT INTO chat_mentions VALUES(?,?)', (message_id, tag))
+            interaction.notice(db, message_id, 'mention', member, tag, now)
+        if not peer or peer not in tagged:
+            interaction.notice(db, message_id, 'message', member, peer, now)
+        if prepared:
+            db.execute('INSERT INTO chat_attachments VALUES(?,?,?,?,?,?,?)',
+                       (message_id, member, prepared.kind, prepared.name,
+                        prepared.mime, prepared.data, len(prepared.data)))
+        if url:
+            db.execute('INSERT INTO chat_links VALUES(?,?)', (message_id, url))
+        db.execute('''INSERT INTO chat_cooldowns(id,sent) VALUES(?,?)
+                      ON CONFLICT(id) DO UPDATE SET sent=excluded.sent''', (member, now))
+    return {'ok': True, 'retry_after': INTERVAL_MS // 1000, '_notify': message_id}
+
+
 def change(request, email, body):
     action = body.get('action')
+    if action == 'send':
+        return send(request, email, body)
     profile = profile_values(body) if action == 'profile' else None
     avatar = picture(body.get('image')) if action == 'avatar' else None
-    message = None
-    if action == 'send':
-        message = body.get('message')
-        if not isinstance(message, str) or not 1 <= len(message.strip()) <= 1000:
-            raise ChatError('Mesaj 1–1000 karakter olmalı.')
-        message = unicodedata.normalize('NFKC', message.strip())
-        if len(message) > 1000 or any(unicodedata.category(c) in ('Cc', 'Cs') and c not in '\n\t'
-                                      for c in message):
-            raise ChatError('Mesaj geçersiz karakter içeriyor.')
-        if blocked(message):
-            raise ChatError('Mesaj engellendi. Küfür, siyaset ve cinsel içerik sohbet kurallarına aykırıdır.', 422)
-
     with request.app.db(serialize=True) as db:
         if profile:
             save_profile(db, email, profile)
+            if 'city' in body or 'district' in body:
+                interaction.set_location(db, current(db, email)['id'], interaction.location(body))
             return {'ok': True}
         own = current(db, email)
         if not own:
             raise ChatError('Önce sohbet profilini tamamla.', 409)
         member = own['id']
+        if action == 'backup_create':
+            return chat_backup.manual(db, member)
+        if action == 'backup_restore':
+            return {'restored': chat_backup.restore(db, member), **chat_backup.status(db, member)}
         if action == 'avatar':
             db.execute('UPDATE chat_profiles SET avatar=? WHERE email=?', (avatar, email))
-        elif action == 'send':
-            peer = body.get('peer')
-            if peer is not None and (not isinstance(peer, str) or not peer):
-                raise ChatError('Geçerli bir sohbet seç.')
-            room = room_for(db, request.app, member, peer)
-            now = time.time_ns() // 1_000_000
-            retry = cooldown(db, member, now)
-            if retry:
-                raise ChatError(f'Yeni mesaj için {retry} saniye bekle.', 429, retry_after=retry)
-            db.execute('INSERT INTO chat_messages(id,author,recipient,room,body,created) VALUES(?,?,?,?,?,?)',
-                       (uuid.uuid4().hex, member, peer, room, message, now))
-            db.execute('''INSERT INTO chat_cooldowns(id,sent) VALUES(?,?)
-                          ON CONFLICT(id) DO UPDATE SET sent=excluded.sent''', (member, now))
+        elif action == 'push_token':
+            if request.headers.get('X-ProfilX-Account') != email:
+                raise ChatError('Bildirim hesabı değişti.', 403)
+            try:
+                chat_push.register(db, request.cookie('device'), member, body.get('token'))
+            except ValueError as error:
+                raise ChatError(str(error)) from None
+        elif action == 'retract':
+            message_id = body.get('message_id')
+            if not interaction.valid_id(message_id) or not db.execute(
+                    'SELECT 1 FROM chat_messages WHERE id=? AND author=?', (message_id, member)).fetchone():
+                raise ChatError('Yalnızca kendi mesajını geri alabilirsin.', 404)
+            erased_at = interaction.now_ms()
+            db.execute('INSERT INTO chat_retractions VALUES(?,?) ON CONFLICT(message) DO NOTHING',
+                       (message_id, erased_at))
+            chat_backup.retract(db, message_id, erased_at)
+            db.execute("UPDATE chat_messages SET body='' WHERE id=?", (message_id,))
+            db.execute('DELETE FROM chat_attachments WHERE message=?', (message_id,))
+            db.execute('DELETE FROM chat_links WHERE message=?', (message_id,))
+            db.execute('DELETE FROM chat_replies WHERE message=?', (message_id,))
+            db.execute('DELETE FROM chat_mentions WHERE message=?', (message_id,))
+            db.execute('DELETE FROM chat_notices WHERE subject=? AND kind<>?', (message_id, 'call'))
+        elif action in ('call_start', 'call_answer', 'call_end', 'call_ping'):
+            return interaction.update_call(db, member, body, lambda peer: room_for(db, request.app, member, peer))
+        elif action == 'remove_attachment':
+            message_id = body.get('message_id')
+            if not isinstance(message_id, str) or not re.fullmatch('[0-9a-f]{32}', message_id):
+                raise ChatError('Ek bulunamadı.', 404)
+            removed = db.execute('DELETE FROM chat_attachments WHERE message=? AND author=?',
+                                 (message_id, member)).rowcount
+            if not removed:
+                raise ChatError('Ek bulunamadı.', 404)
+            chat_backup.clear_attachment(db, message_id)
         elif action in ('request', 'accept', 'decline', 'remove'):
             peer = partner(db, request.app, body.get('peer'))['id']
             if peer == member:
@@ -307,7 +502,7 @@ def change(request, email, body):
                 raise ChatError('Bu arkadaşlık işlemi artık kullanılamıyor.', 409)
         else:
             raise ChatError('Geçerli bir sohbet işlemi seç.')
-    return {'ok': True, **({'retry_after': 20} if action == 'send' else {})}
+    return {'ok': True}
 
 
 def read(request, email, query):
@@ -315,9 +510,37 @@ def read(request, email, query):
         own = current(db, email)
         view = query.get('view', ['profile'])[0]
         if view == 'profile':
-            return {'profile': {**public(own), 'last_name': own['last_name']} if own else None}
+            return {'profile': {**public(own, request.app.owner), 'last_name': own['last_name']} if own else None}
         if not own:
             raise ChatError('Önce sohbet profilini tamamla.', 409)
+        if view == 'backup':
+            return chat_backup.status(db, own['id'])
+        if view == 'public_profile':
+            row = partner(db, request.app, query.get('peer', [''])[0])
+            relation = friendship(db, own['id'], row['id'])
+            return {'profile': {**public(row, request.app.owner), 'friend': bool(relation and relation['accepted'])}}
+        if view == 'notices':
+            since = query.get('since', ['0'])[0]
+            if not re.fullmatch('[0-9]{1,14}', since):
+                raise ChatError('Bildirim zamanı geçersiz.')
+            event = query.get('event', [''])[0]
+            if event and not interaction.valid_id(event):
+                raise ChatError('Bildirim bulunamadı.', 404)
+            return {'entries': interaction.notices(db, own['id'], int(since), event or None)}
+        if view == 'calls':
+            member = own['id']
+            call_id = query.get('call', [''])[0]
+            row = interaction.call_row(db, member, call_id) if call_id else interaction.incoming_call(db, member)
+            if not row:
+                return {'call': None, 'ice': interaction.ice_servers()}
+            other = row['callee'] if row['caller'] == member else row['caller']
+            try:
+                person = partner(db, request.app, other)
+                room_for(db, request.app, member, other)
+            except ChatError:
+                return {'call': None}
+            return {'call': {**interaction.call_state(row, member, person['first_name']),
+                             'profile': public(person, request.app.owner)}, 'ice': interaction.ice_servers()}
         if view == 'people':
             return contacts(request, db, own['id'], query)
         if view == 'messages':
@@ -328,20 +551,27 @@ def read(request, email, query):
 def api(request, email, cookies, query='', *, write=False):
     if write:
         request.close_connection = True
+    status, account, notify = 200, None, None
     try:
         if not email:
             raise ChatError('Sohbeti kullanmak için tekrar giriş yap.', 401)
         if write:
             result = change(request, email, read_body(request))
+            notify = result.pop('_notify', None)
         else:
-            result = read(request, email, parse_qs(query, max_num_fields=8))
-        status = 200
-    except ChatError as error:
+            params = parse_qs(query, max_num_fields=8)
+            result = read(request, email, params)
+            if params.get('view') == ['notices']:
+                account = email
+
+    except (ChatError, interaction.InteractionError) as error:
         status, result = error.status, {'error': str(error), **error.extra}
     except ValueError:
         status, result = 400, {'error': 'İstek okunamadı.'}
     request.reply(status, json.dumps(result, ensure_ascii=False).encode(),
-                  'application/json; charset=utf-8', cookies=cookies)
+                  'application/json; charset=utf-8', cookies=cookies, account=account)
+    if notify:
+        chat_push.wake(request.app, notify)
 
 
 def avatar(request, email, member):
@@ -359,3 +589,39 @@ def avatar(request, email, member):
         request.reply(404)
     else:
         request.reply(200, bytes(data['avatar']), 'image/jpeg')
+
+
+def download(request, email, message_id, force=False):
+    if not email:
+        request.reply(401)
+        return
+    with request.app.db() as db:
+        own = current(db, email)
+        target = db.execute(
+            '''SELECT a.name,a.mime,m.author,m.recipient FROM chat_messages m
+               JOIN chat_attachments a ON a.message=m.id WHERE m.id=?''', (message_id,),
+        ).fetchone() if own else None
+        if not target:
+            request.reply(404)
+            return
+        if target['recipient'] is not None:
+            member = own['id']
+            if member not in (target['author'], target['recipient']):
+                request.reply(404)
+                return
+            peer = target['recipient'] if member == target['author'] else target['author']
+            try:
+                room_for(db, request.app, member, peer)
+            except ChatError:
+                request.reply(404)
+                return
+        payload = db.execute('SELECT data FROM chat_attachments WHERE message=?', (message_id,)).fetchone()
+    if not payload:
+        request.reply(404)
+        return
+    name = target['name'] if force or not target['mime'].startswith(('audio/', 'image/')) else None
+    data = bytes(payload['data'])
+    if not name and target['mime'].startswith('audio/'):
+        request.media_response(data, target['mime'])
+    else:
+        request.reply(200, data, target['mime'], download_name=name)

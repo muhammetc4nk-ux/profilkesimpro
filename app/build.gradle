@@ -7,8 +7,47 @@ if (accessOrigin && !(accessOrigin ==~ /https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?/)
     throw new GradleException('PROFILX_ACCESS_ORIGIN must be an HTTPS origin without a path or trailing slash.')
 }
 
+def appPackage = 'com.profilkesim.pro'
+def firebaseOptions = [
+    google_app_id: providers.environmentVariable('PROFILX_FCM_APP_ID').orElse('').get().trim(),
+    gcm_defaultSenderId: providers.environmentVariable('PROFILX_FCM_SENDER_ID').orElse('').get().trim(),
+    google_api_key: providers.environmentVariable('PROFILX_FCM_API_KEY').orElse('').get().trim(),
+    project_id: providers.environmentVariable('PROFILX_FCM_PROJECT_ID').orElse('').get().trim()
+]
+def validFirebaseOptions = { options ->
+    options.values().every { it instanceof String && it ==~ /[A-Za-z0-9:_-]+/ }
+}
+
+if (!validFirebaseOptions(firebaseOptions)) {
+    firebaseOptions = [:]
+    def config = file('google-services.json')
+    if (!config.isFile()) {
+        config = file('firebase-client.json')
+    }
+    if (config.isFile()) {
+        def firebase
+        try {
+            firebase = new groovy.json.JsonSlurper().parse(config)
+        } catch (groovy.json.JsonException ignored) {
+            throw new GradleException("${config.name} is not valid JSON.")
+        }
+        def client = firebase.client?.find {
+            it.client_info?.android_client_info?.package_name == appPackage
+        }
+        firebaseOptions = [
+            google_app_id: client?.client_info?.mobilesdk_app_id,
+            gcm_defaultSenderId: firebase.project_info?.project_number,
+            google_api_key: client?.api_key?.find { it.current_key }?.current_key,
+            project_id: firebase.project_info?.project_id
+        ]
+        if (!validFirebaseOptions(firebaseOptions)) {
+            throw new GradleException("${config.name} has incomplete Firebase settings for ${appPackage}.")
+        }
+    }
+}
+
 android {
-    namespace 'com.profilkesim.pro'
+    namespace appPackage
     compileSdk 35
 
     buildFeatures {
@@ -16,12 +55,13 @@ android {
     }
 
     defaultConfig {
-        applicationId 'com.profilkesim.pro'
+        applicationId appPackage
         minSdk 23
         targetSdk 34
         versionCode 65
         versionName '2.4.41'
         buildConfigField 'String', 'ACCESS_ORIGIN', '"' + accessOrigin + '"'
+        firebaseOptions.each { key, value -> resValue 'string', key, value }
         buildConfigField 'String', 'FOLDER_GATE_SHA256', '"cd861a3cb08626a42851a4df90fc11716da854fdb6da26a5f409755b06304230"'
     }
 
@@ -59,6 +99,7 @@ android {
 
 dependencies {
     implementation 'androidx.core:core:1.9.0'
+    implementation 'com.google.firebase:firebase-messaging:24.1.1'
     implementation 'com.google.mlkit:text-recognition:16.0.1'
     testImplementation 'junit:junit:4.13.2'
 }

@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import chat_backup
 import server
 
 
@@ -163,7 +164,7 @@ def serve():
     access = server.Access(directory / 'access.sqlite3', origin, os.environ['PROFILX_OWNER_GMAIL'],
                            database_url=database_url)
     initialize_feedback(access)
-    with server.ThreadingHTTPServer((bind, port), DesktopRequest) as instance:
+    with chat_backup.scheduled(access), server.ThreadingHTTPServer((bind, port), DesktopRequest) as instance:
         instance.access = access
         instance.serve_forever()
 
