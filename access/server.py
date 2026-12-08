@@ -761,6 +761,7 @@ class Access:
             )
             for statement in schema + company_chat.SCHEMA + chat_interaction.SCHEMA + chat_push.SCHEMA + chat_backup.SCHEMA:
                 db.execute(statement)
+            company_chat.backfill_directory(db)
             if self.database_url:
                 db.execute("ALTER TABLE customers ADD COLUMN IF NOT EXISTS directory TEXT NOT NULL DEFAULT 'customers'")
             elif not any(column['name'] == 'directory' for column in db.execute('PRAGMA table_info(customers)')):
@@ -882,6 +883,8 @@ class Access:
                 if signup:
                     company_chat.save_profile(db, row['email'],
                                               (signup['company'], signup['first_name'], signup['last_name']))
+                else:
+                    company_chat.add_directory_account(db, row['email'])
             db.execute('DELETE FROM challenges WHERE email=?', (row['email'],))
             return True
 
