@@ -842,7 +842,7 @@
       }
       const option = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm']
         .find(type => MediaRecorder.isTypeSupported?.(type));
-      stream = await navigator.mediaDevices.getUserMedia({audio: true});
+      stream = await window.optiprofilOpenMicrophone();
       if (epoch !== generation || document.hidden) {
         stream.getTracks().forEach(track => track.stop());
         return;
@@ -886,7 +886,7 @@
       stream?.getTracks().forEach(track => track.stop());
       recording = null;
       microphoneIcon(false);
-      status(error.name === 'NotAllowedError' ? 'OptiProfil için mikrofon izni verip tekrar dene.' : error.message);
+      status(window.optiprofilMicrophoneError(error));
     } finally {
       microphonePending = false;
       updateComposer();

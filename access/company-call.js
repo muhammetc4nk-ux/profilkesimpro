@@ -1,5 +1,31 @@
 'use strict';
 
+window.optiprofilOpenMicrophone = async function openMicrophone() {
+  const devices = navigator.mediaDevices;
+  if (!devices?.getUserMedia) throw new Error('Bu cihazda mikrofon açılamıyor.');
+  try {
+    return await devices.getUserMedia({audio: true});
+  } catch (error) {
+    if (error.name !== 'NotReadableError' && error.name !== 'AbortError') throw error;
+    // Retry without communication-mode processing if the default route could not start.
+    return devices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
+  }
+};
+
+window.optiprofilMicrophoneError = function microphoneError(error) {
+  switch (error.name) {
+    case 'NotAllowedError':
+      return 'OptiProfil için mikrofon izni verip tekrar dene.';
+    case 'NotFoundError':
+      return 'Kullanılabilir mikrofon bulunamadı.';
+    case 'NotReadableError':
+    case 'AbortError':
+      return 'Mikrofon başlatılamadı. Android’de mikrofon erişiminin açık olduğunu kontrol edip tekrar dene.';
+    default:
+      return error.message;
+  }
+};
+
 window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, microphoneFree) {
   const box = document.getElementById('chat-call-box');
   const label = document.getElementById('chat-call-status');
@@ -41,7 +67,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
       throw new Error('Bu cihazda sesli arama kullanılamıyor.');
     }
-    microphone = await navigator.mediaDevices.getUserMedia({audio: true});
+    microphone = await window.optiprofilOpenMicrophone();
     rtc = new RTCPeerConnection({iceServers: ice || []});
     for (const track of microphone.getAudioTracks()) rtc.addTrack(track, microphone);
     rtc.ontrack = event => {
@@ -94,7 +120,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
       if (current?.id && !current.incoming) {
         await api(null, {action: 'call_end', id: current.id}).catch(() => {});
       }
-      clear(error.name === 'NotAllowedError' ? 'Mikrofon izni verilmedi.' : error.message);
+      clear(window.optiprofilMicrophoneError(error));
     } finally {
       end.disabled = false;
       busy = false;
@@ -108,14 +134,14 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     end.disabled = true;
     show('Mikrofon açılıyor…');
     try {
-      microphone = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true}});
+      microphone = await window.optiprofilOpenMicrophone();
       current = {local: true};
       audio.volume = .35;
       audio.srcObject = microphone;
       await audio.play();
       show('Kendi araman · Mikrofondan gelen sesi kulaklıkla dinleyebilirsin.');
     } catch (error) {
-      clear(error.name === 'NotAllowedError' ? 'Mikrofon izni verilmedi.' : error.message);
+      clear(window.optiprofilMicrophoneError(error));
     } finally {
       end.disabled = false;
       busy = false;
@@ -143,7 +169,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
       showPeer(setup.call.profile);
     } catch (error) {
       if (current?.id) await api(null, {action: 'call_end', id: current.id}).catch(() => {});
-      clear(error.name === 'NotAllowedError' ? 'Mikrofon izni verilmedi.' : error.message);
+      clear(window.optiprofilMicrophoneError(error));
     } finally {
       end.disabled = false;
       busy = false;
