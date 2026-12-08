@@ -35,6 +35,10 @@
   const maxBytes = 5 * 1024 * 1024;
   const mobile = new URLSearchParams(location.search).get('app') === 'android';
   const recordButton = get('record');
+  const recordPreview = get('record-preview');
+  const linkField = sendForm.elements.link;
+  const linkToggle = get('link-toggle');
+  let previewUrl = null;
   const sendButton = sendForm.querySelector('button[type="submit"]');
   let photoVersion = 0;
   let peopleSnapshot = '';
@@ -108,7 +112,7 @@
     get('person-info').replaceChildren(summary);
     get('person-location').textContent = details.city ? details.city + ' / ' + details.district : 'Konum bilgisi eklenmemiş.';
     const privateMessage = get('person-message');
-    privateMessage.hidden = !details.friend;
+    privateMessage.hidden = !details.friend || !details.chat_available;
     privateMessage.onclick = () => {
       personDialog.close();
       setView('private', details);
@@ -133,7 +137,7 @@
     const epoch = generation;
     const request = ++mentionRequest;
     const search = mentionQuery.value.trim();
-    const items = peer ? [peer] : (await api({view: 'people', q: search})).directory;
+    const items = peer ? [peer] : (await api({view: 'people', q: search, mentions: '1'})).directory;
     if (epoch !== generation || request !== mentionRequest) return;
     const options = items.slice(0, 8).map(user => button(user.company + ' · ' + user.first_name, () => {
       if (!selectedMentions.has(user.id) && selectedMentions.size >= 5) {
@@ -189,7 +193,7 @@
       messageSearch.reset();
       messageSearch.hidden = true;
       get('search-toggle').setAttribute('aria-expanded', 'false');
-      if (draft?.file || draft?.link) get('tools').open = true;
+      showLink(!!draft?.link);
       generation++;
       history = new Map();
       messages.replaceChildren();
@@ -202,6 +206,7 @@
     get('workspace').hidden = !profile;
     get('profile').hidden = view !== 'profile';
     get('people').hidden = view !== 'people';
+    get('notices').hidden = view !== 'notices';
     get('thread').hidden = !['general', 'private'].includes(view);
     get('thread-title').textContent = contact ? contact.company + ' · ' + contact.first_name : 'Genel sohbet';
     get('room-profile').hidden = !contact;
@@ -210,6 +215,7 @@
       control.setAttribute('aria-pressed', String(control.dataset.view === (view === 'private' ? 'people' : view)));
     });
     if (view === 'people') refreshPeople().catch(error => status(error.message));
+    if (view === 'notices') refreshNotices().catch(error => status(error.message));
     if (view === 'profile' && profile) refreshBackup().catch(error => status(error.message));
     if (['general', 'private'].includes(view)) refreshThread().catch(error => status(error.message));
   }
@@ -240,14 +246,40 @@
     const wait = Math.max(0, Math.ceil((sentUntil - Date.now()) / 1000));
     get('countdown').textContent = wait ? 'Yeni mesaj için ' + wait + ' sn' : '';
     sendButton.disabled = !profile || sending || !!wait || !!recording || microphonePending;
+    if (recording) {
+      const seconds = Math.floor((Date.now() - recording.started) / 1000);
+      get('record-status').textContent = 'Kaydediliyor · ' +
+        Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+    }
+    get('record-status').hidden = !recording;
+    recordButton.disabled = microphonePending || sending;
   }
 
-  function externalLink(value) {
-    const parsed = new URL(value);
-    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null;
+  function parseLink(value) {
+    if (/[\s\\]/.test(value)) return null;
+    try {
+      const parsed = new URL(/^[a-z][a-z0-9+.-]*:/i.test(value) ? value : 'https://' + value);
+      if (parsed.protocol === 'https:' && parsed.hostname.includes('.')
+          && !parsed.username && !parsed.password && !parsed.port) return parsed;
+    } catch { /* Invalid URL. */ }
+    return null;
+  }
+
+  function externalLink(value, card = false) {
+    const parsed = parseLink(value);
+    if (!parsed) return null;
     const link = document.createElement('a');
     link.href = parsed.href;
-    link.textContent = value;
+    if (card) {
+      link.className = 'chat-link-card';
+      const domain = document.createElement('strong');
+      domain.textContent = parsed.hostname;
+      const address = document.createElement('span');
+      address.textContent = parsed.pathname + parsed.search + parsed.hash;
+      link.append(domain, address);
+    } else {
+      link.textContent = value;
+    }
     if (!mobile) link.target = '_blank';
     link.rel = 'noopener noreferrer ugc';
     return link;
@@ -291,10 +323,22 @@
       }
     }
     if (link) {
-      const anchor = externalLink(link);
+      const anchor = externalLink(link, true);
       if (anchor) panel.append(anchor);
     }
     item.append(panel);
+  }
+
+  function appendMessageText(element, text) {
+    let offset = 0;
+    for (const match of text.matchAll(/(?:https:\/\/|\bwww\.)[^\s<>"']+/gi)) {
+      const candidate = match[0].replace(/[.,!?);\]]+$/, '');
+      const anchor = externalLink(candidate);
+      if (!anchor) continue;
+      element.append(text.slice(offset, match.index), anchor);
+      offset = match.index + candidate.length;
+    }
+    element.append(text.slice(offset));
   }
 
   function renderMessages() {
@@ -336,7 +380,8 @@
           if (message.body || message.retracted) {
             const body = document.createElement('p');
             body.className = 'chat-body';
-            body.textContent = message.retracted ? 'Bu mesaj geri alındı.' : message.body;
+            if (message.retracted) body.textContent = 'Bu mesaj geri alındı.';
+            else appendMessageText(body, message.body);
             replacement.append(body);
           }
           appendAttachment(replacement, message);
@@ -430,6 +475,7 @@
       const item = document.createElement('li');
       item.append(person(user));
       for (const [title, action] of relationLabels[user.status]) {
+        if (action === 'chat' && user.chat_available === false) continue;
         item.append(button(title, async () => {
           status();
           if (action === 'chat') {
@@ -578,21 +624,47 @@
     ogg: 'audio/ogg', webm: 'audio/webm', m4a: 'audio/mp4'};
   const mimeFor = file => extensions[file.name.split('.').at(-1).toLowerCase()] || file.type.split(';')[0];
 
+  function showLink(open) {
+    get('link-panel').hidden = !open;
+    linkToggle.setAttribute('aria-expanded', String(open));
+  }
+
+  linkToggle.addEventListener('click', () => {
+    showLink(true);
+    linkField.focus();
+  });
+  get('link-clear').addEventListener('click', () => {
+    linkField.value = '';
+    showLink(false);
+  });
+  get('attach').addEventListener('click', () => sendForm.elements.file.click());
+
   function chooseFile(file, reviewed = false) {
     selected = file;
     sendForm.elements.file.value = '';
     sendForm.elements.review.checked = reviewed;
     const mustReview = !!file && mimeFor(file) !== 'text/plain';
     get('review').hidden = !mustReview;
-    sendForm.elements.review.required = mustReview;
-    get('remove-selection').hidden = !file;
+    get('file-panel').hidden = !file;
     get('selection').textContent = file?.name || '';
+    if (previewUrl) {
+      recordPreview.pause();
+      recordPreview.removeAttribute('src');
+      recordPreview.load();
+      URL.revokeObjectURL(previewUrl);
+      previewUrl = null;
+    }
+    if (file && mimeFor(file).startsWith('audio/')) {
+      previewUrl = URL.createObjectURL(file);
+      recordPreview.src = previewUrl;
+    }
+    recordPreview.hidden = !previewUrl;
   }
 
   sendForm.elements.file.addEventListener('change', () => {
     const file = sendForm.elements.file.files[0];
     if (!file) return;
-    if (file.size > maxBytes || !Object.values(extensions).includes(mimeFor(file))) {
+    if (!file.size || file.size > maxBytes || !Object.values(extensions).includes(mimeFor(file))) {
       sendForm.elements.file.value = '';
       status('Desteklenen ve 5 MB veya daha küçük bir dosya seç.');
       return;
@@ -601,6 +673,16 @@
     chooseFile(file);
   });
   get('remove-selection').addEventListener('click', () => chooseFile(null));
+
+  function microphoneIcon(isRecording) {
+    const label = isRecording ? 'Kaydı durdur' : 'Ses kaydet';
+    recordButton.setAttribute('aria-label', label);
+    recordButton.title = label;
+    recordButton.toggleAttribute('data-recording', isRecording);
+    const [mic, stop] = recordButton.querySelectorAll('svg');
+    mic.toggleAttribute('hidden', isRecording);
+    stop.toggleAttribute('hidden', !isRecording);
+  }
 
   function stopRecording(discard = false) {
     const active = recording;
@@ -624,17 +706,21 @@
     drawCountdown();
     let stream;
     try {
-      const option = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4']
-        .find(type => window.MediaRecorder?.isTypeSupported(type));
-      if (!option || !navigator.mediaDevices?.getUserMedia) throw new Error('Bu cihazdan hazır ses dosyası ekleyebilirsin.');
-      stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1}});
+      if (!window.MediaRecorder || !navigator.mediaDevices?.getUserMedia) {
+        throw new Error('Bu cihazda kayıt açılamadı. Ataç simgesinden hazır bir ses dosyası seçebilirsin.');
+      }
+      const option = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm']
+        .find(type => MediaRecorder.isTypeSupported?.(type));
+      stream = await navigator.mediaDevices.getUserMedia({audio: true});
       if (epoch !== generation || document.hidden) {
         stream.getTracks().forEach(track => track.stop());
         return;
       }
-      const recorder = new MediaRecorder(stream, {mimeType: option, audioBitsPerSecond: 64000});
+      let recorder;
+      try { recorder = new MediaRecorder(stream, option ? {mimeType: option} : undefined); }
+      catch { recorder = new MediaRecorder(stream); }
       const chunks = [];
-      const active = {recorder, discard: false};
+      const active = {recorder, discard: false, started: Date.now()};
       recording = active;
       recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
       recorder.onerror = () => {
@@ -646,22 +732,30 @@
         clearTimeout(active.timer);
         stream.getTracks().forEach(track => track.stop());
         recording = null;
-        recordButton.textContent = 'Ses kaydet';
-        if (!active.discard && epoch === generation && chunks.length) {
-          const mime = option.split(';')[0];
-          const extension = mime === 'audio/mp4' ? 'm4a' : mime.split('/')[1];
-          chooseFile(new File(chunks, 'ses-kaydi.' + extension, {type: mime}));
+        microphoneIcon(false);
+        if (!active.discard && epoch === generation) {
+          const mime = (chunks[0]?.type || recorder.mimeType || option || '').split(';')[0].toLowerCase();
+          const extension = { 'audio/mp4': 'm4a', 'audio/webm': 'webm', 'video/webm': 'webm', 'video/mp4': 'm4a',
+            'audio/ogg': 'ogg', 'audio/wav': 'wav' }[mime];
+          if (chunks.length && extension) {
+            const file = new File(chunks, 'Ses kaydı.' + extension, {type: extensions[extension]});
+            if (file.size <= maxBytes) {
+              chooseFile(file);
+              status('Ses kaydı hazır. Önizlemeyi dinleyip denetimi onayladıktan sonra gönderebilirsin.');
+            } else status('Ses kaydı 5 MB sınırını aşıyor.');
+          } else status('Ses kaydı okunamadı. Tekrar kaydetmeyi dene.');
         }
         drawCountdown();
       };
       recorder.start();
       active.timer = setTimeout(() => stopRecording(), 59000);
-      recordButton.textContent = 'Kaydı durdur';
-      status('Ses kaydediliyor.');
+      microphoneIcon(true);
+      status();
     } catch (error) {
       stream?.getTracks().forEach(track => track.stop());
       recording = null;
-      status(error.name === 'NotAllowedError' ? 'Mikrofon izni verilmedi.' : error.message);
+      microphoneIcon(false);
+      status(error.name === 'NotAllowedError' ? 'OptiProfil için mikrofon izni verip tekrar dene.' : error.message);
     } finally {
       microphonePending = false;
       drawCountdown();
@@ -692,6 +786,21 @@
       status('Mesaj yaz, bağlantı ekle veya bir dosya seç.');
       return;
     }
+    if (draft.file && mimeFor(draft.file) !== 'text/plain' && !draft.review) {
+      status('Göndermek için ekin altındaki içerik denetimi kutusunu işaretle.');
+      form.review.focus();
+      return;
+    }
+    const typed = draft.message.trim();
+    const standalone = /^(?:https:\/\/|www\.|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[\/?#]|$))\S*$/i.test(typed);
+    const link = draft.link || (standalone ? typed : '');
+    const target = link && parseLink(link);
+    if (link && !target) {
+      status('Geçerli bir HTTPS bağlantısı gir.');
+      if (draft.link) linkField.focus();
+      return;
+    }
+    const message = !draft.link && standalone ? '' : draft.message;
     const room = peer?.id ?? null;
     const epoch = generation;
     sending = true;
@@ -699,12 +808,13 @@
     status(draft.file ? 'Ek denetleniyor…' : '');
     try {
       const attachment = draft.file ? await encodeFile(draft.file) : undefined;
-      const result = await api(null, {action: 'send', message: draft.message, link: draft.link,
+      const result = await api(null, {action: 'send', message, link: target?.href || '',
         attachment, review: draft.review, peer: room, reply_to: draft.reply?.id ?? null, mentions: draft.mentions});
       if (epoch === generation && form.message.value === draft.message && form.link.value.trim() === draft.link
           && selected === draft.file && replyTo === draft.reply) {
         form.message.value = '';
         form.link.value = '';
+        showLink(false);
         chooseFile(null);
         selectedMentions.clear();
         pickReply(null);
@@ -774,11 +884,69 @@
   }
   messageSearch.addEventListener('submit', event => { event.preventDefault(); runMessageSearch(messageSearch.elements.q.value); });
   get('search-clear').addEventListener('click', () => { messageSearch.reset(); runMessageSearch(''); });
+  let presencePending = false;
+
+  async function refreshPresence() {
+    if (document.hidden || presencePending) return;
+    presencePending = true;
+    try {
+      const response = await fetch('/session/android', {
+        headers: {'X-ProfilX-Presence': '1'}, cache: 'no-store',
+      });
+      const count = response.headers.get('X-ProfilX-Active-Count');
+      get('online').textContent = response.ok && count !== null && /^\d+$/.test(count)
+        ? count + ' çevrimiçi' : 'Çevrimiçi sayısı alınamadı';
+    } catch {
+      get('online').textContent = 'Çevrimiçi sayısı alınamadı';
+    } finally {
+      presencePending = false;
+    }
+  }
+
+  let noticeSnapshot = '';
+  async function refreshNotices() {
+    const epoch = generation;
+    const {entries} = await api({view: 'notices', since: Date.now() - 24 * 60 * 60 * 1000});
+    if (epoch !== generation) return;
+    const snapshot = JSON.stringify(entries);
+    if (noticeSnapshot === snapshot) return;
+    noticeSnapshot = snapshot;
+    const list = get('notice-list');
+    list.replaceChildren();
+    if (!entries.length) {
+      const empty = document.createElement('li');
+      empty.textContent = 'Yeni sohbet bildirimi yok.';
+      list.append(empty);
+    }
+    for (const entry of entries.slice().reverse()) {
+      const item = document.createElement('li');
+      const label = entry.kind === 'mention' ? 'Senden bahsetti'
+        : entry.kind === 'call' ? (entry.ringing ? 'Gelen arama' : 'Sesli arama')
+        : (entry.peer ? 'Özel mesaj' : 'Genel sohbet mesajı');
+      item.append(button(entry.company + ' · ' + entry.first_name + ' · ' + label, async () => {
+        if (entry.ringing && entry.call_id) voice.openCall(entry.call_id);
+        await noticeRoom(entry.peer);
+      }, true));
+      const time = document.createElement('time');
+      time.textContent = clock.format(new Date(entry.created));
+      time.dateTime = new Date(entry.created).toISOString();
+      item.append(time);
+      list.append(item);
+    }
+  }
+
+  refreshPresence();
+  document.addEventListener('visibilitychange', refreshPresence);
+  setInterval(() => {
+    refreshPresence();
+    if (!document.hidden && view === 'notices') refreshNotices().catch(error => status(error.message));
+  }, 20000);
+
   async function noticeRoom(contact) {
     if (!profile) return setView('profile');
     if (contact) {
       const details = (await api({view: 'public_profile', peer: contact})).profile;
-      if (details.friend) return setView('private', details);
+      if (details.friend && details.chat_available) return setView('private', details);
     }
     setView('general');
   }
@@ -790,7 +958,12 @@
     }
     noticeRoom(contact).catch(error => status(error.message));
   });
-  updateProfile().then(() => noticeRoom(new URLSearchParams(location.search).get('peer'))).catch(error => {
+  updateProfile().then(() => {
+    const query = new URLSearchParams(location.search);
+    const initialView = query.get('view');
+    if (profile && ['people', 'notices'].includes(initialView)) setView(initialView);
+    else return noticeRoom(query.get('peer'));
+  }).catch(error => {
     initialError = true;
     status(error.message);
   });

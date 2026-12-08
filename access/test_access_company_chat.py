@@ -121,7 +121,8 @@ class CompanyChatTest(unittest.TestCase):
         outsider = self.profile(2)['id']
         results = self.api(0, view='people', q='çağrı')[1]['directory']
         self.assertEqual(results, [{'id': second, 'company': 'Çağrı Yapı',
-                                    'first_name': 'Test1', 'has_avatar': False, 'status': 'none'}])
+                                    'first_name': 'Test1', 'has_avatar': False, 'chat_available': True,
+                                    'status': 'none'}])
         self.assertEqual(self.action(0, 'send', peer=second, message='Merhaba')[0], 403)
         self.assertEqual(self.action(0, 'request', peer=second)[0], 200)
         self.assertEqual(self.action(0, 'accept', peer=second)[0], 409)
@@ -211,6 +212,7 @@ class CompanyChatTest(unittest.TestCase):
         for payload, expected in (
             ({'message': 'Sen aptalsın'}, 422),
             ({'link': 'https://xnxx.com/video'}, 422),
+            ({'message': 'Kontrol et www.xnxx.com/video'}, 422),
             ({'message': 'https://example.com/%2570%256f%2572%256e%256f'}, 422),
             ({'link': 'javascript:alert(1)'}, 400),
             ({'link': 'https://example.com@evils.example/a'}, 400),
@@ -218,7 +220,9 @@ class CompanyChatTest(unittest.TestCase):
         ):
             self.assertEqual(self.action(0, 'send', **payload)[0], expected, payload.keys())
         self.assertEqual(self.api(1, view='messages')[1]['messages'], [])
-        self.assertEqual(self.action(0, 'send', link='https://example.com/katalog')[0], 200)
+        self.assertEqual(self.action(0, 'send', link='example.com/katalog')[0], 200)
+        self.assertEqual(self.api(1, view='messages')[1]['messages'][0]['link'],
+                         'https://example.com/katalog')
 
     @unittest.skipUnless(importlib.util.find_spec('PIL'), 'Pillow is installed in the deployed containers')
     def test_media_requires_review_and_is_not_visible_after_rejection_or_failure(self):
@@ -417,7 +421,29 @@ class CompanyChatTest(unittest.TestCase):
         self.assertNotIn('link', messages[first])
         self.assertNotIn('attachment', messages[second])
 
-    def test_directory_pages_reach_every_eligible_profile(self):
+    def test_directory_allows_requests_to_old_and_offline_accounts(self):
+        with self.app.db(serialize=True) as db:
+            db.execute('DELETE FROM member_sessions WHERE email=?', (self.users[1],))
+            db.execute('INSERT INTO accounts VALUES(?,?,?,?,NULL)', ('eski@gmail.com', b'salt', b'hash', 1))
+            company_chat.backfill_directory(db)
+            legacy_id = company_chat.current(db, 'eski@gmail.com')['id']
+            company_chat.backfill_directory(db)
+            self.assertEqual(company_chat.current(db, 'eski@gmail.com')['id'], legacy_id)
+        people = self.api(0, view='people')[1]['directory']
+        self.assertTrue(next(person for person in people if person['first_name'] == 'Test1')['chat_available'])
+        legacy = next(person for person in people if person['id'] == legacy_id)
+        self.assertFalse(legacy['chat_available'])
+        self.assertNotIn('eski@gmail.com', json.dumps(legacy))
+        self.assertEqual(self.action(0, 'request', peer=legacy_id)[0], 200)
+        self.assertEqual(self.api(0, view='messages', peer=legacy_id)[0], 404)
+        self.assertNotIn(legacy_id, [person['id'] for person in self.api(0, view='people', mentions='1')[1]['directory']])
+        pending = next(person for person in people if person['id'] != legacy_id and not person['chat_available'])
+        self.assertEqual(self.action(0, 'request', peer=pending['id'])[0], 200)
+        self.assertEqual(self.action(2, 'profile', company='Yeni Bayi', first_name='Arda', last_name='Soyad')[0], 200)
+        self.assertEqual(self.profile(2)['id'], pending['id'])
+        self.assertEqual(self.api(2, view='people')[1]['friends'][0]['status'], 'received')
+
+    def test_directory_pages_reach_every_registered_profile(self):
         with self.app.db(serialize=True) as db:
             for index in range(101):
                 email = f'bayi{index}@gmail.com'

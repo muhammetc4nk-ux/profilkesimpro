@@ -166,7 +166,7 @@ final class CutVisionClient {
   if (status == expected) return;
   if (status == 503) throw new Unavailable("Gemini servisi şu anda etkin değil.");
   if (status == 502) throw new Unavailable("Gemini geçerli bir tarama yanıtı vermedi.");
-  if (status == 409) throw new IOException("Gemini taraması için ProfilX’i güncelle.");
+  if (status == 409) throw new IOException("Gemini taraması için OptiProfil’i güncelle.");
   if (status == 401 || status == 403) throw new IOException("Bulut taraması için uygulamada oturum aç.");
   if (status == 429) throw new Unavailable("Gemini kotası doldu veya servis meşgul.");
   throw new IOException("Bulut taraması tamamlanamadı. Cihazda okunan liste korunuyor.");

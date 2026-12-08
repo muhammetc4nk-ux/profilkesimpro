@@ -2,7 +2,7 @@
 <html lang="tr">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ProfilX · Çizim ve İmalat</title>
+<title>OptiProfil · Çizim ve İmalat</title>
 <style>
 :root{color-scheme:dark;--ink:#edfaff;--muted:#acc5d5;--edge:#33576d;--beat:0}
 *{box-sizing:border-box}
@@ -325,12 +325,12 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
   </nav>
  <header class="header">
   <div class="workspace-title">
-   <h1 id="pageTitle">ProfilX</h1>
+   <h1 id="pageTitle">OptiProfil</h1>
    <button id="moduleHome" type="button" hidden>Modüller</button>
    <button id="nativeBack" type="button" hidden>Geri</button>
    <button id="directoryReturn" type="button" hidden>Çalışmaya dön</button>
    <button id="feedbackNav" type="button">Bildirimler <span id="feedbackCount"></span></button>
-   <div class="profilx-presence" role="status"><span aria-hidden="true">●</span><span id="profilxActiveCount">— aktif</span></div>
+   <div class="profilx-presence" role="status"><span aria-hidden="true">●</span><span id="profilxActiveCount">Çevrimiçi sayısı bekleniyor</span></div>
   </div>
   <div class="rail" aria-hidden="true"></div>
   <nav id="compositeNav" class="tabs" aria-label="Kompozit araçları" hidden>
@@ -632,7 +632,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
    </div>
    <p id="studioClipStatus" class="status" role="status"></p>
    <video id="studioClip" class="studio-clip" aria-label="Montaj animasyonu videosu" controls playsinline hidden></video>
-   <a id="studioClipDownload" download="ProfilX-montaj.webm" hidden>Videoyu indir</a>
+   <a id="studioClipDownload" download="OptiProfil-montaj.webm" hidden>Videoyu indir</a>
    <button id="studioToQuote" type="button">Teklif ve onaya geç</button>
    <button id="studioSaveClip" type="button" hidden>Videoyu dosyaya kaydet</button>
   </section>
@@ -1180,11 +1180,11 @@ $('workspaceDirectoryNav').hidden=nativeWorkspace;
 for(const id of ['optFolderLabel','drawFolderLabel','saveDrawingHistory'])$(id).hidden=!nativeWorkspace;
 $('workshopHistoryActions').hidden=false;
 if(!nativeWorkspace)$('saveWorkshopHistory').textContent='Kayıtlı çizimlere ekle';
-const routeTitles={desktop:'ProfilX',aldox:'Aldox imalat',c60:'C60 imalat',feedback:'Bildirimler',customers:'Müşterilerimiz',project:'Projeler ve montaj',tools:'Katalog ve Atölye Araçları',modules:'ProfilX · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
+const routeTitles={desktop:'OptiProfil',aldox:'Aldox imalat',c60:'C60 imalat',feedback:'Bildirimler',customers:'Müşterilerimiz',project:'Projeler ve montaj',tools:'Katalog ve Atölye Araçları',modules:'OptiProfil · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
  draw:'Kompozit Çizimi',balcony:'Cam Balkon Çizimi',pvc:'PVC Doğrama Çizimi',thermal:'Isı Yalıtımlı Doğrama'};
 let directoryReturn=null;
 const routeStack=[];
-let desktopTitle='ProfilX';
+let desktopTitle='OptiProfil';
 function showRoute(route,track=true) {
  const previous=document.body.dataset.route;
  if(track&&previous&&previous!==route&&previous!=='customers')routeStack.push(previous);
@@ -1329,10 +1329,10 @@ window.printProfilXReport=name=>{
  else {window.print();window.showProfilXPdfStatus('');}
 };
 function printReport(name){window.printProfilXReport(name);}
-$('optPdf').onclick=()=>printReport('ProfilX Kompozit Kesim Planı');
+$('optPdf').onclick=()=>printReport('OptiProfil Kompozit Kesim Planı');
 $('drawPdf').onclick=()=>{
  if(draft)saveCompositeHistory('draw');
- printReport('ProfilX Kompozit Derz Çizimi');
+ printReport('OptiProfil Kompozit Derz Çizimi');
 };
 $('combinedPdf').onclick=()=>{
  if(!draft)return;
@@ -1340,7 +1340,7 @@ $('combinedPdf').onclick=()=>{
  if($('optPdf').disabled){$('drawStatus').textContent=$('optStatus').textContent;return;}
  saveCompositeHistory('opt',true);
  document.body.classList.add('print-combined');
- printReport('ProfilX Kompozit İmalat Raporu');
+ printReport('OptiProfil Kompozit İmalat Raporu');
 };
 function resetCombinedPrint() {
  document.body.classList.remove('studio-print');
@@ -1604,7 +1604,7 @@ ShopTools.mount($('shopToolsBody'),Workshop.catalogProfiles);
 ProfilXProjects.init();
 window.setProfilXPresence=count=>{
  const text=String(count);
- const label=/^\d+$/.test(text)?text+' aktif':'— aktif';
+ const label=/^\d+$/.test(text)?text+' çevrimiçi':'Çevrimiçi sayısı bekleniyor';
  if($('profilxActiveCount').textContent!==label)$('profilxActiveCount').textContent=label;
 };
 if(!nativeWorkspace){

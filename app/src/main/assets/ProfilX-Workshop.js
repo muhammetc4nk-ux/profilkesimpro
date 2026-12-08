@@ -810,7 +810,7 @@ const Workshop = (() => {
   };
   $('saveWorkshopHistory').onclick=saveToHistory;
   $('workshopPdf').onclick=()=>{
-   if(window.ProfilX){saveToHistory();window.ProfilX.print('ProfilX '+labels[module]);}
+   if(window.ProfilX){saveToHistory();window.ProfilX.print('OptiProfil '+labels[module]);}
    else window.print();
   };
  }

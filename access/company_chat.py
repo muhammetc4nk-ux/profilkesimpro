@@ -61,9 +61,11 @@ SCHEMA = (
 PUBLIC_COLUMNS = '''p.id,p.email,p.company,p.first_name,
                     CASE WHEN p.avatar IS NULL THEN 0 ELSE 1 END AS has_avatar,lx.city,lx.district'''
 LOCATION = 'LEFT JOIN chat_locations lx ON lx.profile=p.id'
-ACTIVE = '''JOIN approvals a ON a.email=p.email
-            LEFT JOIN access_plans ap ON ap.email=p.email
-            WHERE (p.email=? OR ((ap.starts IS NULL OR ap.starts<=?) AND (ap.ends IS NULL OR ap.ends>?)))'''
+DIRECTORY_ACCESS = '''LEFT JOIN approvals a ON a.email=p.email
+                      LEFT JOIN access_plans ap ON ap.email=p.email'''
+CHAT_READY = '''p.last_name<>'' AND a.email IS NOT NULL
+                AND (p.email=? OR ((ap.starts IS NULL OR ap.starts<=?) AND (ap.ends IS NULL OR ap.ends>?)))'''
+ACTIVE = f'{DIRECTORY_ACCESS} WHERE {CHAT_READY}'
 AVATAR_DATA = re.compile(r'data:image/(?:jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})')
 MASKS = re.compile(r'[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]')
 FILTER = re.compile(
@@ -133,9 +135,25 @@ def save_profile(db, email, values):
                (email, uuid.uuid4().hex, company, first_name, last_name, fold(f'{company} {first_name}')))
 
 
+def add_directory_account(db, email):
+    member = uuid.uuid4().hex
+    name = 'Üye ' + member[:8].upper()
+    db.execute('''INSERT INTO chat_profiles(email,id,company,first_name,last_name,search_name)
+                  VALUES(?,?,?,?,?,?) ON CONFLICT(email) DO NOTHING''',
+               (email, member, 'Firma bilgisi eklenmedi', name, '', fold(name)))
+
+
+def backfill_directory(db):
+    for row in db.execute('''SELECT a.email FROM accounts a
+                             LEFT JOIN chat_profiles p ON p.email=a.email WHERE p.email IS NULL''').fetchall():
+        add_directory_account(db, row['email'])
+
+
 def public(row, owner):
     result = {'id': row['id'], 'company': row['company'], 'first_name': row['first_name'],
             'has_avatar': bool(row['has_avatar'])}
+    if 'chat_available' in row.keys():
+        result['chat_available'] = bool(row['chat_available'])
     if row['email'] == owner:
         result['admin'] = True
     if row['city'] and row['district']:
@@ -153,11 +171,16 @@ def current(db, email):
                       (email,)).fetchone()
 
 
-def partner(db, app, peer):
+def partner(db, app, peer, *, directory=False):
     if not isinstance(peer, str) or not re.fullmatch('[0-9a-f]{32}', peer):
         raise ChatError('Firma profili bulunamadı.', 404)
-    row = db.execute(f'SELECT {PUBLIC_COLUMNS} FROM chat_profiles p {LOCATION} {ACTIVE} AND p.id=?',
-                     (*active_params(app), peer)).fetchone()
+    if directory:
+        row = db.execute(f'''SELECT {PUBLIC_COLUMNS}, CASE WHEN {CHAT_READY} THEN 1 ELSE 0 END AS chat_available
+                             FROM chat_profiles p {LOCATION} {DIRECTORY_ACCESS} WHERE p.id=?''',
+                         (*active_params(app), peer)).fetchone()
+    else:
+        row = db.execute(f'SELECT {PUBLIC_COLUMNS} FROM chat_profiles p {LOCATION} {ACTIVE} AND p.id=?',
+                         (*active_params(app), peer)).fetchone()
     if not row:
         raise ChatError('Firma profili bulunamadı.', 404)
     return row
@@ -245,17 +268,25 @@ def contacts(request, db, member, query):
     if not re.fullmatch('[0-9]{1,7}', raw_offset):
         raise ChatError('Kullanıcı listesi okunamadı.')
     offset = int(raw_offset)
-    rows = db.execute(f'''SELECT {PUBLIC_COLUMNS},f.requester,f.accepted FROM chat_profiles p {LOCATION}
+    availability = active_params(request.app)
+    mentions_only = query.get('mentions') == ['1']
+    listing_condition = f'AND {CHAT_READY}' if mentions_only else ''
+    rows = db.execute(f'''SELECT {PUBLIC_COLUMNS},f.requester,f.accepted,
+                          CASE WHEN {CHAT_READY} THEN 1 ELSE 0 END AS chat_available
+                          FROM chat_profiles p {LOCATION} {DIRECTORY_ACCESS}
                           LEFT JOIN chat_friends f ON (f.first_id=? AND f.second_id=p.id)
                                                    OR (f.second_id=? AND f.first_id=p.id)
-                          {ACTIVE} AND p.id<>? AND p.search_name LIKE ? ESCAPE '!'
+                          WHERE p.id<>? AND p.search_name LIKE ? ESCAPE '!' {listing_condition}
                           ORDER BY p.company,p.first_name,p.id LIMIT 51 OFFSET ?''',
-                      (member, member, *active_params(request.app), member, f'%{search}%', offset)).fetchall()
-    friends = db.execute(f'''SELECT {PUBLIC_COLUMNS},f.requester,f.accepted FROM chat_profiles p {LOCATION}
+                      (*availability, member, member, member, f'%{search}%',
+                       *(availability if mentions_only else ()), offset)).fetchall()
+    friends = [] if mentions_only else db.execute(f'''SELECT {PUBLIC_COLUMNS},f.requester,f.accepted,
+                             CASE WHEN {CHAT_READY} THEN 1 ELSE 0 END AS chat_available
+                             FROM chat_profiles p {LOCATION} {DIRECTORY_ACCESS}
                              JOIN chat_friends f ON (f.first_id=? AND f.second_id=p.id)
                                                  OR (f.second_id=? AND f.first_id=p.id)
-                             {ACTIVE} ORDER BY f.accepted,p.company,p.first_name,p.id''',
-                         (member, member, *active_params(request.app))).fetchall()
+                             ORDER BY f.accepted,p.company,p.first_name,p.id''',
+                         (*availability, member, member)).fetchall()
 
     def item(row):
         status = ('friend' if row['accepted'] else 'sent' if row['requester'] == member
@@ -314,7 +345,7 @@ def read_body(request):
 
 def sending_room(db, app, email, peer):
     own = current(db, email)
-    if not own:
+    if not own or not own['last_name']:
         raise ChatError('Önce sohbet profilini tamamla.', 409)
     if peer is not None and (not isinstance(peer, str) or not peer):
         raise ChatError('Geçerli bir sohbet seç.')
@@ -441,7 +472,7 @@ def change(request, email, body):
                 interaction.set_location(db, current(db, email)['id'], interaction.location(body))
             return {'ok': True}
         own = current(db, email)
-        if not own:
+        if not own or not own['last_name']:
             raise ChatError('Önce sohbet profilini tamamla.', 409)
         member = own['id']
         if action == 'backup_create':
@@ -484,7 +515,7 @@ def change(request, email, body):
                 raise ChatError('Ek bulunamadı.', 404)
             chat_backup.clear_attachment(db, message_id)
         elif action in ('request', 'accept', 'decline', 'remove'):
-            peer = partner(db, request.app, body.get('peer'))['id']
+            peer = partner(db, request.app, body.get('peer'), directory=True)['id']
             if peer == member:
                 raise ChatError('Kendi profiline arkadaşlık isteği gönderemezsin.')
             pair = tuple(sorted((member, peer)))
@@ -510,13 +541,13 @@ def read(request, email, query):
         own = current(db, email)
         view = query.get('view', ['profile'])[0]
         if view == 'profile':
-            return {'profile': {**public(own, request.app.owner), 'last_name': own['last_name']} if own else None}
-        if not own:
+            return {'profile': {**public(own, request.app.owner), 'last_name': own['last_name']} if own and own['last_name'] else None}
+        if not own or not own['last_name']:
             raise ChatError('Önce sohbet profilini tamamla.', 409)
         if view == 'backup':
             return chat_backup.status(db, own['id'])
         if view == 'public_profile':
-            row = partner(db, request.app, query.get('peer', [''])[0])
+            row = partner(db, request.app, query.get('peer', [''])[0], directory=True)
             relation = friendship(db, own['id'], row['id'])
             return {'profile': {**public(row, request.app.owner), 'friend': bool(relation and relation['accepted'])}}
         if view == 'notices':
@@ -580,11 +611,11 @@ def avatar(request, email, member):
         return
     with request.app.db() as db:
         own = current(db, email)
-        if not own:
+        if not own or not own['last_name']:
             request.reply(403)
             return
-        data = db.execute(f'SELECT p.avatar FROM chat_profiles p {ACTIVE} AND p.id=?',
-                          (*active_params(request.app), member)).fetchone()
+        data = db.execute('SELECT p.avatar FROM chat_profiles p WHERE p.id=?',
+                          (member,)).fetchone()
     if not data or data['avatar'] is None:
         request.reply(404)
     else:
@@ -600,7 +631,7 @@ def download(request, email, message_id, force=False):
         target = db.execute(
             '''SELECT a.name,a.mime,m.author,m.recipient FROM chat_messages m
                JOIN chat_attachments a ON a.message=m.id WHERE m.id=?''', (message_id,),
-        ).fetchone() if own else None
+        ).fetchone() if own and own['last_name'] else None
         if not target:
             request.reply(404)
             return
