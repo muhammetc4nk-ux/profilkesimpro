@@ -103,7 +103,7 @@ public final class AccessGate {
         };
     }
 
-    static void chatFromNotice(Activity activity, String peer, String call, String target) {
+    static void chatFromNotice(Activity activity, String peer, String call, String target, boolean answer) {
         AccessGate gate = forActivity(activity);
         if (!gate.unlocked) return;
         String safePeer = peer != null && peer.matches("[0-9a-f]{32}") ? peer : "";
@@ -111,9 +111,9 @@ public final class AccessGate {
         String view = "people".equals(target) ? "people" : "";
         if (gate.onChat(gate.web)) {
             gate.web.evaluateJavascript("window.dispatchEvent(new CustomEvent('optiprofil-chat-notice',{detail:{peer:'"
-                    + safePeer + "',call:'" + safeCall + "',target:'" + view + "'}}));", null);
+                    + safePeer + "',call:'" + safeCall + "',target:'" + view + "',answer:" + answer + "}}));", null);
         } else {
-            gate.showWeb(CHAT + "&peer=" + safePeer + "&call=" + safeCall + "&view=" + view, true);
+            gate.showWeb(CHAT + "&peer=" + safePeer + "&call=" + safeCall + "&view=" + view + "&answer=" + (answer ? "1" : "0"), true);
         }
     }
 
@@ -357,6 +357,7 @@ public final class AccessGate {
     }
 
     private void closeDialog() {
+        if (onChat(web)) WorkshopMusic.setCallAudioActive(activity, false);
         finishChatFile(null);
         finishChatMicrophone(false);
         chatDownload = null;
@@ -501,6 +502,17 @@ public final class AccessGate {
         web = new WebView(activity);
         if (!account) web.setBackgroundColor(Color.TRANSPARENT);
         web.getSettings().setJavaScriptEnabled(true);
+        web.getSettings().setMediaPlaybackRequiresUserGesture(!path.startsWith(CHAT));
+        if (path.startsWith(CHAT)) {
+            WebView chatView = web;
+            web.addJavascriptInterface(new Object() {
+                @android.webkit.JavascriptInterface public void setActive(boolean active) {
+                    activity.runOnUiThread(() -> {
+                        if (onChat(chatView)) WorkshopMusic.setCallAudioActive(activity, active);
+                    });
+                }
+            }, "OptiProfilCallAudio");
+        }
         web.getSettings().setAllowFileAccess(false);
         web.getSettings().setAllowContentAccess(false);
         if (account) web.setWebChromeClient(new WebChromeClient() {

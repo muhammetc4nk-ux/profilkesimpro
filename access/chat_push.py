@@ -59,14 +59,14 @@ def deliver(app, subject):
     try:
         now = int(time.time())
         with app.db() as db:
-            rows = db.execute('''SELECT n.id,n.kind,d.token,d.profile,c.expires AS call_expires FROM chat_notices n
+            rows = db.execute('''SELECT n.id,n.kind,d.token,d.profile,c.expires AS call_expires,c.status AS call_status FROM chat_notices n
               LEFT JOIN chat_calls c ON c.id=n.subject AND n.kind='call'
               JOIN chat_push_devices d ON (n.recipient=d.profile OR n.recipient IS NULL)
               JOIN chat_profiles p ON p.id=d.profile
               JOIN approvals a ON a.email=p.email
               LEFT JOIN access_plans ap ON ap.email=p.email
               WHERE n.subject=? AND n.sender<>p.id
-              AND (n.kind<>'call' OR (c.status='ringing' AND c.expires>?))
+              AND (n.kind<>'call' OR (c.status='ringing' AND c.expires>?) OR c.status IN ('active','ended','declined'))
               AND (p.email=? OR ((ap.starts IS NULL OR ap.starts<=?) AND (ap.ends IS NULL OR ap.ends>?)))
               AND (EXISTS (SELECT 1 FROM member_sessions s WHERE s.email=p.email AND s.device=d.device AND s.expires>?)
               OR EXISTS (SELECT 1 FROM owner_sessions s WHERE s.email=p.email AND s.device=d.device AND s.expires>?))
@@ -86,10 +86,15 @@ def deliver(app, subject):
             data = {'type': 'chat', 'event': item['id']}
             ttl = 86400
             if item['kind'] == 'call':
-                ttl = max(0, (item['call_expires'] - int(time.time() * 1000) + 999) // 1000)
-                if not ttl:
-                    continue
-                data.update(call=subject, recipient=item['profile'], expires=str(item['call_expires']))
+                data.update(call=subject, recipient=item['profile'])
+                if item['call_status'] == 'ringing':
+                    ttl = max(0, (item['call_expires'] - int(time.time() * 1000) + 999) // 1000)
+                    if not ttl:
+                        continue
+                    data['expires'] = str(item['call_expires'])
+                else:
+                    ttl = 45
+                    data['call_closed'] = '1'
             payload = {'message': {'token': registration, 'data': data,
                                    'android': {'priority': 'high', 'ttl': f'{ttl}s'}}}
             request = Request(endpoint, data=json.dumps(payload).encode(), method='POST',

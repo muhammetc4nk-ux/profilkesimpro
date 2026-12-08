@@ -1085,11 +1085,11 @@
     setView('general');
   }
   window.addEventListener('optiprofil-chat-notice', event => {
-    const {peer: contact, call, target} = event.detail;
+    const {peer: contact, call, target, answer} = event.detail;
     if (target === 'people' && profile) return setView('people');
     if (call) {
       stopRecording(true);
-      voice.openCall(call);
+      voice.openCall(call, answer === true);
       if (!contact) return;
     }
     noticeRoom(contact).catch(error => status(error.message));

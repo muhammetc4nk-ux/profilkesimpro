@@ -28,6 +28,7 @@ final class WorkshopMusic {
  private MediaPlayer player;
  private byte[] energy;
  private boolean foreground;
+ private boolean callAudioActive;
  private int generation;
  private int resumeAt;
  private long nextRead;
@@ -60,6 +61,13 @@ final class WorkshopMusic {
  static void enterForeground(Context context) {
   MUSIC.foreground = true;
   if (enabled(context)) MUSIC.play(context.getApplicationContext());
+ }
+
+ static void setCallAudioActive(Context context, boolean active) {
+  if (MUSIC.callAudioActive == active) return;
+  MUSIC.callAudioActive = active;
+  if (active) MUSIC.release(true);
+  else if (MUSIC.foreground && enabled(context)) MUSIC.play(context.getApplicationContext());
  }
 
  static void leaveForeground() {
@@ -131,7 +139,7 @@ final class WorkshopMusic {
  }
 
  private void play(Context context) {
-  if (player != null) return;
+  if (player != null || callAudioActive) return;
   File file = personalTrack(context);
   boolean personal = file.isFile();
   AudioAttributes attributes = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)

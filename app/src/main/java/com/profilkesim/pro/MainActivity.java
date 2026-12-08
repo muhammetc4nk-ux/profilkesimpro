@@ -534,7 +534,9 @@ public class MainActivity extends Activity {
  @Override protected void onResume() {
   super.onResume();
   WorkshopMusic.enterForeground(this);
-  AccessGate.resume(this, !openingIntroShown);
+  boolean incoming = incomingCallIntent();
+  if (incoming) stopAcceptedRing();
+  AccessGate.resume(this, !openingIntroShown && !incoming);
   openingIntroShown = true;
   updateMusicButton();
   screenResumed = true;
@@ -612,16 +614,30 @@ public class MainActivity extends Activity {
  @Override protected void onNewIntent(Intent intent) {
   super.onNewIntent(intent);
   setIntent(intent);
+  if (incomingCallIntent()) stopAcceptedRing();
   ((ProfilXApplication) getApplication()).openUpdateFromIntent(this);
   openPendingFeedback();
+ }
+
+ private boolean incomingCallIntent() {
+  Intent intent = getIntent();
+  return intent != null && intent.getBooleanExtra(ChatNotifications.OPEN_CHAT, false)
+   && intent.getBooleanExtra(ChatNotifications.ANSWER, false)
+   && intent.getLongExtra(ChatNotifications.CALL_EXPIRES, 0) > System.currentTimeMillis();
+ }
+
+ private void stopAcceptedRing() {
+  ChatNotifications.cancelCallNotice(this, getIntent().getIntExtra(ChatNotifications.CALL_NOTICE, 0));
  }
 
  private void openPendingFeedback() {
   Intent intent = getIntent();
   if (intent != null && intent.getBooleanExtra(ChatNotifications.OPEN_CHAT, false) && AccessGate.isUnlocked(this)) {
+   boolean answerCall = incomingCallIntent();
    intent.removeExtra(ChatNotifications.OPEN_CHAT);
    AccessGate.chatFromNotice(this, intent.getStringExtra(ChatNotifications.PEER),
-    intent.getStringExtra(ChatNotifications.CALL), intent.getStringExtra(ChatNotifications.TARGET));
+    intent.getStringExtra(ChatNotifications.CALL), intent.getStringExtra(ChatNotifications.TARGET),
+    answerCall);
    return;
   }
   if (intent != null && intent.getBooleanExtra(FeedbackNotifications.OPEN_FEEDBACK, false) && AccessGate.isUnlocked(this)) {

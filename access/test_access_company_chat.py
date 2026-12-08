@@ -407,6 +407,22 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.api(1, view='calls')[1]['call']['offer'], offer)
         self.assertEqual(self.action(1, 'call_answer', id=call_id, answer=offer)[0], 200)
 
+    def test_call_candidates_are_streamed_only_to_the_other_participant(self):
+        caller, callee = [self.profile(user)['id'] for user in (0, 1)]
+        self.assertEqual(self.action(0, 'request', peer=callee)[0], 200)
+        self.assertEqual(self.action(1, 'accept', peer=caller)[0], 200)
+        self.assertEqual(self.action(2, 'profile', company='Başka Firma', first_name='Ada', last_name='Soyad')[0], 200)
+        call = self.action(0, 'call_start', peer=callee)[1]['id']
+        candidate = {'candidate': 'candidate:1 1 udp 1 127.0.0.1 9 typ host', 'sdpMid': '0', 'sdpMLineIndex': 0}
+        self.assertEqual(self.action(0, 'call_candidates', id=call, candidates=[candidate, candidate])[0], 200)
+        self.assertEqual(self.api(1, view='calls', call=call)[1]['call']['candidates'], [candidate])
+        self.assertEqual(self.api(0, view='calls', call=call)[1]['call']['candidates'], [])
+        self.assertEqual(self.api(2, view='calls', call=call)[0], 404)
+        self.assertEqual(self.action(2, 'call_candidates', id=call, candidates=[candidate])[0], 404)
+        self.assertEqual(self.action(0, 'call_decline', id=call)[0], 409)
+        self.assertEqual(self.action(1, 'call_decline', id=call)[0], 200)
+        self.assertEqual(self.action(0, 'call_candidates', id=call, candidates=[candidate])[0], 409)
+
     def test_self_chat_is_private_and_included_in_owner_backup(self):
         member = self.profile(0)['id']
         self.assertEqual(self.action(0, 'send', peer=member, message='Kendime not')[0], 200)
