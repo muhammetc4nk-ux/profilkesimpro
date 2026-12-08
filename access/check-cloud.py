@@ -15,7 +15,7 @@ database = os.environ['TEST_DATABASE_URL']
 app = Access(None, *settings, database_url=database, mailer=mail.__setitem__,
              registration_notifier=lambda *notice: notices.append(notice))
 email = 'client@gmail.com'
-password = 'profilx-ci-password'
+password = 'Profilx-ci-password1'
 challenge, error = app.register(email, password, notice_version=REGISTRATION_NOTICE_VERSION,
                                 profile=('Cam Atölyesi', 'Deniz', 'ÖzelSoyad'))
 assert challenge, error

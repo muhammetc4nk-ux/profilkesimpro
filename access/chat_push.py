@@ -10,6 +10,8 @@ import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from chat_interaction import display_company
+
 SCHEMA = (
     '''CREATE TABLE IF NOT EXISTS chat_push_devices (
        device TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE,
@@ -76,7 +78,7 @@ def send_notice(endpoint, token, registration, item, subject):
             if not ttl:
                 return None
             data.update(expires=str(item['call_expires']), caller=item['sender'],
-                        caller_name=str(item['caller_name'] or ''), caller_company=str(item['caller_company'] or ''))
+                        caller_name=str(item['caller_name'] or ''), caller_company=display_company(item['caller_company'] or ''))
         else:
             ttl = 45
             data['call_closed'] = '1'

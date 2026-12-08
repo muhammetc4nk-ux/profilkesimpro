@@ -67,6 +67,10 @@ class InteractionError(ValueError):
         self.extra = {}
 
 
+def display_company(name):
+    return name.replace('i', 'İ').upper()
+
+
 def now_ms():
     return time.time_ns() // 1_000_000
 
@@ -104,7 +108,7 @@ def notices(db, member, since, event=None, *, newest=False):
                          {constraint} ORDER BY {order} LIMIT 100''', arguments).fetchall()
     return [
         {'id': row['id'], 'kind': row['kind'], 'created': row['created'],
-         'company': row['company'], 'first_name': row['first_name'],
+         'company': display_company(row['company']), 'first_name': row['first_name'],
          'peer': row['sender'] if row['private_peer'] or row['kind'] == 'call' else '',
          'content_kind': row['attachment_kind'] or ('link' if row['has_link'] else ''),
          'call_id': row['subject'] if row['kind'] == 'call' else '',

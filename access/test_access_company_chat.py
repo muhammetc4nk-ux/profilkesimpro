@@ -26,7 +26,7 @@ import server
 class CompanyChatTest(unittest.TestCase):
     origin = 'https://optiprofil.test'
     users = ('owner@gmail.com', 'member@gmail.com', 'outsider@gmail.com')
-    password = 'chat-test-password'
+    password = 'Chat-test-password1'
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -99,6 +99,16 @@ class CompanyChatTest(unittest.TestCase):
         self.assertIn('Bayi / firma adı alanını'.encode(), page)
         self.assertNotIn(fields['email'], self.codes)
         fields.update(company='Ada Cam', first_name='Deniz', last_name='Duman')
+        _, page = self.http('/register?app=android')
+        self.assertIn(server.REGISTRATION_PASSWORD_RULE.encode(), page)
+        for password in ('kucuk-harfler1', 'Buyuk-harfler', 'BuyukHarfler1'):
+            self.assertEqual(self.app.register(fields['email'], password,
+                                              notice_version=server.REGISTRATION_NOTICE_VERSION),
+                             (None, server.REGISTRATION_PASSWORD_RULE))
+        weak = 'yalniz-harfler'
+        _, page = self.http('/register', data=urlencode({**fields, 'password': weak, 'password_repeat': weak}))
+        self.assertIn(server.REGISTRATION_PASSWORD_RULE.encode(), page)
+        self.assertNotIn(fields['email'], self.codes)
         self.assertIn('Gmail adresine doğrulama kodu gönderildi'.encode(),
                       self.http('/register', data=urlencode(fields))[1])
         with self.app.db() as db:
@@ -121,7 +131,7 @@ class CompanyChatTest(unittest.TestCase):
                                      first_name='Arda', last_name='GizliSoyad2')[0], 200)
         outsider = self.profile(2)['id']
         results = self.api(0, view='people', q='çağrı')[1]['directory']
-        self.assertEqual(results, [{'id': second, 'company': 'Çağrı Yapı',
+        self.assertEqual(results, [{'id': second, 'company': 'ÇAĞRI YAPI',
                                     'first_name': 'Test1', 'has_avatar': False, 'chat_available': True,
                                     'status': 'none'}])
         self.assertEqual(self.action(0, 'send', peer=second, message='Merhaba')[0], 403)
@@ -162,7 +172,7 @@ class CompanyChatTest(unittest.TestCase):
         self.assertNotIn('seen', self.api(1, view='messages', peer=owner)[1]['messages'][0])
         self.assertEqual(self.api(0, view='message_viewers', message=private)[0], 404)
         self.assertEqual(self.api(0, view='message_viewers', message=general)[1],
-                         {'viewers': [{'first_name': 'Test1', 'company': 'Çağrı Yapı'}]})
+                         {'viewers': [{'first_name': 'Test1', 'company': 'ÇAĞRI YAPI'}]})
         self.assertEqual(self.action(0, 'retract', message_id=general)[0], 200)
         self.assertEqual(self.api(0, view='message_viewers', message=general)[0], 404)
 

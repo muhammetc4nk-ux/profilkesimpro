@@ -136,6 +136,9 @@ def profile_values(data):
 
 def save_profile(db, email, values):
     company, first_name, last_name = values
+    existing = db.execute('SELECT company FROM chat_profiles WHERE email=?', (email,)).fetchone()
+    if existing and interaction.display_company(existing['company']) == interaction.display_company(company):
+        company = existing['company']
     db.execute('''INSERT INTO chat_profiles(email,id,company,first_name,last_name,search_name)
                   VALUES(?,?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET company=excluded.company,
                   first_name=excluded.first_name,last_name=excluded.last_name,search_name=excluded.search_name''',
@@ -160,7 +163,7 @@ def backfill_directory(db):
 
 
 def public(row, owner):
-    result = {'id': row['id'], 'company': row['company'], 'first_name': row['first_name'],
+    result = {'id': row['id'], 'company': interaction.display_company(row['company']), 'first_name': row['first_name'],
             'has_avatar': bool(row['has_avatar'])}
     if 'chat_available' in row.keys():
         result['chat_available'] = bool(row['chat_available'])
@@ -266,7 +269,8 @@ def general_message_viewers(db, message):
     rows = db.execute('''SELECT p.first_name,p.company FROM chat_message_reads r
                          JOIN chat_profiles p ON p.id=r.reader WHERE r.message=?
                          ORDER BY p.first_name,p.company,p.id''', (message,)).fetchall()
-    return {'viewers': [dict(row) for row in rows]}
+    return {'viewers': [{'first_name': row['first_name'], 'company': interaction.display_company(row['company'])}
+                        for row in rows]}
 
 
 def thread(request, db, member, query):
