@@ -165,7 +165,7 @@ public final class ChatNotifications extends FirebaseMessagingService {
         String recipient = data.get("recipient");
         if (recipient == null || !recipient.matches("[0-9a-f]{32}") || !permitted(this)) return false;
         NotificationManager manager = getSystemService(NotificationManager.class);
-        if (!manager.areNotificationsEnabled()) return false;
+        if (Build.VERSION.SDK_INT >= 24 && !manager.areNotificationsEnabled()) return false;
         synchronized (LOCK) {
             SharedPreferences preferences = settings(this);
             String account = preferences.getString("account", "");
