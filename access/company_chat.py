@@ -51,6 +51,10 @@ SCHEMA = (
     '''CREATE TABLE IF NOT EXISTS chat_history_clears (
        room TEXT NOT NULL, viewer TEXT NOT NULL, cleared BIGINT NOT NULL, PRIMARY KEY(room, viewer))''',
     '''CREATE INDEX IF NOT EXISTS chat_messages_room ON chat_messages(room, created DESC, id DESC)''',
+    '''CREATE TABLE IF NOT EXISTS chat_message_reads (
+       message TEXT NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+       reader TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
+       PRIMARY KEY(message, reader))''',
     '''CREATE TABLE IF NOT EXISTS chat_attachments (
        message TEXT PRIMARY KEY REFERENCES chat_messages(id) ON DELETE CASCADE,
        author TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
@@ -132,6 +136,9 @@ def profile_values(data):
 
 def save_profile(db, email, values):
     company, first_name, last_name = values
+    existing = db.execute('SELECT company FROM chat_profiles WHERE email=?', (email,)).fetchone()
+    if existing and interaction.display_company(existing['company']) == interaction.display_company(company):
+        company = existing['company']
     db.execute('''INSERT INTO chat_profiles(email,id,company,first_name,last_name,search_name)
                   VALUES(?,?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET company=excluded.company,
                   first_name=excluded.first_name,last_name=excluded.last_name,search_name=excluded.search_name''',
@@ -156,7 +163,7 @@ def backfill_directory(db):
 
 
 def public(row, owner):
-    result = {'id': row['id'], 'company': row['company'], 'first_name': row['first_name'],
+    result = {'id': row['id'], 'company': interaction.display_company(row['company']), 'first_name': row['first_name'],
             'has_avatar': bool(row['has_avatar'])}
     if 'chat_available' in row.keys():
         result['chat_available'] = bool(row['chat_available'])
@@ -235,6 +242,37 @@ def escape_like(query):
     return query.replace('!', '!!').replace('%', '!%').replace('_', '!_')
 
 
+def mark_messages_read(request, db, member, body):
+    peer = body.get('peer', '')
+    ids = body.get('message_ids')
+    if (peer != '' and not interaction.valid_id(peer)
+            or not isinstance(ids, list) or not 1 <= len(ids) <= 60
+            or not all(interaction.valid_id(item) for item in ids)):
+        raise ChatError('Okunan mesajlar doğrulanamadı.')
+    room = room_for(db, request.app, member, peer)
+    cutoff = clear_marker(db, room, member) if peer else 0
+    placeholders = ','.join('?' for _ in ids)
+    db.execute(f'''INSERT INTO chat_message_reads(message,reader)
+                   SELECT m.id,? FROM chat_messages m
+                   LEFT JOIN chat_retractions removed ON removed.message=m.id
+                   WHERE m.room=? AND m.created>? AND m.author<>?
+                     AND removed.message IS NULL AND m.id IN ({placeholders})
+                   ON CONFLICT(message,reader) DO NOTHING''', (member, room, cutoff, member, *ids))
+    return {'ok': True}
+
+
+def general_message_viewers(db, message):
+    if not interaction.valid_id(message) or not db.execute(
+            '''SELECT m.id FROM chat_messages m LEFT JOIN chat_retractions r ON r.message=m.id
+               WHERE m.id=? AND m.room='general' AND r.message IS NULL''', (message,)).fetchone():
+        raise ChatError('Mesaj bulunamadı.', 404)
+    rows = db.execute('''SELECT p.first_name,p.company FROM chat_message_reads r
+                         JOIN chat_profiles p ON p.id=r.reader WHERE r.message=?
+                         ORDER BY p.first_name,p.company,p.id''', (message,)).fetchall()
+    return {'viewers': [{'first_name': row['first_name'], 'company': interaction.display_company(row['company'])}
+                        for row in rows]}
+
+
 def thread(request, db, member, query):
     peer = query.get('peer', [''])[0]
     room = room_for(db, request.app, member, peer)
@@ -258,7 +296,7 @@ def thread(request, db, member, query):
     rows = db.execute(f'''SELECT m.id AS message_id,m.body,m.created,{PUBLIC_COLUMNS},
                           f.kind AS attachment_kind,f.name AS attachment_name,l.url,removed.message AS retracted,
                           original.id AS reply_id,original.body AS reply_body,qp.first_name AS reply_author,
-                          erased.message AS reply_retracted
+                          erased.message AS reply_retracted,seen.message AS seen
                           FROM chat_messages m JOIN chat_profiles p ON p.id=m.author
                           {LOCATION}
                           LEFT JOIN chat_attachments f ON f.message=m.id
@@ -268,6 +306,7 @@ def thread(request, db, member, query):
                           LEFT JOIN chat_messages original ON original.id=reply.original AND original.created>?
                           LEFT JOIN chat_profiles qp ON qp.id=original.author
                           LEFT JOIN chat_retractions erased ON erased.message=original.id
+                          LEFT JOIN chat_message_reads seen ON seen.message=m.id AND seen.reader=m.recipient
                           WHERE m.room=? AND m.created>?{where} ORDER BY m.created DESC,m.id DESC LIMIT 61''',
                       (cutoff, room, cutoff, *args)).fetchall()
     result = []
@@ -275,6 +314,8 @@ def thread(request, db, member, query):
         message = {'id': row['message_id'], 'body': row['body'], 'created': row['created'], 'author': public(row, request.app.owner)}
         if row['retracted']:
             message['retracted'] = True
+        elif peer and row['id'] == member and row['seen']:
+            message['seen'] = True
         if row['reply_id']:
             message['reply'] = {'id': row['reply_id'], 'author': row['reply_author'],
                                 'body': '' if row['reply_retracted'] else row['reply_body'][:140],
@@ -287,8 +328,17 @@ def thread(request, db, member, query):
     retracted = db.execute('''SELECT r.message FROM chat_retractions r JOIN chat_messages m ON m.id=r.message
                               WHERE m.room=? AND m.created>? ORDER BY r.retracted_at DESC,r.message DESC LIMIT 150''',
                            (room, cutoff)).fetchall()
-    return {'cleared': cleared, 'messages': result, 'retracted': [row['message'] for row in retracted],
-            'older': len(rows) > 60}
+    response = {'cleared': cleared, 'messages': result, 'retracted': [row['message'] for row in retracted],
+                'older': len(rows) > 60}
+    watch = query.get('watch', [''])[0].split(',')
+    if peer and len(watch) <= 60 and all(interaction.valid_id(item) for item in watch):
+        placeholders = ','.join('?' for _ in watch)
+        seen = db.execute(f'''SELECT m.id FROM chat_messages m
+                              JOIN chat_message_reads r ON r.message=m.id AND r.reader=m.recipient
+                              WHERE m.room=? AND m.author=? AND m.created>? AND m.id IN ({placeholders})''',
+                          (room, member, cutoff, *watch)).fetchall()
+        response['seen'] = [row['id'] for row in seen]
+    return response
 
 
 def contacts(request, db, member, query, *, private_only=False):
@@ -512,6 +562,8 @@ def change(request, email, body):
         if not own or not own['last_name']:
             raise ChatError('Önce sohbet profilini tamamla.', 409)
         member = own['id']
+        if action == 'mark_read':
+            return mark_messages_read(request, db, member, body)
         if action == 'backup_create':
             return chat_backup.manual(db, member)
         if action == 'backup_restore':
@@ -549,6 +601,7 @@ def change(request, email, body):
             db.execute('DELETE FROM chat_links WHERE message=?', (message_id,))
             db.execute('DELETE FROM chat_replies WHERE message=?', (message_id,))
             db.execute('DELETE FROM chat_mentions WHERE message=?', (message_id,))
+            db.execute('DELETE FROM chat_message_reads WHERE message=?', (message_id,))
             db.execute('DELETE FROM chat_notices WHERE subject=? AND kind<>?', (message_id, 'call'))
         elif action in ('call_start', 'call_offer', 'call_answer', 'call_candidates', 'call_decline', 'call_end', 'call_ping'):
             return interaction.update_call(db, member, body, lambda peer: room_for(db, request.app, member, peer))
@@ -669,6 +722,8 @@ def read(request, email, query):
             return contacts(request, db, own['id'], query, private_only=view == 'private_contacts')
         if view == 'messages':
             return thread(request, db, own['id'], query)
+        if view == 'message_viewers':
+            return general_message_viewers(db, query.get('message', [''])[0])
         raise ChatError('Geçerli bir sohbet bölümü seç.')
 
 

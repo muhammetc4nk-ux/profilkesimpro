@@ -55,6 +55,7 @@ COOKIE_NAMES = ('session', 'device', 'verify')
 ACCESS_ZONE = ZoneInfo('Europe/Istanbul')
 MAX_DEVICES = 100
 REGISTRATION_NOTICE_VERSION = '2026-12-08.4'
+REGISTRATION_PASSWORD_RULE = 'En az bir büyük harf, bir rakam ve bir özel karakter kullan.'
 
 
 def access_device_limit(value):
@@ -862,6 +863,10 @@ class Access:
             return None, 'Devam etmek için KVKK aydınlatma metnini oku ve kutuyu işaretle.'
         if not 12 <= len(password) <= 128 or len(password.encode()) > 512:
             return None, '12–128 karakter uzunluğunda bir şifre oluştur.'
+        categories = {unicodedata.category(char) for char in password}
+        if 'Lu' not in categories or 'Nd' not in categories or not any(
+                category.startswith(('P', 'S')) for category in categories):
+            return None, REGISTRATION_PASSWORD_RULE
         with self.db() as db:
             exists = db.execute('SELECT 1 FROM accounts WHERE email=?', (email,)).fetchone()
         if exists:
@@ -1245,7 +1250,7 @@ def registration_notice(version):
     </label>'''
 
 
-REGISTRATION_SCRIPT = '''<script>
+REGISTRATION_SCRIPT = r'''<script>
 (() => {
   const form = document.querySelector('form[action="/register"]');
   const password = form.elements.password;
@@ -1262,10 +1267,20 @@ REGISTRATION_SCRIPT = '''<script>
   }
 
   for (const field of [password, repeat]) {
-    field.addEventListener('input', () => repeat.setCustomValidity(''));
+    field.addEventListener('input', () => {
+      password.setCustomValidity('');
+      repeat.setCustomValidity('');
+    });
   }
 
   form.addEventListener('submit', event => {
+    if (!/\p{Lu}/u.test(password.value) || !/\p{Nd}/u.test(password.value) ||
+        !/[\p{P}\p{S}]/u.test(password.value)) {
+      event.preventDefault();
+      password.setCustomValidity(document.getElementById('auth-password-hint').textContent);
+      password.reportValidity();
+      return;
+    }
     if (password.value !== repeat.value) {
       event.preventDefault();
       repeat.setCustomValidity('Şifreler eşleşmiyor. Aynı şifreyi tekrar gir.');
@@ -1407,7 +1422,8 @@ class Request(BaseHTTPRequestHandler):
                 ) + fields
                 fields += ('<button type="button" class="password-toggle" data-password-toggle hidden '
                            'aria-controls="auth-password" data-show-label="Şifreyi göster" data-hide-label="Şifreyi gizle">Şifreyi göster</button>'
-                           '<p class="auth-hint" id="auth-password-hint">Şifren 12–128 karakter olmalı.</p>'
+                           '<p class="auth-hint" id="auth-password-hint">'
+                           f'Şifren 12–128 karakter olmalı. {REGISTRATION_PASSWORD_RULE}</p>'
                            '<label for="auth-password-repeat">Aynı şifreyi tekrar gir'
                            '<input id="auth-password-repeat" type="password" name="password_repeat" '
                            'autocomplete="new-password" maxlength="128" required></label>'

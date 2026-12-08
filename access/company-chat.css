@@ -78,6 +78,9 @@ body:has(.chat-shell)>main{max-width:62rem;margin:0 auto;padding:.65rem}
 .chat-profile-actions{display:flex;gap:.35rem;flex-wrap:wrap}
 .chat-line-actions{display:flex;align-items:center;gap:.2rem;flex-wrap:wrap;margin-top:.03rem}
 .chat-line-actions button{padding:.19rem .22rem;margin:0;color:#dcf5ed;background:transparent;font-size:.68rem;line-height:1.1}
+.chat-read-receipt{color:#bdd5cc;font-size:.72rem;overflow-wrap:anywhere}
+.chat-read-receipt summary{cursor:pointer;width:fit-content}
+.chat-read-receipt p{margin:.2rem 0 0}
 .chat-quote,.chat-reply-preview{background:#0b2927c9;border-left:3px solid #7ee1bb;border-radius:.3rem;padding:.38rem .5rem;color:#def6ed;font-size:.85rem}
 .chat-quote{margin:.12rem 0;padding:.15rem .3rem;font-size:.72rem;overflow-wrap:anywhere}
 .chat-reply-preview{display:flex;justify-content:space-between;align-items:center;margin:.35rem 0}

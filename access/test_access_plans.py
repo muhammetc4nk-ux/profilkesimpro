@@ -17,7 +17,7 @@ import server
 class AccessPlanTest(unittest.TestCase):
     owner = 'owner@gmail.com'
     member = 'member@gmail.com'
-    password = 'test-password-123'
+    password = 'Test-password-123'
     origin = 'https://profilx.test'
     devices = ('a' * 43, 'b' * 43, 'c' * 43)
 
