@@ -93,15 +93,16 @@ with build_server(restarted, port=0) as service:
         try:
             headers = {'Origin': settings[0], 'Content-Type': 'application/json',
                        'Cookie': f'__Host-px-session={token}; __Host-px-device={device}'}
-            client.request('POST', '/api/chat', json.dumps({'action': 'send', 'message': 'Cam ölçüsü 1400 mm'}),
-                           headers)
-            response = client.getresponse()
-            assert response.status == 200 and json.loads(response.read())['retry_after'] == 20
+            expected = ('Cam ölçüsü 1400 mm', 'Cam ölçüsü 1450 mm')
+            for message in expected:
+                client.request('POST', '/api/chat', json.dumps({'action': 'send', 'message': message}), headers)
+                response = client.getresponse()
+                assert response.status == 200 and json.loads(response.read()) == {'ok': True}
             client.request('GET', '/api/chat?view=messages', headers=headers)
             response = client.getresponse()
             assert response.status == 200
             messages = json.loads(response.read())['messages']
-            assert len(messages) == 1 and messages[0]['body'] == 'Cam ölçüsü 1400 mm'
+            assert sorted(item['body'] for item in messages) == sorted(expected)
             assert set(messages[0]['author']) == {'id', 'company', 'first_name', 'has_avatar'}
         finally:
             client.close()
