@@ -615,6 +615,7 @@ public class MainActivity extends Activity {
  @Override protected void onNewIntent(Intent intent) {
   super.onNewIntent(intent);
   setIntent(intent);
+  ((ProfilXApplication) getApplication()).openUpdateFromIntent(this);
   openPendingFeedback();
  }
 
@@ -1876,6 +1877,7 @@ public class MainActivity extends Activity {
   if (request == FeedbackNotifications.PERMISSION_REQUEST) {
    if (results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
     FeedbackNotifications.bind(this, historyAccount());
+    ((ProfilXApplication) getApplication()).updateNotificationPermissionGranted(this);
    }
    return;
   }

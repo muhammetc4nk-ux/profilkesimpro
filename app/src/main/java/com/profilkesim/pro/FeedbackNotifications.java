@@ -63,11 +63,7 @@ public final class FeedbackNotifications extends JobService {
    notices.cancel(NOTICE);
   }
   if (next.isEmpty() || BuildConfig.ACCESS_ORIGIN.isEmpty()) return;
-  if (Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-      && !preferences.getBoolean("permissionAsked", false)) {
-   preferences.edit().putBoolean("permissionAsked", true).apply();
-   activity.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, PERMISSION_REQUEST);
-  }
+  requestPermission(activity);
   ComponentName service = new ComponentName(activity, FeedbackNotifications.class);
   if (!hasJob(jobs, PERIODIC_JOB)) {
    jobs.schedule(new JobInfo.Builder(PERIODIC_JOB, service)
@@ -77,6 +73,15 @@ public final class FeedbackNotifications extends JobService {
   long now = System.currentTimeMillis();
   if ((last > now || now - last >= 60000L) && !hasJob(jobs, QUICK_JOB)) {
    jobs.schedule(new JobInfo.Builder(QUICK_JOB, service).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
+  }
+ }
+
+ static void requestPermission(android.app.Activity activity) {
+  SharedPreferences state = preferences(activity);
+  if (Build.VERSION.SDK_INT >= 33 && !ChatNotifications.permitted(activity)
+      && !state.getBoolean("permissionAsked", false)) {
+   state.edit().putBoolean("permissionAsked", true).apply();
+   activity.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, PERMISSION_REQUEST);
   }
  }
 

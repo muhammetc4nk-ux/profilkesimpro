@@ -7,9 +7,20 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 
 public final class ProfilXApplication extends Application {
+    private final UpdateLifecycle updateLifecycle = new UpdateLifecycle();
     @Override public void onCreate() {
         super.onCreate();
-        if (!BuildConfig.DEBUG) registerActivityLifecycleCallbacks(new UpdateLifecycle());
+        if (!BuildConfig.DEBUG) registerActivityLifecycleCallbacks(updateLifecycle);
+    }
+
+    void openUpdateFromIntent(Activity activity) {
+        AndroidUpdates controller = updateLifecycle.updates.get(activity);
+        if (controller != null) controller.openFromIntent();
+    }
+
+    void updateNotificationPermissionGranted(Activity activity) {
+        AndroidUpdates controller = updateLifecycle.updates.get(activity);
+        if (controller != null) controller.notificationPermissionGranted();
     }
 
     private static final class UpdateLifecycle implements ActivityLifecycleCallbacks {
