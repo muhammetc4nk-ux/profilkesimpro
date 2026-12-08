@@ -373,6 +373,40 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.api(1, view='notices', event=notice['id'])[1]['entries'], [])
 
 
+    def test_incoming_call_rings_before_network_offer_and_push_targets_its_recipient(self):
+        caller, callee = [self.profile(user)['id'] for user in (0, 1)]
+        self.assertEqual(self.action(0, 'request', peer=callee)[0], 200)
+        self.assertEqual(self.action(1, 'accept', peer=caller)[0], 200)
+        token = 'android-test:' + 'c' * 45
+        self.assertEqual(self.http('/api/chat', 1, {'action': 'push_token', 'token': token},
+                                   account=self.users[1]), (200, {'ok': True, 'profile_id': callee}))
+        self.assertEqual(self.http('/api/chat', 0, {'action': 'push_token', 'token': token + 'a'},
+                                   account=self.users[0])[0], 200)
+        status, started = self.action(0, 'call_start', peer=callee)
+        self.assertEqual(status, 200)
+        call_id = started['id']
+        incoming = self.api(1, view='calls')[1]['call']
+        self.assertTrue(incoming['incoming'])
+        self.assertIsNone(incoming['offer'])
+        offer = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'
+        self.assertEqual(self.action(1, 'call_answer', id=call_id, answer=offer)[0], 409)
+        self.assertEqual(self.action(1, 'call_offer', id=call_id, offer=offer)[0], 409)
+        push = company_chat.chat_push
+        with patch.object(push, 'bearer', return_value=('test-project', 'test-token')), \
+                patch.object(push, 'urlopen') as dispatch:
+            self.assertTrue(push.SLOTS.acquire(blocking=False))
+            push.deliver(self.app, call_id)
+            dispatch.assert_called_once()
+            payload = json.loads(dispatch.call_args.args[0].data)['message']
+            self.assertEqual(payload['token'], token)
+            self.assertEqual(payload['data']['recipient'], callee)
+            self.assertEqual(payload['data']['call'], call_id)
+            self.assertEqual(payload['android']['priority'], 'high')
+            self.assertNotIn('notification', payload)
+        self.assertEqual(self.action(0, 'call_offer', id=call_id, offer=offer)[0], 200)
+        self.assertEqual(self.api(1, view='calls')[1]['call']['offer'], offer)
+        self.assertEqual(self.action(1, 'call_answer', id=call_id, answer=offer)[0], 200)
+
     def test_self_chat_is_private_and_included_in_owner_backup(self):
         member = self.profile(0)['id']
         self.assertEqual(self.action(0, 'send', peer=member, message='Kendime not')[0], 200)

@@ -454,15 +454,7 @@ public final class AccessGate {
     }
 
     private Button musicToggle() {
-        Button music = new Button(activity);
-        music.setAllCaps(false);
-        music.setText(WorkshopMusic.enabled(activity) ? "Müziği kapat" : "Müziği aç");
-        music.setOnClickListener(view -> {
-            boolean enabled = !WorkshopMusic.enabled(activity);
-            WorkshopMusic.setEnabled(activity, enabled);
-            music.setText(enabled ? "Müziği kapat" : "Müziği aç");
-        });
-        return music;
+        return WorkshopMusic.toggleButton(activity);
     }
 
     private void showStatus(boolean failed) {
@@ -484,6 +476,7 @@ public final class AccessGate {
             });
             panel.addView(retry);
         }
+        panel.addView(musicToggle());
         show(panel);
     }
 
@@ -612,6 +605,12 @@ public final class AccessGate {
                 }
             }
         });
+        if (account) {
+            LinearLayout toolbar = new LinearLayout(activity);
+            toolbar.setGravity(android.view.Gravity.END);
+            toolbar.addView(musicToggle(), new LinearLayout.LayoutParams(-2, -2));
+            panel.addView(toolbar);
+        }
         panel.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
         if (!account) {
             LinearLayout footer = panel();

@@ -90,7 +90,8 @@ def notices(db, member, since, event=None):
          'content_kind': row['attachment_kind'] or ('link' if row['has_link'] else ''),
          'call_id': row['subject'] if row['kind'] == 'call' else '',
          'target': 'people' if row['kind'] in ('friend_request', 'friend_accepted', 'company_owner') else '',
-         'ringing': row['call_status'] == 'ringing' and row['call_expires'] > now}
+         'ringing': row['call_status'] == 'ringing' and row['call_expires'] > now,
+         **({'expires': row['call_expires']} if row['kind'] == 'call' else {})}
         for row in rows
     ]
 
@@ -158,7 +159,7 @@ def call_state(call, member, name):
         status = 'finished'
     return {'id': call['id'], 'peer': peer, 'name': name,
             'incoming': call['callee'] == member, 'status': status,
-            'offer': call['offer'] if status == 'ringing' and call['callee'] == member else None,
+            'offer': (call['offer'] or None) if status == 'ringing' and call['callee'] == member else None,
             'answer': call['answer'] if status == 'active' and call['caller'] == member else None}
 
 
@@ -175,7 +176,7 @@ def update_call(db, member, body, check_peer):
         if not valid_id(peer) or peer == member:
             raise InteractionError('Aranacak kişiyi seç.')
         check_peer(peer)
-        offer = sdp(body.get('offer'))
+        offer = sdp(body['offer']) if 'offer' in body else ''
         db.execute('DELETE FROM chat_calls WHERE expires<?', (now - NOTICE_MS,))
         busy = db.execute('''SELECT 1 FROM chat_calls WHERE (caller IN (?,?) OR callee IN (?,?))
                              AND expires>? AND
@@ -190,8 +191,15 @@ def update_call(db, member, body, check_peer):
         return {'id': call_id, '_notify': call_id}
     call = call_row(db, member, body.get('id'))
     peer = call['callee'] if call['caller'] == member else call['caller']
-    if action == 'call_answer':
+    if action == 'call_offer':
         check_peer(peer)
+        if call['caller'] != member or call['status'] != 'ringing' or call['expires'] <= now or call['offer']:
+            raise InteractionError('Arama bağlantısı artık güncellenemiyor.', 409)
+        db.execute('UPDATE chat_calls SET offer=? WHERE id=?', (sdp(body.get('offer')), call['id']))
+    elif action == 'call_answer':
+        check_peer(peer)
+        if not call['offer']:
+            raise InteractionError('Arayanın ses bağlantısı henüz hazır değil.', 409)
         if call['callee'] != member or call['status'] != 'ringing' or call['expires'] <= now:
             raise InteractionError('Bu arama artık cevaplanamıyor.', 409)
         answer = sdp(body.get('answer'))

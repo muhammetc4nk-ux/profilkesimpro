@@ -495,6 +495,7 @@ def change(request, email, body):
                 chat_push.register(db, request.cookie('device'), member, body.get('token'))
             except ValueError as error:
                 raise ChatError(str(error)) from None
+            return {'ok': True, 'profile_id': member}
         elif action == 'retract':
             message_id = body.get('message_id')
             if not interaction.valid_id(message_id) or not db.execute(
@@ -510,7 +511,7 @@ def change(request, email, body):
             db.execute('DELETE FROM chat_replies WHERE message=?', (message_id,))
             db.execute('DELETE FROM chat_mentions WHERE message=?', (message_id,))
             db.execute('DELETE FROM chat_notices WHERE subject=? AND kind<>?', (message_id, 'call'))
-        elif action in ('call_start', 'call_answer', 'call_end', 'call_ping'):
+        elif action in ('call_start', 'call_offer', 'call_answer', 'call_end', 'call_ping'):
             return interaction.update_call(db, member, body, lambda peer: room_for(db, request.app, member, peer))
         elif action == 'remove_attachment':
             message_id = body.get('message_id')

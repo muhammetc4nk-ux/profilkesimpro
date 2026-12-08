@@ -10,6 +10,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.system.ErrnoException;
 import android.system.Os;
+import android.widget.Button;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -36,6 +37,18 @@ final class WorkshopMusic {
 
  static boolean enabled(Context context) {
   return context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getBoolean("enabled", true);
+ }
+
+ static Button toggleButton(Context context) {
+  Button control = new Button(context);
+  control.setAllCaps(false);
+  control.setText(enabled(context) ? "Müziği kapat" : "Müziği aç");
+  control.setOnClickListener(view -> {
+   boolean next = !enabled(context);
+   setEnabled(context, next);
+   control.setText(next ? "Müziği kapat" : "Müziği aç");
+  });
+  return control;
  }
 
  static void setEnabled(Context context, boolean enabled) {

@@ -118,22 +118,40 @@
 
   async function previewProfile(user) {
     const request = ++profileRequest;
-    const {profile: details} = await api({view: 'public_profile', peer: user.id});
+    const privateMessage = get('person-message');
+    get('person-info').textContent = user.first_name;
+    get('person-location').textContent = '';
+    get('person-hint').textContent = 'Profil yükleniyor…';
+    get('person-call').hidden = true;
+    get('person-tag').hidden = true;
+    privateMessage.hidden = false;
+    privateMessage.textContent = 'Özel mesaj gönder';
+    privateMessage.disabled = true;
+    if (!personDialog.open) personDialog.showModal();
+    let details;
+    try {
+      ({profile: details} = await api({view: 'public_profile', peer: user.id}));
+    } catch (error) {
+      if (request === profileRequest) get('person-hint').textContent = error.message;
+      return;
+    }
     if (request !== profileRequest) return;
     const summary = person(details, false);
     const identity = summary.querySelector('.chat-person-button');
     identity.replaceWith(...identity.childNodes);
     get('person-info').replaceChildren(summary);
     get('person-location').textContent = details.city ? details.city + ' / ' + details.district : 'Konum bilgisi eklenmemiş.';
-    const privateMessage = get('person-message');
     const call = get('person-call');
     const tag = get('person-tag');
     const self = details.id === profile?.id;
     const ready = self || (details.friend && details.chat_available);
     privateMessage.hidden = false;
-    privateMessage.textContent = self ? 'Kendime mesaj yaz' : 'Özel mesaj yaz';
-    privateMessage.disabled = details.status === 'sent';
-    if (privateMessage.disabled) privateMessage.textContent = 'Arkadaşlık isteği gönderildi';
+    privateMessage.textContent = self ? 'Kendime mesaj yaz' : 'Özel mesaj gönder';
+    privateMessage.disabled = !ready && (details.status === 'sent' || !details.chat_available);
+    get('person-hint').textContent = ready ? '' : details.status === 'sent'
+      ? 'Arkadaşlık isteğin onay bekliyor.' : !details.chat_available
+      ? 'Bu üye sohbet profilini veya erişimini henüz tamamlamadı.'
+      : 'Özel mesaj için önce arkadaşlık isteği onaylanır.';
     privateMessage.onclick = async () => {
       try {
         if (!ready) {
@@ -170,8 +188,9 @@
       } catch (error) { personDialog.close(); status(error.message); }
       finally { tag.disabled = false; }
     };
-    if (!personDialog.open) personDialog.showModal();
   }
+
+  personDialog.addEventListener('close', () => { profileRequest++; });
 
   function pickReply(message, focus = true) {
     replyTo = message;
@@ -260,7 +279,9 @@
     get('profile').hidden = view !== 'profile';
     get('people').hidden = view !== 'people';
     get('notices').hidden = view !== 'notices';
-    get('thread').hidden = !['general', 'private'].includes(view);
+    const inThread = view === 'general' || view === 'private';
+    get('thread').hidden = !inThread;
+    document.querySelector('.chat-shell').classList.toggle('chat-thread-active', inThread);
     status();
     get('thread-title').textContent = contact?.id === profile?.id && contact ? 'Kendime mesaj'
       : contact ? contact.company + ' · ' + contact.first_name : 'Genel sohbet';
@@ -452,7 +473,7 @@
             replacement.append(actions);
             let swipe = null;
             replacement.addEventListener('pointerdown', event => {
-              if (event.pointerType !== 'mouse' && !event.target.closest('button,a,audio')) {
+              if (event.pointerType !== 'mouse' && !event.target.closest('.chat-person,button,a,audio')) {
                 swipe = [event.clientX, event.clientY, event.pointerId];
                 replacement.setPointerCapture(event.pointerId);
               }
@@ -1069,6 +1090,7 @@
     if (call) {
       stopRecording(true);
       voice.openCall(call);
+      if (!contact) return;
     }
     noticeRoom(contact).catch(error => status(error.message));
   });
