@@ -246,6 +246,10 @@ public class MainActivity extends Activity {
     openAccount.run();
     return true;
    });
+   menu.getMenu().add("Tam ekran arama izni").setOnMenuItemClickListener(item -> {
+    ChatNotifications.openFullScreenSettings(this);
+    return true;
+   });
    menu.getMenu().add("Hesaptan çık").setOnMenuItemClickListener(item -> {
     AccessGate.logoutAction(this).run();
     return true;

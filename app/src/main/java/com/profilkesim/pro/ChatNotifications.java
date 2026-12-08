@@ -43,6 +43,9 @@ public final class ChatNotifications extends FirebaseMessagingService {
     static final String ANSWER = "chat_answer";
     static final String CALL_EXPIRES = "chat_call_expires";
     static final String CALL_NOTICE = "chat_call_notice";
+    static final String CALLER_PROFILE = "chat_caller_profile";
+    static final String CALLER_NAME = "chat_caller_name";
+    static final String CALLER_COMPANY = "chat_caller_company";
     private static final String MESSAGES = "company_chat_messages";
     private static final String CALLS = "company_chat_calls";
     private static final String CALL_MUSIC = "company_chat_call_music";
@@ -61,14 +64,40 @@ public final class ChatNotifications extends FirebaseMessagingService {
                 == PackageManager.PERMISSION_GRANTED;
     }
 
+    static void openFullScreenSettings(android.app.Activity activity) {
+        if (Build.VERSION.SDK_INT >= 34) {
+            Intent settings = new Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                    Uri.parse("package:" + activity.getPackageName()));
+            try {
+                activity.startActivity(settings);
+                return;
+            } catch (android.content.ActivityNotFoundException ignored) { }
+        }
+        activity.startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + activity.getPackageName())));
+    }
+
+    static void promptForFullScreen(android.app.Activity activity) {
+        if (Build.VERSION.SDK_INT < 34 || !permitted(activity)
+                || activity.getSystemService(NotificationManager.class).canUseFullScreenIntent()) return;
+        SharedPreferences preferences = settings(activity);
+        if (preferences.getBoolean("fullScreenExplained", false)) return;
+        preferences.edit().putBoolean("fullScreenExplained", true).apply();
+        new android.app.AlertDialog.Builder(activity).setTitle("Tam ekran aramalar")
+                .setMessage("OptiProfil aramalarının kilit ekranında açılması için Android ayarlarında tam ekran aramalarına izin ver.")
+                .setPositiveButton("Ayarları aç", (dialog, button) -> openFullScreenSettings(activity))
+                .setNegativeButton("Daha sonra", null).show();
+    }
+
     static void bind(Context context, String account) {
         Context app = context.getApplicationContext();
         SharedPreferences preferences = settings(app);
         String next = account == null ? "" : account;
         synchronized (LOCK) {
             if (!next.equals(preferences.getString("account", ""))) {
-                preferences.edit().clear().putString("account", next).putLong("baseline", System.currentTimeMillis())
-                        .putLong("cursor", System.currentTimeMillis()).apply();
+                boolean explained = preferences.getBoolean("fullScreenExplained", false);
+                preferences.edit().clear().putBoolean("fullScreenExplained", explained).putString("account", next)
+                        .putLong("baseline", System.currentTimeMillis()).putLong("cursor", System.currentTimeMillis()).apply();
                 NotificationManager notifications = app.getSystemService(NotificationManager.class);
                 if (Build.VERSION.SDK_INT >= 23) {
                     for (android.service.notification.StatusBarNotification active : notifications.getActiveNotifications()) {
@@ -78,8 +107,11 @@ public final class ChatNotifications extends FirebaseMessagingService {
             }
             long now = System.currentTimeMillis();
             long previous = preferences.getLong("registration", 0);
-            if (next.isEmpty() || !permitted(app) || FirebaseApp.getApps(app).isEmpty()
-                    || now - previous < 60_000) return;
+            if (FirebaseApp.getApps(app).isEmpty()) return;
+            FirebaseMessaging messaging = FirebaseMessaging.getInstance();
+            boolean receive = !next.isEmpty() && permitted(app);
+            if (messaging.isAutoInitEnabled() != receive) messaging.setAutoInitEnabled(receive);
+            if (!receive || now - previous < 60_000) return;
             preferences.edit().putLong("registration", now).apply();
         }
         FirebaseMessaging.getInstance().getToken().addOnSuccessListener(token -> register(app, next, token));
@@ -181,6 +213,11 @@ public final class ChatNotifications extends FirebaseMessagingService {
                     if (expires <= now || expires - now > 60_000) return false;
                     row.put("created", now).put("kind", "call").put("ringing", true)
                             .put("call_id", call).put("expires", expires);
+                    String caller = data.get("caller");
+                    if (caller != null && caller.matches("[0-9a-f]{32}")) {
+                        row.put("peer", caller).put("first_name", data.get("caller_name"))
+                                .put("company", data.get("caller_company"));
+                    }
                 } else {
                     String kind = data.get("kind");
                     String created = data.get("created");
@@ -241,6 +278,27 @@ public final class ChatNotifications extends FirebaseMessagingService {
 
     static void cancelCallNotice(Context context, int id) {
         context.getSystemService(NotificationManager.class).cancel("company-chat", id);
+    }
+
+    static android.graphics.Bitmap loadCallerAvatar(String caller) {
+        if (caller == null || !caller.matches("[0-9a-f]{32}")) return null;
+        String endpoint = BuildConfig.ACCESS_ORIGIN + "/chat/avatar/" + caller;
+        HttpsURLConnection request = null;
+        try {
+            String cookies = CookieManager.getInstance().getCookie(endpoint);
+            if (cookies == null || cookies.isEmpty()) return null;
+            request = connection(endpoint, cookies);
+            request.setConnectTimeout(3000);
+            request.setReadTimeout(3000);
+            if (request.getResponseCode() != 200) return null;
+            try (InputStream photo = request.getInputStream()) {
+                return android.graphics.BitmapFactory.decodeStream(photo);
+            }
+        } catch (IOException | RuntimeException error) {
+            return null;
+        } finally {
+            if (request != null) request.disconnect();
+        }
     }
 
     static Intent callAction(Context context, String callId) {
@@ -371,9 +429,14 @@ public final class ChatNotifications extends FirebaseMessagingService {
                     Intent decline = new Intent(context, IncomingChatCall.DeclineReceiver.class)
                             .putExtra(CALL, callId).putExtra(CALL_NOTICE, number).putExtra(CALL_EXPIRES, expires);
                     PendingIntent reject = PendingIntent.getBroadcast(context, number, decline, flags);
-                    String caller = row.has("company") ? source : "OptiProfil sesli araması";
+                    String caller = row.optString("first_name");
+                    String company = row.optString("company");
                     Intent screen = new Intent(context, IncomingChatCall.class).putExtra(CALL, callId)
-                            .putExtra(CALL_NOTICE, number).putExtra(CALL_EXPIRES, expires);
+                            .putExtra(CALL_NOTICE, number).putExtra(CALL_EXPIRES, expires)
+                            .putExtra(CALLER_PROFILE, row.optString("peer")).putExtra(CALLER_NAME, caller)
+                            .putExtra(CALLER_COMPANY, company);
+                    if (caller.isEmpty()) caller = "OptiProfil";
+                    notice.setContentTitle(caller + " · OptiProfil").setContentText("Gelen sesli arama");
                     PendingIntent fullScreen = PendingIntent.getActivity(context, number, screen, flags);
                     notice.setContentIntent(fullScreen).setCategory(Notification.CATEGORY_CALL)
                             .setOngoing(true).setAutoCancel(false);

@@ -48,6 +48,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
   let remoteCandidates = new Set();
   let flushing = false;
   let connectionTimer = 0;
+  let iceServers = [];
 
   function show(text, inbound = false) {
     label.textContent = text;
@@ -81,12 +82,12 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     if (text) announce(text);
   }
 
-  async function newPeer(ice) {
+  async function newPeer(ice, captured = null) {
     if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
       throw new Error('Bu cihazda sesli arama kullanılamıyor.');
     }
     setAppMusicPaused(true);
-    microphone = await window.optiprofilOpenMicrophone();
+    microphone = captured || await window.optiprofilOpenMicrophone();
     rtc = new RTCPeerConnection({iceServers: ice || []});
     rtc.onicecandidate = event => {
       if (!event.candidate) return;
@@ -161,16 +162,13 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     busy = true;
     show(profile.first_name + ' aranıyor…');
     end.disabled = true;
+    const capture = window.optiprofilOpenMicrophone().then(stream => ({stream}), error => ({error}));
     try {
-      const setup = await api({view: 'calls'});
-      if (setup.call) {
-        current = setup.call;
-        show(current.name + ' seni arıyor.' + (current.offer ? '' : ' Ses bağlantısı hazırlanıyor…'), true);
-        return;
-      }
-      await newPeer(setup.ice);
       const result = await api(null, {action: 'call_start', peer: profile.id});
       current = {id: result.id, name: profile.first_name, status: 'ringing'};
+      const {stream, error} = await capture;
+      if (error) throw error;
+      await newPeer(result.ice ?? iceServers, stream);
       const offer = await localSdp(await rtc.createOffer());
       await api(null, {action: 'call_offer', id: result.id, offer});
       flushCandidates();
@@ -178,6 +176,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
       if (current?.id && !current.incoming) {
         await api(null, {action: 'call_end', id: current.id}).catch(() => {});
       }
+      capture.then(({stream}) => stream?.getTracks().forEach(track => track.stop()));
       clear(window.optiprofilMicrophoneError(error));
     } finally {
       end.disabled = false;
@@ -219,17 +218,15 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     end.disabled = true;
     show('Sesli bağlantı kuruluyor…');
     try {
-      const setup = await api({view: 'calls', call: incoming.id});
-      if (setup.call?.status !== 'ringing') throw new Error('Bu arama artık cevaplanamıyor.');
-      await newPeer(setup.ice);
-      await rtc.setRemoteDescription({type: 'offer', sdp: setup.call.offer});
-      await receiveCandidates(setup.call.candidates);
+      await newPeer(iceServers);
+      await rtc.setRemoteDescription({type: 'offer', sdp: incoming.offer});
+      await receiveCandidates(incoming.candidates);
       const answer = await localSdp(await rtc.createAnswer());
       await api(null, {action: 'call_answer', id: incoming.id, answer});
       current = {...incoming, status: 'active'};
       flushCandidates();
       watchConnection();
-      showPeer(setup.call.profile);
+      showPeer(incoming.profile);
     } catch (error) {
       if (current?.id) await api(null, {action: 'call_end', id: current.id}).catch(() => {});
       clear(window.optiprofilMicrophoneError(error));
@@ -259,6 +256,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     try {
       const result = await api({view: 'calls', ...(id ? {call: id} : {})});
       if (busy || current?.local) return;
+      if (result.ice) iceServers = result.ice;
       const call = result.call;
       if (!call) {
         if (current) clear('Arama sona erdi.');
@@ -319,7 +317,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
       poll();
     },
     enable() {
-      if (!interval) interval = setInterval(poll, 850);
+      if (!interval) interval = setInterval(poll, 350);
       poll();
     }
   };

@@ -265,7 +265,7 @@ def thread(request, db, member, query):
             'older': len(rows) > 60}
 
 
-def contacts(request, db, member, query):
+def contacts(request, db, member, query, *, private_only=False):
     search = escape_like(fold(query.get('q', [''])[0][:100]))
     raw_offset = query.get('offset', ['0'])[0]
     if not re.fullmatch('[0-9]{1,7}', raw_offset):
@@ -274,7 +274,7 @@ def contacts(request, db, member, query):
     availability = active_params(request.app)
     mentions_only = query.get('mentions') == ['1']
     listing_condition = f'AND {CHAT_READY}' if mentions_only else ''
-    rows = db.execute(f'''SELECT {PUBLIC_COLUMNS},f.requester,f.accepted,
+    rows = [] if private_only else db.execute(f'''SELECT {PUBLIC_COLUMNS},f.requester,f.accepted,
                           CASE WHEN {CHAT_READY} THEN 1 ELSE 0 END AS chat_available
                           FROM chat_profiles p {LOCATION} {DIRECTORY_ACCESS}
                           LEFT JOIN chat_friends f ON (f.first_id=? AND f.second_id=p.id)
@@ -283,13 +283,15 @@ def contacts(request, db, member, query):
                           ORDER BY p.company,p.first_name,p.id LIMIT 51 OFFSET ?''',
                       (*availability, member, member, member, f'%{search}%',
                        *(availability if mentions_only else ()), offset)).fetchall()
+    private_condition = f'WHERE f.accepted=1 AND {CHAT_READY}' if private_only else ''
     friends = [] if mentions_only else db.execute(f'''SELECT {PUBLIC_COLUMNS},f.requester,f.accepted,
                              CASE WHEN {CHAT_READY} THEN 1 ELSE 0 END AS chat_available
                              FROM chat_profiles p {LOCATION} {DIRECTORY_ACCESS}
                              JOIN chat_friends f ON (f.first_id=? AND f.second_id=p.id)
                                                  OR (f.second_id=? AND f.first_id=p.id)
+                             {private_condition}
                              ORDER BY f.accepted,p.company,p.first_name,p.id''',
-                         (*availability, member, member)).fetchall()
+                         (*availability, member, member, *(availability if private_only else ()))).fetchall()
 
     def item(row):
         status = ('friend' if row['accepted'] else 'sent' if row['requester'] == member
@@ -618,8 +620,8 @@ def read(request, email, query):
                                     WHERE accepted=0 AND requester<>? AND (first_id=? OR second_id=?)''',
                                  (member, member, member)).fetchone()['pending']
             return {'pending': pending}
-        if view == 'people':
-            return contacts(request, db, own['id'], query)
+        if view in ('people', 'private_contacts'):
+            return contacts(request, db, own['id'], query, private_only=view == 'private_contacts')
         if view == 'messages':
             return thread(request, db, own['id'], query)
         raise ChatError('Geçerli bir sohbet bölümü seç.')
@@ -647,7 +649,9 @@ def api(request, email, cookies, query='', *, write=False):
     except ValueError:
         status, result = 400, {'error': 'İstek okunamadı.'}
     if notify:
-        chat_push.wake(request.app, notify, broadcast=body.get('action') == 'send' and not body.get('peer'))
+        action = body['action']
+        chat_push.wake(request.app, notify, broadcast=action == 'send' and not body.get('peer'),
+                       call=action.startswith('call_'))
     request.reply(status, json.dumps(result, ensure_ascii=False).encode(),
                   'application/json; charset=utf-8', cookies=cookies, account=account)
 

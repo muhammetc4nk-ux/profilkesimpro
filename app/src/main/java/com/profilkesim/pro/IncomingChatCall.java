@@ -5,6 +5,9 @@ import android.app.KeyguardManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -12,6 +15,7 @@ import android.os.Looper;
 import android.view.Gravity;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -41,33 +45,89 @@ public final class IncomingChatCall extends Activity {
         }
         visible = new java.lang.ref.WeakReference<>(this);
         main.postDelayed(expire, Math.max(0L, expires - System.currentTimeMillis()));
+        String caller = getIntent().getStringExtra(ChatNotifications.CALLER_NAME);
+        String company = getIntent().getStringExtra(ChatNotifications.CALLER_COMPANY);
+        String profile = getIntent().getStringExtra(ChatNotifications.CALLER_PROFILE);
+
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setGravity(Gravity.CENTER);
-        int padding = Math.round(24 * getResources().getDisplayMetrics().density);
-        content.setPadding(padding, padding, padding, padding);
-        content.setBackgroundColor(0xff142736);
-        TextView title = new TextView(this);
-        title.setText("OptiProfil sesli araması");
-        title.setTextSize(25);
-        title.setTextColor(0xffe9fff7);
-        title.setGravity(Gravity.CENTER);
-        content.addView(title);
-        Button accept = new Button(this);
-        accept.setText("Kabul et");
-        accept.setAllCaps(false);
-        accept.setOnClickListener(view -> acceptCall());
-        content.addView(accept, new LinearLayout.LayoutParams(-1, -2));
-        Button decline = new Button(this);
-        decline.setText("Reddet");
-        decline.setAllCaps(false);
-        decline.setOnClickListener(view -> {
+        content.setPadding(dp(24), dp(24), dp(24), dp(24));
+        content.setBackgroundColor(0xff12232c);
+        TextView brand = label("OptiProfil", 19, 0xffa7eed2);
+        brand.setTypeface(Typeface.DEFAULT_BOLD);
+        content.addView(brand);
+        content.addView(label("Gelen sesli arama", 15, 0xffb9ced5));
+
+        ImageView avatar = new ImageView(this);
+        avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        avatar.setBackground(circle(0xff284a52));
+        avatar.setClipToOutline(true);
+        avatar.setImageResource(R.drawable.profilx_launcher);
+        LinearLayout.LayoutParams portrait = new LinearLayout.LayoutParams(dp(112), dp(112));
+        portrait.setMargins(0, dp(30), 0, dp(18));
+        content.addView(avatar, portrait);
+
+        TextView identity = label(caller == null || caller.isEmpty() ? "Gelen arama" : caller, 30, Color.WHITE);
+        identity.setTypeface(Typeface.DEFAULT_BOLD);
+        content.addView(identity);
+        if (company != null && !company.isEmpty()) {
+            content.addView(label(company, 17, 0xffa7eed2));
+        }
+
+        LinearLayout controls = new LinearLayout(this);
+        controls.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams controlRow = new LinearLayout.LayoutParams(-1, -2);
+        controlRow.topMargin = dp(32);
+        content.addView(controls, controlRow);
+        addAction(controls, "Reddet", 0xff832f47, () -> {
             ChatNotifications.cancelCallNotice(this, notice);
             ChatNotifications.decline(this, callId, () -> {});
             finish();
         });
-        content.addView(decline, new LinearLayout.LayoutParams(-1, -2));
+        addAction(controls, "Kabul et", 0xff197b5d, this::acceptCall);
         setContentView(content);
+
+        if (profile != null && profile.matches("[0-9a-f]{32}")) {
+            new Thread(() -> {
+                android.graphics.Bitmap photo = ChatNotifications.loadCallerAvatar(profile);
+                if (photo != null) runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) avatar.setImageBitmap(photo);
+                });
+            }, "incoming-call-avatar").start();
+        }
+    }
+
+    private int dp(int size) {
+        return Math.round(size * getResources().getDisplayMetrics().density);
+    }
+
+    private TextView label(String title, int size, int color) {
+        TextView label = new TextView(this);
+        label.setText(title);
+        label.setTextSize(size);
+        label.setTextColor(color);
+        label.setGravity(Gravity.CENTER);
+        return label;
+    }
+
+    private GradientDrawable circle(int color) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setShape(GradientDrawable.OVAL);
+        shape.setColor(color);
+        return shape;
+    }
+
+    private void addAction(LinearLayout controls, String title, int color, Runnable action) {
+        Button button = new Button(this);
+        button.setText(title);
+        button.setTextColor(Color.WHITE);
+        button.setAllCaps(false);
+        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(color));
+        button.setOnClickListener(view -> action.run());
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, dp(56), 1);
+        size.setMargins(dp(6), 0, dp(6), 0);
+        controls.addView(button, size);
     }
 
     private void acceptCall() {

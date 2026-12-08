@@ -99,7 +99,10 @@ public final class AccessGate {
     public static Runnable chatAction(Activity activity) {
         return () -> {
             AccessGate gate = forActivity(activity);
-            if (gate.unlocked) gate.showWeb(CHAT, true);
+            if (gate.unlocked) {
+                gate.showWeb(CHAT, true);
+                ChatNotifications.promptForFullScreen(activity);
+            }
         };
     }
 
