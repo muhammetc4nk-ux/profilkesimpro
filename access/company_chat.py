@@ -38,6 +38,9 @@ SCHEMA = (
     '''CREATE TABLE IF NOT EXISTS chat_company_owners (
        profile TEXT PRIMARY KEY REFERENCES chat_profiles(id) ON DELETE CASCADE,
        company TEXT NOT NULL)''',
+    '''CREATE TABLE IF NOT EXISTS chat_trade_roles (
+       profile TEXT PRIMARY KEY REFERENCES chat_profiles(id) ON DELETE CASCADE,
+       company TEXT NOT NULL, role TEXT NOT NULL)''',
     '''CREATE TABLE IF NOT EXISTS chat_friends (
        first_id TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
        second_id TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
@@ -64,10 +67,13 @@ SCHEMA = (
        message TEXT PRIMARY KEY REFERENCES chat_messages(id) ON DELETE CASCADE, url TEXT NOT NULL)''',
 )
 
+TRADE_ROLES = ('Çırak', 'Kalfa', 'Usta', 'Ustabaşı', 'Firma Ortağı')
 PUBLIC_COLUMNS = '''p.id,p.email,p.company,p.first_name,
-                    CASE WHEN p.avatar IS NULL THEN 0 ELSE 1 END AS has_avatar,lx.city,lx.district,co.profile AS company_owner'''
+                    CASE WHEN p.avatar IS NULL THEN 0 ELSE 1 END AS has_avatar,lx.city,lx.district,
+                    co.profile AS company_owner,tr.role AS trade_role'''
 LOCATION = '''LEFT JOIN chat_locations lx ON lx.profile=p.id
-              LEFT JOIN chat_company_owners co ON co.profile=p.id AND co.company=p.company'''
+              LEFT JOIN chat_company_owners co ON co.profile=p.id AND co.company=p.company
+              LEFT JOIN chat_trade_roles tr ON tr.profile=p.id AND tr.company=p.company'''
 DIRECTORY_ACCESS = '''LEFT JOIN approvals a ON a.email=p.email
                       LEFT JOIN access_plans ap ON ap.email=p.email'''
 CHAT_READY = '''p.last_name<>'' AND a.email IS NOT NULL
@@ -146,6 +152,8 @@ def save_profile(db, email, values):
 
     db.execute('''DELETE FROM chat_company_owners WHERE company<>? AND profile IN
                   (SELECT id FROM chat_profiles WHERE email=?)''', (company, email))
+    db.execute('''DELETE FROM chat_trade_roles WHERE company<>? AND profile IN
+                  (SELECT id FROM chat_profiles WHERE email=?)''', (company, email))
 
 
 def add_directory_account(db, email):
@@ -169,6 +177,8 @@ def public(row, owner):
         result['chat_available'] = bool(row['chat_available'])
     if row['company_owner']:
         result['company_owner'] = True
+    if row['trade_role']:
+        result['trade_role'] = row['trade_role']
     if row['email'] == owner:
         result['admin'] = True
     if row['city'] and row['district']:
@@ -564,6 +574,15 @@ def change(request, email, body):
         member = own['id']
         if action == 'mark_read':
             return mark_messages_read(request, db, member, body)
+        if action == 'dismiss_notice':
+            notice_id = body.get('id')
+            if not interaction.valid_id(notice_id):
+                raise ChatError('Geçerli bir bildirim seç.')
+            interaction.dismiss_notices(db, member, notice_id)
+            return {'ok': True}
+        if action == 'clear_notices':
+            interaction.dismiss_notices(db, member)
+            return {'ok': True}
         if action == 'backup_create':
             return chat_backup.manual(db, member)
         if action == 'backup_restore':
@@ -614,6 +633,21 @@ def change(request, email, body):
             if not removed:
                 raise ChatError('Ek bulunamadı.', 404)
             chat_backup.clear_attachment(db, message_id)
+        elif action == 'trade_role':
+            if email != request.app.owner:
+                raise ChatError('Görev etiketini yalnızca yönetici değiştirebilir.', 403)
+            role = body.get('role')
+            if role != '' and role not in TRADE_ROLES:
+                raise ChatError('Geçerli bir görev etiketi seç.')
+            target = partner(db, request.app, body.get('peer'), directory=True)
+            if role and not target['chat_available']:
+                raise ChatError('Etiket vermek için üyenin aktif bir firma profili olmalı.', 409)
+            if role:
+                db.execute('''INSERT INTO chat_trade_roles(profile,company,role) VALUES(?,?,?)
+                              ON CONFLICT(profile) DO UPDATE SET company=excluded.company,role=excluded.role''',
+                           (target['id'], target['company'], role))
+            else:
+                db.execute('DELETE FROM chat_trade_roles WHERE profile=?', (target['id'],))
         elif action == 'company_owner':
             if email != request.app.owner:
                 raise ChatError('Bu rozeti yalnızca yönetici değiştirebilir.', 403)

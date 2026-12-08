@@ -282,6 +282,23 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(recent[0]['id'], f'{102:032x}')
         self.assertEqual(recent[-1]['id'], f'{3:032x}')
 
+    def test_notice_dismissals_are_per_account_and_leave_new_notices_visible(self):
+        self.assertEqual(self.action(2, 'profile', company='Ada Cam', first_name='Deniz', last_name='Test')[0], 200)
+        self.assertEqual(self.action(0, 'send', message='İlk bildirim')[0], 200)
+        self.assertEqual(self.action(0, 'send', message='İkinci bildirim')[0], 200)
+        entries = self.api(1, view='notices')[1]['entries']
+        self.assertEqual(len(entries), 2)
+        notice = entries[0]['id']
+        self.assertEqual(self.action(1, 'dismiss_notice', id=notice)[0], 200)
+        self.assertEqual(self.api(1, view='notices', event=notice)[1]['entries'], [])
+        self.assertEqual(len(self.api(1, view='notices')[1]['entries']), 1)
+        self.assertEqual(self.action(1, 'clear_notices')[0], 200)
+        self.assertEqual(self.api(1, view='notices')[1]['entries'], [])
+        self.assertEqual(len(self.api(2, view='notices')[1]['entries']), 2)
+        self.assertEqual(len(self.api(1, view='messages')[1]['messages']), 2)
+        self.assertEqual(self.action(0, 'send', message='Yeni bildirim')[0], 200)
+        self.assertEqual(len(self.api(1, view='notices')[1]['entries']), 1)
+
     @unittest.skipUnless(importlib.util.find_spec('PIL'), 'Pillow is installed in the deployed containers')
     def test_avatar_is_private_to_members_normalized_and_removable(self):
         from PIL import Image
@@ -623,6 +640,21 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.api(1, view='notices')[1]['entries'][0]['kind'], 'company_owner')
         self.assertEqual(self.action(1, 'profile', company='Yeni Firma', first_name='Deniz', last_name='Test')[0], 200)
         self.assertNotIn('company_owner', self.api(0, view='public_profile', peer=member)[1]['profile'])
+
+    def test_trade_role_is_admin_managed_and_visible_on_message_authors(self):
+        member = self.profile(1)['id']
+        self.assertEqual(self.action(1, 'trade_role', peer=member, role='Usta')[0], 403)
+        self.assertEqual(self.action(0, 'trade_role', peer=member, role='Yönetici')[0], 400)
+        self.assertEqual(self.action(0, 'trade_role', peer=member, role='Usta')[0], 200)
+        self.assertEqual(self.action(1, 'send', message='İmalat tamamlandı')[0], 200)
+        self.assertEqual(self.api(0, view='messages')[1]['messages'][0]['author']['trade_role'], 'Usta')
+        self.assertEqual(self.action(0, 'trade_role', peer=member, role='Firma Ortağı')[0], 200)
+        self.assertEqual(self.profile(1)['trade_role'], 'Firma Ortağı')
+        self.assertEqual(self.action(0, 'trade_role', peer=member, role='')[0], 200)
+        self.assertNotIn('trade_role', self.profile(1))
+        self.assertEqual(self.action(0, 'trade_role', peer=member, role='Kalfa')[0], 200)
+        self.assertEqual(self.action(1, 'profile', company='Yeni Firma', first_name='Deniz', last_name='Test')[0], 200)
+        self.assertNotIn('trade_role', self.profile(1))
 
     def test_general_reply_emits_one_notification_for_the_original_author(self):
         self.assertEqual(self.action(0, 'send', message='Cam ölçüsü')[0], 200)

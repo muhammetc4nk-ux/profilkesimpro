@@ -96,11 +96,12 @@
     if (interactive) details.type = 'button';
     details.className = 'chat-person-button';
     details.setAttribute('aria-label', user.company + ' · ' + user.first_name + ' profilini aç');
-    if (user.admin || user.company_owner) {
+    if (user.admin || user.company_owner || user.trade_role) {
       const badges = document.createElement('span');
       badges.className = 'chat-badges';
       for (const [enabled, style, label] of [[user.admin, 'chat-admin-tag', '✦ Yönetici ✦'],
-          [user.company_owner, 'chat-company-tag', 'Firma Sahibi']]) {
+          [user.company_owner, 'chat-company-tag', 'Firma Sahibi'],
+          [user.trade_role, 'chat-company-tag', user.trade_role]]) {
         if (!enabled) continue;
         const mark = document.createElement('span');
         mark.className = style;
@@ -123,6 +124,8 @@
   async function previewProfile(user) {
     const request = ++profileRequest;
     const privateMessage = get('person-message');
+    const roleForm = get('person-role');
+    roleForm.hidden = true;
     get('person-info').textContent = user.first_name;
     get('person-location').textContent = '';
     get('person-hint').textContent = 'Profil yükleniyor…';
@@ -199,6 +202,36 @@
         await previewProfile(details);
       } catch (error) { personDialog.close(); status(error.message); }
       finally { tag.disabled = false; }
+    };
+    roleForm.hidden = !profile?.admin || (!details.chat_available && !details.trade_role);
+    roleForm.elements.role.value = details.trade_role || '';
+    roleForm.onsubmit = async event => {
+      event.preventDefault();
+      const control = roleForm.querySelector('button');
+      if (control.disabled) return;
+      control.disabled = true;
+      const role = roleForm.elements.role.value;
+      try {
+        await api(null, {action: 'trade_role', peer: details.id, role});
+        if (self) await updateProfile();
+        if (view === 'people') {
+          directory.items = directory.items.map(user => user.id === details.id ? {...user, trade_role: role} : user);
+          await refreshPeople();
+        }
+        if (view === 'private-list') await refreshPrivateContacts();
+        if (view === 'general' || view === 'private') {
+          for (const message of history.values()) {
+            if (message.author.id === details.id) message.author = {...message.author, trade_role: role};
+          }
+          renderMessages();
+        }
+        if (request === profileRequest) await previewProfile(details);
+      } catch (error) {
+        if (request === profileRequest) get('person-hint').textContent = error.message;
+        else status(error.message);
+      } finally {
+        control.disabled = false;
+      }
     };
   }
 
@@ -1206,19 +1239,25 @@
 
   let noticeSnapshot = '';
   let noticePending = false;
-  async function refreshNotices() {
-    if (noticePending) return;
+  let noticeRead = 0;
+  const noticeClear = get('notice-clear');
+  async function refreshNotices(force = false) {
+    if (noticePending && !force) return;
     noticePending = true;
+    const request = ++noticeRead;
     const epoch = generation;
     let entries;
     try {
       ({entries} = await api({view: 'notices', recent: '1', since: Date.now() - 24 * 60 * 60 * 1000}));
-    } finally { noticePending = false; }
-    if (epoch !== generation) return;
+    } finally {
+      if (request === noticeRead) noticePending = false;
+    }
+    if (epoch !== generation || request !== noticeRead) return;
     const snapshot = JSON.stringify(entries);
     if (noticeSnapshot === snapshot) return;
     noticeSnapshot = snapshot;
     const list = get('notice-list');
+    noticeClear.hidden = !entries.length;
     list.replaceChildren();
     if (!entries.length) {
       const empty = document.createElement('li');
@@ -1243,9 +1282,28 @@
       time.textContent = clock.format(new Date(entry.created));
       time.dateTime = new Date(entry.created).toISOString();
       item.append(time);
+      const remove = button('Sil', async () => {
+        await api(null, {action: 'dismiss_notice', id: entry.id});
+        await refreshNotices(true);
+      }, true);
+      remove.setAttribute('aria-label', entry.first_name + ' · ' + label + ' bildirimini sil');
+      item.append(remove);
       list.append(item);
     }
   }
+
+  noticeClear.addEventListener('click', async () => {
+    if (!confirm('Tüm sohbet bildirimleri geçmişinden silinsin mi?')) return;
+    noticeClear.disabled = true;
+    try {
+      await api(null, {action: 'clear_notices'});
+      await refreshNotices(true);
+    } catch (error) {
+      status(error.message);
+    } finally {
+      noticeClear.disabled = false;
+    }
+  });
 
   refreshPresence();
   function refreshActivity() {

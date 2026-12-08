@@ -48,6 +48,7 @@
   </nav>
   <section id="chat-notices" hidden>
     <h2>Sohbet bildirimleri</h2>
+    <button id="chat-notice-clear" type="button" class="access-secondary" hidden>Bildirim geçmişini temizle</button>
     <ul id="chat-notice-list" class="chat-list"></ul>
   </section>
   <section id="chat-private-list" hidden>
@@ -142,6 +143,19 @@
     <button id="chat-person-call" type="button" hidden>Sesli ara</button>
     <button id="chat-person-video" type="button" hidden>Görüntülü ara</button>
     <button id="chat-person-tag" type="button" class="chat-company-tag" hidden>Firma Sahibi rozeti ver</button>
+    <form id="chat-person-role" hidden>
+      <label>Görev etiketi
+        <select name="role">
+          <option value="">Etiket yok</option>
+          <option>Çırak</option>
+          <option>Kalfa</option>
+          <option>Usta</option>
+          <option>Ustabaşı</option>
+          <option>Firma Ortağı</option>
+        </select>
+      </label>
+      <button type="submit" class="access-secondary">Etiketi kaydet</button>
+    </form>
   </div>
 </dialog>
 <section id="chat-call-box" class="chat-call-box" aria-live="polite" hidden>

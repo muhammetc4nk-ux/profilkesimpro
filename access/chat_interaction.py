@@ -57,6 +57,10 @@ SCHEMA = (
     '''CREATE INDEX IF NOT EXISTS chat_notices_subject ON chat_notices(subject,recipient)''',
     '''CREATE INDEX IF NOT EXISTS chat_notices_recent ON chat_notices(created,id)''',
     '''CREATE INDEX IF NOT EXISTS chat_notices_recipient ON chat_notices(recipient,created,id)''',
+    '''CREATE TABLE IF NOT EXISTS chat_notice_dismissals (
+       viewer TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
+       notice TEXT NOT NULL REFERENCES chat_notices(id) ON DELETE CASCADE,
+       PRIMARY KEY(viewer,notice))''',
 )
 
 
@@ -85,11 +89,20 @@ def notice(db, subject, kind, sender, recipient, now):
                (uuid.uuid4().hex, subject, kind, sender, recipient, now))
 
 
+def dismiss_notices(db, member, notice_id=None):
+    constraint = ' AND id=?' if notice_id else ''
+    arguments = (member, member, member) + ((notice_id,) if notice_id else ())
+    db.execute(f'''INSERT INTO chat_notice_dismissals(viewer,notice)
+                   SELECT ?,id FROM chat_notices
+                   WHERE sender<>? AND (recipient=? OR recipient IS NULL){constraint}
+                   ON CONFLICT(viewer,notice) DO NOTHING''', arguments)
+
+
 def notices(db, member, since, event=None, *, newest=False):
     now = now_ms()
     constraint = ' AND n.id=?' if event else ''
     order = 'n.created DESC,n.id DESC' if newest else 'n.created,n.id'
-    arguments = (max(since, now - NOTICE_MS), member, member, member, member) + ((event,) if event else ())
+    arguments = (max(since, now - NOTICE_MS), member, member, member, member, member) + ((event,) if event else ())
     rows = db.execute(f'''SELECT n.id,n.subject,n.kind,n.created,n.sender,p.company,p.first_name,
                          m.recipient AS private_peer,c.status AS call_status,c.expires AS call_expires,
                          a.kind AS attachment_kind,l.message AS has_link
@@ -104,6 +117,8 @@ def notices(db, member, since, event=None, *, newest=False):
                              WHERE specific.subject=n.subject AND specific.recipient=?))
                          AND NOT EXISTS (SELECT 1 FROM chat_history_clears hidden
                              WHERE hidden.room=m.room AND hidden.viewer=? AND m.created<=hidden.cleared)
+                         AND NOT EXISTS (SELECT 1 FROM chat_notice_dismissals dismissed
+                             WHERE dismissed.viewer=? AND dismissed.notice=n.id)
                          AND (n.kind<>'call' OR c.status IN ('ringing','ended'))
                          {constraint} ORDER BY {order} LIMIT 100''', arguments).fetchall()
     return [

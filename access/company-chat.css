@@ -42,6 +42,7 @@ body:has(.chat-shell)>main{max-width:62rem;margin:0 auto;padding:.65rem}
 .chat-app-header h1{font-size:1.2rem;margin:0}
 .chat-online{margin-left:auto;padding:.22rem .5rem;border-radius:.65rem;background:#244c40;color:#c3f7d3;font-size:.8rem;text-align:right}
 #chat-notice-list button{text-align:left;max-width:100%;overflow-wrap:anywhere}
+#chat-notice-list li{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem}
 .chat-shell>section,#chat-workspace>section{margin:.55rem;border-radius:.7rem}
 .chat-tabs{margin:.6rem .65rem}
 .chat-room-header{justify-content:space-between;background:#173733;padding:.4rem .65rem;border-radius:.55rem}
@@ -114,6 +115,7 @@ body:has(.chat-shell)>main{max-width:62rem;margin:0 auto;padding:.65rem}
 #chat-call-local{position:absolute;bottom:.45rem;right:.45rem;width:28%;aspect-ratio:4/3;object-fit:cover;border-radius:.35rem;background:#173833;transform:scaleX(-1)}
 #chat-person-dialog{width:min(92vw,25rem);max-height:90dvh;overflow:auto;border:1px solid #5aa48e;border-radius:.8rem;background:#15332d;color:#f0fcf6;padding:1rem}
 #chat-person-dialog form{display:flex;justify-content:flex-end}
+#chat-person-dialog #chat-person-role{width:100%;flex-wrap:wrap;align-items:end;justify-content:flex-start;gap:.4rem}
 #chat-person-dialog .chat-avatar{width:4rem;height:4rem}
 #chat-status{margin:.35rem .55rem}
 @media(max-width:480px){body:has(.chat-shell)>main{padding:0}.chat-shell{border-radius:0}.chat-tabs button{padding:.5rem}.chat-room-header{gap:.25rem}}

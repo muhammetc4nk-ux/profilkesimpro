@@ -1,10 +1,18 @@
 'use strict';
 
-window.optiprofilOpenMicrophone = async function openMicrophone() {
+const optiprofilCallAudioConstraints = {
+  echoCancellation: {ideal: true},
+  noiseSuppression: {ideal: true},
+  autoGainControl: {ideal: true},
+  channelCount: {ideal: 1},
+  latency: {ideal: 0.02}
+};
+
+window.optiprofilOpenMicrophone = async function openMicrophone(audio = true) {
   const devices = navigator.mediaDevices;
   if (!devices?.getUserMedia) throw new Error('Bu cihazda mikrofon açılamıyor.');
   try {
-    return await devices.getUserMedia({audio: true});
+    return await devices.getUserMedia({audio});
   } catch (error) {
     if (error.name !== 'NotReadableError' && error.name !== 'AbortError') throw error;
     // Retry without communication-mode processing if the default route could not start.
@@ -62,6 +70,15 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
   let iceServers = [];
   let managedTurn = false;
 
+  function cameraConstraints(selection) {
+    return {
+      ...selection,
+      width: {ideal: 1920},
+      height: {ideal: 1080},
+      frameRate: {ideal: 30, max: 30}
+    };
+  }
+
   function show(text, inbound = false) {
     label.textContent = text;
     accept.hidden = !inbound;
@@ -106,11 +123,34 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
   }
 
   function captureMedia(video) {
-    if (!video) return window.optiprofilOpenMicrophone();
+    if (!video) return window.optiprofilOpenMicrophone(optiprofilCallAudioConstraints);
     if (!navigator.mediaDevices?.getUserMedia) {
       return Promise.reject(new Error('Bu cihazda kamera açılamıyor.'));
     }
-    return navigator.mediaDevices.getUserMedia({audio: true, video: {facingMode: 'user'}});
+    return navigator.mediaDevices.getUserMedia({
+      audio: optiprofilCallAudioConstraints,
+      video: cameraConstraints({facingMode: {ideal: 'user'}})
+    });
+  }
+
+  async function tuneSender(sender, kind) {
+    try {
+      const parameters = sender.getParameters();
+      const encoding = parameters.encodings?.[0];
+      if (!encoding) return;
+      if (kind === 'video') {
+        encoding.maxBitrate = 4_000_000;
+        encoding.maxFramerate = 30;
+        parameters.degradationPreference = 'maintain-framerate';
+      } else {
+        encoding.maxBitrate = 64_000;
+        encoding.priority = 'high';
+        encoding.networkPriority = 'high';
+      }
+      await sender.setParameters(parameters);
+    } catch {
+      // Older WebViews can continue with the browser's default encoding.
+    }
   }
 
   function mediaError(error, video) {
@@ -155,7 +195,10 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
       localCandidates.push(candidate);
       flushCandidates();
     };
-    for (const track of stream.getTracks()) rtc.addTrack(track, stream);
+    for (const track of stream.getTracks()) {
+      if (track.kind === 'video' && 'contentHint' in track) track.contentHint = 'motion';
+      rtc.addTrack(track, stream);
+    }
     if (video) {
       facingMode = stream.getVideoTracks()[0]?.getSettings().facingMode || 'user';
       updateFlipCamera();
@@ -167,6 +210,10 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
       } else {
         audio.srcObject = new MediaStream([event.track]);
         audio.play().catch(() => {});
+      }
+      if (event.receiver && 'jitterBufferTarget' in event.receiver) {
+        // Keep the playout buffer short on receivers that support a target.
+        event.receiver.jitterBufferTarget = 50;
       }
     };
     rtc.onconnectionstatechange = () => {
@@ -211,8 +258,10 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
   }
 
   async function localSdp(description) {
-    await rtc.setLocalDescription(description);
-    return rtc.localDescription.sdp;
+    const connection = rtc;
+    await connection.setLocalDescription(description);
+    await Promise.all(connection.getSenders().map(sender => tuneSender(sender, sender.track.kind)));
+    return connection.localDescription.sdp;
   }
 
   function watchConnection() {
@@ -398,11 +447,15 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     const isCurrent = () => rtc === connection && microphone === stream;
 
     async function replaceCamera(constraints) {
-      const videoStream = await navigator.mediaDevices.getUserMedia({video: constraints, audio: false});
+      const videoStream = await navigator.mediaDevices.getUserMedia({
+        video: cameraConstraints(constraints),
+        audio: false
+      });
       const track = videoStream.getVideoTracks()[0];
       try {
         if (!isCurrent()) return;
         track.enabled = enabled;
+        if ('contentHint' in track) track.contentHint = 'motion';
         await sender.replaceTrack(track);
         if (!isCurrent()) return;
         stream.removeTrack(previous);
