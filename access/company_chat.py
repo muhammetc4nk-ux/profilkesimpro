@@ -594,7 +594,8 @@ def read(request, email, query):
             event = query.get('event', [''])[0]
             if event and not interaction.valid_id(event):
                 raise ChatError('Bildirim bulunamadı.', 404)
-            return {'entries': interaction.notices(db, own['id'], int(since), event or None)}
+            return {'entries': interaction.notices(db, own['id'], int(since), event or None,
+                                                   newest=query.get('recent') == ['1'])}
         if view == 'calls':
             member = own['id']
             call_id = query.get('call', [''])[0]
@@ -632,7 +633,8 @@ def api(request, email, cookies, query='', *, write=False):
         if not email:
             raise ChatError('Sohbeti kullanmak için tekrar giriş yap.', 401)
         if write:
-            result = change(request, email, read_body(request))
+            body = read_body(request)
+            result = change(request, email, body)
             notify = result.pop('_notify', None)
         else:
             params = parse_qs(query, max_num_fields=8)
@@ -644,10 +646,10 @@ def api(request, email, cookies, query='', *, write=False):
         status, result = error.status, {'error': str(error), **error.extra}
     except ValueError:
         status, result = 400, {'error': 'İstek okunamadı.'}
+    if notify:
+        chat_push.wake(request.app, notify, broadcast=body.get('action') == 'send' and not body.get('peer'))
     request.reply(status, json.dumps(result, ensure_ascii=False).encode(),
                   'application/json; charset=utf-8', cookies=cookies, account=account)
-    if notify:
-        chat_push.wake(request.app, notify)
 
 
 def avatar(request, email, member):
