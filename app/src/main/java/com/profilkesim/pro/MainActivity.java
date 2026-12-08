@@ -622,7 +622,8 @@ public class MainActivity extends Activity {
   Intent intent = getIntent();
   if (intent != null && intent.getBooleanExtra(ChatNotifications.OPEN_CHAT, false) && AccessGate.isUnlocked(this)) {
    intent.removeExtra(ChatNotifications.OPEN_CHAT);
-   AccessGate.chatFromNotice(this, intent.getStringExtra(ChatNotifications.PEER), intent.getStringExtra(ChatNotifications.CALL));
+   AccessGate.chatFromNotice(this, intent.getStringExtra(ChatNotifications.PEER),
+    intent.getStringExtra(ChatNotifications.CALL), intent.getStringExtra(ChatNotifications.TARGET));
    return;
   }
   if (intent != null && intent.getBooleanExtra(FeedbackNotifications.OPEN_FEEDBACK, false) && AccessGate.isUnlocked(this)) {

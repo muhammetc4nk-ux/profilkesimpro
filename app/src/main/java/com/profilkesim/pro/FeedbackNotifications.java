@@ -40,6 +40,7 @@ public final class FeedbackNotifications extends JobService {
  private static final String CHANNEL = "customer_feedback";
  private static final int PERIODIC_JOB = 24401;
  private static final int QUICK_JOB = 24402;
+ private static final int CHAT_RETRY_JOB = 24405;
  private static final int NOTICE = 24403;
  static final int PERMISSION_REQUEST = 24404;
  private static final long FIFTEEN_MINUTES = 15 * 60 * 1000L;
@@ -58,6 +59,7 @@ public final class FeedbackNotifications extends JobService {
    preferences.edit().putString("account", next).remove("lastAttempt").remove("latest").remove("tokens").apply();
    jobs.cancel(PERIODIC_JOB);
    jobs.cancel(QUICK_JOB);
+   jobs.cancel(CHAT_RETRY_JOB);
    notices.cancel(NOTICE);
   }
   if (next.isEmpty() || BuildConfig.ACCESS_ORIGIN.isEmpty()) return;
@@ -75,6 +77,14 @@ public final class FeedbackNotifications extends JobService {
   long now = System.currentTimeMillis();
   if ((last > now || now - last >= 60000L) && !hasJob(jobs, QUICK_JOB)) {
    jobs.schedule(new JobInfo.Builder(QUICK_JOB, service).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
+  }
+ }
+
+ static void retryChat(Context context) {
+  JobScheduler jobs = context.getSystemService(JobScheduler.class);
+  if (!hasJob(jobs, CHAT_RETRY_JOB)) {
+   jobs.schedule(new JobInfo.Builder(CHAT_RETRY_JOB, new ComponentName(context, FeedbackNotifications.class))
+    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setMinimumLatency(2000).build());
   }
  }
 

@@ -38,6 +38,7 @@ SCHEMA = (
        sender TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
        recipient TEXT REFERENCES chat_profiles(id) ON DELETE CASCADE,
        created BIGINT NOT NULL)''',
+    '''CREATE INDEX IF NOT EXISTS chat_notices_subject ON chat_notices(subject,recipient)''',
     '''CREATE INDEX IF NOT EXISTS chat_notices_recent ON chat_notices(created,id)''',
     '''CREATE INDEX IF NOT EXISTS chat_notices_recipient ON chat_notices(recipient,created,id)''',
 )
@@ -69,20 +70,26 @@ def notices(db, member, since, event=None):
     constraint = ' AND n.id=?' if event else ''
     arguments = (max(since, now - NOTICE_MS), member, member, member) + ((event,) if event else ())
     rows = db.execute(f'''SELECT n.id,n.subject,n.kind,n.created,n.sender,p.company,p.first_name,
-                         m.recipient AS private_peer,c.status AS call_status,c.expires AS call_expires
+                         m.recipient AS private_peer,c.status AS call_status,c.expires AS call_expires,
+                         a.kind AS attachment_kind,l.message AS has_link
                          FROM chat_notices n JOIN chat_profiles p ON p.id=n.sender
                          LEFT JOIN chat_messages m ON m.id=n.subject
+                         LEFT JOIN chat_attachments a ON a.message=m.id
+                         LEFT JOIN chat_links l ON l.message=m.id
                          LEFT JOIN chat_calls c ON c.id=n.subject AND n.kind='call'
                          WHERE n.created>=? AND n.sender<>? AND (n.recipient=? OR n.recipient IS NULL)
                          AND (n.recipient IS NOT NULL OR NOT EXISTS (
-                             SELECT 1 FROM chat_mentions tag WHERE tag.message=n.subject AND tag.profile=?))
+                             SELECT 1 FROM chat_notices specific
+                             WHERE specific.subject=n.subject AND specific.recipient=?))
                          AND (n.kind<>'call' OR c.status IN ('ringing','ended'))
                          {constraint} ORDER BY n.created,n.id LIMIT 100''', arguments).fetchall()
     return [
         {'id': row['id'], 'kind': row['kind'], 'created': row['created'],
          'company': row['company'], 'first_name': row['first_name'],
          'peer': row['sender'] if row['private_peer'] or row['kind'] == 'call' else '',
+         'content_kind': row['attachment_kind'] or ('link' if row['has_link'] else ''),
          'call_id': row['subject'] if row['kind'] == 'call' else '',
+         'target': 'people' if row['kind'] in ('friend_request', 'friend_accepted', 'company_owner') else '',
          'ringing': row['call_status'] == 'ringing' and row['call_expires'] > now}
         for row in rows
     ]

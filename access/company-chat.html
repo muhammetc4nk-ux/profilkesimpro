@@ -100,6 +100,7 @@
           Bu eki denetim için Google Gemini’ye göndermeyi onaylıyorum.
         </label>
       </div>
+      <p id="chat-compose-status" role="status" aria-live="polite"></p>
       <p id="chat-record-status" class="chat-record-status" role="status" hidden></p>
       <input name="file" type="file" hidden accept="application/pdf,text/plain,image/jpeg,image/png,image/webp,audio/wav,audio/mpeg,audio/ogg,audio/webm,audio/mp4,audio/x-m4a,.m4a">
       <div class="chat-compose">
@@ -120,7 +121,11 @@
   <form method="dialog"><button type="submit" class="chat-icon" aria-label="Profili kapat">×</button></form>
   <div id="chat-person-info"></div>
   <p id="chat-person-location"></p>
-  <button id="chat-person-message" type="button" hidden>Özel mesaj</button>
+  <div class="chat-profile-actions">
+    <button id="chat-person-message" type="button" hidden>Özel mesaj yaz</button>
+    <button id="chat-person-call" type="button" hidden>Sesli ara</button>
+    <button id="chat-person-tag" type="button" class="chat-company-tag" hidden>Firma Sahibi rozeti ver</button>
+  </div>
 </dialog>
 <section id="chat-call-box" class="chat-call-box" aria-live="polite" hidden>
   <p id="chat-call-status"></p>

@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import logging
 import os
 import re
 import threading
@@ -67,7 +68,7 @@ def deliver(app, subject):
               AND (p.email=? OR ((ap.starts IS NULL OR ap.starts<=?) AND (ap.ends IS NULL OR ap.ends>?)))
               AND (EXISTS (SELECT 1 FROM member_sessions s WHERE s.email=p.email AND s.device=d.device AND s.expires>?)
               OR EXISTS (SELECT 1 FROM owner_sessions s WHERE s.email=p.email AND s.device=d.device AND s.expires>?))
-              ORDER BY CASE WHEN n.kind='mention' THEN 0 ELSE 1 END LIMIT 1000''',
+              ORDER BY CASE WHEN n.recipient IS NOT NULL THEN 0 ELSE 1 END, n.id LIMIT 1000''',
                               (subject, app.owner, now, now, now, now)).fetchall()
         targets = {}
         for item in rows:
@@ -92,14 +93,16 @@ def deliver(app, subject):
                     report = error.read(16384)
                     if b'UNREGISTERED' in report:
                         stale.append(registration)
-            except OSError:
-                continue
+                elif error.code != 429:
+                    logging.warning('Sohbet bildirimi FCM HTTP %d ile reddedildi.', error.code)
+            except OSError as error:
+                logging.warning('Sohbet bildirimi iletilemedi (%s).', type(error).__name__)
         if stale:
             with app.db() as db:
                 for registration in stale:
                     db.execute('DELETE FROM chat_push_devices WHERE token=?', (registration,))
-    except Exception:
+    except Exception as error:
         # The durable notice journal remains available when push is unavailable.
-        pass
+        logging.warning('Sohbet bildirimi hazırlanamadı (%s).', type(error).__name__)
     finally:
         SLOTS.release()

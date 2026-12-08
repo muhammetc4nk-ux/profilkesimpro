@@ -36,6 +36,9 @@ SCHEMA = (
        email TEXT PRIMARY KEY REFERENCES accounts(email) ON DELETE CASCADE,
        id TEXT NOT NULL UNIQUE, company TEXT NOT NULL, first_name TEXT NOT NULL,
        last_name TEXT NOT NULL, search_name TEXT NOT NULL, avatar BYTEA)''',
+    '''CREATE TABLE IF NOT EXISTS chat_company_owners (
+       profile TEXT PRIMARY KEY REFERENCES chat_profiles(id) ON DELETE CASCADE,
+       company TEXT NOT NULL)''',
     '''CREATE TABLE IF NOT EXISTS chat_friends (
        first_id TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
        second_id TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
@@ -59,8 +62,9 @@ SCHEMA = (
 )
 
 PUBLIC_COLUMNS = '''p.id,p.email,p.company,p.first_name,
-                    CASE WHEN p.avatar IS NULL THEN 0 ELSE 1 END AS has_avatar,lx.city,lx.district'''
-LOCATION = 'LEFT JOIN chat_locations lx ON lx.profile=p.id'
+                    CASE WHEN p.avatar IS NULL THEN 0 ELSE 1 END AS has_avatar,lx.city,lx.district,co.profile AS company_owner'''
+LOCATION = '''LEFT JOIN chat_locations lx ON lx.profile=p.id
+              LEFT JOIN chat_company_owners co ON co.profile=p.id AND co.company=p.company'''
 DIRECTORY_ACCESS = '''LEFT JOIN approvals a ON a.email=p.email
                       LEFT JOIN access_plans ap ON ap.email=p.email'''
 CHAT_READY = '''p.last_name<>'' AND a.email IS NOT NULL
@@ -134,6 +138,9 @@ def save_profile(db, email, values):
                   first_name=excluded.first_name,last_name=excluded.last_name,search_name=excluded.search_name''',
                (email, uuid.uuid4().hex, company, first_name, last_name, fold(f'{company} {first_name}')))
 
+    db.execute('''DELETE FROM chat_company_owners WHERE company<>? AND profile IN
+                  (SELECT id FROM chat_profiles WHERE email=?)''', (company, email))
+
 
 def add_directory_account(db, email):
     member = uuid.uuid4().hex
@@ -154,6 +161,8 @@ def public(row, owner):
             'has_avatar': bool(row['has_avatar'])}
     if 'chat_available' in row.keys():
         result['chat_available'] = bool(row['chat_available'])
+    if row['company_owner']:
+        result['company_owner'] = True
     if row['email'] == owner:
         result['admin'] = True
     if row['city'] and row['district']:
@@ -194,6 +203,8 @@ def friendship(db, one, two):
 def room_for(db, app, member, peer):
     if not peer:
         return 'general'
+    if peer == member:
+        return 'self:' + member
     partner(db, app, peer)
     relation = friendship(db, member, peer)
     if not relation or not relation['accepted']:
@@ -424,9 +435,13 @@ def send(request, email, body):
         if prepared:
             check_storage(db, member, len(prepared.data))
         original = body.get('reply_to')
-        if original is not None and (not interaction.valid_id(original) or not db.execute(
-                'SELECT 1 FROM chat_messages WHERE id=? AND room=?', (original, room)).fetchone()):
-            raise ChatError('Yanıtlanacak mesaj bu sohbette bulunamadı.', 404)
+        replied = None
+        if original is not None:
+            if interaction.valid_id(original):
+                replied = db.execute('SELECT author FROM chat_messages WHERE id=? AND room=?',
+                                     (original, room)).fetchone()
+            if not replied:
+                raise ChatError('Yanıtlanacak mesaj bu sohbette bulunamadı.', 404)
         tags = body.get('mentions', [])
         if not isinstance(tags, list) or len(tags) > 5 or any(not interaction.valid_id(tag) for tag in tags):
             raise ChatError('Bir mesajda en fazla beş kişiden bahsedebilirsin.')
@@ -446,7 +461,10 @@ def send(request, email, body):
         for tag in tagged:
             db.execute('INSERT INTO chat_mentions VALUES(?,?)', (message_id, tag))
             interaction.notice(db, message_id, 'mention', member, tag, now)
-        if not peer or peer not in tagged:
+        replied_to = replied['author'] if replied else None
+        if replied_to and replied_to != member and replied_to not in tagged:
+            interaction.notice(db, message_id, 'reply', member, replied_to, now)
+        if peer != member and (not peer or (peer not in tagged and peer != replied_to)):
             interaction.notice(db, message_id, 'message', member, peer, now)
         if prepared:
             db.execute('INSERT INTO chat_attachments VALUES(?,?,?,?,?,?,?)',
@@ -456,7 +474,10 @@ def send(request, email, body):
             db.execute('INSERT INTO chat_links VALUES(?,?)', (message_id, url))
         db.execute('''INSERT INTO chat_cooldowns(id,sent) VALUES(?,?)
                       ON CONFLICT(id) DO UPDATE SET sent=excluded.sent''', (member, now))
-    return {'ok': True, 'retry_after': INTERVAL_MS // 1000, '_notify': message_id}
+    result = {'ok': True, 'retry_after': INTERVAL_MS // 1000}
+    if peer != member:
+        result['_notify'] = message_id
+    return result
 
 
 def change(request, email, body):
@@ -514,6 +535,25 @@ def change(request, email, body):
             if not removed:
                 raise ChatError('Ek bulunamadı.', 404)
             chat_backup.clear_attachment(db, message_id)
+        elif action == 'company_owner':
+            if email != request.app.owner:
+                raise ChatError('Bu rozeti yalnızca yönetici değiştirebilir.', 403)
+            enabled = body.get('enabled')
+            if not isinstance(enabled, bool):
+                raise ChatError('Geçerli bir rozet işlemi seç.')
+            target = partner(db, request.app, body.get('peer'), directory=True)
+            if enabled and not target['chat_available']:
+                raise ChatError('Rozet vermek için üyenin aktif bir firma profili olmalı.', 409)
+            if enabled:
+                db.execute('''INSERT INTO chat_company_owners VALUES(?,?)
+                              ON CONFLICT(profile) DO UPDATE SET company=excluded.company''',
+                           (target['id'], target['company']))
+                if target['id'] != member and not target['company_owner']:
+                    subject = uuid.uuid4().hex
+                    interaction.notice(db, subject, 'company_owner', member, target['id'], interaction.now_ms())
+                    return {'ok': True, '_notify': subject}
+            else:
+                db.execute('DELETE FROM chat_company_owners WHERE profile=?', (target['id'],))
         elif action in ('request', 'accept', 'decline', 'remove'):
             peer = partner(db, request.app, body.get('peer'), directory=True)['id']
             if peer == member:
@@ -521,10 +561,17 @@ def change(request, email, body):
             pair = tuple(sorted((member, peer)))
             link = friendship(db, *pair)
             if action == 'request':
-                db.execute('''INSERT INTO chat_friends(first_id,second_id,requester) VALUES(?,?,?)
-                              ON CONFLICT(first_id,second_id) DO NOTHING''', (*pair, member))
+                created = db.execute('''INSERT INTO chat_friends(first_id,second_id,requester) VALUES(?,?,?)
+                              ON CONFLICT(first_id,second_id) DO NOTHING''', (*pair, member)).rowcount
+                if created:
+                    subject = uuid.uuid4().hex
+                    interaction.notice(db, subject, 'friend_request', member, peer, interaction.now_ms())
+                    return {'ok': True, '_notify': subject}
             elif action == 'accept' and link and link['requester'] == peer and not link['accepted']:
                 db.execute('UPDATE chat_friends SET accepted=1 WHERE first_id=? AND second_id=?', pair)
+                subject = uuid.uuid4().hex
+                interaction.notice(db, subject, 'friend_accepted', member, peer, interaction.now_ms())
+                return {'ok': True, '_notify': subject}
             elif action == 'decline' and link and link['requester'] == peer and not link['accepted']:
                 db.execute('DELETE FROM chat_friends WHERE first_id=? AND second_id=?', pair)
             elif action == 'remove' and link and (link['accepted'] or link['requester'] == member):
@@ -549,7 +596,10 @@ def read(request, email, query):
         if view == 'public_profile':
             row = partner(db, request.app, query.get('peer', [''])[0], directory=True)
             relation = friendship(db, own['id'], row['id'])
-            return {'profile': {**public(row, request.app.owner), 'friend': bool(relation and relation['accepted'])}}
+            state = ('friend' if relation and relation['accepted'] else
+                     'sent' if relation and relation['requester'] == own['id'] else
+                     'received' if relation else 'none')
+            return {'profile': {**public(row, request.app.owner), 'friend': state == 'friend', 'status': state}}
         if view == 'notices':
             since = query.get('since', ['0'])[0]
             if not re.fullmatch('[0-9]{1,14}', since):

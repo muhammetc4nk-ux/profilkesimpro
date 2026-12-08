@@ -57,10 +57,13 @@ def save_image(data):
 
 
 def save_audio(data, mime):
-    # Decode only from stdin and keep only the audio actually reviewed and shared.
+    # M4A can store its index at the end and require seeking back to the audio.
+    audio_format = AUDIO_FORMATS[mime]
+    source = ['-protocol_whitelist', 'cache,pipe', '-read_ahead_limit', '-1', '-i', 'cache:pipe:0'] \
+        if audio_format == 'mov' else ['-protocol_whitelist', 'pipe', '-i', 'pipe:0']
     result = subprocess.run(
-        ['ffmpeg', '-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'pipe',
-         '-max_alloc', '24000000', '-threads', '1', '-f', AUDIO_FORMATS[mime], '-i', 'pipe:0',
+        ['ffmpeg', '-nostdin', '-loglevel', 'error',
+         '-max_alloc', '24000000', '-threads', '1', '-f', audio_format, *source,
          '-map', '0:a:0', '-vn', '-sn', '-dn', '-map_metadata', '-1',
          '-t', str(AUDIO_SECONDS + 1), '-ar', str(AUDIO_RATE), '-ac', '1',
          '-f', 's16le', 'pipe:1'],

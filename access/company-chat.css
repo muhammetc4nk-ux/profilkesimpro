@@ -44,21 +44,30 @@ body:has(.chat-shell)>main{max-width:62rem;margin:0 auto;padding:.65rem}
 #chat-thread{padding:.45rem;background:#122b2a}
 #chat-messages{height:clamp(14rem,51dvh,37rem);max-height:none;margin:.25rem 0;padding:.75rem .55rem;
   scrollbar-gutter:stable;background:linear-gradient(#07221dcc,#102c2ad6),url('/login-assets/intro-glass.webp') center 53% / cover;border-radius:.55rem;overscroll-behavior:contain;touch-action:pan-y}
-#chat-messages li{box-sizing:border-box;margin:.2rem 0 .55rem;padding:.4rem .65rem;border:1px solid #42655b;
+#chat-messages li{box-sizing:border-box;margin:.16rem 0 .34rem;padding:.32rem .48rem;border:1px solid #42655b;
   background:#203b3a;border-radius:.25rem .8rem .8rem .8rem;width:fit-content;min-width:min(100%,11rem);max-width:min(88%,36rem)}
 #chat-messages li.chat-own{margin-left:auto;background:#195344;border-color:#397663;border-radius:.8rem .25rem .8rem .8rem}
 #chat-messages li.chat-erased{font-style:italic;color:#b9c8c2}
-#chat-messages .chat-avatar{width:1.75rem;height:1.75rem}
-#chat-messages .chat-body{margin:.25rem 0 0}
+#chat-messages .chat-avatar{width:1.4rem;height:1.4rem}
+#chat-messages .chat-body{margin:.18rem 0 0;font-size:.82rem;line-height:1.35}
 #chat-messages .chat-attachment{margin:.25rem 0 0}
 .chat-person-button{border:0;background:transparent;color:inherit;padding:0;margin:0;text-align:left;min-width:0}
 .chat-person-button:hover .chat-name{text-decoration:underline}
-.chat-admin .chat-name{color:#fff;background:#751636;border:1px solid #c27791;padding:.08rem .45rem;border-radius:.35rem;display:inline-block}
-.chat-admin-tag{display:block;width:fit-content;margin:0 0 .24rem;padding:.15rem .48rem;border:1px solid #e1a5b9;border-radius:.45rem;background:#751636;color:#fff0d4;font-size:1.08rem;font-weight:900;line-height:1.25;letter-spacing:.02em}
+.chat-admin-tag,.chat-company-tag{color:#fff0d4;background:#751636;border:1px solid #d58ca4;border-radius:.35rem;font-weight:800}
+.chat-admin-tag,.chat-person .chat-company-tag{display:inline-block;margin:0 .25rem .12rem 0;padding:.08rem .33rem;font-size:.65rem;line-height:1.25}
+.chat-person .chat-badges{display:block}
+.chat-person .chat-name{color:#ffe481;font-size:.82rem}
+.chat-person .chat-company{font-size:.79rem}
+.chat-avatar-click{cursor:pointer}
+#chat-messages .chat-person{gap:.32rem;align-items:flex-start}
+#chat-messages .chat-meta{margin-left:auto;font-size:.66rem;line-height:1.3;text-align:right}
+#chat-compose-status:empty{display:none}
+#chat-compose-status{color:#fce3ac;margin:.24rem .1rem;font-size:.8rem}
+.chat-profile-actions{display:flex;gap:.35rem;flex-wrap:wrap}
 .chat-line-actions{display:flex;justify-content:flex-end;gap:.25rem;flex-wrap:wrap;margin-top:.22rem}
-.chat-line-actions button{padding:.2rem .38rem;margin:0;color:#dcf5ed;background:transparent;font-size:.76rem}
+.chat-line-actions button{padding:.1rem .3rem;margin:0;color:#dcf5ed;background:transparent;font-size:.76rem}
 .chat-quote,.chat-reply-preview{background:#0b2927c9;border-left:3px solid #7ee1bb;border-radius:.3rem;padding:.38rem .5rem;color:#def6ed;font-size:.85rem}
-.chat-quote{margin:.25rem 0;overflow-wrap:anywhere}
+.chat-quote{margin:.17rem 0;padding:.24rem .38rem;font-size:.73rem;overflow-wrap:anywhere}
 .chat-reply-preview{display:flex;justify-content:space-between;align-items:center;margin:.35rem 0}
 .chat-compose{gap:.45rem;background:#173733;border:1px solid #3c675b;border-radius:1.15rem;padding:.32rem}
 .chat-compose textarea{flex:1;min-width:0;margin:0;max-height:7rem;border:0;border-radius:.85rem}
@@ -91,7 +100,7 @@ body:has(.chat-shell)>main{max-width:62rem;margin:0 auto;padding:.65rem}
 @media(max-width:480px){body:has(.chat-shell)>main{padding:0}.chat-shell{border-radius:0}.chat-tabs button{padding:.5rem}.chat-room-header{gap:.25rem}#chat-messages{height:clamp(13rem,49dvh,30rem)}}
 
 .chat-company{color:#9af5b4;font-weight:750;overflow-wrap:anywhere}
-.chat-name{color:#fff}
+.chat-name{color:#ffe481}
 .chat-identity-separator{color:#bad7cb}
 .chat-backup-panel{border-top:1px solid #365b51;margin-top:1rem;padding-top:.7rem}
 .chat-backup-panel p{margin:.4rem 0}

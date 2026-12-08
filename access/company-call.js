@@ -29,6 +29,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     microphone?.getTracks().forEach(track => track.stop());
     microphone = null;
     audio.srcObject = null;
+    audio.volume = 1;
     current = null;
     lastPing = 0;
     box.hidden = true;
@@ -95,6 +96,27 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     }
   }
 
+  async function test() {
+    if (busy || current || !microphoneFree()) throw new Error('Önce mevcut aramayı veya kaydı bitir.');
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('Bu cihazda mikrofon açılamadı.');
+    busy = true;
+    end.disabled = true;
+    show('Mikrofon açılıyor…');
+    try {
+      microphone = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true}});
+      current = {local: true};
+      audio.volume = .35;
+      audio.srcObject = microphone;
+      await audio.play();
+      show('Kendi araman · Mikrofondan gelen sesi kulaklıkla dinleyebilirsin.');
+    } catch (error) {
+      clear(error.name === 'NotAllowedError' ? 'Mikrofon izni verilmedi.' : error.message);
+    } finally {
+      end.disabled = false;
+      busy = false;
+    }
+  }
+
   async function answer() {
     if (!current?.incoming || busy || !current.offer) return;
     if (!microphoneFree()) {
@@ -131,7 +153,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
   }
 
   async function poll() {
-    if (polling || busy || (document.hidden && !current)) return;
+    if (polling || busy || current?.local || (document.hidden && !current)) return;
     if (!current && !pendingId) {
       const now = Date.now();
       if (now - lastIdlePoll < 3500) return;
@@ -142,7 +164,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     pendingId = '';
     try {
       const result = await api({view: 'calls', ...(id ? {call: id} : {})});
-      if (busy) return;
+      if (busy || current?.local) return;
       const call = result.call;
       if (!call) {
         if (current) clear('Arama sona erdi.');
@@ -185,7 +207,8 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
   });
   return {
     start,
-    usingMicrophone() { return !!rtc || busy; },
+    test,
+    usingMicrophone() { return !!microphone || busy; },
     openCall(id) {
       if (!current) pendingId = id;
       poll();

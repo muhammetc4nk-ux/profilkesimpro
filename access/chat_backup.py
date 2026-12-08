@@ -23,11 +23,11 @@ SCHEMA = (
        profile TEXT PRIMARY KEY REFERENCES chat_profiles(id) ON DELETE CASCADE, completed BIGINT NOT NULL)''',
 )
 
-VISIBLE = '''(m.recipient IS NULL OR ((m.author=? OR m.recipient=?) AND EXISTS (
-              SELECT 1 FROM chat_friends f WHERE f.accepted=1 AND
-               ((f.first_id=m.author AND f.second_id=m.recipient) OR
-                (f.second_id=m.author AND f.first_id=m.recipient)))))'''
-
+VISIBLE = '''(m.recipient IS NULL OR ((m.author=? OR m.recipient=?) AND
+              (m.author=m.recipient OR EXISTS (
+               SELECT 1 FROM chat_friends f WHERE f.accepted=1 AND
+                ((f.first_id=m.author AND f.second_id=m.recipient) OR
+                 (f.second_id=m.author AND f.first_id=m.recipient))))))'''
 
 def copy_missing(db, member=None):
     # Message bodies are immutable. Retractions and attachment removals scrub the mirror in the same transaction.
