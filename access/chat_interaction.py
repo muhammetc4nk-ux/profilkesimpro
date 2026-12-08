@@ -69,9 +69,10 @@ def notice(db, subject, kind, sender, recipient, now):
                (uuid.uuid4().hex, subject, kind, sender, recipient, now))
 
 
-def notices(db, member, since, event=None):
+def notices(db, member, since, event=None, *, newest=False):
     now = now_ms()
     constraint = ' AND n.id=?' if event else ''
+    order = 'n.created DESC,n.id DESC' if newest else 'n.created,n.id'
     arguments = (max(since, now - NOTICE_MS), member, member, member) + ((event,) if event else ())
     rows = db.execute(f'''SELECT n.id,n.subject,n.kind,n.created,n.sender,p.company,p.first_name,
                          m.recipient AS private_peer,c.status AS call_status,c.expires AS call_expires,
@@ -86,7 +87,7 @@ def notices(db, member, since, event=None):
                              SELECT 1 FROM chat_notices specific
                              WHERE specific.subject=n.subject AND specific.recipient=?))
                          AND (n.kind<>'call' OR c.status IN ('ringing','ended'))
-                         {constraint} ORDER BY n.created,n.id LIMIT 100''', arguments).fetchall()
+                         {constraint} ORDER BY {order} LIMIT 100''', arguments).fetchall()
     return [
         {'id': row['id'], 'kind': row['kind'], 'created': row['created'],
          'company': row['company'], 'first_name': row['first_name'],

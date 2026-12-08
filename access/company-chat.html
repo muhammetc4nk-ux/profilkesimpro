@@ -3,6 +3,9 @@
 <header class="chat-app-header">
   <a class="chat-icon" href="{{back}}" aria-label="Uygulamaya dön">←</a>
   <h1>Canlı Sohbet</h1>
+  <button type="button" id="chat-pending-link" class="chat-pending-link" hidden>
+    <span class="chat-pending-dot" aria-hidden="true"></span>
+  </button>
   <span id="chat-online" class="chat-online" role="status">Çevrimiçi sayısı bekleniyor</span>
 </header>
 <noscript><p>Sohbet için JavaScript etkin olmalı.</p></noscript>
@@ -39,7 +42,7 @@
   <nav aria-label="Sohbet bölümleri" class="chat-tabs">
     <button type="button" data-view="general">Genel sohbet</button>
     <button type="button" data-view="notices">Bildirimler</button>
-    <button type="button" data-view="people">Kişiler <span id="chat-friend-badge" class="chat-friend-badge" hidden aria-hidden="true"></span></button>
+    <button type="button" data-view="people">Kişiler <span id="chat-friend-badge" class="chat-pending-dot" hidden aria-hidden="true"></span></button>
     <button type="button" data-view="profile">Profilim</button>
   </nav>
   <section id="chat-notices" hidden>

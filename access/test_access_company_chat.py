@@ -167,10 +167,41 @@ class CompanyChatTest(unittest.TestCase):
                 self.assertEqual(db.execute('SELECT subject FROM chat_notices WHERE recipient=? AND kind=?',
                                             (second, 'friend_request')).fetchone()['subject'],
                                  wake.call_args.args[1])
+        self.assertFalse(wake.call_args.kwargs['broadcast'])
+        subject = wake.call_args.args[1]
+        push = company_chat.chat_push
+        token = 'android-test:' + 'r' * 45
+        self.assertEqual(self.http('/api/chat', 1, {'action': 'push_token', 'token': token},
+                                   account=self.users[1])[0], 200)
+        with patch.object(push, 'bearer', return_value=('test-project', 'test-token')), \
+                patch.object(push, 'urlopen') as dispatch:
+            self.assertTrue(push.SLOTS.acquire(blocking=False))
+            push.deliver(self.app, subject)
+            dispatch.assert_called_once()
+            payload = json.loads(dispatch.call_args.args[0].data)['message']
+            self.assertEqual(payload['token'], token)
+            self.assertEqual(payload['android']['priority'], 'high')
+            self.assertEqual(payload['data']['recipient'], second)
+            self.assertEqual(payload['data']['kind'], 'friend_request')
+            self.assertEqual(set(payload['data']), {'type', 'event', 'recipient', 'kind', 'created'})
         self.assertEqual(self.api(0, view='friend_requests'), (200, {'pending': 0}))
         self.assertEqual(self.api(1, view='friend_requests'), (200, {'pending': 1}))
         self.assertEqual(self.action(1, 'accept', peer=first)[0], 200)
         self.assertEqual(self.api(1, view='friend_requests'), (200, {'pending': 0}))
+
+    def test_latest_notices_stay_visible_after_a_full_page(self):
+        sender, recipient = [self.profile(user)['id'] for user in (0, 1)]
+        timestamp = company_chat.interaction.now_ms() - 200
+        with self.app.db() as db:
+            for index in range(103):
+                identifier = f'{index:032x}'
+                db.execute('INSERT INTO chat_notices VALUES(?,?,?,?,?,?)',
+                           (identifier, identifier, 'message', sender, recipient, timestamp + index))
+        self.assertEqual(self.api(1, view='notices')[1]['entries'][-1]['id'], f'{99:032x}')
+        recent = self.api(1, view='notices', recent='1')[1]['entries']
+        self.assertEqual(len(recent), 100)
+        self.assertEqual(recent[0]['id'], f'{102:032x}')
+        self.assertEqual(recent[-1]['id'], f'{3:032x}')
 
     @unittest.skipUnless(importlib.util.find_spec('PIL'), 'Pillow is installed in the deployed containers')
     def test_avatar_is_private_to_members_normalized_and_removable(self):

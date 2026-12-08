@@ -16,7 +16,10 @@ SCHEMA = (
        profile TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE, updated BIGINT NOT NULL)''',
 )
 SLOTS = threading.BoundedSemaphore(24)
-EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix='chat-push')
+EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix='chat-push-direct')
+BROADCAST_SLOTS = threading.BoundedSemaphore(12)
+BROADCAST_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix='chat-push-broadcast')
+BROADCAST_SENDERS = ThreadPoolExecutor(max_workers=8, thread_name_prefix='chat-push-device')
 CREDENTIALS_LOCK = threading.Lock()
 CREDENTIALS = None
 
@@ -30,13 +33,15 @@ def register(db, device, profile, token):
                (digest, token, profile, int(time.time())))
 
 
-def wake(app, subject):
-    if not os.getenv('PROFILX_FCM_SERVICE_ACCOUNT') or not SLOTS.acquire(blocking=False):
+def wake(app, subject, *, broadcast=False):
+    slots = BROADCAST_SLOTS if broadcast else SLOTS
+    executor = BROADCAST_EXECUTOR if broadcast else EXECUTOR
+    if not os.getenv('PROFILX_FCM_SERVICE_ACCOUNT') or not slots.acquire(blocking=False):
         return
     try:
-        EXECUTOR.submit(deliver, app, subject)
+        executor.submit(deliver, app, subject, broadcast=broadcast)
     except RuntimeError:
-        SLOTS.release()
+        slots.release()
 
 
 def bearer():
@@ -55,12 +60,55 @@ def bearer():
         return CREDENTIALS.project_id, CREDENTIALS.token
 
 
-def deliver(app, subject):
+def send_notice(endpoint, token, registration, item, subject):
+    data = {'type': 'chat', 'event': item['id'], 'recipient': item['profile']}
+    ttl = 86400
+    if item['kind'] == 'call':
+        data['call'] = subject
+        if item['call_status'] == 'ringing':
+            ttl = max(0, (item['call_expires'] - int(time.time() * 1000) + 999) // 1000)
+            if not ttl:
+                return None
+            data['expires'] = str(item['call_expires'])
+        else:
+            ttl = 45
+            data['call_closed'] = '1'
+    else:
+        data.update(kind=item['kind'], created=str(item['created']))
+        if item['private_peer']:
+            data['peer'] = item['sender']
+        if item['attachment_kind']:
+            data['content_kind'] = item['attachment_kind']
+        elif item['has_link']:
+            data['content_kind'] = 'link'
+    payload = {'message': {'token': registration, 'data': data,
+                           'android': {'priority': 'high', 'ttl': f'{ttl}s'}}}
+    request = Request(endpoint, data=json.dumps(payload).encode(), method='POST',
+                      headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
+    try:
+        with urlopen(request, timeout=7) as response:
+            response.read(4096)
+    except HTTPError as error:
+        if error.code == 404 and b'UNREGISTERED' in error.read(16384):
+            return registration
+        if error.code != 429:
+            logging.warning('Sohbet bildirimi FCM HTTP %d ile reddedildi.', error.code)
+    except OSError as error:
+        logging.warning('Sohbet bildirimi iletilemedi (%s).', type(error).__name__)
+    return None
+
+
+def deliver(app, subject, *, broadcast=False):
     try:
         now = int(time.time())
         with app.db() as db:
-            rows = db.execute('''SELECT n.id,n.kind,d.token,d.profile,c.expires AS call_expires,c.status AS call_status FROM chat_notices n
+            rows = db.execute('''SELECT n.id,n.kind,n.created,n.sender,d.token,d.profile,c.expires AS call_expires,
+              c.status AS call_status,m.recipient AS private_peer,aft.kind AS attachment_kind,l.message AS has_link
+              FROM chat_notices n
               LEFT JOIN chat_calls c ON c.id=n.subject AND n.kind='call'
+              LEFT JOIN chat_messages m ON m.id=n.subject AND n.kind IN ('message','mention','reply')
+              LEFT JOIN chat_attachments aft ON aft.message=m.id
+              LEFT JOIN chat_links l ON l.message=m.id
               JOIN chat_push_devices d ON (n.recipient=d.profile OR n.recipient IS NULL)
               JOIN chat_profiles p ON p.id=d.profile
               JOIN approvals a ON a.email=p.email
@@ -81,42 +129,19 @@ def deliver(app, subject):
         if not re.fullmatch(r'[a-z0-9-]{4,64}', project or ''):
             return
         endpoint = f'https://fcm.googleapis.com/v1/projects/{project}/messages:send'
-        stale = []
-        for registration, item in targets.items():
-            data = {'type': 'chat', 'event': item['id']}
-            ttl = 86400
-            if item['kind'] == 'call':
-                data.update(call=subject, recipient=item['profile'])
-                if item['call_status'] == 'ringing':
-                    ttl = max(0, (item['call_expires'] - int(time.time() * 1000) + 999) // 1000)
-                    if not ttl:
-                        continue
-                    data['expires'] = str(item['call_expires'])
-                else:
-                    ttl = 45
-                    data['call_closed'] = '1'
-            payload = {'message': {'token': registration, 'data': data,
-                                   'android': {'priority': 'high', 'ttl': f'{ttl}s'}}}
-            request = Request(endpoint, data=json.dumps(payload).encode(), method='POST',
-                              headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
-            try:
-                with urlopen(request, timeout=7) as response:
-                    response.read(4096)
-            except HTTPError as error:
-                if error.code == 404:
-                    report = error.read(16384)
-                    if b'UNREGISTERED' in report:
-                        stale.append(registration)
-                elif error.code != 429:
-                    logging.warning('Sohbet bildirimi FCM HTTP %d ile reddedildi.', error.code)
-            except OSError as error:
-                logging.warning('Sohbet bildirimi iletilemedi (%s).', type(error).__name__)
+        def dispatch(target):
+            registration, item = target
+            return send_notice(endpoint, token, registration, item, subject)
+
+        results = (BROADCAST_SENDERS.map(dispatch, targets.items()) if broadcast
+                   else map(dispatch, targets.items()))
+        stale = [(registration,) for registration in results if registration]
         if stale:
             with app.db() as db:
                 for registration in stale:
-                    db.execute('DELETE FROM chat_push_devices WHERE token=?', (registration,))
+                    db.execute('DELETE FROM chat_push_devices WHERE token=?', registration)
     except Exception as error:
         # The durable notice journal remains available when push is unavailable.
         logging.warning('Sohbet bildirimi hazırlanamadı (%s).', type(error).__name__)
     finally:
-        SLOTS.release()
+        (BROADCAST_SLOTS if broadcast else SLOTS).release()

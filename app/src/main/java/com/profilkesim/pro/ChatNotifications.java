@@ -46,6 +46,8 @@ public final class ChatNotifications extends FirebaseMessagingService {
     private static final String MESSAGES = "company_chat_messages";
     private static final String CALLS = "company_chat_calls";
     private static final String CALL_MUSIC = "company_chat_call_music";
+    private static final java.util.Set<String> FAST_NOTICE_KINDS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "message", "mention", "reply", "friend_request", "friend_accepted", "company_owner"));
     private static final String API = BuildConfig.ACCESS_ORIGIN + "/api/chat";
     private static final ExecutorService REGISTRATION = Executors.newSingleThreadExecutor();
     private static final Object LOCK = new Object();
@@ -152,32 +154,47 @@ public final class ChatNotifications extends FirebaseMessagingService {
                 }
                 return;
             }
-            if (!ringImmediately(message.getData(), event)
+            if (!deliverImmediately(message.getData(), event)
                     && !check(this, settings(this).getString("account", ""), event)) {
                 FeedbackNotifications.retryChat(this);
             }
         }
     }
 
-    private boolean ringImmediately(java.util.Map<String, String> data, String event) {
-        String call = data.get("call");
+    private boolean deliverImmediately(java.util.Map<String, String> data, String event) {
         String recipient = data.get("recipient");
-        String deadline = data.get("expires");
-        if (call == null || !call.matches("[0-9a-f]{32}") || recipient == null
-                || !recipient.matches("[0-9a-f]{32}") || deadline == null || !deadline.matches("[0-9]{13}")
-                || !permitted(this)) return false;
-        long now = System.currentTimeMillis();
-        long expires = Long.parseLong(deadline);
-        if (expires <= now || expires - now > 60_000) return false;
+        if (recipient == null || !recipient.matches("[0-9a-f]{32}") || !permitted(this)) return false;
         NotificationManager manager = getSystemService(NotificationManager.class);
-        if (Build.VERSION.SDK_INT >= 24 && !manager.areNotificationsEnabled()) return false;
+        if (!manager.areNotificationsEnabled()) return false;
         synchronized (LOCK) {
             SharedPreferences preferences = settings(this);
             String account = preferences.getString("account", "");
             if (account.isEmpty() || !recipient.equals(preferences.getString("profile", ""))) return false;
             try {
-                JSONObject row = new JSONObject().put("id", event).put("created", now)
-                        .put("kind", "call").put("ringing", true).put("call_id", call).put("expires", expires);
+                JSONObject row = new JSONObject().put("id", event);
+                String call = data.get("call");
+                long now = System.currentTimeMillis();
+                if (call != null) {
+                    String deadline = data.get("expires");
+                    if (!call.matches("[0-9a-f]{32}") || deadline == null || !deadline.matches("[0-9]{13}")) return false;
+                    long expires = Long.parseLong(deadline);
+                    if (expires <= now || expires - now > 60_000) return false;
+                    row.put("created", now).put("kind", "call").put("ringing", true)
+                            .put("call_id", call).put("expires", expires);
+                } else {
+                    String kind = data.get("kind");
+                    String created = data.get("created");
+                    if (!FAST_NOTICE_KINDS.contains(kind) || created == null || !created.matches("[0-9]{13}")) {
+                        return false;
+                    }
+                    String peer = data.get("peer");
+                    if (peer != null && peer.matches("[0-9a-f]{32}")) row.put("peer", peer);
+                    row.put("kind", kind).put("created", Long.parseLong(created))
+                            .put("content_kind", data.get("content_kind"));
+                    if ("friend_request".equals(kind) || "friend_accepted".equals(kind) || "company_owner".equals(kind)) {
+                        row.put("target", "people");
+                    }
+                }
                 deliver(this, preferences, account, new JSONArray().put(row), false);
                 return true;
             } catch (Exception ignored) {
@@ -310,7 +327,7 @@ public final class ChatNotifications extends FirebaseMessagingService {
                 boolean call = "call".equals(kind);
                 boolean ringing = call && row.optBoolean("ringing");
                 String source = row.has("company") ? row.optString("company") + " · " + row.optString("first_name")
-                        : "Yanıtlamak için dokun";
+                        : "OptiProfil Canlı Sohbet";
                 String title;
                 switch (kind) {
                     case "call": title = ringing ? "Gelen sesli arama" : "Cevapsız arama"; break;

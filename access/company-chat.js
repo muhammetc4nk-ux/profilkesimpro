@@ -8,6 +8,7 @@
   const photoForm = get('photo-form');
   const messages = get('messages');
   const clock = new Intl.DateTimeFormat('tr-TR', {dateStyle: 'short', timeStyle: 'short'});
+  const shortClock = new Intl.DateTimeFormat('tr-TR', {timeStyle: 'short'});
   const backupClock = new Intl.DateTimeFormat('tr-TR', {
     dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Istanbul',
   });
@@ -435,10 +436,11 @@
           const time = document.createElement('time');
           time.className = 'chat-meta';
           time.dateTime = new Date(message.created).toISOString();
-          time.textContent = clock.format(new Date(message.created));
-          const header = person(message.author);
-          header.append(time);
-          replacement.append(header);
+          const sentAt = new Date(message.created);
+          time.textContent = sentAt.toDateString() === new Date().toDateString()
+            ? shortClock.format(sentAt) : clock.format(sentAt);
+          time.title = clock.format(sentAt);
+          replacement.append(person(message.author));
           if (message.reply && !message.retracted) {
             const quote = document.createElement('blockquote');
             quote.className = 'chat-quote';
@@ -454,9 +456,11 @@
             replacement.append(body);
           }
           appendAttachment(replacement, message);
+          const actions = document.createElement('div');
+          actions.className = 'chat-line-actions';
+          actions.append(time);
+          replacement.append(actions);
           if (!message.retracted) {
-            const actions = document.createElement('div');
-            actions.className = 'chat-line-actions';
             actions.append(button('Yanıtla', () => pickReply(message), true));
             if (message.author.id === profile?.id) actions.append(button('Geri al', async () => {
               if (!window.confirm('Mesaj herkes için geri alınacak. Devam edilsin mi?')) return;
@@ -470,7 +474,6 @@
               }
               await refreshThread();
             }, true));
-            replacement.append(actions);
             let swipe = null;
             replacement.addEventListener('pointerdown', event => {
               if (event.pointerType !== 'mouse' && !event.target.closest('.chat-person,button,a,audio')) {
@@ -560,13 +563,15 @@
   }
 
   const peopleTab = document.querySelector('[data-view="people"]');
+  const pendingLink = get('pending-link');
+  pendingLink.addEventListener('click', () => setView('people'));
   let badgePending = false;
 
   function renderFriendBadge(count) {
     const badge = get('friend-badge');
     const summary = get('request-summary');
-    badge.hidden = summary.hidden = count < 1;
-    badge.textContent = count > 99 ? '99+' : String(count);
+    badge.hidden = summary.hidden = pendingLink.hidden = count < 1;
+    pendingLink.setAttribute('aria-label', count + ' bekleyen arkadaşlık isteğini göster');
     summary.textContent = count ? count + ' arkadaşlık isteğin bekliyor.' : '';
     if (count) peopleTab.setAttribute('aria-label', 'Kişiler, ' + count + ' bekleyen arkadaşlık isteği');
     else peopleTab.removeAttribute('aria-label');
@@ -1033,9 +1038,15 @@
   }
 
   let noticeSnapshot = '';
+  let noticePending = false;
   async function refreshNotices() {
+    if (noticePending) return;
+    noticePending = true;
     const epoch = generation;
-    const {entries} = await api({view: 'notices', since: Date.now() - 24 * 60 * 60 * 1000});
+    let entries;
+    try {
+      ({entries} = await api({view: 'notices', recent: '1', since: Date.now() - 24 * 60 * 60 * 1000}));
+    } finally { noticePending = false; }
     if (epoch !== generation) return;
     const snapshot = JSON.stringify(entries);
     if (noticeSnapshot === snapshot) return;
@@ -1047,7 +1058,7 @@
       empty.textContent = 'Yeni sohbet bildirimi yok.';
       list.append(empty);
     }
-    for (const entry of entries.slice().reverse()) {
+    for (const entry of entries) {
       const item = document.createElement('li');
       const label = entry.kind === 'mention' ? 'Senden bahsetti'
         : entry.kind === 'call' ? (entry.ringing ? 'Gelen arama' : 'Sesli arama')
@@ -1070,11 +1081,18 @@
   }
 
   refreshPresence();
-  document.addEventListener('visibilitychange', refreshPresence);
-  setInterval(() => {
+  function refreshActivity() {
+    if (document.hidden || initialError || !profile) return;
+    refreshFriendBadge().catch(() => {});
+    if (view === 'notices') refreshNotices().catch(error => status(error.message));
+  }
+
+  document.addEventListener('visibilitychange', () => {
     refreshPresence();
-    if (!document.hidden && view === 'notices') refreshNotices().catch(error => status(error.message));
-  }, 20000);
+    refreshActivity();
+  });
+  setInterval(refreshPresence, 20000);
+  setInterval(refreshActivity, 1500);
 
   async function noticeRoom(contact) {
     if (!profile) return setView('profile');
@@ -1108,7 +1126,6 @@
   setInterval(() => {
     if (document.hidden || initialError || !profile) return;
     if (view === 'people' && !morePending) refreshPeople().catch(error => status(error.message));
-    else refreshFriendBadge().catch(() => {});
     if (!loadingOlder && !messageQuery && ['general', 'private'].includes(view)) refreshThread().catch(error => status(error.message));
   }, 3500);
 })();
