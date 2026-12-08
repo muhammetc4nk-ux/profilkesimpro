@@ -511,7 +511,7 @@ def change(request, email, body):
             db.execute('DELETE FROM chat_replies WHERE message=?', (message_id,))
             db.execute('DELETE FROM chat_mentions WHERE message=?', (message_id,))
             db.execute('DELETE FROM chat_notices WHERE subject=? AND kind<>?', (message_id, 'call'))
-        elif action in ('call_start', 'call_offer', 'call_answer', 'call_end', 'call_ping'):
+        elif action in ('call_start', 'call_offer', 'call_answer', 'call_candidates', 'call_decline', 'call_end', 'call_ping'):
             return interaction.update_call(db, member, body, lambda peer: room_for(db, request.app, member, peer))
         elif action == 'remove_attachment':
             message_id = body.get('message_id')
@@ -608,7 +608,9 @@ def read(request, email, query):
             except ChatError:
                 return {'call': None}
             return {'call': {**interaction.call_state(row, member, person['first_name']),
-                             'profile': public(person, request.app.owner)}, 'ice': interaction.ice_servers()}
+                             'profile': public(person, request.app.owner),
+                             'candidates': interaction.call_candidates(db, row['id'], other)},
+                    'ice': interaction.ice_servers()}
         if view == 'friend_requests':
             member = own['id']
             pending = db.execute('''SELECT COUNT(*) AS pending FROM chat_friends

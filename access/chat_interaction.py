@@ -33,6 +33,10 @@ SCHEMA = (
        offer TEXT NOT NULL, answer TEXT, caller_seen BIGINT NOT NULL, callee_seen BIGINT NOT NULL)''',
     '''CREATE INDEX IF NOT EXISTS chat_calls_caller ON chat_calls(caller,expires)''',
     '''CREATE INDEX IF NOT EXISTS chat_calls_callee ON chat_calls(callee,expires)''',
+    '''CREATE TABLE IF NOT EXISTS chat_call_candidates (
+       call TEXT NOT NULL REFERENCES chat_calls(id) ON DELETE CASCADE,
+       sender TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
+       candidate TEXT NOT NULL, PRIMARY KEY(call,sender,candidate))''',
     '''CREATE TABLE IF NOT EXISTS chat_notices (
        id TEXT PRIMARY KEY, subject TEXT NOT NULL, kind TEXT NOT NULL,
        sender TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
@@ -168,6 +172,33 @@ def incoming_call(db, member):
                          ORDER BY created DESC LIMIT 1''', (member, now_ms())).fetchone()
 
 
+def call_candidates(db, call_id, sender):
+    rows = db.execute('SELECT candidate FROM chat_call_candidates WHERE call=? AND sender=?',
+                      (call_id, sender)).fetchall()
+    return [json.loads(row['candidate']) for row in rows]
+
+
+def save_candidates(db, call_id, sender, batch):
+    if not isinstance(batch, list) or not 1 <= len(batch) <= 8:
+        raise InteractionError('Sesli bağlantı adayları geçersiz.')
+    remaining = 64 - db.execute('SELECT COUNT(*) AS total FROM chat_call_candidates WHERE call=? AND sender=?',
+                                (call_id, sender)).fetchone()['total']
+    for item in batch:
+        if not isinstance(item, dict):
+            raise InteractionError('Sesli bağlantı adayı geçersiz.')
+        candidate, mid = item.get('candidate'), item.get('sdpMid')
+        if (not isinstance(candidate, str) or not 1 <= len(candidate) <= 768
+                or not candidate.startswith('candidate:') or not re.fullmatch(r'[ -~]+', candidate)
+                or item.get('sdpMLineIndex') != 0 or (mid is not None and
+                    (not isinstance(mid, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,32}', mid)))):
+            raise InteractionError('Sesli bağlantı adayı geçersiz.')
+        if remaining > 0:
+            value = json.dumps({'candidate': candidate, 'sdpMid': mid, 'sdpMLineIndex': 0}, separators=(',', ':'))
+            remaining -= db.execute('''INSERT INTO chat_call_candidates VALUES(?,?,?)
+                                       ON CONFLICT(call,sender,candidate) DO NOTHING''',
+                                    (call_id, sender, value)).rowcount
+
+
 def update_call(db, member, body, check_peer):
     action = body['action']
     now = now_ms()
@@ -191,7 +222,12 @@ def update_call(db, member, body, check_peer):
         return {'id': call_id, '_notify': call_id}
     call = call_row(db, member, body.get('id'))
     peer = call['callee'] if call['caller'] == member else call['caller']
-    if action == 'call_offer':
+    if action == 'call_candidates':
+        check_peer(peer)
+        if call_state(call, member, '')['status'] not in ('ringing', 'active'):
+            raise InteractionError('Arama sona erdi.', 409)
+        save_candidates(db, call['id'], member, body.get('candidates'))
+    elif action == 'call_offer':
         check_peer(peer)
         if call['caller'] != member or call['status'] != 'ringing' or call['expires'] <= now or call['offer']:
             raise InteractionError('Arama bağlantısı artık güncellenemiyor.', 409)
@@ -205,6 +241,7 @@ def update_call(db, member, body, check_peer):
         answer = sdp(body.get('answer'))
         db.execute('UPDATE chat_calls SET status=?,answer=?,expires=?,caller_seen=?,callee_seen=? WHERE id=?',
                    ('active', answer, now + CALL_MS, now, now, call['id']))
+        return {'ok': True, '_notify': call['id']}
     elif action == 'call_ping':
         check_peer(peer)
         if call_state(call, member, '')['status'] != 'active':
@@ -212,8 +249,14 @@ def update_call(db, member, body, check_peer):
         seen = 'caller_seen' if call['caller'] == member else 'callee_seen'
         db.execute(f'UPDATE chat_calls SET {seen}=? WHERE id=?', (now, call['id']))
     else:
+        if action == 'call_decline' and (call['callee'] != member or
+                                       call['status'] != 'ringing' or call['expires'] <= now):
+            raise InteractionError('Bu arama artık reddedilemiyor.', 409)
         state = 'finished' if call['status'] == 'active' else (
             'declined' if call['status'] == 'ringing' and member == call['callee'] else 'ended')
         db.execute('UPDATE chat_calls SET status=?,offer=?,answer=NULL,expires=? WHERE id=?',
                    (state, '', now + RING_MS, call['id']))
+        db.execute('DELETE FROM chat_call_candidates WHERE call=?', (call['id'],))
+        if call['status'] == 'ringing':
+            return {'ok': True, '_notify': call['id']}
     return {'ok': True}

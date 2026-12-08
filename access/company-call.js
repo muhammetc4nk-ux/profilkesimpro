@@ -40,7 +40,14 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
   let interval = 0;
   let lastIdlePoll = 0;
   let lastPing = 0;
-  let pendingId = new URLSearchParams(location.search).get('call') || '';
+  const query = new URLSearchParams(location.search);
+  let pendingId = query.get('call') || '';
+  let answerRequested = query.get('answer') === '1' ? pendingId : '';
+  let localCandidates = [];
+  let sentCandidates = new Set();
+  let remoteCandidates = new Set();
+  let flushing = false;
+  let connectionTimer = 0;
 
   function show(text, inbound = false) {
     label.textContent = text;
@@ -50,9 +57,20 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     box.hidden = false;
   }
 
+  function setAppMusicPaused(paused) {
+    window.OptiProfilCallAudio?.setActive(paused);
+  }
+
   function clear(text = '') {
+    setAppMusicPaused(false);
     if (rtc) rtc.close();
     rtc = null;
+    localCandidates = [];
+    sentCandidates = new Set();
+    remoteCandidates = new Set();
+    flushing = false;
+    answerRequested = '';
+    clearTimeout(connectionTimer);
     microphone?.getTracks().forEach(track => track.stop());
     microphone = null;
     audio.srcObject = null;
@@ -67,36 +85,75 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
       throw new Error('Bu cihazda sesli arama kullanılamıyor.');
     }
+    setAppMusicPaused(true);
     microphone = await window.optiprofilOpenMicrophone();
     rtc = new RTCPeerConnection({iceServers: ice || []});
+    rtc.onicecandidate = event => {
+      if (!event.candidate) return;
+      const candidate = event.candidate.toJSON();
+      if (sentCandidates.has(candidate.candidate)) return;
+      sentCandidates.add(candidate.candidate);
+      localCandidates.push(candidate);
+      flushCandidates();
+    };
     for (const track of microphone.getAudioTracks()) rtc.addTrack(track, microphone);
     rtc.ontrack = event => {
       audio.srcObject = event.streams[0] || new MediaStream([event.track]);
       audio.play().catch(() => {});
     };
     rtc.onconnectionstatechange = () => {
-      if (rtc?.connectionState === 'connected') show('Sesli görüşme · ' + current?.name);
+      if (rtc?.connectionState === 'connected') {
+        clearTimeout(connectionTimer);
+        show('Sesli görüşme · ' + current?.name);
+      }
       if (rtc?.connectionState === 'failed') close('Sesli bağlantı kurulamadı.');
     };
   }
 
+  async function flushCandidates() {
+    if (!current?.id || !rtc || flushing || !localCandidates.length) return;
+    const id = current.id;
+    const connection = rtc;
+    const batch = localCandidates.splice(0, 8);
+    flushing = true;
+    let delivered = false;
+    try {
+      await api(null, {action: 'call_candidates', id, candidates: batch});
+      delivered = true;
+    } catch {
+      if (rtc === connection) localCandidates.unshift(...batch);
+    } finally {
+      if (rtc === connection) {
+        flushing = false;
+        if (delivered) flushCandidates();
+      }
+    }
+  }
+
+  async function receiveCandidates(candidates = []) {
+    const connection = rtc;
+    if (!connection?.remoteDescription) return;
+    for (const candidate of candidates) {
+      if (rtc !== connection || remoteCandidates.has(candidate.candidate)) continue;
+      remoteCandidates.add(candidate.candidate);
+      try { await connection.addIceCandidate(candidate); }
+      catch { /* This route is unusable; other candidates can still connect. */ }
+    }
+  }
+
   async function localSdp(description) {
-    const peer = rtc;
-    await peer.setLocalDescription(description);
-    if (peer.iceGatheringState !== 'complete') await new Promise(resolve => {
-      const done = () => {
-        clearTimeout(timeout);
-        peer.removeEventListener('icegatheringstatechange', check);
-        resolve();
-      };
-      const check = () => { if (peer.iceGatheringState === 'complete') done(); };
-      const timeout = setTimeout(done, 8000);
-      peer.addEventListener('icegatheringstatechange', check);
-      check();
-    });
-    const facts = peer.localDescription.sdp;
-    if (!/^a=candidate:/m.test(facts)) throw new Error('Bu ağda sesli bağlantı kurulamadı.');
-    return facts;
+    await rtc.setLocalDescription(description);
+    return rtc.localDescription.sdp;
+  }
+
+  function watchConnection() {
+    clearTimeout(connectionTimer);
+    const connection = rtc;
+    connectionTimer = setTimeout(() => {
+      if (rtc === connection && rtc?.connectionState !== 'connected') {
+        close('Aramanın ses bağlantısı kurulamadı. İnternet bağlantını kontrol edip tekrar dene.');
+      }
+    }, 20000);
   }
 
   async function start(profile) {
@@ -116,6 +173,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
       current = {id: result.id, name: profile.first_name, status: 'ringing'};
       const offer = await localSdp(await rtc.createOffer());
       await api(null, {action: 'call_offer', id: result.id, offer});
+      flushCandidates();
     } catch (error) {
       if (current?.id && !current.incoming) {
         await api(null, {action: 'call_end', id: current.id}).catch(() => {});
@@ -134,6 +192,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     end.disabled = true;
     show('Mikrofon açılıyor…');
     try {
+      setAppMusicPaused(true);
       microphone = await window.optiprofilOpenMicrophone();
       current = {local: true};
       audio.volume = .35;
@@ -155,6 +214,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
       return;
     }
     busy = true;
+    answerRequested = '';
     const incoming = current;
     end.disabled = true;
     show('Sesli bağlantı kuruluyor…');
@@ -163,9 +223,12 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
       if (setup.call?.status !== 'ringing') throw new Error('Bu arama artık cevaplanamıyor.');
       await newPeer(setup.ice);
       await rtc.setRemoteDescription({type: 'offer', sdp: setup.call.offer});
+      await receiveCandidates(setup.call.candidates);
       const answer = await localSdp(await rtc.createAnswer());
       await api(null, {action: 'call_answer', id: incoming.id, answer});
       current = {...incoming, status: 'active'};
+      flushCandidates();
+      watchConnection();
       showPeer(setup.call.profile);
     } catch (error) {
       if (current?.id) await api(null, {action: 'call_end', id: current.id}).catch(() => {});
@@ -209,8 +272,13 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
       const entering = !current;
       const offerArrived = !current?.offer && !!call.offer;
       current = call;
-      if ((entering || offerArrived) && call.incoming && call.status === 'ringing') {
+      if ((entering || offerArrived) && call.incoming) {
         show(call.name + ' seni arıyor.' + (call.offer ? '' : ' Ses bağlantısı hazırlanıyor…'), true);
+      }
+      if (answerRequested === call.id && call.incoming && call.offer && call.status === 'ringing') {
+        answerRequested = '';
+        await answer();
+        return;
       }
       if (rtc && call.status === 'active' && Date.now() - lastPing >= 10000) {
         await api(null, {action: 'call_ping', id: call.id});
@@ -219,7 +287,10 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
       if (rtc && !call.incoming && call.status === 'active' && call.answer && !rtc.remoteDescription) {
         show('Sesli bağlantı kuruluyor…');
         await rtc.setRemoteDescription({type: 'answer', sdp: call.answer});
+        watchConnection();
       }
+      await receiveCandidates(call.candidates);
+      flushCandidates();
     } catch (error) {
       if (!current && id) announce(error.message);
     } finally {
@@ -241,12 +312,14 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     start,
     test,
     usingMicrophone() { return !!microphone || busy; },
-    openCall(id) {
+    openCall(id, acceptImmediately = false) {
+      if (current && current.id !== id) return;
       if (!current) pendingId = id;
+      if (acceptImmediately) answerRequested = id;
       poll();
     },
     enable() {
-      if (!interval) interval = setInterval(poll, 1700);
+      if (!interval) interval = setInterval(poll, 850);
       poll();
     }
   };
