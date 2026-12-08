@@ -99,8 +99,13 @@ Bildirim verisi mevcut OptiProfil oturumuyla sunucudan alınır.
 Firebase kurulumu eksikse Android zamanlayıcısı bildirimleri gecikmeli
 kontrol eder.
 
-Sesli arama için varsayılan STUN kullanılır. Mobil operatör veya katı güvenlik
-duvarı arkasında bağlantı için PROFILX_CHAT_ICE_SERVERS değişkenine yetkili
-kullanıcılara verilebilen STUN/TURN seçeneklerini JSON dizi olarak tanımlayın.
-Bu değerlerde sağlayıcının yönetim anahtarı yerine arama rölesi için ayrılmış
-kısıtlı kimlik bilgileri kullanın.
+Sesli aramalar doğrudan bağlantıyı denemek için STUN kullanır. Mobil
+operatör veya katı güvenlik duvarlarında ses aktarımı için Turnix proje
+anahtarını `PROFILX_TURNIX_API_TOKEN` olarak sunucuya tanımlayın. Sunucu,
+aramanın iki katılımcısına görüşme için ayrı ve süreli WebRTC kimlik bilgileri
+verir. Turnix anahtarı sunucuda kalır. TURN geçici olarak erişilemezse
+doğrudan bağlantı hâlâ denenir.
+
+Başka bir TURN sağlayıcısı için `PROFILX_CHAT_ICE_SERVERS` ortam
+değişkenine uygulama kullanıcılarıyla paylaşılabilen STUN/TURN ayarlarını
+JSON dizisi olarak tanımlayabilirsiniz.

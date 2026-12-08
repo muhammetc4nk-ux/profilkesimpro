@@ -49,6 +49,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
   let flushing = false;
   let connectionTimer = 0;
   let iceServers = [];
+  let managedTurn = false;
 
   function show(text, inbound = false) {
     label.textContent = text;
@@ -88,7 +89,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     }
     setAppMusicPaused(true);
     microphone = captured || await window.optiprofilOpenMicrophone();
-    rtc = new RTCPeerConnection({iceServers: ice || []});
+    rtc = new RTCPeerConnection({iceServers: await ice || []});
     rtc.onicecandidate = event => {
       if (!event.candidate) return;
       const candidate = event.candidate.toJSON();
@@ -157,6 +158,11 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     }, 20000);
   }
 
+  function iceForCall(id, fallback, useManaged) {
+    if (!useManaged) return fallback;
+    return api({view: 'call_ice', call: id}).then(result => result.ice).catch(() => fallback);
+  }
+
   async function start(profile) {
     if (busy || current) throw new Error('Bir arama zaten devam ediyor.');
     busy = true;
@@ -166,9 +172,10 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     try {
       const result = await api(null, {action: 'call_start', peer: profile.id});
       current = {id: result.id, name: profile.first_name, status: 'ringing'};
+      const ice = iceForCall(result.id, result.ice ?? iceServers, result.managed_turn);
       const {stream, error} = await capture;
       if (error) throw error;
-      await newPeer(result.ice ?? iceServers, stream);
+      await newPeer(ice, stream);
       const offer = await localSdp(await rtc.createOffer());
       await api(null, {action: 'call_offer', id: result.id, offer});
       flushCandidates();
@@ -218,7 +225,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     end.disabled = true;
     show('Sesli bağlantı kuruluyor…');
     try {
-      await newPeer(iceServers);
+      await newPeer(iceForCall(incoming.id, iceServers, managedTurn));
       await rtc.setRemoteDescription({type: 'offer', sdp: incoming.offer});
       await receiveCandidates(incoming.candidates);
       const answer = await localSdp(await rtc.createAnswer());
@@ -257,6 +264,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
       const result = await api({view: 'calls', ...(id ? {call: id} : {})});
       if (busy || current?.local) return;
       if (result.ice) iceServers = result.ice;
+      managedTurn = result.managed_turn === true;
       const call = result.call;
       if (!call) {
         if (current) clear('Arama sona erdi.');

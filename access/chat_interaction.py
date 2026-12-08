@@ -1,7 +1,11 @@
 """Chat replies, notification journal and two-party voice call signaling."""
+from functools import lru_cache
+from http.client import HTTPException, HTTPSConnection
 import json
+import logging
 import os
 import re
+import threading
 import time
 import uuid
 
@@ -9,6 +13,10 @@ ID = re.compile('[0-9a-f]{32}')
 RING_MS = 45_000
 CALL_MS = 3 * 60 * 60 * 1000
 HEARTBEAT_MS = 35_000
+TURN_TTL_SECONDS = CALL_MS // 1000 + 3600
+TURN_REQUESTS = threading.BoundedSemaphore(6)
+TURNIX_RELAY_URL = re.compile(
+    r'turns?:[a-z0-9-]+\.turnix\.io:(?:3478|443)(?:\?transport=(?:udp|tcp))?')
 NOTICE_MS = 3 * 24 * 60 * 60 * 1000
 
 SCHEMA = (
@@ -143,6 +151,58 @@ def ice_servers():
     return [{'urls': 'stun:stun.l.google.com:19302'}]
 
 
+@lru_cache(maxsize=512)
+def turnix_credentials(token, call_id, member):
+    # Cache independently for each participant in an authorized call.
+    connection = HTTPSConnection('turnix.io', timeout=3)
+    try:
+        connection.request(
+            'POST', '/api/v1/credentials/ice',
+            body=json.dumps({'ttl': TURN_TTL_SECONDS}),
+            headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
+        response = connection.getresponse()
+        if response.status != 200:
+            raise ValueError(f'TURN HTTP {response.status}')
+        payload = response.read(16_385)
+        if len(payload) > 16_384:
+            raise ValueError('TURN yanıtı çok büyük')
+        entries = json.loads(payload).get('iceServers')
+        if not isinstance(entries, list):
+            raise ValueError('Geçersiz TURN yanıtı')
+        servers = []
+        for entry in entries:
+            if not isinstance(entry, dict) or not isinstance(entry.get('urls'), list):
+                continue
+            urls = [url for url in entry['urls'] if isinstance(url, str) and TURNIX_RELAY_URL.fullmatch(url)]
+            username, credential = entry.get('username'), entry.get('credential')
+            if urls and all(isinstance(value, str) and 0 < len(value) <= 512
+                            for value in (username, credential)):
+                servers.append({'urls': urls, 'username': username, 'credential': credential})
+        if not servers:
+            raise ValueError('TURN adresi bulunamadı')
+        return servers
+    finally:
+        connection.close()
+
+
+def turnix_token():
+    return os.getenv('PROFILX_TURNIX_API_TOKEN', '').strip()
+
+
+def call_ice_servers(call_id, member):
+    servers = ice_servers()
+    token = turnix_token()
+    if not token or not TURN_REQUESTS.acquire(blocking=False):
+        return servers
+    try:
+        return servers + turnix_credentials(token, call_id, member)
+    except (HTTPException, OSError, ValueError, AttributeError):
+        logging.warning('Turnix TURN geçici kimlik bilgileri alınamadı.')
+        return servers
+    finally:
+        TURN_REQUESTS.release()
+
+
 def call_row(db, member, call_id):
     if not valid_id(call_id):
         raise InteractionError('Arama bulunamadı.', 404)
@@ -220,7 +280,8 @@ def update_call(db, member, body, check_peer):
         db.execute('INSERT INTO chat_calls VALUES(?,?,?,?,?,?,?,NULL,?,?)',
                    (call_id, member, peer, 'ringing', now, now + RING_MS, offer, now, now))
         notice(db, call_id, 'call', member, peer, now)
-        return {'id': call_id, 'ice': ice_servers(), '_notify': call_id}
+        return {'id': call_id, 'ice': ice_servers(), 'managed_turn': bool(turnix_token()),
+                '_notify': call_id}
     call = call_row(db, member, body.get('id'))
     peer = call['callee'] if call['caller'] == member else call['caller']
     if action == 'call_candidates':
