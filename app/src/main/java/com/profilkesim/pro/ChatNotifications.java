@@ -114,7 +114,11 @@ public final class ChatNotifications extends FirebaseMessagingService {
             if (!receive || now - previous < (preferences.getString("profile", "").isEmpty() ? 5_000 : 60_000)) return;
             preferences.edit().putLong("registration", now).apply();
         }
-        FirebaseMessaging.getInstance().getToken().addOnSuccessListener(token -> register(app, next, token));
+        FirebaseMessaging.getInstance().getToken().addOnSuccessListener(token -> register(app, next, token))
+                .addOnFailureListener(error -> {
+                    preferences.edit().remove("registration").apply();
+                    android.util.Log.w("ChatPush", "FCM token unavailable", error);
+                });
     }
 
     private static HttpsURLConnection connection(String endpoint, String cookie) throws IOException {
@@ -136,7 +140,11 @@ public final class ChatNotifications extends FirebaseMessagingService {
                         && !preferences.getString("profile", "").isEmpty()
                         && System.currentTimeMillis() - preferences.getLong("registered", 0) < 86_400_000) return;
                 String cookies = CookieManager.getInstance().getCookie(API);
-                if (cookies == null || cookies.isEmpty()) return;
+                if (cookies == null || cookies.isEmpty()) {
+                    preferences.edit().remove("registration").apply();
+                    android.util.Log.w("ChatPush", "Session cookie unavailable");
+                    return;
+                }
                 connection = connection(API, cookies);
                 connection.setRequestMethod("POST");
                 connection.setDoOutput(true);
@@ -147,7 +155,8 @@ public final class ChatNotifications extends FirebaseMessagingService {
                         .getBytes(StandardCharsets.UTF_8);
                 connection.setFixedLengthStreamingMode(value.length);
                 try (OutputStream stream = connection.getOutputStream()) { stream.write(value); }
-                if (connection.getResponseCode() == 200) {
+                int status = connection.getResponseCode();
+                if (status == 200) {
                     String profileId = readJson(connection, 4096).optString("profile_id");
                     synchronized (LOCK) {
                         if (account.equals(preferences.getString("account", ""))) {
@@ -157,8 +166,13 @@ public final class ChatNotifications extends FirebaseMessagingService {
                             edit.apply();
                         }
                     }
+                } else {
+                    preferences.edit().remove("registration").apply();
+                    android.util.Log.w("ChatPush", "Registration HTTP " + status);
                 }
-            } catch (Exception ignored) {
+            } catch (Exception error) {
+                preferences.edit().remove("registration").apply();
+                android.util.Log.w("ChatPush", "Registration failed", error);
             } finally {
                 if (connection != null) connection.disconnect();
             }
