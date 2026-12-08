@@ -57,13 +57,21 @@ MAX_DEVICES = 100
 REGISTRATION_NOTICE_VERSION = '2026-12-08.4'
 
 
+def access_device_limit(value):
+    try:
+        limit = int(value)
+        if 1 <= limit <= MAX_DEVICES:
+            return limit
+    except (ValueError, TypeError):
+        pass
+    raise ValueError(f'Cihaz sınırı 1–{MAX_DEVICES} olmalı.')
+
+
 def access_window(start, end, device_limit):
     try:
         first, last = date.fromisoformat(start), date.fromisoformat(end)
-        limit = int(device_limit)
+        limit = access_device_limit(device_limit)
         if first.isoformat() != start or last.isoformat() != end or last < first:
-            raise ValueError
-        if not 1 <= limit <= MAX_DEVICES:
             raise ValueError
         opens = datetime.combine(first, day_start.min, ACCESS_ZONE)
         closes = datetime.combine(last + timedelta(days=1), day_start.min, ACCESS_ZONE)
@@ -706,7 +714,7 @@ class Access:
                    device TEXT NOT NULL, expires BIGINT NOT NULL)''',
                 '''CREATE TABLE IF NOT EXISTS access_plans (
                    email TEXT PRIMARY KEY REFERENCES approvals(email) ON DELETE CASCADE,
-                   starts BIGINT NOT NULL, ends BIGINT NOT NULL, device_limit INTEGER NOT NULL)''',
+                   starts BIGINT, ends BIGINT, device_limit INTEGER NOT NULL)''',
                 '''CREATE TABLE IF NOT EXISTS member_devices (
                    email TEXT NOT NULL REFERENCES accounts(email) ON DELETE CASCADE,
                    device TEXT NOT NULL, added BIGINT NOT NULL, PRIMARY KEY (email,device))''',
@@ -761,6 +769,7 @@ class Access:
             )
             for statement in schema + company_chat.SCHEMA + chat_interaction.SCHEMA + chat_push.SCHEMA + chat_backup.SCHEMA:
                 db.execute(statement)
+            self.migrate_access_plan_dates(db)
             company_chat.backfill_directory(db)
             if self.database_url:
                 db.execute("ALTER TABLE customers ADD COLUMN IF NOT EXISTS directory TEXT NOT NULL DEFAULT 'customers'")
@@ -780,6 +789,22 @@ class Access:
                          WHERE s.email<>? ON CONFLICT DO NOTHING''', (self.owner,))
             db.execute('DELETE FROM sessions WHERE email<>?', (self.owner,))
             db.execute('UPDATE accounts SET device=NULL WHERE email<>? AND device IS NOT NULL', (self.owner,))
+
+    def migrate_access_plan_dates(self, db):
+        if self.database_url:
+            existing = db.execute('''SELECT 1 FROM information_schema.columns
+                                    WHERE table_schema=current_schema() AND table_name='access_plans'
+                                    AND column_name IN ('starts','ends') AND is_nullable='NO' LIMIT 1''').fetchone()
+            if existing:
+                db.execute('ALTER TABLE access_plans ALTER COLUMN starts DROP NOT NULL, ALTER COLUMN ends DROP NOT NULL')
+        elif any(row['notnull'] and row['name'] in ('starts', 'ends')
+                 for row in db.execute('PRAGMA table_info(access_plans)')):
+            db.execute('''CREATE TABLE access_plans_new (
+                         email TEXT PRIMARY KEY REFERENCES approvals(email) ON DELETE CASCADE,
+                         starts BIGINT, ends BIGINT, device_limit INTEGER NOT NULL)''')
+            db.execute('INSERT INTO access_plans_new SELECT email,starts,ends,device_limit FROM access_plans')
+            db.execute('DROP TABLE access_plans')
+            db.execute('ALTER TABLE access_plans_new RENAME TO access_plans')
 
     @contextlib.contextmanager
     def db(self, *, serialize=False):
@@ -1022,12 +1047,16 @@ class Access:
                     db.execute('''DELETE FROM member_devices WHERE email=? AND device NOT IN
                                (SELECT device FROM member_devices WHERE email=? ORDER BY added,device LIMIT ?)''',
                                (email, email, limit))
-                    if starts <= now < ends:
+                    if grant_status({'starts': starts, 'ends': ends}, now) == 'active':
                         if grant_status(previous, now) == 'active' and previous['ends'] is not None:
-                            db.execute('''UPDATE member_sessions SET expires=? WHERE email=? AND expires=?''',
-                                       (min(ends, now + SESSION_SECONDS), email, previous['ends']))
-                        db.execute('UPDATE member_sessions SET expires=? WHERE email=? AND expires>?',
-                                   (ends, email, ends))
+                            deadline = now + SESSION_SECONDS
+                            if ends is not None:
+                                deadline = min(ends, deadline)
+                            db.execute('UPDATE member_sessions SET expires=? WHERE email=? AND expires=?',
+                                       (deadline, email, previous['ends']))
+                        if ends is not None:
+                            db.execute('UPDATE member_sessions SET expires=? WHERE email=? AND expires>?',
+                                       (ends, email, ends))
                     else:
                         db.execute('DELETE FROM member_sessions WHERE email=?', (email,))
             elif action in ('revoke','reset') and (action == 'reset' or email != self.owner):
@@ -1429,6 +1458,8 @@ class Request(BaseHTTPRequestHandler):
             if plan and plan['ends'] is not None:
                 first, last = access_dates(plan)
                 details = f'<p class="subtle">Erişim: {first} – {last} (Türkiye saati) · {plan["device_limit"]} cihaz</p>'
+            elif plan:
+                details = f'<p class="subtle">Süresiz erişim · {plan["device_limit"]} cihaz</p>'
         self.html('Hesabım', f'<section><p>{esc(email)}</p>{details}<a class="button" href="{destination}">Uygulamaya dön</a>'
                   f'<a class="button" href="/chat{tail}">Firma sohbeti</a>{admin}{self.logout_form(mobile)}</section>', cookies=cookies)
 
@@ -1462,12 +1493,14 @@ class Request(BaseHTTPRequestHandler):
         new_email = raw_email if raw_email not in known_emails else ''
         blocks = [f'<nav><a href="/account{tail}">Hesabım</a></nav><section><h2>Yeni erişim tanımla</h2>'
                   '<p class="subtle">Başlangıç ve bitiş günleri dahildir. Erişim, bitiş gününün ardından Türkiye saatiyle 00.00’da kapanır. '
-                  'Cihaz limiti, hesaba bağlı cihaz sayısıdır. Erişim kaldırıldığında sunucuya kaydedilen işlem geçmişi, '
+                  'Süresiz erişim hemen başlar ve yönetici kaldırana kadar devam eder. Cihaz limiti hesaba bağlı cihaz sayısıdır. Erişim kaldırıldığında sunucuya kaydedilen işlem geçmişi, '
                   'projeler ve rehberler hesaba bağlı kalır. Erişim geri verildiğinde aynı hesapla yeniden açılır.</p>'
                   f'<form class="plan-form" action="/admin" method="post">{platform}'
                   f'<label>Gmail adresi<input type="email" name="email" value="{esc(new_email)}" required></label>'
                   f'{fields(*form_values(new_email, (today,"",1)))}'
-                  '<button name="action" value="approve">Erişim tanımla</button></form></section>']
+                  '<button name="action" value="approve">Tarihli erişim ver</button>'
+                  '<button class="access-secondary" name="action" value="approve_lifetime" formnovalidate>'
+                  'Süresiz erişim ver</button></form></section>']
         soon = [row for row in rows if row['ends'] is not None and row['email'] != self.app.owner
                 and grant_status(row, now) == 'active' and row['ends'] - now <= 7 * 86400]
         if soon:
@@ -1493,14 +1526,16 @@ class Request(BaseHTTPRequestHandler):
                 days = (date.fromisoformat(last) - date.fromisoformat(first)).days + 1
                 range_info = f' · {first} – {last} · {days} gün'
             elif state == 'active':
-                range_info = ' · Süresiz mevcut izin'
+                range_info = ' · Süresiz erişim'
             controls = fields(*form_values(row['email'], (first or today, last, row['device_limit'])))
             revoke = ('<button class="access-danger" name="action" value="revoke" formnovalidate>Erişimi kaldır</button>'
                       if state != 'pending' else '')
             blocks.append(f'<section class="account"><strong>{email}</strong>'
                 f'<p><span class="plan-tag {tag}">{label}</span> <span class="subtle">{joined}{range_info} · '
                 f'{row["devices"]}/{row["device_limit"]} bağlı cihaz</span></p>{form}{controls}'
-                '<button name="action" value="approve">Erişimi kaydet</button>'
+                '<button name="action" value="approve">Tarihli erişimi kaydet</button>'
+                '<button class="access-secondary" name="action" value="approve_lifetime" formnovalidate>'
+                'Süresiz erişim ver</button>'
                 '<button class="access-secondary" name="action" value="reset" formnovalidate>Cihazları sıfırla</button>'
                 f'{revoke}</form></section>')
         self.html('Erişim yönetimi',''.join(blocks),message,cookies=cookies)
@@ -2508,6 +2543,9 @@ class Request(BaseHTTPRequestHandler):
                 if action == 'approve':
                     plan = access_window(form.get('starts',''),form.get('ends',''),form.get('device_limit',''))
                     self.app.change_access(email, action, plan)
+                elif action == 'approve_lifetime':
+                    plan = (None, None, access_device_limit(form.get('device_limit', '')))
+                    self.app.change_access(email, 'approve', plan)
                 elif action in ('revoke','reset'):
                     self.app.change_access(email, action)
                 else:

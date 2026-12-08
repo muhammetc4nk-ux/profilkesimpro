@@ -318,6 +318,60 @@ class AccessPlanTest(unittest.TestCase):
             self.assertEqual(request('GET','/session/android',member)[0],401)
             self.assertEqual(request('GET','/api/cut-vision',member)[0],401)
 
+    def test_lifetime_access_from_admin_extends_active_session_and_can_be_revoked(self):
+        self.now = 10
+        self.app.change_access(self.member, 'approve', (0, 1000, 1))
+        member_token, _ = self.login(self.devices[0])
+        owner_token, _ = self.login(self.devices[1], self.owner)
+        member = f'__Host-px-session={member_token}; __Host-px-device={self.devices[0]}'
+        owner = f'__Host-px-session={owner_token}; __Host-px-device={self.devices[1]}'
+        fields = {'email': self.member, 'action': 'approve_lifetime', 'device_limit': '1'}
+
+        with self.http() as port:
+            def request(method, path, cookie):
+                headers = {'Cookie': cookie, 'Origin': self.origin, 'Content-Type': 'application/x-www-form-urlencoded'}
+                conn = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
+                try:
+                    conn.request(method, path, urlencode(fields) if method == 'POST' else None, headers)
+                    response = conn.getresponse()
+                    return response.status, response.read().decode()
+                finally:
+                    conn.close()
+
+            self.assertIn('Süresiz erişim ver', request('GET', '/admin', owner)[1])
+            self.assertEqual(request('POST', '/admin', member)[0], 403)
+            fields['device_limit'] = '0'
+            self.assertIn('Cihaz sınırı 1–100', request('POST', '/admin', owner)[1])
+            fields['device_limit'] = '1'
+            self.assertEqual(request('POST', '/admin', owner)[0], 303)
+            self.assertIn('Süresiz erişim · 1 cihaz', request('GET', '/account', member)[1])
+            self.assertNotIn('7 gün içinde erişimi bitecek hesaplar', request('GET', '/admin', owner)[1])
+            self.now = 1001
+            self.assertEqual(request('GET', '/session/android', member)[0], 204)
+            self.assertIn('Cihaz sınırına', self.login(self.devices[2])[1])
+            fields['action'] = 'revoke'
+            self.assertEqual(request('POST', '/admin', owner)[0], 303)
+            self.assertEqual(request('GET', '/session/android', member)[0], 401)
+
+    def test_access_plan_migration_preserves_timed_plans_and_accepts_lifetime_dates(self):
+        self.app.change_access(self.member, 'approve', (0, 1000, 2))
+        with self.app.db(serialize=True) as db:
+            db.execute('ALTER TABLE access_plans RENAME TO access_plans_tmp')
+            db.execute('''CREATE TABLE access_plans (
+                          email TEXT PRIMARY KEY REFERENCES approvals(email) ON DELETE CASCADE,
+                          starts BIGINT NOT NULL, ends BIGINT NOT NULL, device_limit INTEGER NOT NULL)''')
+            db.execute('INSERT INTO access_plans SELECT email,starts,ends,device_limit FROM access_plans_tmp')
+            db.execute('DROP TABLE access_plans_tmp')
+        self.app = server.Access(self.path, self.origin, self.owner)
+        with self.app.db() as db:
+            self.assertEqual(tuple(server.grant_for(db, self.member)), (0, 1000, 2))
+        self.app.change_access(self.member, 'approve', (None, None, 2))
+        self.app = server.Access(self.path, self.origin, self.owner)
+        with self.app.db() as db:
+            grant = server.grant_for(db, self.member)
+            self.assertEqual(tuple(grant), (None, None, 2))
+            self.assertEqual(server.grant_status(grant, 10000000000), 'active')
+
     def test_presence_counts_accounts_once_and_expires_idle_accounts(self):
         self.app.change_access(self.member, 'approve', (0,1000,2))
         accounts = (self.member, self.member, self.owner)
