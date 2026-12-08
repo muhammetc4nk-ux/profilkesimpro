@@ -429,7 +429,7 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.action(0, 'call_start', peer=friend, offer=offer)[0], 403)
         self.assertEqual(self.action(0, 'request', peer=friend)[0], 200)
         self.assertEqual(self.action(1, 'accept', peer=member)[0], 200)
-        self.assertEqual(self.action(0, 'call_start', peer=friend, offer=offer+'m=video 9 RTP/AVP 98')[0], 400)
+        self.assertEqual(self.action(0, 'call_start', peer=friend, offer=offer+'m=application 9 UDP/DTLS/SCTP webrtc-datachannel')[0], 400)
         status, result = self.action(0, 'call_start', peer=friend, offer=offer)
         self.assertEqual(status, 200)
         call = result['id']
@@ -448,6 +448,25 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.api(0, view='calls', call=call)[1]['call']['status'], 'finished')
         self.assertEqual(self.api(1, view='notices', event=notice['id'])[1]['entries'], [])
 
+    def test_video_call_requires_matching_media_and_accepts_video_candidates(self):
+        caller, callee = [self.profile(user)['id'] for user in (0, 1)]
+        self.assertEqual(self.action(0, 'request', peer=callee)[0], 200)
+        self.assertEqual(self.action(1, 'accept', peer=caller)[0], 200)
+        audio = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'
+        video = audio + 'm=video 9 UDP/TLS/RTP/SAVPF 96\r\n'
+        status, result = self.action(0, 'call_start', peer=callee)
+        self.assertEqual(status, 200)
+        call = result['id']
+        self.assertEqual(self.action(0, 'call_offer', id=call, offer=video)[0], 200)
+        incoming = self.api(1, view='calls', call=call)[1]['call']
+        self.assertTrue(incoming['video'])
+        self.assertEqual(incoming['offer'], video)
+        candidate = {'candidate': 'candidate:1 1 UDP 1 127.0.0.1 9 typ host',
+                     'sdpMid': '1', 'sdpMLineIndex': 1}
+        self.assertEqual(self.action(0, 'call_candidates', id=call, candidates=[candidate])[0], 200)
+        self.assertEqual(self.api(1, view='calls', call=call)[1]['call']['candidates'], [candidate])
+        self.assertEqual(self.action(1, 'call_answer', id=call, answer=audio)[0], 400)
+        self.assertEqual(self.action(1, 'call_answer', id=call, answer=video)[0], 200)
 
     def test_incoming_call_rings_before_network_offer_and_push_targets_its_recipient(self):
         caller, callee = [self.profile(user)['id'] for user in (0, 1)]
