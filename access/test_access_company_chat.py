@@ -393,7 +393,7 @@ class CompanyChatTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'phone.m4a'
             subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-f', 'lavfi',
-                            '-i', 'sine=frequency=440:duration=1', '-c:a', 'aac', str(path)], check=True)
+                            '-i', 'sine=frequency=440:duration=15', '-c:a', 'aac', '-b:a', '96k', str(path)], check=True)
             data = path.read_bytes()
             self.assertLess(data.find(b'mdat'), data.find(b'moov'))
         with patch.object(self.app, 'chat_media_verdict', return_value='allowed'):
