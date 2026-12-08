@@ -254,7 +254,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     if (polling || busy || current?.local || (document.hidden && !current)) return;
     if (!current && !pendingId) {
       const now = Date.now();
-      if (now - lastIdlePoll < 3500) return;
+      if (now - lastIdlePoll < 1000) return;
       lastIdlePoll = now;
     }
     polling = true;
