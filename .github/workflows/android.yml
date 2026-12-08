@@ -74,7 +74,7 @@ jobs:
         if: github.event_name != 'pull_request'
         run: |
           mkdir -p dist/ProfilX-PC
-          cp access/{server.py,README.md,Dockerfile,Caddyfile,compose.yaml,compose.ngrok.yaml,duckdns.py,.env.example,.dockerignore} dist/ProfilX-PC/
+          cp access/{server.py,company_chat.py,company-chat.html,company-chat.css,company-chat.js,README.md,Dockerfile,Caddyfile,compose.yaml,compose.ngrok.yaml,duckdns.py,.env.example,.dockerignore} dist/ProfilX-PC/
           if ! command -v ffmpeg >/dev/null; then
             sudo apt-get update
             sudo apt-get install -y ffmpeg

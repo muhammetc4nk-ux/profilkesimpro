@@ -270,11 +270,21 @@ public class MainActivity extends Activity {
   mastheadTrace.setActive(screenResumed && InterfaceMotion.enabled(this));
   if (home) {
    LinearLayout quickAccess = new LinearLayout(this);
-   quickAccess.setOrientation(LinearLayout.VERTICAL);
+   quickAccess.setOrientation(LinearLayout.HORIZONTAL);
    quickAccess.setPadding(dp(14), 0, dp(14), 0);
    Button people = button(quickAccess, "Kişiler", this::openPeople);
    people.setCompoundDrawablesRelativeWithIntrinsicBounds(android.R.drawable.ic_menu_myplaces, 0, 0, 0);
    people.setCompoundDrawablePadding(dp(8));
+   Button chat = button(quickAccess, "Sohbet", AccessGate.chatAction(this));
+   chat.setCompoundDrawablesRelativeWithIntrinsicBounds(android.R.drawable.ic_dialog_email, 0, 0, 0);
+   chat.setCompoundDrawablePadding(dp(8));
+   for (Button shortcut : new Button[]{people, chat}) {
+    LinearLayout.LayoutParams size = (LinearLayout.LayoutParams) shortcut.getLayoutParams();
+    size.width = 0;
+    size.weight = 1;
+    if (shortcut == people) size.setMarginEnd(dp(8));
+    shortcut.setLayoutParams(size);
+   }
    root.addView(quickAccess, new LinearLayout.LayoutParams(-1, -2));
   }
 
@@ -2147,6 +2157,7 @@ public class MainActivity extends Activity {
 
  @Override protected void onActivityResult(int request, int result, Intent data) {
   super.onActivityResult(request, result, data);
+  if (AccessGate.onActivityResult(this, request, result, data)) return;
   if (request == SAVE_MONTAGE_CLIP) {
    byte[] clip = pendingMontageClip;
    pendingMontageClip = null;
