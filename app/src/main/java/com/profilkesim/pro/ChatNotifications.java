@@ -78,8 +78,27 @@ public final class ChatNotifications extends FirebaseMessagingService {
     }
 
     static void promptForFullScreen(android.app.Activity activity) {
-        if (Build.VERSION.SDK_INT < 34 || !permitted(activity)
-                || activity.getSystemService(NotificationManager.class).canUseFullScreenIntent()) return;
+        if (!permitted(activity)) return;
+        NotificationManager manager = activity.getSystemService(NotificationManager.class);
+        if (Build.VERSION.SDK_INT >= 26) {
+            String channelId = prepareCallChannel(activity, manager);
+            NotificationChannel channel = manager.getNotificationChannel(channelId);
+            if (channel != null && (channel.getImportance() < NotificationManager.IMPORTANCE_HIGH || channel.getSound() == null)) {
+                SharedPreferences prefs = settings(activity);
+                long now = System.currentTimeMillis();
+                if (now - prefs.getLong("callChannelPromptAt", 0) >= 300_000) {
+                    prefs.edit().putLong("callChannelPromptAt", now).apply();
+                    new android.app.AlertDialog.Builder(activity).setTitle("Yüksek öncelikli aramalar")
+                            .setMessage("Gelen aramalar için sesli ve yüksek öncelikli bildirimleri etkinleştir.")
+                            .setPositiveButton("Ayarları aç", (dialog, button) -> activity.startActivity(new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, activity.getPackageName())
+                                    .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, channelId)))
+                            .setNegativeButton("Daha sonra", null).show();
+                }
+                return;
+            }
+        }
+        if (Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent()) return;
         SharedPreferences preferences = settings(activity);
         if (preferences.getLong("fullScreenPromptAt", 0) > System.currentTimeMillis() - 300_000) return;
         preferences.edit().putLong("fullScreenPromptAt", System.currentTimeMillis()).apply();
