@@ -64,6 +64,9 @@ public final class FeedbackNotifications extends JobService {
   }
   if (next.isEmpty() || BuildConfig.ACCESS_ORIGIN.isEmpty()) return;
   requestPermission(activity);
+  new Handler(Looper.getMainLooper()).postDelayed(() -> {
+   if (next.equals(preferences(activity).getString("account", ""))) ChatNotifications.bind(activity, next);
+  }, 3000);
   ComponentName service = new ComponentName(activity, FeedbackNotifications.class);
   if (!hasJob(jobs, PERIODIC_JOB)) {
    jobs.schedule(new JobInfo.Builder(PERIODIC_JOB, service)
@@ -125,6 +128,7 @@ public final class FeedbackNotifications extends JobService {
   running.put(params.getJobId(), attempt);
   attempt.task = NETWORK.submit(() -> {
    try {
+    ChatNotifications.bind(this, account);
     ChatNotifications.check(this, account, null);
     Response response = feedbackEnabled ? fetch(endpoint, cookies, account) : null;
     main.post(() -> finish(params, attempt, account, endpoint, response, false));
