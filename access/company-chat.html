@@ -41,6 +41,7 @@
 <div id="chat-workspace" hidden>
   <nav aria-label="Sohbet bölümleri" class="chat-tabs">
     <button type="button" data-view="general">Genel sohbet</button>
+    <button type="button" data-view="private-list">Özel sohbetler</button>
     <button type="button" data-view="notices">Bildirimler</button>
     <button type="button" data-view="people">Kişiler <span id="chat-friend-badge" class="chat-pending-dot" hidden aria-hidden="true"></span></button>
     <button type="button" data-view="profile">Profilim</button>
@@ -48,6 +49,12 @@
   <section id="chat-notices" hidden>
     <h2>Sohbet bildirimleri</h2>
     <ul id="chat-notice-list" class="chat-list"></ul>
+  </section>
+  <section id="chat-private-list" hidden>
+    <ul id="chat-private-contacts" class="chat-list" aria-label="Özel sohbet açılabilecek kişiler"></ul>
+    <p id="chat-private-empty" hidden>Bir arkadaş eklediğinde burada sohbet açabilirsin.
+      <button id="chat-private-people" type="button" class="access-secondary">Kişilere git</button>
+    </p>
   </section>
   <section id="chat-people" hidden>
     <h2>Arkadaşlar ve istekler</h2>

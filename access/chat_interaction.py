@@ -220,7 +220,7 @@ def update_call(db, member, body, check_peer):
         db.execute('INSERT INTO chat_calls VALUES(?,?,?,?,?,?,?,NULL,?,?)',
                    (call_id, member, peer, 'ringing', now, now + RING_MS, offer, now, now))
         notice(db, call_id, 'call', member, peer, now)
-        return {'id': call_id, '_notify': call_id}
+        return {'id': call_id, 'ice': ice_servers(), '_notify': call_id}
     call = call_row(db, member, body.get('id'))
     peer = call['callee'] if call['caller'] == member else call['caller']
     if action == 'call_candidates':

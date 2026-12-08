@@ -17,6 +17,8 @@ SCHEMA = (
 )
 SLOTS = threading.BoundedSemaphore(24)
 EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix='chat-push-direct')
+CALL_SLOTS = threading.BoundedSemaphore(12)
+CALL_EXECUTOR = ThreadPoolExecutor(max_workers=3, thread_name_prefix='chat-push-call')
 BROADCAST_SLOTS = threading.BoundedSemaphore(12)
 BROADCAST_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix='chat-push-broadcast')
 BROADCAST_SENDERS = ThreadPoolExecutor(max_workers=8, thread_name_prefix='chat-push-device')
@@ -33,13 +35,13 @@ def register(db, device, profile, token):
                (digest, token, profile, int(time.time())))
 
 
-def wake(app, subject, *, broadcast=False):
-    slots = BROADCAST_SLOTS if broadcast else SLOTS
-    executor = BROADCAST_EXECUTOR if broadcast else EXECUTOR
+def wake(app, subject, *, broadcast=False, call=False):
+    slots, executor = ((CALL_SLOTS, CALL_EXECUTOR) if call else
+                       (BROADCAST_SLOTS, BROADCAST_EXECUTOR) if broadcast else (SLOTS, EXECUTOR))
     if not os.getenv('PROFILX_FCM_SERVICE_ACCOUNT') or not slots.acquire(blocking=False):
         return
     try:
-        executor.submit(deliver, app, subject, broadcast=broadcast)
+        executor.submit(deliver, app, subject, broadcast=broadcast, slots=slots)
     except RuntimeError:
         slots.release()
 
@@ -69,7 +71,8 @@ def send_notice(endpoint, token, registration, item, subject):
             ttl = max(0, (item['call_expires'] - int(time.time() * 1000) + 999) // 1000)
             if not ttl:
                 return None
-            data['expires'] = str(item['call_expires'])
+            data.update(expires=str(item['call_expires']), caller=item['sender'],
+                        caller_name=item['caller_name'], caller_company=item['caller_company'])
         else:
             ttl = 45
             data['call_closed'] = '1'
@@ -98,14 +101,16 @@ def send_notice(endpoint, token, registration, item, subject):
     return None
 
 
-def deliver(app, subject, *, broadcast=False):
+def deliver(app, subject, *, broadcast=False, slots=SLOTS):
     try:
         now = int(time.time())
         with app.db() as db:
             rows = db.execute('''SELECT n.id,n.kind,n.created,n.sender,d.token,d.profile,c.expires AS call_expires,
-              c.status AS call_status,m.recipient AS private_peer,aft.kind AS attachment_kind,l.message AS has_link
+              c.status AS call_status,m.recipient AS private_peer,aft.kind AS attachment_kind,l.message AS has_link,
+              caller.first_name AS caller_name,caller.company AS caller_company
               FROM chat_notices n
               LEFT JOIN chat_calls c ON c.id=n.subject AND n.kind='call'
+              LEFT JOIN chat_profiles caller ON caller.id=c.caller
               LEFT JOIN chat_messages m ON m.id=n.subject AND n.kind IN ('message','mention','reply')
               LEFT JOIN chat_attachments aft ON aft.message=m.id
               LEFT JOIN chat_links l ON l.message=m.id
@@ -144,4 +149,4 @@ def deliver(app, subject, *, broadcast=False):
         # The durable notice journal remains available when push is unavailable.
         logging.warning('Sohbet bildirimi hazırlanamadı (%s).', type(error).__name__)
     finally:
-        (BROADCAST_SLOTS if broadcast else SLOTS).release()
+        slots.release()

@@ -89,8 +89,8 @@
     const separator = document.createElement('span');
     separator.className = 'chat-identity-separator';
     separator.textContent = ' · ';
-    const details = document.createElement('button');
-    details.type = 'button';
+    const details = document.createElement(interactive ? 'button' : 'span');
+    if (interactive) details.type = 'button';
     details.className = 'chat-person-button';
     details.setAttribute('aria-label', user.company + ' · ' + user.first_name + ' profilini aç');
     if (user.admin || user.company_owner) {
@@ -279,6 +279,7 @@
     get('workspace').hidden = !profile;
     get('profile').hidden = view !== 'profile';
     get('people').hidden = view !== 'people';
+    get('private-list').hidden = view !== 'private-list';
     get('notices').hidden = view !== 'notices';
     const inThread = view === 'general' || view === 'private';
     get('thread').hidden = !inThread;
@@ -289,8 +290,9 @@
     get('room-profile').hidden = !contact;
     get('voice-call').hidden = !contact;
     document.querySelectorAll('.chat-tabs button').forEach(control => {
-      control.setAttribute('aria-pressed', String(control.dataset.view === (view === 'private' ? 'people' : view)));
+      control.setAttribute('aria-pressed', String(control.dataset.view === (view === 'private' ? 'private-list' : view)));
     });
+    if (view === 'private-list') refreshPrivateContacts().catch(error => status(error.message));
     if (view === 'people') refreshPeople().catch(error => status(error.message));
     if (view === 'notices') refreshNotices().catch(error => status(error.message));
     if (view === 'profile' && profile) refreshBackup().catch(error => status(error.message));
@@ -526,6 +528,36 @@
     }));
     if (previous !== JSON.stringify([...history.values()]) || !messages.childElementCount || oldOlder !== older) renderMessages();
     if (before) messages.scrollTop = oldTop + messages.scrollHeight - oldHeight;
+  }
+
+  get('private-people').addEventListener('click', () => setView('people'));
+  let privateRead = 0;
+  let privateSnapshot = '';
+
+  async function refreshPrivateContacts() {
+    const epoch = generation;
+    const request = ++privateRead;
+    const {friends} = await api({view: 'private_contacts'});
+    if (epoch !== generation || request !== privateRead) return;
+    const snapshot = JSON.stringify([profile.id, friends]);
+    if (snapshot === privateSnapshot) return;
+    privateSnapshot = snapshot;
+    const list = get('private-contacts');
+    list.replaceChildren();
+    get('private-empty').hidden = friends.length > 0;
+    for (const user of [profile, ...friends]) {
+      const item = document.createElement('li');
+      const own = user.id === profile.id;
+      const title = own ? 'Kendime mesaj' : user.company + ' · ' + user.first_name;
+      const open = button(title, () => setView('private', user));
+      open.className = 'chat-private-entry';
+      if (!own) {
+        open.setAttribute('aria-label', title);
+        open.replaceChildren(person(user, false));
+      }
+      item.append(open);
+      list.append(item);
+    }
   }
 
   const relationLabels = {
@@ -1116,7 +1148,7 @@
     refreshFriendBadge().catch(() => {});
     const query = new URLSearchParams(location.search);
     const initialView = query.get('view');
-    if (profile && ['people', 'notices'].includes(initialView)) setView(initialView);
+    if (profile && ['people', 'notices', 'private-list'].includes(initialView)) setView(initialView);
     else return noticeRoom(query.get('peer'));
   }).catch(error => {
     initialError = true;
@@ -1125,6 +1157,7 @@
   setInterval(updateComposer, 250);
   setInterval(() => {
     if (document.hidden || initialError || !profile) return;
+    if (view === 'private-list') refreshPrivateContacts().catch(error => status(error.message));
     if (view === 'people' && !morePending) refreshPeople().catch(error => status(error.message));
     if (!loadingOlder && !messageQuery && ['general', 'private'].includes(view)) refreshThread().catch(error => status(error.message));
   }, 3500);

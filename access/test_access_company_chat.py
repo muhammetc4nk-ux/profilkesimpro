@@ -156,6 +156,15 @@ class CompanyChatTest(unittest.TestCase):
         messages = self.api(1, view='messages')[1]['messages']
         self.assertEqual([item['author']['id'] for item in messages], [profile_id] * 3)
 
+    def test_private_chat_selector_lists_only_eligible_accepted_friends(self):
+        first, second = [self.profile(user)['id'] for user in (0, 1)]
+        self.assertEqual(self.action(0, 'request', peer=second)[0], 200)
+        self.assertEqual(self.api(0, view='private_contacts')[1]['friends'], [])
+        self.assertEqual(self.action(1, 'accept', peer=first)[0], 200)
+        listing = self.api(0, view='private_contacts')[1]
+        self.assertEqual([person['id'] for person in listing['friends']], [second])
+        self.assertEqual(listing['directory'], [])
+
     def test_pending_friend_count_and_push_are_scoped_to_recipient(self):
         first, second = self.profile(0)['id'], self.profile(1)['id']
         self.assertEqual(self.api(1, view='friend_requests'), (200, {'pending': 0}))
@@ -419,6 +428,7 @@ class CompanyChatTest(unittest.TestCase):
         incoming = self.api(1, view='calls')[1]['call']
         self.assertTrue(incoming['incoming'])
         self.assertIsNone(incoming['offer'])
+        self.assertEqual(started['ice'], self.api(1, view='calls')[1]['ice'])
         offer = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'
         self.assertEqual(self.action(1, 'call_answer', id=call_id, answer=offer)[0], 409)
         self.assertEqual(self.action(1, 'call_offer', id=call_id, offer=offer)[0], 409)
@@ -432,6 +442,10 @@ class CompanyChatTest(unittest.TestCase):
             self.assertEqual(payload['token'], token)
             self.assertEqual(payload['data']['recipient'], callee)
             self.assertEqual(payload['data']['call'], call_id)
+            self.assertEqual(payload['data']['caller'], caller)
+            self.assertEqual(payload['data']['caller_name'], self.profile(0)['first_name'])
+            self.assertEqual(payload['data']['caller_company'], self.profile(0)['company'])
+            self.assertNotIn('last_name', payload['data'])
             self.assertEqual(payload['android']['priority'], 'high')
             self.assertNotIn('notification', payload)
         self.assertEqual(self.action(0, 'call_offer', id=call_id, offer=offer)[0], 200)
