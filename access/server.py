@@ -858,7 +858,7 @@ class Access:
                            DO UPDATE SET time=excluded.time, count=excluded.count''', (key,start,count))
             return count <= maximum
 
-    def register(self, email, password, *, notice_version=None, profile=None):
+    def register(self, email, password, *, notice_version=None, profile=None, avatar=None):
         if notice_version != REGISTRATION_NOTICE_VERSION:
             return None, 'Devam etmek için KVKK aydınlatma metnini oku ve kutuyu işaretle.'
         if not 12 <= len(password) <= 128 or len(password.encode()) > 512:
@@ -884,6 +884,9 @@ class Access:
             if profile:
                 db.execute('INSERT INTO chat_signup(challenge,company,first_name,last_name) VALUES(?,?,?,?)',
                            (digest(secret), *profile))
+                if avatar:
+                    db.execute('INSERT INTO chat_signup_avatars(challenge,avatar) VALUES(?,?)',
+                               (digest(secret), avatar))
         try:
             self.mailer(email, code)
         except (OSError, smtplib.SMTPException, KeyError, ValueError):
@@ -908,11 +911,15 @@ class Access:
             created = db.execute('INSERT INTO accounts VALUES (?,?,?,?,NULL) ON CONFLICT (email) DO NOTHING',
                                  (row['email'],row['salt'],row['password'],timestamp())).rowcount
             if created:
-                signup = db.execute('SELECT company,first_name,last_name FROM chat_signup WHERE challenge=?',
-                                    (key,)).fetchone()
+                signup = db.execute('''SELECT s.company,s.first_name,s.last_name,a.avatar FROM chat_signup s
+                                       LEFT JOIN chat_signup_avatars a ON a.challenge=s.challenge
+                                       WHERE s.challenge=?''', (key,)).fetchone()
                 if signup:
                     company_chat.save_profile(db, row['email'],
                                               (signup['company'], signup['first_name'], signup['last_name']))
+                    if signup['avatar'] is not None:
+                        db.execute('UPDATE chat_profiles SET avatar=? WHERE email=?',
+                                   (signup['avatar'], row['email']))
                 else:
                     company_chat.add_directory_account(db, row['email'])
             db.execute('DELETE FROM challenges WHERE email=?', (row['email'],))
@@ -1214,9 +1221,9 @@ def registration_notice(version):
       Şifre, doğrulama kodu ve oturum belirteçleri özetlenmiş biçimde saklanır. Gmail adresi hesap açma,
       doğrulama kodunu gönderme, kayıt talebini yöneticiye bildirme ve erişim yetkisini yönetme amacıyla
       işlenir. Oturum ve istek bilgileri hesabı korumak ve kötüye kullanımı sınırlamak için işlenir.</p>
-      <p><strong>Firma profili ve sohbet.</strong> Kayıt formunda bayi veya firma adı, ad ve soyad alınır.
+      <p><strong>Firma profili ve sohbet.</strong> Kayıt formunda bayi veya firma adı, ad, soyad ve istersen profil fotoğrafı alınır.
       Sohbette firma adı, ad ve yüklediğin profil fotoğrafı diğer yetkili kullanıcılar tarafından görülebilir.
-      Profiline eklediğin il ve ilçe firma profilinde görünür. Soyadını profil düzenleme ekranında sen ve hesap bilgilerini düzenleyebilen yönetici görebilir.
+      Profiline eklediğin il ve ilçe firma profilinde görünür. Soyadını profil düzenleme ekranında sen ve hesap bilgilerini düzenleyebilen yönetici görebilir. Yönetici firma profilinde hesap e-postasını da görebilir.
       Sesli aramalar için görüşmeye katılınca mikrofon iznin kullanılır. Arama kurulumu ve bildirim
       için arayan ve aranan hesap ile arama zamanı işlenir. Android bildirimleri etkinleştirildiğinde
       Firebase’e cihaz bildirim belirteci ve bildirim kimliği iletilebilir. Genel sohbet mesajları yetkili sohbet
@@ -1255,6 +1262,40 @@ REGISTRATION_SCRIPT = r'''<script>
   const form = document.querySelector('form[action="/register"]');
   const password = form.elements.password;
   const repeat = form.elements.password_repeat;
+  const photo = document.getElementById('auth-photo');
+  const avatar = form.elements.avatar;
+  const submit = form.querySelector('[type="submit"]');
+  photo.addEventListener('change', async () => {
+    avatar.value = '';
+    photo.setCustomValidity('');
+    const file = photo.files[0];
+    submit.disabled = !!file;
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    try {
+      if (file.size > 12 * 1024 * 1024) throw new Error('12 MB sınırı');
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      if (file !== photo.files[0]) return;
+      const scale = Math.min(1, 640 / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const context = canvas.getContext('2d', {alpha: false});
+      context.fillStyle = '#182e3a';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      avatar.value = canvas.toDataURL('image/jpeg', .86);
+    } catch {
+      if (file !== photo.files[0]) return;
+      photo.setCustomValidity('12 MB veya daha küçük bir JPEG, PNG ya da WebP fotoğrafı seç.');
+      photo.reportValidity();
+    } finally {
+      URL.revokeObjectURL(url);
+      if (file === photo.files[0]) submit.disabled = false;
+    }
+  });
 
   for (const button of form.querySelectorAll('[data-password-toggle]')) {
     const field = document.getElementById(button.getAttribute('aria-controls'));
@@ -1274,6 +1315,10 @@ REGISTRATION_SCRIPT = r'''<script>
   }
 
   form.addEventListener('submit', event => {
+    if (submit.disabled) {
+      event.preventDefault();
+      return;
+    }
     if (!/\p{Lu}/u.test(password.value) || !/\p{Nd}/u.test(password.value) ||
         !/[\p{P}\p{S}]/u.test(password.value)) {
       event.preventDefault();
@@ -1419,7 +1464,9 @@ class Request(BaseHTTPRequestHandler):
                     f'<label>{label}<input name="{name}" value="{esc(registration.get(name, "")[:maximum])}" '
                     f'autocomplete="{autocomplete}" maxlength="{maximum}" required></label>'
                     for name, label, maximum, autocomplete in company_chat.PROFILE_FIELDS
-                ) + fields
+                ) + ('<label>Profil fotoğrafı (isteğe bağlı)<input id="auth-photo" type="file" '
+                     'accept="image/jpeg,image/png,image/webp"></label>'
+                     '<input type="hidden" name="avatar">') + fields
                 fields += ('<button type="button" class="password-toggle" data-password-toggle hidden '
                            'aria-controls="auth-password" data-show-label="Şifreyi göster" data-hide-label="Şifreyi gizle">Şifreyi göster</button>'
                            '<p class="auth-hint" id="auth-password-hint">'
@@ -2288,7 +2335,7 @@ class Request(BaseHTTPRequestHandler):
         else:
             self.reply(404)
 
-    def read_form(self):
+    def read_form(self, *, registration=False):
         origin = self.headers.get('Origin')
         if origin != self.app.origin:
             return None
@@ -2296,7 +2343,8 @@ class Request(BaseHTTPRequestHandler):
             return None
         try:
             length = int(self.headers.get('Content-Length','0'))
-            if not 1 <= length <= 4096:
+            limit = 4096 + 4 * company_chat.AVATAR_LIMIT if registration else 4096
+            if not 1 <= length <= limit:
                 return None
             values = parse_qs(self.rfile.read(length).decode(), max_num_fields=10)
             if any(len(items) != 1 for items in values.values()):
@@ -2514,7 +2562,7 @@ class Request(BaseHTTPRequestHandler):
         if path == '/api/cut-vision':
             self.cut_vision()
             return
-        form = self.read_form()
+        form = self.read_form(registration=path == '/register')
         if form is None:
             self.reply(403)
             return
@@ -2584,12 +2632,14 @@ class Request(BaseHTTPRequestHandler):
             if form.get('registration_notice') == REGISTRATION_NOTICE_VERSION:
                 try:
                     profile = company_chat.profile_values(form)
+                    avatar = company_chat.picture(form.get('avatar', ''))
                 except company_chat.ChatError as error:
                     self.form(mode,mobile,str(error),selected=email,registration=form)
                     return
             else:
-                profile = None
-            token,message = self.app.register(email,password,notice_version=form.get('registration_notice'),profile=profile)
+                profile = avatar = None
+            token,message = self.app.register(email,password,notice_version=form.get('registration_notice'),
+                                              profile=profile,avatar=avatar)
             if token:
                 self.form('verify',mobile,'Gmail adresine doğrulama kodu gönderildi.',cookies=[('verify',token,CHALLENGE_SECONDS)])
             else:

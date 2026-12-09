@@ -142,3 +142,10 @@ body:has(.chat-shell)>main{max-width:62rem;margin:0 auto;padding:.65rem}
 #chat-person-message{width:100%;min-height:44px;margin:0;background:#86e4b8;color:#0d2821;font-weight:750}
 #chat-person-hint:empty{display:none}
 @media(max-width:600px){.chat-thread-active{height:100dvh;border-radius:0}.chat-thread-active #chat-thread{margin:.28rem}}
+
+.chat-room-actions{flex-wrap:wrap;justify-content:flex-end}
+#chat-mute-settings{margin:0 .25rem .4rem;padding:.35rem .6rem;border:1px solid #83c8b1;border-radius:.5rem}
+#chat-mute-settings label{display:inline-flex;align-items:center;gap:.35rem;margin:.25rem .65rem .25rem 0}
+#chat-mute-settings input{width:auto;margin:0}
+.chat-general-call-streams{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem;margin-bottom:.45rem}
+.chat-general-call-streams video{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#091d1b;border-radius:.35rem}

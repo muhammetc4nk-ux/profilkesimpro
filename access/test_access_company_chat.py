@@ -101,6 +101,7 @@ class CompanyChatTest(unittest.TestCase):
         fields.update(company='Ada Cam', first_name='Deniz', last_name='Duman')
         _, page = self.http('/register?app=android')
         self.assertIn(server.REGISTRATION_PASSWORD_RULE.encode(), page)
+        self.assertIn(b'id="auth-photo" type="file"', page)
         for password in ('kucuk-harfler1', 'Buyuk-harfler', 'BuyukHarfler1'):
             self.assertEqual(self.app.register(fields['email'], password,
                                               notice_version=server.REGISTRATION_NOTICE_VERSION),
@@ -116,6 +117,40 @@ class CompanyChatTest(unittest.TestCase):
                                          (fields['email'],)).fetchone())
             challenge = db.execute('SELECT company,first_name,last_name FROM chat_signup').fetchone()
             self.assertEqual(tuple(challenge), ('Ada Cam', 'Deniz', 'Duman'))
+
+    @unittest.skipUnless(importlib.util.find_spec('PIL'), 'Pillow is installed in the deployed containers')
+    def test_registration_photo_is_normalized_and_attached_after_verification(self):
+        fields = {'email': 'photosignup@gmail.com', 'password': self.password, 'password_repeat': self.password,
+                  'registration_notice': server.REGISTRATION_NOTICE_VERSION,
+                  'company': 'Ada Cam', 'first_name': 'Deniz', 'last_name': 'Duman'}
+        invalid = self.http('/register', data=urlencode({**fields, 'avatar': 'data:image/png;base64,invalid'}))[1]
+        self.assertIn('Fotoğraf açılamadı'.encode(), invalid)
+        self.assertNotIn(fields['email'], self.codes)
+        from PIL import Image
+        photo = io.BytesIO()
+        Image.new('RGB', (500, 260), '#229944').save(photo, 'PNG')
+        fields['avatar'] = 'data:image/png;base64,' + base64.b64encode(photo.getvalue()).decode()
+        register = self.app.register
+        issued = []
+
+        def capture(*args, **kwargs):
+            result = register(*args, **kwargs)
+            issued.append(result[0])
+            return result
+
+        with patch.object(self.app, 'register', side_effect=capture):
+            self.assertIn('Gmail adresine doğrulama kodu gönderildi'.encode(),
+                          self.http('/register', data=urlencode(fields))[1])
+        with self.app.db() as db:
+            self.assertIsNone(db.execute('SELECT email FROM chat_profiles WHERE email=?',
+                                         (fields['email'],)).fetchone())
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM chat_signup_avatars').fetchone()[0], 1)
+        self.assertTrue(self.app.verify(issued[0], self.codes[fields['email']]))
+        with self.app.db() as db:
+            avatar = db.execute('SELECT avatar FROM chat_profiles WHERE email=?', (fields['email'],)).fetchone()['avatar']
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM chat_signup_avatars').fetchone()[0], 0)
+        with Image.open(io.BytesIO(avatar)) as saved:
+            self.assertEqual((saved.format, saved.width), ('JPEG', 320))
 
     def test_private_chat_requires_accepted_friendship_and_isolated_thread(self):
         self.assertEqual(self.http('/chat')[0], 303)
@@ -473,6 +508,79 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(history['messages'][1]['reply']['body'], '')
         self.assertFalse(any(event['kind'] == 'mention' for event in self.api(2, view='notices')[1]['entries']))
 
+    def test_notification_mutes_are_independent_and_keep_the_journal(self):
+        caller, callee = [self.profile(user)['id'] for user in (0, 1)]
+        self.assertEqual(self.action(0, 'request', peer=callee)[0], 200)
+        self.assertEqual(self.action(1, 'accept', peer=caller)[0], 200)
+        for scope, kind in (('general', 'messages'), ('private', 'calls')):
+            self.assertEqual(self.action(1, 'notification_mute', scope=scope, kind=kind, muted=True)[0], 200)
+        self.assertEqual(self.api(1, view='notification_mutes')[1]['mutes'],
+                         {'general_messages': True, 'private_calls': True})
+        self.assertEqual(self.api(0, view='notification_mutes')[1]['mutes'], {})
+        self.assertEqual(self.action(1, 'notification_mute', scope='general', kind='calls', muted='true')[0], 400)
+        token = 'android-test:' + 'm' * 45
+        self.assertEqual(self.http('/api/chat', 1, {'action': 'push_token', 'token': token},
+                                   account=self.users[1])[0], 200)
+
+        push = company_chat.chat_push
+        with patch.object(push, 'bearer', return_value=('test-project', 'test-token')), \
+                patch.object(push, 'urlopen') as dispatch, patch.object(push, 'wake') as wake:
+            for fields, expected in (({}, False), ({'peer': callee}, True)):
+                status, _ = self.action(0, 'send', message='Merhaba', **fields)
+                self.assertEqual(status, 200)
+                self.assertTrue(push.SLOTS.acquire(blocking=False))
+                push.deliver(self.app, wake.call_args.args[1])
+                self.assertEqual(dispatch.called, expected)
+                dispatch.reset_mock()
+
+        offer = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'
+        status, call = self.action(0, 'call_start', peer=callee, offer=offer)
+        self.assertEqual(status, 200)
+        self.assertIsNone(self.api(1, view='calls')[1]['call'])
+        self.assertEqual(self.api(1, view='calls', call=call['id'])[1]['call']['offer'], offer)
+        journal = self.api(1, view='notices', recent=1)[1]['entries']
+        delivery = self.api(1, view='notices')[1]['entries']
+        self.assertEqual({item['kind'] for item in journal}, {'call', 'message', 'friend_request'})
+        self.assertEqual([(item['kind'], item['peer']) for item in delivery
+                          if item['kind'] in ('call', 'message')], [('message', caller)])
+        self.assertEqual(self.action(1, 'notification_mute', scope='private', kind='calls', muted=False)[0], 200)
+        self.assertEqual(self.api(1, view='calls')[1]['call']['id'], call['id'])
+
+    def test_general_call_links_all_joined_members_without_private_friendship(self):
+        self.assertEqual(self.action(2, 'profile', company='Dış Firma', first_name='Ada', last_name='Aydın')[0], 200)
+        self.assertEqual(self.action(1, 'notification_mute', scope='general', kind='calls', muted=True)[0], 200)
+        status, result = self.action(0, 'general_call_join', video=True)
+        self.assertEqual(status, 200)
+        room = result['room']['id']
+        self.assertFalse(any(row['kind'] == 'general_call' for row in self.api(1, view='notices')[1]['entries']))
+        self.assertTrue(any(row['kind'] == 'general_call' for row in self.api(2, view='notices')[1]['entries']))
+        self.assertEqual(self.api(1, view='general_call')[1]['room']['calls'], [])
+        status, result = self.action(1, 'general_call_join', room=room)
+        self.assertEqual(status, 200)
+        self.assertTrue(result['room']['video'])
+        link = result['room']['calls'][0]['id']
+        self.assertIsNone(self.api(0, view='calls')[1]['call'])
+        self.assertEqual(self.api(2, view='call_ice', call=link)[0], 404)
+        audio = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'
+        video = audio + 'm=video 9 UDP/TLS/RTP/SAVPF 96\r\n'
+        self.assertEqual(self.action(1, 'call_offer', id=link, offer=video)[0], 200)
+        self.assertEqual(self.action(0, 'call_answer', id=link, answer=video)[0], 200)
+        self.assertEqual(self.api(1, view='general_call')[1]['room']['calls'][0]['answer'], video)
+        status, third = self.action(2, 'general_call_join', room=room)
+        self.assertEqual(status, 200)
+        self.assertEqual(third['room']['count'], 3)
+        self.assertEqual(len(third['room']['calls']), 2)
+        self.assertEqual(self.action(1, 'general_call_ping', room=room)[0], 200)
+        self.assertEqual(self.action(1, 'general_call_leave', room=room)[0], 200)
+        remaining = self.api(0, view='general_call')[1]['room']
+        self.assertEqual((remaining['count'], len(remaining['calls'])), (2, 1))
+        self.assertEqual(self.api(0, view='call_ice', call=link)[0], 404)
+        self.assertEqual(self.action(0, 'general_call_leave', room=room)[0], 200)
+        self.assertEqual(self.action(2, 'general_call_leave', room=room)[0], 200)
+        self.assertIsNone(self.api(1, view='general_call')[1]['room'])
+        self.assertEqual(self.action(1, 'general_call_join', room=room)[0], 409)
+        self.assertEqual(self.action(1, 'general_call_join', video=False)[1]['room']['video'], False)
+
     def test_calls_require_friendship_and_only_callee_can_answer(self):
         member, friend = [self.profile(user)['id'] for user in (0, 1)]
         self.assertEqual(self.action(2, 'profile', company='Dış Firma', first_name='Ada', last_name='Aydın')[0], 200)
@@ -647,6 +755,8 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.action(1, 'admin_edit_profile', **fields)[0], 403)
         before = self.api(0, view='public_profile', peer=member)[1]
         self.assertEqual(before['editable_profile']['last_name'], 'GizliSoyad1')
+        self.assertEqual(before['admin_email'], self.users[1])
+        self.assertNotIn('email', before['profile'])
         self.assertNotIn('last_name', before['profile'])
         self.assertEqual(self.action(0, 'admin_edit_profile', **{**fields, 'last_name': ''})[0], 400)
         self.assertEqual(self.action(0, 'admin_edit_profile', **fields)[0], 200)
@@ -657,6 +767,8 @@ class CompanyChatTest(unittest.TestCase):
         visible = self.api(2, view='public_profile', peer=member)[1]
         self.assertEqual(visible['profile']['first_name'], 'Deniz')
         self.assertNotIn('editable_profile', visible)
+        self.assertNotIn('admin_email', visible)
+        self.assertNotIn('email', visible['profile'])
         self.assertNotIn('last_name', visible['profile'])
         directory = self.api(2, view='people', q='Deniz')[1]['directory']
         self.assertEqual([person['id'] for person in directory], [member])

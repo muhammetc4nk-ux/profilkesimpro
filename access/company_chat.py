@@ -31,6 +31,9 @@ SCHEMA = (
     '''CREATE TABLE IF NOT EXISTS chat_signup (
        challenge TEXT PRIMARY KEY REFERENCES challenges(id) ON DELETE CASCADE,
        company TEXT NOT NULL, first_name TEXT NOT NULL, last_name TEXT NOT NULL)''',
+    '''CREATE TABLE IF NOT EXISTS chat_signup_avatars (
+       challenge TEXT PRIMARY KEY REFERENCES chat_signup(challenge) ON DELETE CASCADE,
+       avatar BYTEA NOT NULL)''',
     '''CREATE TABLE IF NOT EXISTS chat_profiles (
        email TEXT PRIMARY KEY REFERENCES accounts(email) ON DELETE CASCADE,
        id TEXT NOT NULL UNIQUE, company TEXT NOT NULL, first_name TEXT NOT NULL,
@@ -579,6 +582,10 @@ def change(request, email, body):
         if not own or not own['last_name']:
             raise ChatError('Önce sohbet profilini tamamla.', 409)
         member = own['id']
+        if action == 'notification_mute':
+            return interaction.set_mute(db, member, body)
+        if action in ('general_call_join', 'general_call_leave', 'general_call_ping'):
+            return interaction.update_general_call(db, member, body)
         if action == 'mark_read':
             return mark_messages_read(request, db, member, body)
         if action == 'dismiss_notice':
@@ -711,6 +718,10 @@ def read(request, email, query):
             return {'profile': {**public(own, request.app.owner), 'last_name': own['last_name']} if own and own['last_name'] else None}
         if not own or not own['last_name']:
             raise ChatError('Önce sohbet profilini tamamla.', 409)
+        if view == 'notification_mutes':
+            return {'mutes': interaction.mutes(db, own['id'])}
+        if view == 'general_call':
+            return interaction.general_call_state(db, own['id'])
         if view == 'backup':
             return chat_backup.status(db, own['id'])
         if view == 'public_profile':
@@ -722,6 +733,7 @@ def read(request, email, query):
             result = {'profile': {**public(row, request.app.owner), 'friend': state == 'friend', 'status': state}}
             if email == request.app.owner:
                 result['editable_profile'] = {field: row[field] for field, *_ in PROFILE_FIELDS}
+                result['admin_email'] = row['email']
             return result
         if view == 'notices':
             since = query.get('since', ['0'])[0]
@@ -736,7 +748,11 @@ def read(request, email, query):
             member = own['id']
             row = interaction.call_row(db, member, query.get('call', [''])[0])
             other = row['callee'] if row['caller'] == member else row['caller']
-            room_for(db, request.app, member, other)
+            link = interaction.general_link(db, row['id'])
+            if link:
+                interaction.check_general_link(db, link, member, other)
+            else:
+                room_for(db, request.app, member, other)
             if interaction.call_state(row, member, '')['status'] != 'ringing':
                 raise ChatError('Arama artık bağlanmıyor.', 409)
             return {'_ice': (row['id'], member)}
@@ -744,7 +760,7 @@ def read(request, email, query):
             member = own['id']
             call_id = query.get('call', [''])[0]
             row = interaction.call_row(db, member, call_id) if call_id else interaction.incoming_call(db, member)
-            if not row:
+            if not row or interaction.general_link(db, row['id']):
                 return {'call': None, 'ice': interaction.ice_servers()}
             other = row['callee'] if row['caller'] == member else row['caller']
             try:
@@ -796,7 +812,7 @@ def api(request, email, cookies, query='', *, write=False):
         result['ice'] = interaction.call_ice_servers(*ice_request)
     if notify:
         action = body['action']
-        chat_push.wake(request.app, notify, broadcast=action == 'send' and not body.get('peer'),
+        chat_push.wake(request.app, notify, broadcast=(action == 'send' and not body.get('peer')) or action == 'general_call_join',
                        call=action.startswith('call_'))
     if warm := result.pop('_warm_ice', None):
         interaction.warm_call_ice(*warm)

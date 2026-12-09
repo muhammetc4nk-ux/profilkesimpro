@@ -532,18 +532,21 @@ public final class AccessGate {
         }
         web.getSettings().setAllowFileAccess(false);
         web.getSettings().setAllowContentAccess(false);
-        if (account) web.setWebChromeClient(new WebChromeClient() {
+        web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
                                                        FileChooserParams params) {
-                if (!onChat(view) || params.getMode() != FileChooserParams.MODE_OPEN) return false;
+                String source = view == web ? view.getUrl() : null;
+                boolean registration = source != null && trusted(source)
+                        && "/register".equals(URI.create(source).getPath());
+                if ((!registration && !onChat(view)) || params.getMode() != FileChooserParams.MODE_OPEN) return false;
                 if (chatFile != null) {
                     callback.onReceiveValue(null);
                     return true;
                 }
                 chatFile = callback;
                 String[] accepted = params.getAcceptTypes();
-                boolean photo = accepted.length > 0
-                        && java.util.Arrays.stream(accepted).allMatch(type -> type.startsWith("image/"));
+                boolean photo = registration || (accepted.length > 0
+                        && java.util.Arrays.stream(accepted).allMatch(type -> type.startsWith("image/")));
                 if (photo && android.os.Build.VERSION.SDK_INT >= 33) {
                     try {
                         activity.startActivityForResult(

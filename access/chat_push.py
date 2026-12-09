@@ -10,7 +10,7 @@ import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from chat_interaction import display_company
+from chat_interaction import HEARTBEAT_MS, display_company, notification_filter
 
 SCHEMA = (
     '''CREATE TABLE IF NOT EXISTS chat_push_devices (
@@ -83,6 +83,8 @@ def send_notice(endpoint, token, registration, item, subject):
             ttl = 45
             data['call_closed'] = '1'
     else:
+        if item['kind'] == 'general_call':
+            ttl = 35
         data.update(kind=item['kind'], created=str(item['created']))
         if item['private_peer']:
             data['peer'] = item['sender']
@@ -112,7 +114,7 @@ def deliver(app, subject, *, broadcast=False, slots=SLOTS):
     try:
         now = int(time.time())
         with app.db() as db:
-            rows = db.execute('''SELECT n.id,n.kind,n.created,n.sender,d.token,d.profile,c.expires AS call_expires,
+            rows = db.execute(f'''SELECT n.id,n.kind,n.created,n.sender,d.token,d.profile,c.expires AS call_expires,
               c.status AS call_status,m.recipient AS private_peer,aft.kind AS attachment_kind,l.message AS has_link,
               caller.first_name AS caller_name,caller.company AS caller_company
               FROM chat_notices n
@@ -128,12 +130,16 @@ def deliver(app, subject, *, broadcast=False, slots=SLOTS):
               WHERE n.subject=? AND n.sender<>p.id
               AND NOT EXISTS (SELECT 1 FROM chat_history_clears hidden
                   WHERE hidden.room=m.room AND hidden.viewer=p.id AND m.created<=hidden.cleared)
+              {notification_filter('p.id', close_push=True)}
+              AND (n.kind<>'general_call' OR EXISTS (
+                  SELECT 1 FROM chat_general_call r JOIN chat_general_call_members g ON g.room=r.id
+                  WHERE r.id=n.subject AND r.expires>? AND g.seen>?))
               AND (n.kind<>'call' OR (c.status='ringing' AND c.expires>?) OR c.status IN ('active','ended','declined'))
               AND (p.email=? OR ((ap.starts IS NULL OR ap.starts<=?) AND (ap.ends IS NULL OR ap.ends>?)))
               AND (EXISTS (SELECT 1 FROM member_sessions s WHERE s.email=p.email AND s.device=d.device AND s.expires>?)
               OR EXISTS (SELECT 1 FROM owner_sessions s WHERE s.email=p.email AND s.device=d.device AND s.expires>?))
               ORDER BY CASE WHEN n.recipient IS NOT NULL THEN 0 ELSE 1 END, n.id LIMIT 1000''',
-                              (subject, now * 1000, app.owner, now, now, now, now)).fetchall()
+                              (subject, now * 1000, now * 1000 - HEARTBEAT_MS, now * 1000, app.owner, now, now, now, now)).fetchall()
         targets = {}
         for item in rows:
             targets.setdefault(item['token'], item)

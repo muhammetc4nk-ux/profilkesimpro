@@ -50,7 +50,7 @@ public final class ChatNotifications extends FirebaseMessagingService {
     private static final String CALLS = "company_chat_calls";
     private static final String CALL_MUSIC = "company_chat_call_music";
     private static final java.util.Set<String> FAST_NOTICE_KINDS = new java.util.HashSet<>(java.util.Arrays.asList(
-            "message", "mention", "reply", "friend_request", "friend_accepted", "company_owner"));
+            "message", "mention", "reply", "general_call", "friend_request", "friend_accepted", "company_owner"));
     private static final String API = BuildConfig.ACCESS_ORIGIN + "/api/chat";
     private static final ExecutorService REGISTRATION = Executors.newSingleThreadExecutor();
     private static final Object LOCK = new Object();
@@ -427,6 +427,7 @@ public final class ChatNotifications extends FirebaseMessagingService {
                 String title;
                 switch (kind) {
                     case "call": title = ringing ? "Gelen arama" : "Cevapsız arama"; break;
+                    case "general_call": title = "Genel sohbet araması"; break;
                     case "mention": title = "Bir kişi sizden bahsetti"; break;
                     case "reply": title = "Mesajınıza yanıt geldi"; break;
                     case "friend_request": title = "Yeni arkadaşlık isteği"; break;

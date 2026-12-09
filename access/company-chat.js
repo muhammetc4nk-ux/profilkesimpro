@@ -134,6 +134,9 @@
     roleForm.hidden = true;
     get('person-info').textContent = user.first_name;
     get('person-location').textContent = '';
+    const email = get('person-email');
+    email.hidden = true;
+    email.textContent = '';
     get('person-hint').textContent = 'Profil yükleniyor…';
     get('person-call').hidden = true;
     get('person-video').hidden = true;
@@ -142,9 +145,9 @@
     privateMessage.textContent = 'Özel mesaj gönder';
     privateMessage.disabled = true;
     if (!personDialog.open) personDialog.showModal();
-    let details, editableProfile;
+    let details, editableProfile, adminEmail;
     try {
-      ({profile: details, editable_profile: editableProfile} = await api({view: 'public_profile', peer: user.id}));
+      ({profile: details, editable_profile: editableProfile, admin_email: adminEmail} = await api({view: 'public_profile', peer: user.id}));
     } catch (error) {
       if (request === profileRequest) get('person-hint').textContent = error.message;
       return;
@@ -155,6 +158,10 @@
     identity.replaceWith(...identity.childNodes);
     get('person-info').replaceChildren(summary);
     get('person-location').textContent = details.city ? details.city + ' / ' + details.district : 'Konum bilgisi eklenmemiş.';
+    if (adminEmail) {
+      email.textContent = 'E-posta: ' + adminEmail;
+      email.hidden = false;
+    }
     const call = get('person-call');
     const tag = get('person-tag');
     const self = details.id === profile?.id;
@@ -352,6 +359,8 @@
       messageSearch.reset();
       messageSearch.hidden = true;
       get('search-toggle').setAttribute('aria-expanded', 'false');
+      get('mute-settings').hidden = true;
+      get('mute-toggle').setAttribute('aria-expanded', 'false');
       showLink(!!draft?.link);
       generation++;
       history = new Map();
@@ -377,8 +386,10 @@
     get('thread-title').textContent = contact?.id === profile?.id && contact ? 'Kendime mesaj'
       : contact ? contact.company + ' · ' + contact.first_name : 'Genel sohbet';
     get('room-profile').hidden = !contact;
-    get('voice-call').hidden = !contact;
-    get('video-call').hidden = !contact || contact.id === profile?.id;
+    get('voice-call').hidden = !inThread;
+    get('video-call').hidden = !inThread || (contact && contact.id === profile?.id);
+    get('mute-toggle').hidden = !inThread;
+    generalCall.refresh();
     const clearHistory = get('clear-history');
     clearHistory.hidden = view !== 'private' && (view !== 'general' || !profile?.admin);
     const clearLabel = view === 'private' ? 'Özel sohbeti benden sil' : 'Genel sohbeti herkesten sil';
@@ -406,6 +417,7 @@
         profileForm.elements[field].value = profile[field] || '';
       }
       voice.enable();
+      generalCall.enable();
     }
   }
 
@@ -1071,7 +1083,7 @@
     }
     if (microphonePending) return;
     if (preparingPhoto) return;
-    if (voice.usingMicrophone()) {
+    if (voice.usingMicrophone() || generalCall.inCall()) {
       status('Ses kaydı için önce aramayı bitir.');
       return;
     }
@@ -1220,13 +1232,60 @@
   }));
 
   const voice = window.optiprofilVoice(api, status, contact => setView('private', contact),
-    () => !recording && !microphonePending);
+    () => !recording && !microphonePending, () => generalCall.inCall());
+  const generalCall = window.optiprofilGeneralCall(api, status,
+    () => !recording && !microphonePending && !voice.inCall(), () => view === 'general');
+
+  const muteControls = ['messages', 'calls'].map(kind => [kind, get('mute-' + kind)]);
+  const mutePanel = get('mute-settings');
+  let mutePending = false;
+
+  async function editMutes(kind, checked) {
+    const scope = view === 'private' ? 'private' : 'general';
+    mutePending = true;
+    muteControls.forEach(([, control]) => { control.disabled = true; });
+    try {
+      const result = kind
+        ? await api(null, {action: 'notification_mute', scope, kind, muted: checked})
+        : await api({view: 'notification_mutes'});
+      if (!mutePanel.hidden) {
+        const activeScope = view === 'private' ? 'private' : 'general';
+        for (const [category, control] of muteControls) {
+          control.checked = !!result.mutes[activeScope + '_' + category];
+        }
+      }
+    } catch (error) {
+      if (kind) get('mute-' + kind).checked = !checked;
+      else {
+        mutePanel.hidden = true;
+        get('mute-toggle').setAttribute('aria-expanded', 'false');
+      }
+      status(error.message);
+    } finally {
+      mutePending = false;
+      muteControls.forEach(([, control]) => { control.disabled = false; });
+    }
+  }
+
+  get('mute-toggle').addEventListener('click', () => {
+    if (mutePending) return;
+    mutePanel.hidden = !mutePanel.hidden;
+    get('mute-toggle').setAttribute('aria-expanded', String(!mutePanel.hidden));
+    if (!mutePanel.hidden) {
+      get('mute-scope').textContent = view === 'private' ? 'Özel sohbet bildirimleri' : 'Genel sohbet bildirimleri';
+      editMutes();
+    }
+  });
+  for (const [kind, control] of muteControls) {
+    control.addEventListener('change', () => editMutes(kind, control.checked));
+  }
   get('video-call').addEventListener('click', () => {
     if (recording || microphonePending) return status('Arama için önce ses kaydını durdur.');
-    voice.start(peer, true).catch(error => status(error.message));
+    (view === 'general' ? generalCall.join(true) : voice.start(peer, true)).catch(error => status(error.message));
   });
   get('voice-call').addEventListener('click', () => {
     if (recording || microphonePending) status('Arama için önce ses kaydını durdur.');
+    else if (view === 'general') generalCall.join(false).catch(error => status(error.message));
     else (peer?.id === profile?.id ? voice.test() : voice.start(peer)).catch(error => status(error.message));
   });
   get('room-profile').addEventListener('click', () => previewProfile(peer).catch(error => status(error.message)));
@@ -1309,6 +1368,7 @@
     for (const entry of entries) {
       const item = document.createElement('li');
       const label = entry.kind === 'mention' ? 'Senden bahsetti'
+        : entry.kind === 'general_call' ? 'Genel sohbet araması'
         : entry.kind === 'call' ? (entry.ringing ? 'Gelen arama' : 'Arama')
         : ({reply: 'Mesajını yanıtladı', friend_request: 'Arkadaşlık isteği gönderdi',
           friend_accepted: 'Arkadaşlık isteğini kabul etti', company_owner: 'Firma Sahibi rozeti verdi'}[entry.kind]
