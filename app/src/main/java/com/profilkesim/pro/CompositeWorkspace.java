@@ -334,6 +334,19 @@ final class CompositeWorkspace extends WebView {
    });
   }
 
+  @JavascriptInterface public void studioDealerAccess(String request) {
+   if (request == null || !request.matches("[0-9]{1,12}")) return;
+   app.runOnUiThread(() -> {
+    if (!isAttachedToWindow() || !AccessGate.isUnlocked(app)) return;
+    String account = app.historyAccount();
+    app.verifyStudioDealer("Albert Genau 3B tasarım", "Çizime devam et", () -> {
+     boolean valid = isAttachedToWindow() && AccessGate.isUnlocked(app)
+      && java.util.Objects.equals(account, app.historyAccount());
+     deliverProjectResult(request, valid ? "true" : "false", null);
+    }, () -> deliverProjectResult(request, "false", null));
+   });
+  }
+
   @JavascriptInterface public void studioDrawingOptions(String request) {
    if (request == null || !request.matches("[0-9]{1,12}")) return;
    app.runOnUiThread(() -> {

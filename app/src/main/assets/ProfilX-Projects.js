@@ -606,7 +606,69 @@ const ProfilXProjects = (() => {
   }
   $('studioSavedLabel').hidden=select.options.length<2;
  }
+ let dealerVerified=false, dealerRequest=null;
+ function isDealerDesign(model){
+  return model?.system==='tam'||model?.system==='vertiflexTwin'||/albert\s*genau/i.test(model?.series||'');
+ }
+ function hasDealerDesign(state){
+  return isDealerDesign(state)||(Array.isArray(state?.sceneSystems)&&state.sceneSystems.some(isDealerDesign));
+ }
+ function desktopDealerAccess(){
+  return new Promise(resolve=>{
+   const dialog=el('dialog',null,document.body),form=el('form',null,dialog);
+   const label=el('label','Albert klasör şifresi ',form),field=el('input',null,label);
+   field.type='password';field.required=true;field.maxLength=128;field.autocomplete='off';
+   const notice=el('p','',form);notice.setAttribute('role','status');
+   const submit=el('button','Çizime devam et',form);
+   const cancel=el('button','Vazgeç',form);cancel.type='button';cancel.onclick=()=>dialog.close();
+   dialog.setAttribute('aria-label','Albert Genau 3B tasarım');
+   dialog.onclose=()=>{field.value='';resolve(dialog.returnValue==='verified');dialog.remove();};
+   form.onsubmit=async event=>{
+    event.preventDefault();submit.disabled=true;
+    const body=new URLSearchParams({password:field.value});field.value='';
+    try{
+     const reply=await fetch('/api/desktop-dealer',{method:'POST',body});
+     if(!dialog.open)return;
+     if(reply.ok){dialog.close('verified');return;}
+     notice.textContent=({401:'OptiProfil hesabınıza giriş yapın.',403:'Şifre hatalı.',
+      429:'Bir süre sonra yeniden deneyin.'})[reply.status]||'Şifre şu anda doğrulanamadı.';
+    }catch{notice.textContent='Şifre şu anda doğrulanamadı.';}
+    finally{submit.disabled=false;if(dialog.open)field.focus();}
+   };
+   dialog.showModal();
+  });
+ }
+ function verifyDealerDesign(fresh=false){
+  if(dealerVerified&&!fresh)return Promise.resolve(true);
+  if(dealerRequest)return dealerRequest;
+  if(window.ProfilX){
+   if(!window.ProfilX.studioDealerAccess){
+    status('Albert Genau çizimi için ProfilX uygulamasını güncelleyin.');
+    return Promise.resolve(false);
+   }
+   dealerRequest=nativeDrawing('studioDealerAccess');
+  }else dealerRequest=desktopDealerAccess();
+  dealerRequest=dealerRequest.catch(error=>{status(error.message);return false;}).finally(()=>{dealerRequest=null;});
+  return dealerRequest;
+ }
+ async function authorizeDesign(state,owner){
+  if(!hasDealerDesign(state)||dealerVerified)return true;
+  const allowed=await verifyDealerDesign();
+  if(!allowed||project!==owner)return false;
+  dealerVerified=true;
+  return true;
+ }
  function open(state,step=0){
+  if(!hasDealerDesign(state)){dealerVerified=false;loadProject(state,step);return;}
+  if(!project)loadProject(null);
+  const owner=project;
+  verifyDealerDesign(true).then(allowed=>{
+   if(!allowed||project!==owner)return;
+   dealerVerified=true;
+   loadProject(state,step);
+  }).catch(error=>status(error.message));
+ }
+ function loadProject(state,step=0){
   flushDraft();draftActive=false;lastDraftSnapshot='';
   $('studioDraftStatus').textContent='';
   const {approval:legacyApproval,...legacyFields}=state||{};
@@ -1276,8 +1338,14 @@ const ProfilXProjects = (() => {
  }
  async function savedDrawing(id){
   let record;
-  if(window.ProfilX?.studioDrawingImport)record=await nativeDrawing('studioDrawingImport',[id]);
-  else if(id.startsWith('draft:')){
+  if(window.ProfilX?.studioDrawingImport){
+   const owner=project;
+   record=await nativeDrawing('studioDrawingImport',[id]);
+   if(record?.dealerDrawing){
+    if(project===owner)dealerVerified=true;
+    record=record.dealerDrawing;
+   }
+  }else if(id.startsWith('draft:')){
    const mode=id.slice(6);
    const snapshot=JSON.parse(localStorage.getItem('profilx-workshop-'+mode)||'null');
    if(!snapshot)throw Error('Çizim taslağı bulunamadı.');
@@ -1320,6 +1388,7 @@ const ProfilXProjects = (() => {
   const active=project,record=await savedDrawing(id);
   if(project!==active)return;
   const data=drawingData(record);
+  if(!await authorizeDesign(data,active)||project!==active)return;
   number(data.width,'Çizim eni',100,100000);
   number(data.height,'Çizim boyu',100,100000);
   const keep={id:project.id,name:project.name.trim()||data.name,customer:project.customer.trim()||data.customer||'',customerId:project.customerId,
@@ -1820,6 +1889,7 @@ const ProfilXProjects = (() => {
   const owner=project,record=await savedDrawing(id);
   if(project!==owner)return;
   const data=drawingData(record),linked=ProfilXMontage.linkedGiyotin(data.system);
+  if(!await authorizeDesign(data,owner)||project!==owner)return;
   const color=/^#[0-9a-f]{6}$/i.test(data.color||'')?data.color:'#3e4b53';
   const glassColor=Object.hasOwn(glazing,data.glassColor)?data.glassColor:'clear';
   const right=Math.max(...sceneAssemblies().map(assembly=>sceneBox(assembly,true).max[0]));
@@ -1846,9 +1916,14 @@ const ProfilXProjects = (() => {
   moveSystem=false;modelZoom=1;selectSceneSystem(body.id);
   sceneMessage(body.name+' sahneye eklendi.');
  }
- function changeSceneField(key){
+ async function changeSceneField(key){
   const item=sceneItem(selectedSystem),current=scenePose(selectedSystem);
   const input=$(sceneInput[key]),value=input.value.trim();
+  if(key==='system'&&item&&isDealerDesign({system:value})&&!dealerVerified){
+   const owner=project;
+   input.value=item.system;
+   if(!await authorizeDesign({system:value},owner)||project!==owner||item!==sceneItem(selectedSystem))return;
+  }
   motionSettingsChanged();
   if(key in sceneOrigin){
    const pose={...current,[key]:number(value,input.parentElement.firstChild.textContent,key==='angle'?-360:-sceneLimit,key==='angle'?360:sceneLimit)};
@@ -1952,7 +2027,7 @@ const ProfilXProjects = (() => {
   });
   $('studioSceneSelected').onchange=()=>selectSceneSystem($('studioSceneSelected').value);
   for(const [key,id] of Object.entries(sceneInput))$(id).onchange=()=>{
-   try{changeSceneField(key);}catch(error){renderSceneEditor();sceneMessage(error.message);}
+   changeSceneField(key).catch(error=>{renderSceneEditor();sceneMessage(error.message);});
   };
   act('studioDetailRotate',()=>{detailAngle+=Math.PI/4;renderPreviews();});
   act('studioDetailClose',()=>chooseSceneDetail(''));
@@ -2726,9 +2801,14 @@ const ProfilXProjects = (() => {
   compactTambalkon.addEventListener('change',redrawTambalkon);
   tambalkonLandscape.onload=redrawTambalkon;
   tambalkonLandscape.src='ProfilX-Tambalkon-DisMekan.webp';
-  for(const [key,id] of Object.entries(fields))$(id).oninput=()=>{
+  for(const [key,id] of Object.entries(fields))$(id).oninput=async()=>{
    const value=$(id).value;
    if(key==='system'&&project.system!==value){
+    if(isDealerDesign({system:value})&&!dealerVerified){
+     const owner=project;
+     $(id).value=project.system;
+     if(!await authorizeDesign({system:value},owner)||project!==owner)return;
+    }
     if((project.parts.length||project.glass.length||project.screenMesh)
       &&!window.confirm('Sistem değişince bu projedeki imalat satırları temizlenecek. Devam edilsin mi?')){
      $(id).value=project.system;return;
@@ -2752,10 +2832,15 @@ const ProfilXProjects = (() => {
    const button=$(id);button.disabled=true;
    try{await fn();}catch(error){status(error.message);}finally{button.disabled=false;refresh();}
   };};
+  async function goToStep(step){
+   const owner=project;
+   if(step===2&&(!await authorizeDesign(owner,owner)||project!==owner))return;
+   setStep(step);
+  }
   for(const button of document.querySelectorAll('[data-studio-step]'))
-   button.onclick=()=>perform(()=>setStep(Number(button.dataset.studioStep)));
-  action('studioPrevious',()=>setStep(studioStep-1));
-  action('studioNext',()=>setStep(studioStep+1));
+   button.onclick=()=>goToStep(Number(button.dataset.studioStep)).catch(error=>status(error.message));
+  action('studioPrevious',()=>goToStep(studioStep-1));
+  action('studioNext',()=>goToStep(studioStep+1));
   action('studioAllFixed',()=>setEveryPanel(()=>({motion:'fixed',blind:false})));
   action('studioResetPanels',()=>{project.panelSetup={};resetMotion();renderPanelSetup();});
   action('studioAllBlinds',()=>setEveryPanel(panel=>({motion:panel.motion,blind:true})));

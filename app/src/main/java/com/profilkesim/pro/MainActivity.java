@@ -1163,13 +1163,13 @@ public class MainActivity extends Activity {
    }
    if ("Tam Balkon çizimi".equals(entry.kind)) {
     String account = historyAccount();
-    verifyStudioDealer(() -> {
+    verifyStudioDealer("Tam Balkon çizimi", "Çizimi aktar", () -> {
      try {
       if (account == null || !account.equals(historyAccount())) {
        failure.accept("OptiProfil hesabınız değişti. Çizimi yeniden seçin.");
        return;
       }
-      success.accept(tamBalkon().projectDrawing(data));
+      success.accept(new org.json.JSONObject().put("dealerDrawing", tamBalkon().projectDrawing(data)));
      } catch (org.json.JSONException | RuntimeException error) {
       failure.accept("Tam Balkon çizimi okunamadı.");
      }
@@ -1184,15 +1184,15 @@ public class MainActivity extends Activity {
   }
  }
 
- private void verifyStudioDealer(Runnable accept, Runnable cancel) {
+ void verifyStudioDealer(String title, String action, Runnable accept, Runnable cancel) {
   EditText password = new EditText(this);
   password.setSingleLine(true);
   password.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-  password.setHint("Bayi şifresi");
+  password.setHint("Albert klasör şifresi");
   password.setSaveEnabled(false);
   if (android.os.Build.VERSION.SDK_INT >= 26) password.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-  AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Tam Balkon çizimi").setView(password)
-   .setNegativeButton("Vazgeç", (ignored, button) -> cancel.run()).setPositiveButton("Çizimi aktar", null).create();
+  AlertDialog dialog = new AlertDialog.Builder(this).setTitle(title).setView(password)
+   .setNegativeButton("Vazgeç", (ignored, button) -> cancel.run()).setPositiveButton(action, null).create();
   dialog.setOnCancelListener(ignored -> cancel.run());
   dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
    if (!AlbertDealerAccess.accepts(password.getText(), BuildConfig.FOLDER_GATE_SHA256)) {
