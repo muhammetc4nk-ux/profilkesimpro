@@ -383,6 +383,8 @@
     get('people').hidden = view !== 'people';
     get('private-list').hidden = view !== 'private-list';
     get('notices').hidden = view !== 'notices';
+    get('statuses').hidden = view !== 'statuses';
+    get('call-history').hidden = view !== 'call-history';
     const inThread = view === 'private';
     get('thread').hidden = !inThread;
     document.querySelector('.chat-shell').classList.toggle('chat-thread-active', inThread);
@@ -406,6 +408,8 @@
     if (view === 'private-list') refreshPrivateContacts().catch(error => status(error.message));
     if (view === 'people') refreshPeople().catch(error => status(error.message));
     if (view === 'notices') refreshNotices().catch(error => status(error.message));
+    if (view === 'statuses') refreshStatuses().catch(error => status(error.message));
+    if (view === 'call-history') refreshCallHistory().catch(error => status(error.message));
     if (view === 'profile' && profile) refreshBackup().catch(error => status(error.message));
     if (view === 'private') refreshThread().catch(error => status(error.message));
   }
@@ -744,6 +748,7 @@
     privateSnapshot = snapshot;
     get('groups').replaceChildren(...groups.map(group => {
       const item = document.createElement('li');
+      item.dataset.filterName = group.name;
       const open = button(group.name, () => setView('private', group));
       open.className = 'chat-private-entry';
       if (group.has_avatar) {
@@ -763,6 +768,7 @@
       const item = document.createElement('li');
       const own = user.id === profile.id;
       const title = own ? 'Kendime mesaj' : user.company + ' · ' + user.first_name;
+      item.dataset.filterName = title;
       const open = button(title, () => setView('private', user));
       open.className = 'chat-private-entry';
       if (!own) {
@@ -772,7 +778,20 @@
       item.append(open);
       list.append(item);
     }
+    filterContacts();
   }
+
+  function filterContacts() {
+    const query = get('contact-filter').value.trim().toLocaleLowerCase('tr-TR');
+    const entries = [...get('groups').children, ...get('private-contacts').children];
+    for (const entry of entries) {
+      entry.hidden = !entry.dataset.filterName.toLocaleLowerCase('tr-TR').includes(query);
+    }
+    get('filter-empty').hidden = !query || entries.some(entry => !entry.hidden);
+  }
+
+  get('contact-filter').addEventListener('input', filterContacts);
+  get('thread-back').addEventListener('click', () => setView('private-list'));
 
   const groupDialog = get('group-dialog');
   const groupForm = get('group-form');
@@ -1064,6 +1083,88 @@
       try { await operation(); } catch (error) { status(error.message); }
       finally { submitter.disabled = false; }
     });
+  }
+
+  const statusForm = get('status-form');
+  const callLabels = {
+    ringing: 'Çalıyor', active: 'Devam ediyor', finished: 'Tamamlandı',
+    declined: 'Reddedildi', ended: 'Cevaplanmadı', missed: 'Cevaplanmadı',
+  };
+
+  function emptyList(label) {
+    const item = document.createElement('li');
+    item.className = 'chat-meta';
+    item.textContent = label;
+    return item;
+  }
+
+  async function refreshStatuses() {
+    const epoch = generation;
+    const {statuses} = await api({view: 'statuses'});
+    if (epoch !== generation || view !== 'statuses') return;
+    const ownItems = [];
+    const friendItems = [];
+    for (const entry of statuses) {
+      const own = entry.author.id === profile.id;
+      const item = document.createElement('li');
+      const body = document.createElement('p');
+      body.className = 'chat-status-text';
+      body.textContent = entry.body;
+      const time = document.createElement('time');
+      time.className = 'chat-meta';
+      time.dateTime = new Date(entry.expires).toISOString();
+      time.textContent = 'Bitiş ' + clock.format(entry.expires);
+      if (!own) item.append(person(entry.author, false));
+      item.append(body, time);
+      if (own) {
+        const remove = button('Durumu kaldır', async () => {
+          remove.disabled = true;
+          try {
+            await api(null, {action: 'status_remove'});
+            await refreshStatuses();
+          } catch (error) {
+            status(error.message);
+          } finally {
+            remove.disabled = false;
+          }
+        }, true);
+        item.append(remove);
+        ownItems.push(item);
+      } else {
+        friendItems.push(item);
+      }
+    }
+    get('own-status').replaceChildren(...ownItems);
+    get('friend-statuses').replaceChildren(...(friendItems.length ? friendItems :
+      [emptyList('Arkadaşların henüz durum paylaşmadı.')]));
+  }
+
+  submit(statusForm, async () => {
+    await api(null, {action: 'status_publish', text: statusForm.elements.text.value});
+    statusForm.reset();
+    await refreshStatuses();
+  });
+
+  async function refreshCallHistory() {
+    const epoch = generation;
+    const {entries} = await api({view: 'call_history'});
+    if (epoch !== generation || view !== 'call-history') return;
+    get('call-history-list').replaceChildren(...(entries.length ? entries.map(entry => {
+      const row = document.createElement('li');
+      row.className = 'chat-call-entry';
+      const detail = document.createElement('div');
+      const name = document.createElement('strong');
+      name.textContent = entry.company + ' · ' + entry.name;
+      const meta = document.createElement('div');
+      meta.className = 'chat-meta';
+      const direction = entry.incoming ? 'Gelen' : 'Giden';
+      const type = entry.video === null ? 'arama' : entry.video ? 'görüntülü arama' : 'sesli arama';
+      meta.textContent = direction + ' ' + type + ' · ' + (callLabels[entry.status] || '') +
+        ' · ' + clock.format(entry.created);
+      detail.append(name, meta);
+      row.append(detail);
+      return row;
+    }) : [emptyList('Henüz arama kaydı yok.')]));
   }
 
   submit(profileForm, async () => {
@@ -1522,6 +1623,13 @@
     refreshActivity();
   });
   setInterval(refreshPresence, 20000);
+  setInterval(() => {
+    if (document.hidden || !profile) return;
+    if (view === 'statuses' && !get('own-status').contains(document.activeElement)) {
+      refreshStatuses().catch(error => status(error.message));
+    }
+    if (view === 'call-history') refreshCallHistory().catch(error => status(error.message));
+  }, 30000);
   setInterval(refreshActivity, 1500);
 
   async function noticeRoom(contact) {
@@ -1550,7 +1658,7 @@
     refreshFriendBadge().catch(() => {});
     const query = new URLSearchParams(location.search);
     const initialView = query.get('view');
-    if (profile && ['people', 'notices', 'private-list'].includes(initialView)) setView(initialView);
+    if (profile && ['people', 'notices', 'private-list', 'statuses', 'call-history'].includes(initialView)) setView(initialView);
     else return noticeRoom(query.get('peer'));
   }).catch(error => {
     initialError = true;
