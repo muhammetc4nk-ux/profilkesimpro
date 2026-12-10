@@ -122,6 +122,10 @@ with build_server(restarted, port=0) as service:
             messages = json.loads(response.read())['messages']
             assert sorted(item['body'] for item in messages) == sorted(expected)
             assert set(messages[0]['author']) == {'id', 'company', 'first_name', 'has_avatar'}
+            client.request('GET', '/api/chat?view=notices', headers=owner_headers)
+            response = client.getresponse()
+            assert response.status == 200
+            assert [entry['peer'] for entry in json.loads(response.read())['entries']] == [group, group]
         finally:
             client.close()
         for account_token, account_device, expected_status in (

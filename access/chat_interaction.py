@@ -124,13 +124,13 @@ def notification_filter(profile, *, close_push=False):
         AND ((n.kind='call' {ringing_only} AND mute.scope='private' AND mute.kind='calls')
              OR (n.kind='general_call' AND mute.scope='group' AND mute.kind='calls')
              OR (n.kind IN ('message','mention','reply') AND mute.kind='messages'
-                 AND mute.scope=CASE WHEN m.room LIKE 'group:%' THEN 'group' ELSE 'private' END)))"""
+                 AND mute.scope=CASE WHEN SUBSTR(m.room,1,6)='group:' THEN 'group' ELSE 'private' END)))"""
 
 
 def notice_visibility(profile):
     return f'''AND n.recipient IS NOT NULL
         AND (n.kind NOT IN ('message','mention','reply') OR (m.room<>'general' AND
-             (m.room NOT LIKE 'group:%' OR EXISTS (SELECT 1 FROM chat_group_members gm
+             (SUBSTR(m.room,1,6)<>'group:' OR EXISTS (SELECT 1 FROM chat_group_members gm
                 WHERE gm.room=m.room AND gm.profile={profile}))))
         AND (n.kind<>'general_call' OR EXISTS (SELECT 1 FROM chat_group_members gm
                 WHERE gm.room=gc.room AND gm.profile={profile}))'''
