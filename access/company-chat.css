@@ -154,3 +154,26 @@ body:has(.chat-shell)>main{max-width:62rem;margin:0 auto;padding:.65rem}
 #chat-mute-settings input{width:auto;margin:0}
 .chat-general-call-streams{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem;margin-bottom:.45rem}
 .chat-general-call-streams video{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#091d1b;border-radius:.35rem}
+
+.chat-tabs{display:flex;flex-wrap:wrap}
+.chat-list-heading,.chat-thread-heading{display:flex;align-items:center;gap:.6rem}
+.chat-list-heading{justify-content:space-between}
+.chat-list-heading h2{margin:.45rem 0}
+#chat-private-list .chat-private-entry{min-height:3.25rem;padding:.45rem .65rem}
+#chat-contact-filter{margin-top:.2rem}
+.chat-panel{padding:.65rem .85rem}
+.chat-panel h2{margin:.4rem 0 .65rem}
+#chat-status-form textarea{width:100%;box-sizing:border-box;resize:vertical;font:inherit}
+.chat-status-text{white-space:pre-wrap;overflow-wrap:anywhere;margin:.55rem 0}
+#chat-own-status button{margin-left:.65rem}
+#chat-messages li[data-id]{padding:.35rem .55rem;margin-bottom:.28rem}
+#chat-messages .chat-body{font-size:.93rem;line-height:1.45}
+#chat-messages li:not([data-id]){margin:1rem auto;background:transparent;border:0}
+.chat-room-actions{flex-wrap:wrap;justify-content:flex-end;gap:.25rem}
+.chat-thread-heading{min-width:0}
+@media(max-width:600px){
+  .chat-thread-active .chat-app-header,.chat-thread-active .chat-tabs{display:none}
+  .chat-room-header{padding:.35rem}
+  .chat-room-actions .chat-icon{width:1.85rem;height:1.85rem}
+  #chat-messages li[data-id]{max-width:92%}
+}
