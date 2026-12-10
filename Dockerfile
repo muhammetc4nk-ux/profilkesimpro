@@ -8,7 +8,7 @@ COPY scripts/package-access-desktop.py scripts/package-desktop-ocr.py scripts/de
 COPY app/src/main/java/com/profilkesim/pro/MainActivity.java app/src/main/java/com/profilkesim/pro/TemaCatalog.java app/src/main/java/com/profilkesim/pro/TamBalkon.java app/src/main/java/com/profilkesim/pro/UsageGuide.java ./app/src/main/java/com/profilkesim/pro/
 COPY app/build.gradle ./app/build.gradle
 COPY access/ProfilX-Access.js access/ProfilX-Login.js ./access/
-COPY app/src/main/res/drawable-nodpi/intro_*.webp ./app/src/main/res/drawable-nodpi/
+COPY app/src/main/res/drawable-nodpi/intro_*.webp app/src/main/res/drawable-nodpi/profilx_launcher.png ./app/src/main/res/drawable-nodpi/
 COPY app/src/main/res/raw/workshop_track.mp3 app/src/main/res/raw/workshop_energy.bin app/src/main/res/raw/balcony_seascape.mp4 ./app/src/main/res/raw/
 RUN python3 scripts/package-access-desktop.py /build/desktop \
     && python3 scripts/desktop-catalog.py --dealer-verifier /build/desktop-dealer.sha256 \
@@ -26,6 +26,7 @@ COPY access/server.py access/company_chat.py access/chat_media.py access/chat_in
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir 'psycopg[binary]==3.2.13' 'numpy==2.3.5' 'Pillow==13.0.0' 'pypdf==6.21.4' 'google-auth[requests]>=2.40,<3' tzdata
 COPY --from=desktop /build/desktop ./app
+COPY --from=desktop /build/app/src/main/res/drawable-nodpi/profilx_launcher.png ./app/profilx-launcher.png
 COPY --from=desktop /build/desktop-dealer.sha256 /build/desktop-dealer.json ./
 EXPOSE 8787
 # The host may attach a root-owned disk. Start the Python process without root privileges.
