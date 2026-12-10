@@ -112,7 +112,6 @@ public class MainActivity extends Activity {
  }
  static final int PICK_IMAGE=41,TAKE_PHOTO=42;
  private static final int PICK_GEMINI_IMAGE=124;
- private static final int PICK_OPENING_MUSIC=125;
  private static final int CAPTURE_PROJECT_PHOTO=126;
  private static final int CAMERA_PERMISSION_REQUEST=127;
  private static final int SAVE_MONTAGE_CLIP=128;
@@ -120,7 +119,6 @@ public class MainActivity extends Activity {
  private java.util.function.Consumer<Boolean> cameraPermissionResult;
  private Uri pendingProjectCamera;
  private PhotoResult<Uri> pendingProjectPhoto;
- private boolean importingOpeningMusic;
  private PhotoResult<Uri> pendingGeminiImage;
  int navy=0xff173447,teal=0xff087e89;
  int dp(int n){return (int)(n*getResources().getDisplayMetrics().density);}
@@ -354,7 +352,6 @@ public class MainActivity extends Activity {
   guide.setOnClickListener(view -> openUsageGuide(""));
   InterfaceMotion.buttonFeedback(guide);
   appIdentity.addView(guide, new LinearLayout.LayoutParams(-1, dp(48)));
-  appIdentity.addView(openingMusicButton(), new LinearLayout.LayoutParams(-1, dp(48)));
 
   LinearLayout clockPanel = new LinearLayout(this);
   clockPanel.setOrientation(LinearLayout.VERTICAL);
@@ -367,32 +364,6 @@ public class MainActivity extends Activity {
   homeDate = planLabel(clockPanel, "", 12, 0xfff7e0b6);
   homeTimeSource = planLabel(clockPanel, "", 10, 0xffb5d8e1);
   updateHomeClock();
- }
-
- Button openingMusicButton() {
-  Button button = new Button(this);
-  button.setAllCaps(false);
-  button.setText("Açılış müziği");
-  WorkshopActions.style(this, button, WorkshopActions.Tone.DOCUMENT);
-  button.setOnClickListener(view -> {
-   if (importingOpeningMusic) return;
-   android.app.AlertDialog.Builder dialog = new android.app.AlertDialog.Builder(this)
-    .setTitle("Açılış müziği")
-    .setMessage(WorkshopMusic.hasPersonalTrack(this)
-     ? "Bu cihazda kişisel açılış müziği ayarlandı."
-     : "Varsayılan açılış müziği · Jarico – U (Bass Boosted).");
-   dialog.setPositiveButton("Dosya seç", (window, choice) -> {
-    Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*")
-     .addCategory(Intent.CATEGORY_OPENABLE)
-     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-    startActivityForResult(picker, PICK_OPENING_MUSIC);
-   });
-   if (WorkshopMusic.hasPersonalTrack(this)) {
-    dialog.setNeutralButton("Varsayılana dön", (window, choice) -> WorkshopMusic.clearPersonalTrack(this));
-   }
-   dialog.setNegativeButton("Kapat", null).show();
-  });
-  return button;
  }
 
  private void updateMusicButton() {
@@ -725,6 +696,16 @@ public class MainActivity extends Activity {
   addTextPanel(historyStatusView, 0xff14223a, 0xff243f5f, 0xff4f7b9b);
   if (sync.canImportLegacy()) button("Cihazdaki eski kayıtları hesabıma aktar", () -> importHistory(query));
   button("Şimdi eşitle", sync::request);
+  button("Geçmişin tümünü sil", () -> {
+   String account = historyAccount();
+   if (account == null) return;
+   new AlertDialog.Builder(this).setMessage("Bu hesaptaki tüm işlem geçmişi silinsin mi?")
+    .setNegativeButton("Vazgeç", null).setPositiveButton("Tümünü sil", (dialog, which) -> {
+     if (!account.equals(historyAccount())) return;
+     sync.deleteAll();
+     history(query);
+    }).show();
+  });
   EditText search = input("Klasör adına göre ara", query);
   search.setSingleLine(true);
   LinearLayout results = new LinearLayout(this);
@@ -956,6 +937,8 @@ public class MainActivity extends Activity {
   planLabel(body, "Projeler ve kayıtlar", 16, 0xffdff5ff);
   homeButton("Projeler ve montaj", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.PRIMARY,
    0xff70e7e0, () -> openProjectStudio(null, this::home));
+  homeButton("Ölçü Al", android.R.drawable.ic_menu_edit, WorkshopActions.Tone.DOCUMENT,
+   0xff78ddae, () -> openDrawingWorkspace("Ölçü Al", "measure", this::home));
   homeButton("Geçmiş", android.R.drawable.ic_menu_recent_history, WorkshopActions.Tone.NAVIGATION,
    0xffa9c4e1, this::history);
 
@@ -1003,6 +986,8 @@ public class MainActivity extends Activity {
    0xff78ddae, () -> openDrawingWorkspace("Sineklik Firmalarımız", "screen-firms", this::openPeople));
   homeButton("Bayilerimiz", android.R.drawable.ic_menu_myplaces, WorkshopActions.Tone.DOCUMENT,
    0xff78ddae, () -> openDrawingWorkspace("Bayilerimiz", "dealers", this::openPeople));
+  homeButton("Malzeme Tedarikçimiz", android.R.drawable.ic_menu_call, WorkshopActions.Tone.NAVIGATION,
+   0xff78ddae, () -> openDrawingWorkspace("Malzeme Tedarikçimiz", "suppliers", this::openPeople));
  }
 
  private void openUsageGuide(String query) {
@@ -2219,30 +2204,6 @@ public class MainActivity extends Activity {
    pendingProjectPhoto = null;
    pendingProjectCamera = null;
    if (result == RESULT_OK && source != null && callback != null) callback.accept(source);
-   return;
-  }
-  if (request == PICK_OPENING_MUSIC) {
-   if (result == RESULT_OK && data != null && data.getData() != null) {
-    Uri source = data.getData();
-    importingOpeningMusic = true;
-    new Thread(() -> {
-     boolean imported;
-     try {
-      WorkshopMusic.importPersonalTrack(getApplicationContext(), source);
-      imported = true;
-     } catch (java.io.IOException error) {
-      imported = false;
-     }
-     final boolean saved = imported;
-     runOnUiThread(() -> {
-      importingOpeningMusic = false;
-      if (isFinishing() || isDestroyed()) return;
-      if (saved) WorkshopMusic.reload(this);
-      Toast.makeText(this, saved ? "Kişisel açılış müziği kaydedildi."
-       : "Ses dosyası kaydedilemedi. Başka bir dosya seç.", Toast.LENGTH_LONG).show();
-     });
-    }, "profilx-opening-music-import").start();
-   }
    return;
   }
   if (request == PICK_GEMINI_IMAGE) {

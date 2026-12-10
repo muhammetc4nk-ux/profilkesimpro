@@ -260,7 +260,7 @@ const ProfilXDesktop=(()=>{
    async function load(reset=false){
     if(more.disabled)return;
     if(reset)history={cursor:0,rows:[],more:true};
-    more.disabled=true;notice.textContent='Eşitlenen kayıtlar okunuyor…';
+    clear.disabled=more.disabled=true;notice.textContent='Eşitlenen kayıtlar okunuyor…';
     const drafts=ProfilXProjects.localSceneHistory().then(scenes=>{localScenes=scenes;draw();}).catch(()=>{});
     try{
      const response=await fetch('/api/desktop-history',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -275,10 +275,25 @@ const ProfilXDesktop=(()=>{
      history={cursor:result.cursor,rows:[...byId.values()],more:result.more};
      notice.textContent='';draw();
     }catch(error){notice.textContent=error.message;}
-    finally{await drafts;more.disabled=false;}
+    finally{await drafts;clear.disabled=more.disabled=false;}
    }
    const more=button(parent,'Daha fazla kayıt yükle',()=>load());
-   button(parent,'Yenile',()=>load(true));search.addEventListener('input',draw);
+   const reload=button(parent,'Yenile',()=>load(true));
+   const clear=button(parent,'Geçmişin tümünü sil',async()=>{
+    if(!confirm('Eşitlenen işlem geçmişi ve bu tarayıcıdaki geçmiş listesi temizlensin mi?'))return;
+    clear.disabled=more.disabled=reload.disabled=true;
+    try{
+     const response=await fetch('/api/desktop-history',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({cursor:0,changes:[],clear:true})});
+     if(!response.ok)throw Error('Geçmiş silinemedi.');
+     history={cursor:0,rows:[],more:false};
+     await ProfilXProjects.clearLocalSceneHistory();
+     localScenes=[];
+     notice.textContent='Geçmiş temizlendi.';
+    }catch(error){notice.textContent=error.message;}
+    finally{clear.disabled=more.disabled=reload.disabled=false;draw();}
+   });
+   search.addEventListener('input',draw);
    draw();load();
   });
  }
@@ -416,7 +431,7 @@ const ProfilXDesktop=(()=>{
     button(menu,'Aldox imalat',()=>actions.openJoinery('aldox')),
     button(menu,'C60 imalat',()=>actions.openJoinery('c60')),
     button(menu,'Albert Genau İmalat Kesim Listesi',dealer)]],
-   ['Hesap ve atölye araçları',[$('compositeTab'),button(menu,'Katalog ve Atölye Araçları',actions.tools),
+   ['Hesap ve atölye araçları',[$('compositeTab'),button(menu,'Katalog ve Atölye Araçları',actions.tools),button(menu,'Ölçü Al',actions.measure),
     button(menu,'Fotoğraftan kesim listesi oku',()=>cuts(true)),button(menu,'Profil kesim optimizasyonu',()=>cuts()),
     button(menu,'Cam m² hesaplama',()=>glass()),button(menu,'Motor kumanda tanıtımları',()=>motorGuides())]]
   ];

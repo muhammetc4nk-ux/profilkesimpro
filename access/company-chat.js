@@ -72,17 +72,29 @@
     return result;
   }
 
+  let activeStatusAuthors = new Set();
+  function reflectStatus(avatar) {
+    const active = activeStatusAuthors.has(avatar.dataset.statusAuthor);
+    avatar.classList.toggle('chat-avatar-status', active);
+    if (active) avatar.title = 'Durum paylaştı';
+    else avatar.removeAttribute('title');
+  }
+
   function person(user, interactive = true) {
     const row = document.createElement('div');
     row.className = 'chat-person' + (user.admin ? ' chat-admin' : '');
     const avatar = document.createElement(user.has_avatar ? 'img' : 'span');
     avatar.className = 'chat-avatar';
+    avatar.dataset.statusAuthor = user.id;
+    reflectStatus(avatar);
     if (user.has_avatar) {
       avatar.alt = '';
       avatar.loading = 'lazy';
       avatar.addEventListener('error', () => {
         const fallback = document.createElement('span');
         fallback.className = 'chat-avatar';
+        fallback.dataset.statusAuthor = user.id;
+        reflectStatus(fallback);
         fallback.textContent = [...user.first_name][0]?.toLocaleUpperCase('tr-TR') || '';
         fallback.setAttribute('aria-hidden', 'true');
         if (interactive) {
@@ -1275,10 +1287,14 @@
   let statusesSnapshot = '';
   let statusesRequest = 0;
   async function refreshStatuses() {
-    const epoch = generation;
+    const viewer = profile?.id;
+    if (!viewer) return;
     const request = ++statusesRequest;
     const {statuses} = await api({view: 'statuses'});
-    if (epoch !== generation || request !== statusesRequest || view !== 'statuses') return;
+    if (viewer !== profile?.id || request !== statusesRequest) return;
+    activeStatusAuthors = new Set(statuses.map(entry => entry.author.id));
+    document.querySelectorAll('[data-status-author]').forEach(reflectStatus);
+    if (view !== 'statuses') return;
     const snapshot = JSON.stringify(statuses);
     if (snapshot === statusesSnapshot) return;
     statusesSnapshot = snapshot;
@@ -1992,11 +2008,12 @@
   document.addEventListener('visibilitychange', () => {
     refreshPresence();
     refreshActivity();
+    if (!document.hidden && profile) refreshStatuses().catch(() => {});
   });
   setInterval(refreshPresence, 20000);
   setInterval(() => {
     if (document.hidden || !profile) return;
-    if (view === 'statuses' && !get('own-status').contains(document.activeElement)) {
+    if (!get('own-status').contains(document.activeElement)) {
       refreshStatuses().catch(error => status(error.message));
     }
     if (view === 'call-history') refreshCallHistory().catch(error => status(error.message));
@@ -2033,6 +2050,7 @@
     refreshFriendBadge().catch(() => {});
     const query = new URLSearchParams(location.search);
     const initialView = query.get('view');
+    if (profile) refreshStatuses().catch(() => {});
     if (window.profilxPendingNotice) {
       const notice = window.profilxPendingNotice;
       delete window.profilxPendingNotice;

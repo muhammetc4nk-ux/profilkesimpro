@@ -102,6 +102,18 @@ final class HistorySync {
   queued();
  }
 
+ private static final String CLEAR = "_clear_history";
+
+ void deleteAll() {
+  if (records == null) return;
+  SharedPreferences.Editor edit = records.edit();
+  for (String key : records.getAll().keySet()) {
+   if (key.startsWith(RECORD) || key.startsWith(PENDING)) edit.remove(key);
+  }
+  edit.putString(CLEAR, UUID.randomUUID().toString()).apply();
+  queued();
+ }
+
  private static SharedPreferences.Editor put(SharedPreferences.Editor edit, String id, String entry) {
   if (entry == null) edit.remove(RECORD + id);
   else edit.putString(RECORD + id, entry);
@@ -187,12 +199,14 @@ final class HistorySync {
   final Map<String, Update> updates = new HashMap<>();
   final byte[] body;
   final boolean skipped, more;
+  final String clear;
 
   Batch(SharedPreferences records) throws JSONException {
+   clear = records.getString(CLEAR, null);
    JSONArray changes = new JSONArray();
    List<String> ids = new ArrayList<>();
    for (String key : records.getAll().keySet()) {
-    if (key.startsWith(PENDING)) ids.add(key.substring(PENDING.length()));
+    if (clear == null && key.startsWith(PENDING)) ids.add(key.substring(PENDING.length()));
    }
    ids.sort(java.util.Comparator.comparing((String id) -> records.contains(RECORD + id)).thenComparing(id -> id));
    int bytes = 128;
@@ -216,8 +230,9 @@ final class HistorySync {
    }
    skipped = oversized;
    more = remaining;
-   body = new JSONObject().put("cursor", records.getLong(CURSOR, 0)).put("changes", changes)
-    .toString().getBytes(StandardCharsets.UTF_8);
+   JSONObject request = new JSONObject().put("cursor", records.getLong(CURSOR, 0)).put("changes", changes);
+   if (clear != null) request.put("clear", clear);
+   body = request.toString().getBytes(StandardCharsets.UTF_8);
   }
  }
 
@@ -292,6 +307,10 @@ final class HistorySync {
    schedule(0);
    return;
   }
+  if (!java.util.Objects.equals(batch.clear, records.getString(CLEAR, null))) {
+   schedule(0);
+   return;
+  }
   if (result == null) {
    failed(message, 60000);
    return;
@@ -321,6 +340,10 @@ final class HistorySync {
 
  private boolean apply(JSONObject result, Batch batch) throws JSONException {
   SharedPreferences.Editor edit = records.edit();
+  if (batch.clear != null) {
+   if (!batch.clear.equals(result.optString("cleared"))) throw new JSONException("History clear not acknowledged");
+   edit.remove(CLEAR);
+  }
   Map<String, Long> versions = new HashMap<>();
   Set<String> settled = new HashSet<>();
   boolean changed = false;

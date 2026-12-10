@@ -739,6 +739,9 @@ class Access:
                    email TEXT NOT NULL REFERENCES accounts(email) ON DELETE CASCADE,
                    id TEXT NOT NULL, revision BIGINT NOT NULL, mutation TEXT NOT NULL,
                    payload BYTEA, PRIMARY KEY (email, id))''',
+                '''CREATE TABLE IF NOT EXISTS operation_history_clears (
+                   email TEXT NOT NULL REFERENCES accounts(email) ON DELETE CASCADE,
+                   mutation TEXT NOT NULL, PRIMARY KEY(email,mutation))''',
                 '''CREATE INDEX IF NOT EXISTS operation_history_revision
                    ON operation_history(email, revision)''',
                 '''CREATE TABLE IF NOT EXISTS customers (
@@ -1072,6 +1075,14 @@ class Access:
                                        (ends, email, ends))
                     else:
                         db.execute('DELETE FROM member_sessions WHERE email=?', (email,))
+            elif action == 'delete_registration':
+                if email == self.owner:
+                    raise ValueError('Yönetici hesabı silinemez.')
+                for table in ('approvals', 'challenges', 'sessions', 'owner_sessions', 'recent_accounts'):
+                    db.execute(f'DELETE FROM {table} WHERE email=?', (email,))
+                db.execute('''DELETE FROM chat_history_clears WHERE viewer IN
+                              (SELECT id FROM chat_profiles WHERE email=?)''', (email,))
+                db.execute('DELETE FROM accounts WHERE email=?', (email,))
             elif action in ('revoke','reset') and (action == 'reset' or email != self.owner):
                 # Access changes affect credentials only. Backed-up workspace data belongs to accounts.email.
                 if action == 'revoke':
@@ -1602,7 +1613,12 @@ class Request(BaseHTTPRequestHandler):
                 '<button class="access-secondary" name="action" value="approve_lifetime" formnovalidate>'
                 'Süresiz erişim ver</button>'
                 '<button class="access-secondary" name="action" value="reset" formnovalidate>Cihazları sıfırla</button>'
-                f'{revoke}</form></section>')
+                f'{revoke}</form>'
+                f'<details><summary>Kaydı kalıcı olarak sil</summary>{form}'
+                '<p>Hesap ve sunucudaki verileri silinir. Kullanıcının yeniden kayıt olması gerekir.</p>'
+                '<label><input type="checkbox" name="confirm_delete" value="yes" required> Kalıcı silmeyi onaylıyorum</label>'
+                '<button class="access-danger" name="action" value="delete_registration">Kaydı sil</button>'
+                '</form></details></section>')
         self.html('Erişim yönetimi',''.join(blocks),message,cookies=cookies)
 
     def workshop_project(self, write=False):
@@ -1719,7 +1735,7 @@ class Request(BaseHTTPRequestHandler):
             if len(raw) != size or not isinstance(body, dict):
                 raise ValueError('customer request')
             directory = body.get('directory', 'customers')
-            if directory not in ('customers', 'glass-firms', 'zip-firms', 'screen-firms', 'dealers'):
+            if directory not in ('customers', 'glass-firms', 'zip-firms', 'screen-firms', 'dealers', 'suppliers'):
                 raise ValueError('contact directory')
             if body.get('action') == 'get':
                 key = body.get('id')
@@ -2461,6 +2477,9 @@ class Request(BaseHTTPRequestHandler):
             raw = self.rfile.read(size)
             request = json.loads(raw)
             cursor, changes = request['cursor'], request['changes']
+            clear = request.get('clear')
+            if clear is not None and (not isinstance(clear, str) or not re.fullmatch(r'[0-9a-f-]{36}', clear) or changes):
+                raise ValueError('history clear')
             if (len(raw) != size or type(cursor) is not int or not 0 <= cursor < 2**53
                     or not isinstance(changes, list) or len(changes) > 8):
                 raise ValueError('history request')
@@ -2488,13 +2507,29 @@ class Request(BaseHTTPRequestHandler):
         except (ValueError, TypeError, KeyError, RecursionError, OSError):
             self.reply(400)
             return
-        if updates and not self.app.rate('android-history:' + email, 400, 3600):
+        if (updates or clear) and not self.app.rate('android-history:' + email, 400, 3600):
             self.reply(429)
             return
-        with self.app.db(serialize=bool(updates)) as db:
+        with self.app.db(serialize=bool(updates or clear)) as db:
+            if clear:
+                inserted = db.execute('''INSERT INTO operation_history_clears(email,mutation) VALUES (?,?)
+                                         ON CONFLICT (email,mutation) DO NOTHING''', (email, clear))
+                if inserted.rowcount:
+                    self.clear_operation_history(db, email, clear)
             response = self.sync_history(db, email, cursor, updates)
+            if clear:
+                response['cleared'] = clear
         self.reply(200, json.dumps(response, ensure_ascii=False, separators=(',', ':')).encode(),
                    'application/json; charset=utf-8', cookies=cookies, account=email)
+
+    def clear_operation_history(self, db, email, mutation):
+        db.execute('''WITH latest AS (SELECT COALESCE(MAX(revision),0) AS base
+                                     FROM operation_history WHERE email=?),
+                           targets AS (SELECT id, ROW_NUMBER() OVER (ORDER BY revision,id) AS position
+                                       FROM operation_history WHERE email=? AND payload IS NOT NULL)
+                      UPDATE operation_history SET revision=latest.base+targets.position, mutation=?, payload=NULL
+                      FROM latest, targets WHERE operation_history.email=? AND operation_history.id=targets.id''',
+                   (email, email, mutation, email))
 
     def sync_history(self, db, email, cursor, updates):
         acknowledgements = []
@@ -2616,6 +2651,10 @@ class Request(BaseHTTPRequestHandler):
                 elif action == 'approve_lifetime':
                     plan = (None, None, access_device_limit(form.get('device_limit', '')))
                     self.app.change_access(email, 'approve', plan)
+                elif action == 'delete_registration':
+                    if form.get('confirm_delete') != 'yes':
+                        raise ValueError('Kaydı silmek için onay kutusunu işaretle.')
+                    self.app.change_access(email, action)
                 elif action in ('revoke','reset'):
                     self.app.change_access(email, action)
                 else:

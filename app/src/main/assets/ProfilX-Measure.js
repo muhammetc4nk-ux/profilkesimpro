@@ -37,6 +37,10 @@ const MeasureTools = (() => {
  ];
  const defaultColor = { name: palette[0][0], hex: palette[0][1] };
  const blank = () => ({ shapes: [], info: {}, color: { ...defaultColor } });
+ const fontSize = shape => Math.max(8, Math.min(96, Number(shape.fontSize) || (shape.type === 'dimension' ? 15 : 17)));
+ const anchors = [['Sol', 'start'], ['Orta', 'middle'], ['Sağ', 'end']];
+ const textAnchor = shape => anchors.some(([, value]) => value === shape.anchor)
+  ? shape.anchor : shape.type === 'dimension' ? 'middle' : 'start';
  const isColor = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 
  function html(parent, tag, text, className) {
@@ -108,13 +112,14 @@ const MeasureTools = (() => {
     svg(group, shape.closed ? 'polygon' : 'polyline', { ...style, points: shape.points.map(point => `${point.x},${point.y}`).join(' ') });
     break;
    case 'text':
-   svg(group, 'text', { x: start.x, y: start.y, fill: ink, 'font-size': 17, 'font-weight': 600 }, shape.label || 'Yazı');
+   svg(group, 'text', { x: start.x, y: start.y, fill: ink, 'font-size': fontSize(shape), 'text-anchor': textAnchor(shape), 'font-weight': 600 }, shape.label || 'Yazı');
     break;
    case 'dimension': {
     const distance = Math.hypot(end.x - start.x, end.y - start.y);
     if (distance < 1) break;
     const ux = (end.x - start.x) / distance, uy = (end.y - start.y) / distance;
-    const offset = { x: -uy * 22, y: ux * 22 };
+    const extension = Number.isFinite(shape.offset) ? shape.offset : 22;
+    const offset = { x: -uy * extension, y: ux * extension };
     const a = { x: start.x + offset.x, y: start.y + offset.y };
     const b = { x: end.x + offset.x, y: end.y + offset.y };
     line(start, a); line(end, b); line(a, b);
@@ -124,7 +129,9 @@ const MeasureTools = (() => {
      line(point, { x: wing.x + uy * 4, y: wing.y - ux * 4 });
     }
     const label = shape.label ? format.format(Number(shape.label)) + ' mm' : '… mm';
-    svg(group, 'text', { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - 7, fill: ink, 'font-size': 15, 'font-weight': 700, 'text-anchor': 'middle', stroke: '#fafcfd', 'stroke-width': 4, 'paint-order': 'stroke' }, label);
+    const anchor = textAnchor(shape);
+    const weight = anchor === 'start' ? 0 : anchor === 'end' ? 1 : .5;
+    svg(group, 'text', { x: a.x + (b.x - a.x) * weight, y: a.y + (b.y - a.y) * weight - 7, fill: ink, 'font-size': fontSize(shape), 'font-weight': 700, 'text-anchor': anchor, stroke: '#fafcfd', 'stroke-width': 4, 'paint-order': 'stroke' }, label);
     break;
    }
   }
@@ -208,6 +215,29 @@ const MeasureTools = (() => {
   toolbar.setAttribute('aria-label', 'Çizim araçları');
   const toolButtons = modes.map(([id, title]) => button(toolbar, title, () => setMode(id)));
   const commands = html(editor, 'div', null, 'measure-toolbar');
+  const fullscreen = button(commands, 'Tam ekran', () => {
+   if (dialog.open) dialog.close();
+   else {
+    placeholder.replaceWith(dialog);
+    dialog.append(editor);
+    dialog.showModal();
+    fullscreen.textContent = 'Tam ekrandan çık';
+   }
+  });
+  const placeholder = document.createComment('Çizim düzenleyicisinin konumu');
+  editor.before(placeholder);
+  const dialog = document.createElement('dialog');
+  dialog.className = 'measure-tool measure-fullscreen';
+  dialog.setAttribute('aria-label', 'Ölçü çizimi');
+  dialog.addEventListener('close', () => {
+   dialog.replaceWith(placeholder, editor);
+   fullscreen.textContent = 'Tam ekran';
+   fullscreen.focus();
+  });
+  const snap = button(commands, 'Izgaraya yapış', () => {
+   snap.setAttribute('aria-pressed', String(snap.getAttribute('aria-pressed') !== 'true'));
+  });
+  snap.setAttribute('aria-pressed', 'false');
   const back = button(commands, 'Geri al', () => history(undoStack, redoStack));
   const forward = button(commands, 'Yinele', () => history(redoStack, undoStack));
   const remove = button(commands, 'Seçileni sil', deleteSelected);
@@ -239,6 +269,32 @@ const MeasureTools = (() => {
   });
   const labelField = field(inspector, 'Değer', 'input');
   labelField.maxLength = 120;
+  const size = field(inspector, 'Yazı boyutu', 'input');
+  size.type = 'number';
+  size.min = 8;
+  size.max = 96;
+  const anchor = field(inspector, 'Yazı hizası', 'select');
+  anchors.forEach(([label, value]) => option(anchor, label, value));
+  const offset = field(inspector, 'Ölçü çizgisi uzaklığı', 'input');
+  offset.type = 'number';
+  offset.min = -160;
+  offset.max = 160;
+  const selectionTools = html(inspector, 'div', null, 'measure-toolbar');
+  const duplicate = button(selectionTools, 'Çoğalt', () => {
+   if (selected < 0 || data.shapes.length >= 250) return;
+   const shape = data.shapes[selected];
+   mutate(shapes => {
+    shapes.push(movedShape(shape, {x: 20, y: 20}, {x: 0, y: 0}));
+    selected = shapes.length - 1;
+   });
+  });
+  const flatten = [['Yatay hizala', 'y'], ['Dikey hizala', 'x']].map(([label, axis]) =>
+   button(selectionTools, label, () => {
+    const shape = data.shapes[selected];
+    if (shape.points[0][axis === 'x' ? 'y' : 'x'] === shape.points[1][axis === 'x' ? 'y' : 'x']) return;
+    const points = [shape.points[0], {...shape.points[1], [axis]: shape.points[0][axis]}];
+    mutate(shapes => { shapes[selected] = {...shape, points}; });
+   }));
   const apply = button(inspector, 'Uygula', applyLabel);
   inspector.addEventListener('submit', event => { event.preventDefault(); applyLabel(); });
   const setInk = button(inspector, 'Seçili rengi uygula', () => {
@@ -363,7 +419,13 @@ const MeasureTools = (() => {
    figures.value = selected < 0 ? '' : String(selected);
    const shape = data.shapes[selected];
    const editable = shape?.type === 'dimension' || shape?.type === 'text';
-   labelField.parentElement.hidden = apply.hidden = !editable;
+   duplicate.disabled = !shape || data.shapes.length >= 250;
+   flatten.forEach(control => { control.disabled = !['line', 'dimension'].includes(shape?.type); });
+   labelField.parentElement.hidden = size.parentElement.hidden = anchor.parentElement.hidden = apply.hidden = !editable;
+   offset.parentElement.hidden = shape?.type !== 'dimension';
+   size.value = editable ? fontSize(shape) : '';
+   anchor.value = editable ? textAnchor(shape) : '';
+   offset.value = shape?.type === 'dimension' ? shape.offset ?? 22 : '';
    labelField.parentElement.firstChild.textContent = shape?.type === 'dimension' ? 'Ölçü (mm)' : 'Çizimdeki yazı';
    labelField.inputMode = shape?.type === 'dimension' ? 'decimal' : 'text';
    labelField.value = editable ? shape.label : '';
@@ -378,7 +440,10 @@ const MeasureTools = (() => {
     labelField.focus();
     return;
    }
-   mutate(shapes => { shapes[selected] = { ...shapes[selected], label: String(value) }; });
+   if (!size.reportValidity() || (shape.type === 'dimension' && !offset.reportValidity())) return;
+   const next = {...shape, label: String(value), fontSize: fontSize({...shape, fontSize: size.value}), anchor: anchor.value};
+   if (shape.type === 'dimension') next.offset = offset.value === '' ? 22 : Number(offset.value);
+   mutate(shapes => { shapes[selected] = next; });
   }
 
   function deleteSelected() {
@@ -391,7 +456,9 @@ const MeasureTools = (() => {
    point.x = event.clientX;
    point.y = event.clientY;
    const result = point.matrixTransform(drawing.getScreenCTM().inverse());
-   return { x: Math.min(stageWidth, Math.max(0, Math.round(result.x))), y: Math.min(stageHeight, Math.max(0, Math.round(result.y))) };
+   const step = snap.getAttribute('aria-pressed') === 'true' ? 20 : 1;
+   const clamp = (value, max) => Math.min(max, Math.max(0, Math.round(value / step) * step));
+   return {x: clamp(result.x, stageWidth), y: clamp(result.y, stageHeight)};
   }
 
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);

@@ -92,6 +92,36 @@ class AccessPlanTest(unittest.TestCase):
         self.assertIsNone(self.app.session(token,device)[0])
         self.assertIsNotNone(self.login(self.devices[1])[0])
 
+    def test_registration_delete_invalidates_sessions_and_removes_account_data(self):
+        self.app.change_access(self.member, 'approve')
+        token = self.login(self.devices[0])[0]
+        self.assertTrue(token)
+        with self.app.db() as db:
+            db.execute('INSERT INTO operation_history VALUES (?,?,?,?,?)',
+                       (self.member, 'record', 1, 'save', b'{}'))
+        self.app.change_access(self.member, 'delete_registration')
+        self.assertIsNone(self.app.session(token, self.devices[0])[0])
+        self.assertIsNone(self.login(self.devices[0])[0])
+        with self.app.db() as db:
+            for table in ('approvals', 'accounts', 'member_sessions', 'recent_accounts', 'operation_history'):
+                self.assertIsNone(db.execute(f'SELECT 1 FROM {table} WHERE email=?', (self.member,)).fetchone(), table)
+        self.assertRaises(ValueError, self.app.change_access, self.owner, 'delete_registration')
+
+    def test_clear_history_leaves_tombstones_for_other_devices(self):
+        request = object.__new__(server.Request)
+        with self.app.db(serialize=True) as db:
+            for email in (self.owner, self.member):
+                for n in range(1, 4):
+                    db.execute('INSERT INTO operation_history VALUES (?,?,?,?,?)',
+                               (email, f'record{n}', n, 'save', b'{}'))
+            request.clear_operation_history(db, self.member, 'clear')
+            result = request.sync_history(db, self.member, 3, [])
+            self.assertEqual([(entry['revision'], entry['entry']) for entry in result['entries']],
+                             [(4, None), (5, None), (6, None)])
+            self.assertEqual(len(request.sync_history(db, self.owner, 0, [])['entries']), 3)
+            request.clear_operation_history(db, self.member, 'retry')
+            self.assertEqual(request.sync_history(db, self.member, 6, [])['entries'], [])
+
     @contextmanager
     def http(self):
         with server.build_server(self.app,port=0) as service:
@@ -156,7 +186,7 @@ class AccessPlanTest(unittest.TestCase):
                                  [changed['customer']])
             self.assertEqual(request({'action': 'list', 'search': '%'}, owner)[1]['customers'], [])
 
-            groups = ('glass-firms', 'zip-firms', 'screen-firms', 'dealers')
+            groups = ('glass-firms', 'zip-firms', 'screen-firms', 'dealers', 'suppliers')
             for index, group in enumerate(groups):
                 company = dict(action='save', directory=group, id=f'aa3f3f71-a2fb-4b89-8432-{index:012d}',
                                revision=0, firstName='Örnek ' + group, phone='0850 111 22 33',

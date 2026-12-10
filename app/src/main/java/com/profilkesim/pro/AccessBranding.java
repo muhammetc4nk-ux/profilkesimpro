@@ -77,9 +77,6 @@ final class AccessBranding extends LinearLayout {
         track.setMovementMethod(LinkMovementMethod.getInstance());
         track.setPadding(0, dp(4), 0, 0);
         addView(track, new LayoutParams(-1, -2));
-        if (context instanceof MainActivity) {
-            addView(((MainActivity) context).openingMusicButton(), new LayoutParams(-1, dp(44)));
-        }
         addView(new InterfaceMotion.BeatStrip(context), new LayoutParams(-1, dp(22)));
     }
 

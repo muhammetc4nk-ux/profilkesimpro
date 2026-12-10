@@ -564,15 +564,21 @@ const ProfilXProjects = (() => {
  }
  async function localSceneHistory(){
   const prefix=await webProjectPrefix();
+  const cleared = Number(localStorage.getItem('profilx.scene-history-cleared:' + prefix)) || -1;
   return Object.keys(localStorage).filter(key=>key.startsWith(prefix)&&!key.startsWith(prefix+'drawing:')).flatMap(key=>{
    try{
     const snapshot=localStorage.getItem(key),model=JSON.parse(snapshot);
     if(!model?.id||!systems[model.system])return [];
-    return [{id:'project:'+model.id,kind:'Proje ve montaj',folder:draftName(model),
-     savedAt:Number(localStorage.getItem('profilx.scene-time:'+key))||0,
+    const savedAt=Number(localStorage.getItem('profilx.scene-time:'+key))||0;
+    if(savedAt<=cleared)return [];
+    return [{id:'project:'+model.id,kind:'Proje ve montaj',folder:draftName(model),savedAt,
      fields:{workspaceMode:'project',workspaceSnapshot:snapshot}}];
    }catch(error){return [];}
   });
+ }
+ async function clearLocalSceneHistory(){
+  const prefix=await webProjectPrefix();
+  localStorage.setItem('profilx.scene-history-cleared:'+prefix,String(Date.now()));
  }
  async function save(fromScene=false){
   dims();
@@ -3123,7 +3129,7 @@ const ProfilXProjects = (() => {
   if(!base64||!project)return;
   project.photo='data:image/jpeg;base64,'+base64;project.corners=[];setPhoto();
  }
- return {init,open,response,photo,saveWebDrawing,localSceneHistory,flushDraft,leave,resume(){setStep(studioStep,false);},arResult,openFeedback,leaveFeedback,startWorkshopPreview(data){
+ return {init,open,response,photo,saveWebDrawing,localSceneHistory,clearLocalSceneHistory,flushDraft,leave,resume(){setStep(studioStep,false);},arResult,openFeedback,leaveFeedback,startWorkshopPreview(data){
   const color=data.color||'#3e4b53';
   open({...data,color,preview3d:true,layoutRows:data.frames?.[0]?.rows||1,sceneSystems:importedFaces(data,color,'clear')});
  },startSlidingPleated(){open({system:'sliding',panels:3});},startAccessory(kind){open(null);project.accessoryOnly=true;addLayer(kind);refresh();}};

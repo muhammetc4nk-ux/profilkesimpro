@@ -7,6 +7,7 @@ const ProfilXCustomers = (() => {
   ['glass-firms',{title:'Cam Firmalarımız',plural:'Cam firmaları',item:'Firma',name:'Firma adı',search:'Firma adı veya telefon'}],
   ['zip-firms',{title:'ZIP Perde Firmalarımız',plural:'ZIP perde firmaları',item:'Firma',name:'Firma adı',search:'Firma adı veya telefon'}],
   ['screen-firms',{title:'Sineklik Firmalarımız',plural:'Sineklik firmaları',item:'Firma',name:'Firma adı',search:'Firma adı veya telefon'}],
+  ['suppliers',{title:'Malzeme Tedarikçimiz',plural:'Malzeme tedarikçileri',item:'Tedarikçi',name:'Tedarikçi adı',search:'Tedarikçi adı veya telefon'}],
   ['dealers',{title:'Bayilerimiz',plural:'Bayiler',item:'Bayi',name:'Bayi adı',search:'Bayi adı veya telefon'}]
  ]);
  let directory='customers';

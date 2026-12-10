@@ -176,10 +176,15 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
 .measure-tool .measure-swatches button{display:inline-flex;flex-direction:row-reverse;align-items:center;gap:7px;text-align:left}
 .measure-tool .measure-sample{width:18px;height:18px;flex:none;border:1px solid #a5b5c0;border-radius:4px}
 .measure-tool .measure-hint{color:#adc8d8;font-size:.88rem}
-.measure-tool .measure-viewport{overflow:auto;margin-top:8px;max-height:min(68vh,650px);border:1px solid #688e9d;border-radius:8px;background:#dce6ed;overscroll-behavior:contain}
+.measure-tool .measure-viewport{overflow:auto;margin-top:8px;max-height:78vh;border:1px solid #688e9d;border-radius:8px;background:#dce6ed;overscroll-behavior:contain}
 #shopTools .measure-tool .measure-viewport svg{width:100%;height:auto;max-height:none;min-width:300px;display:block;touch-action:none;user-select:none;font-family:system-ui,sans-serif;cursor:crosshair}
 .measure-tool svg[data-mode=select]{cursor:default}
 .measure-tool svg[data-mode=select] [data-measure-shape]{cursor:move}
+dialog.measure-fullscreen{box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:clamp(6px,2vw,24px);border:0;background:#0b1625;color:#eef7fc;overflow:auto}
+dialog.measure-fullscreen .measure-editor{max-width:1600px;margin:0 auto}
+dialog.measure-fullscreen .measure-viewport{max-height:82vh}
+dialog.measure-fullscreen::backdrop{background:#08121e}
+.measure-toolbar input,.measure-inspector input[type=number]{max-width:7rem}
 #shopTools .measure-tool .measure-viewport svg[data-mode=pan]{touch-action:pan-x pan-y;cursor:grab}
 .measure-tool svg[data-mode=select] [data-measure-vertex]{cursor:crosshair}
 .measure-tool .measure-editor>.measure-hint[role=status]{margin:10px 0}
@@ -259,7 +264,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
 #customerForm textarea[name=workNote]{min-height:110px}
 #customerForm label[hidden]{display:none!important}
 
-#workspaceDirectoryNav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:0 0 10px;padding:7px;position:sticky;top:0;z-index:30;background:#102431;border:1px solid #3c6575;border-radius:12px}
+#workspaceDirectoryNav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin:0 0 10px;padding:7px;position:sticky;top:0;z-index:30;background:#102431;border:1px solid #3c6575;border-radius:12px}
 #workspaceDirectoryNav button{min-width:0;min-height:42px;padding:5px 7px;border:1px solid #3c6575;line-height:1.15;overflow-wrap:anywhere}
 @media(max-width:650px){#workspaceDirectoryNav{grid-template-columns:repeat(3,minmax(0,1fr))}#workspaceDirectoryNav button{font-size:12px}}
 .studio-edit-box{margin:12px 0;padding:10px;border:1px solid #537583;border-radius:10px}
@@ -319,6 +324,7 @@ body.drawing-expanded .drawing-stage{height:auto;min-height:0;flex:1 1 auto}
   <nav id="workspaceDirectoryNav" aria-label="Müşteri, firma ve bayi rehberleri">
   <button id="customersTab" type="button">Müşterilerimiz</button>
   <button id="dealersTab" type="button">Bayilerimiz</button>
+  <button id="suppliersTab" type="button">Malzeme Tedarikçimiz</button>
   <button id="glassFirmsTab" type="button">Cam Firmalarımız</button>
   <button id="zipFirmsTab" type="button">ZIP Perde Firmalarımız</button>
   <button id="screenFirmsTab" type="button">Sineklik Firmalarımız</button>
@@ -1246,6 +1252,7 @@ $('glassFirmsTab').onclick=()=>openCustomers('glass-firms');
 $('zipFirmsTab').onclick=()=>openCustomers('zip-firms');
 $('screenFirmsTab').onclick=()=>openCustomers('screen-firms');
 $('dealersTab').onclick=()=>openCustomers('dealers');
+$('suppliersTab').onclick=()=>openCustomers('suppliers');
 function openAccessoryProject(kind){activeWorkshop=null;showRoute('project');ProfilXProjects.startAccessory(kind);}
 $('screenProjectTab').onclick=()=>openAccessoryProject('screen');
 $('zipProjectTab').onclick=()=>openAccessoryProject('zip');
@@ -1600,7 +1607,7 @@ $('compositeModels').onclick=showCompositeModels;
 Workshop.init((type,models,choose)=>showModels(
  type==='balcony'?'Cam balkon modelleri':'Doğrama modelleri',
  models.map(model=>({...model,parts:panelGrid(model.w,model.h,model.c,model.r,model.mask)})),choose,()=>{}));
-ShopTools.mount($('shopToolsBody'),Workshop.catalogProfiles);
+const shopTools=ShopTools.mount($('shopToolsBody'),Workshop.catalogProfiles);
 ProfilXProjects.init();
 window.setProfilXPresence=count=>{
  const text=String(count);
@@ -1613,7 +1620,7 @@ if(!nativeWorkspace){
   ProfilXDesktop.init({
    openRoute(title){activeWorkshop=null;showRoute('desktop');desktopTitle=$('pageTitle').textContent=title;},
    openJoinery,openProject,openDrawing:window.openProfilXDrawing,restoreHistory:(mode,state)=>window.restoreProfilXHistory(mode,JSON.stringify(state)),
-   tools:()=>showRoute('tools')
+   tools:()=>showRoute('tools'),measure:()=>window.openProfilXWorkspace('measure')
   });
  }
 }
@@ -1641,8 +1648,9 @@ window.openProfilXWorkspace = type=>{
  if(type==='sliding-pleated')openSlidingPleated();
  else if(type==='project')openProject();
  else if(type==='feedback')openFeedback();
- else if(['customers','glass-firms','zip-firms','screen-firms','dealers'].includes(type))openCustomers(type);
+ else if(['customers','glass-firms','zip-firms','screen-firms','dealers','suppliers'].includes(type))openCustomers(type);
  else if(type==='screen-project'||type==='zip-project')openAccessoryProject(type==='screen-project'?'screen':'zip');
+ else if(type==='measure'){showRoute('tools');shopTools.measure();}
  else if(type==='tools')showRoute('tools');
  else if(type==='opt'||type==='draw')tab(type==='draw');
  else if(type==='balcony'||type==='pvc'||type==='thermal')openJoinery(type);

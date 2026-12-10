@@ -1181,8 +1181,13 @@ def read(request, email, query):
                 rows = db.execute('''SELECT g.id,g.creator,g.name,g.updated,
                                      CASE WHEN g.avatar IS NULL THEN 0 ELSE 1 END AS has_avatar
                                      FROM chat_groups g LEFT JOIN chat_group_members m ON m.room=g.id AND m.profile=?
-                                     WHERE m.profile IS NOT NULL OR ?=1 ORDER BY CASE WHEN g.id=? THEN 0 ELSE 1 END,g.updated DESC,g.id''',
-                                  (own['id'], int(email == request.app.owner), COMPANY_GROUP)).fetchall()
+                                     WHERE (m.profile IS NOT NULL OR ?=1)
+                                     AND (g.id=? OR LOWER(TRIM(g.name))<>LOWER(?) OR EXISTS
+                                          (SELECT 1 FROM chat_messages msg WHERE msg.room=g.id)
+                                          OR EXISTS (SELECT 1 FROM chat_backup_messages msg WHERE msg.room=g.id))
+                                     ORDER BY CASE WHEN g.id=? THEN 0 ELSE 1 END,g.updated DESC,g.id''',
+                                  (own['id'], int(email == request.app.owner), COMPANY_GROUP,
+                                   'Firmalar Arası Sohbet', COMPANY_GROUP)).fetchall()
                 result['previews'] = private_previews(db, own['id'], result['friends'])
                 result['groups'] = [group_item(row, own['id'], email == request.app.owner) for row in rows]
             return result

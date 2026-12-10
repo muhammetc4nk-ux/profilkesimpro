@@ -91,8 +91,8 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(status, 200)
         return result['profile']
 
-    def group(self, creator=0, members=(1,)):
-        status, data = self.action(creator, 'group_create', name='Firmalar Arası Sohbet',
+    def group(self, creator=0, members=(1,), name='Montaj Ekibi'):
+        status, data = self.action(creator, 'group_create', name=name,
                                    members=[self.profile(user)['id'] for user in members])
         self.assertEqual(status, 200, data)
         return data['group']['id']
@@ -221,6 +221,14 @@ class CompanyChatTest(unittest.TestCase):
         self.assertTrue(all('retry_after' not in result for _, result in results))
         messages = self.api(1, view='messages', peer=group)[1]['messages']
         self.assertEqual([item['author']['id'] for item in messages], [profile_id] * 3)
+
+    def test_only_empty_duplicate_company_chat_is_hidden(self):
+        group = self.group(name='Firmalar Arası Sohbet')
+        regular = self.group()
+        groups = lambda: [item['id'] for item in self.api(1, view='private_contacts')[1]['groups']]
+        self.assertEqual(set(groups()), {company_chat.COMPANY_GROUP, regular})
+        self.assertEqual(self.action(0, 'send', peer=group, message='Montaj ölçüsü hazır.')[0], 200)
+        self.assertIn(group, groups())
 
     def test_groups_are_private_and_managed_by_creator_and_application_owner(self):
         self.assertEqual(self.action(2, 'profile', company='Ada Cam', first_name='Ada', last_name='Test')[0], 200)

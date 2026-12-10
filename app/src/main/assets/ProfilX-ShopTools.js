@@ -133,16 +133,24 @@ const ShopTools=(()=>{
   const menu=el(root,'div');menu.className='project-tools-actions';
   const panel=el(root,'section'),actions={recognize,catalog};
   let current='';
-  for(const [id,title] of tools)btn(menu,title,()=>{
+  function select(id,title){
+   if(current===id)return;
    panel.replaceChildren();
    panel.classList.remove('measure-tool');
-   if(current===id){current='';return;}
    current=id;
    el(panel,'h3',title);
    panel.classList.toggle('measure-tool',id==='measure');
    if(id==='measure')MeasureTools.mount(panel);
    else actions[id](panel,getProfiles());
+  }
+  for(const [id,title] of tools)btn(menu,title,()=>{
+   if(current===id){
+    current='';
+    panel.replaceChildren();
+    panel.classList.remove('measure-tool');
+   }else select(id,title);
   });
+  return {measure:()=>select('measure','Ölçü Al')};
  }
  const temaCatalog='https://temaaluminyum.com.tr/wp-content/uploads/2016/10/isi-yalitimsiz-kapi-pencere-sistemi-katalogu.pdf';
  const tema=[

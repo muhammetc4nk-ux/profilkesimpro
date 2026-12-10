@@ -4,6 +4,7 @@ import hmac
 import json
 import os
 import re
+import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -119,10 +120,16 @@ class DesktopRequest(server.Request):
         try:
             request = json.loads(self.rfile.read(int(length)))
             cursor = request.get('cursor')
-            if type(cursor) is not int or not 0 <= cursor < 2**53 or request.get('changes') != []:
+            clear = request.get('clear', False)
+            if type(cursor) is not int or not 0 <= cursor < 2**53 or request.get('changes') != [] or type(clear) is not bool:
                 raise ValueError('history cursor')
         except (AttributeError, OSError, ValueError, RecursionError):
             self.reply(400)
+            return
+        if clear:
+            with self.app.db(serialize=True) as db:
+                self.clear_operation_history(db, email, str(uuid.uuid4()))
+            self.project_share_json({'cleared': True}, cookies)
             return
         with self.app.db() as db:
             rows = db.execute('''SELECT id,revision,payload FROM operation_history
