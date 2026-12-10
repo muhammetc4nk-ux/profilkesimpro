@@ -44,6 +44,12 @@ SCHEMA = (
        author TEXT PRIMARY KEY REFERENCES chat_profiles(id) ON DELETE CASCADE,
        body TEXT NOT NULL, created BIGINT NOT NULL)''',
     '''CREATE INDEX IF NOT EXISTS chat_statuses_created ON chat_statuses(created)''',
+    '''CREATE TABLE IF NOT EXISTS chat_status_media (
+       author TEXT PRIMARY KEY REFERENCES chat_statuses(author) ON DELETE CASCADE,
+       id TEXT NOT NULL UNIQUE, mime TEXT NOT NULL, data BYTEA NOT NULL)''',
+    '''CREATE TABLE IF NOT EXISTS chat_call_history_hidden (
+       viewer TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
+       call TEXT NOT NULL, PRIMARY KEY(viewer,call))''',
     '''CREATE TABLE IF NOT EXISTS chat_company_owners (
        profile TEXT PRIMARY KEY REFERENCES chat_profiles(id) ON DELETE CASCADE,
        company TEXT NOT NULL)''',
@@ -673,6 +679,20 @@ def change(request, email, body):
     avatar = picture(body['image']) if action in ('avatar', 'group_create', 'group_edit') and 'image' in body else None
     if action == 'avatar' and 'image' not in body:
         raise ChatError('Geçerli bir profil fotoğrafı seç.')
+    media = None
+    if action == 'status_publish' and body.get('media') is not None:
+        with request.app.db() as db:
+            own = current(db, email)
+            if not own or not own['last_name']:
+                raise ChatError('Önce sohbet profilini tamamla.', 409)
+        if not ATTACHMENT_SLOTS.acquire(blocking=False):
+            raise ChatError('Dosya işleme şu anda yoğun. Biraz sonra tekrar dene.', 503)
+        try:
+            media = chat_media.status_media(body['media'], blocked)
+        except (ValueError, PermissionError) as error:
+            raise ChatError(str(error)) from error
+        finally:
+            ATTACHMENT_SLOTS.release()
     with request.app.db(serialize=True) as db:
         if profile:
             save_profile(db, email, profile)
@@ -692,9 +712,9 @@ def change(request, email, body):
         if action == 'status_publish':
             raw = body.get('text')
             value = raw.strip() if isinstance(raw, str) else ''
-            if not value or len(value) > 280 or any(
-                    unicodedata.category(char) == 'Cc' and char != '\n' for char in value):
-                raise ChatError('Durum metni 1–280 karakter olmalı.')
+            if (not value and not media) or len(value) > 280 or any(
+                    unicodedata.category(char) in ('Cc', 'Cs') and char not in '\n\t' for char in value):
+                raise ChatError('Bir fotoğraf veya video seç ya da en fazla 280 karakter yaz.')
             if blocked(value):
                 raise ChatError('Durum metni uygun olmayan ifadeler içeriyor.')
             now = interaction.now_ms()
@@ -702,6 +722,21 @@ def change(request, email, body):
             db.execute('''INSERT INTO chat_statuses(author,body,created) VALUES(?,?,?)
                           ON CONFLICT(author) DO UPDATE SET body=excluded.body,created=excluded.created''',
                        (member, value, now))
+            db.execute('DELETE FROM chat_status_media WHERE author=?', (member,))
+            if media:
+                db.execute('INSERT INTO chat_status_media(author,id,mime,data) VALUES(?,?,?,?)',
+                           (member, uuid.uuid4().hex, *media))
+            return {'ok': True}
+        if action == 'call_history_hide':
+            call = body.get('id')
+            if not interaction.valid_id(call) or not db.execute(
+                    '''SELECT 1 FROM chat_calls c WHERE c.id=? AND (c.caller=? OR c.callee=?)
+                       AND NOT EXISTS (SELECT 1 FROM chat_general_call_links l WHERE l.call=c.id)''',
+                    (call, member, member)).fetchone():
+                raise ChatError('Arama kaydı bulunamadı.', 404)
+            db.execute('DELETE FROM chat_call_history_hidden WHERE call NOT IN (SELECT id FROM chat_calls)')
+            db.execute('INSERT INTO chat_call_history_hidden VALUES(?,?) ON CONFLICT(viewer,call) DO NOTHING',
+                       (member, call))
             return {'ok': True}
         if action == 'status_remove':
             db.execute('DELETE FROM chat_statuses WHERE author=?', (member,))
@@ -831,20 +866,72 @@ def change(request, email, body):
     return {'ok': True}
 
 
+STATUS_AUDIENCE = """s.created>? AND (s.author=? OR EXISTS (
+    SELECT 1 FROM chat_friends f WHERE f.accepted=1 AND
+    ((f.first_id=? AND f.second_id=s.author) OR (f.second_id=? AND f.first_id=s.author))))"""
+
+
+def status_audience(member):
+    return interaction.now_ms() - STATUS_LIFETIME_MS, member, member, member
+
+
 def statuses(request, db, member):
-    rows = db.execute(f'''SELECT {PUBLIC_COLUMNS},s.body,s.created
+    rows = db.execute(f'''SELECT {PUBLIC_COLUMNS},s.body,s.created,media.id AS media_id,media.mime
                          FROM chat_statuses s JOIN chat_profiles p ON p.id=s.author
+                         LEFT JOIN chat_status_media media ON media.author=s.author
                          {LOCATION} {DIRECTORY_ACCESS}
-                         WHERE {CHAT_READY} AND s.created>? AND (s.author=? OR EXISTS (
-                           SELECT 1 FROM chat_friends f WHERE f.accepted=1 AND
-                           ((f.first_id=? AND f.second_id=s.author)
-                            OR (f.second_id=? AND f.first_id=s.author))))
+                         WHERE {CHAT_READY} AND {STATUS_AUDIENCE}
                          ORDER BY s.created DESC,s.author''',
-                      (*active_params(request.app), interaction.now_ms() - STATUS_LIFETIME_MS,
-                       member, member, member)).fetchall()
+                      (*active_params(request.app), *status_audience(member))).fetchall()
     return {'statuses': [{'author': public(row, request.app.owner), 'body': row['body'],
-                          'created': row['created'], 'expires': row['created'] + STATUS_LIFETIME_MS}
+                          'created': row['created'], 'expires': row['created'] + STATUS_LIFETIME_MS,
+                          'media': {'id': row['media_id'], 'mime': row['mime']} if row['media_id'] else None}
                          for row in rows]}
+
+
+def status_media(request, email, media_id):
+    row = None
+    if email:
+        with request.app.db() as db:
+            own = current(db, email)
+            if own and own['last_name']:
+                row = db.execute(f'''SELECT media.mime,media.data FROM chat_status_media media
+                                     JOIN chat_statuses s ON s.author=media.author
+                                     JOIN chat_profiles p ON p.id=s.author {DIRECTORY_ACCESS}
+                                     WHERE media.id=? AND {CHAT_READY} AND {STATUS_AUDIENCE}''',
+                                 (media_id, *active_params(request.app), *status_audience(own['id']))).fetchone()
+    if row is None:
+        request.reply(404)
+    else:
+        request.media_response(bytes(row['data']), row['mime'])
+
+
+def private_previews(db, member, friends):
+    rooms = {'self:' + member: member}
+    rooms.update({':'.join(sorted((member, friend['id']))): friend['id'] for friend in friends})
+    result = {}
+    keys = list(rooms)
+    for offset in range(0, len(keys), 200):
+        values = ','.join('(CAST(? AS TEXT))' for _ in keys[offset:offset + 200])
+        rows = db.execute(f'''WITH rooms(room) AS (VALUES {values})
+                             SELECT m.room,m.author,m.created,
+                                    CASE WHEN retracted.message IS NULL THEN m.body ELSE '' END AS body,
+                                    retracted.message AS retracted,a.kind,l.url
+                             FROM rooms r
+                             LEFT JOIN chat_history_clears h ON h.room=r.room AND h.viewer=?
+                             JOIN chat_messages m ON m.id=(
+                               SELECT last.id FROM chat_messages last
+                               WHERE last.room=r.room AND last.created>COALESCE(h.cleared,0)
+                               ORDER BY last.created DESC,last.id DESC LIMIT 1)
+                             LEFT JOIN chat_retractions retracted ON retracted.message=m.id
+                             LEFT JOIN chat_attachments a ON a.message=m.id AND retracted.message IS NULL
+                             LEFT JOIN chat_links l ON l.message=m.id AND retracted.message IS NULL''',
+                          (*keys[offset:offset + 200], member)).fetchall()
+        for row in rows:
+            result[rooms[row['room']]] = {'text': 'Bu mesaj geri alındı' if row['retracted'] else row['body'][:160],
+                                         'attachment': row['kind'], 'link': bool(row['url']),
+                                         'own': row['author'] == member, 'created': row['created']}
+    return result
 
 
 def call_history(db, member):
@@ -852,12 +939,14 @@ def call_history(db, member):
                          JOIN chat_profiles p ON p.id=CASE WHEN c.caller=? THEN c.callee ELSE c.caller END
                          WHERE (c.caller=? OR c.callee=?) AND c.created>?
                          AND NOT EXISTS (SELECT 1 FROM chat_general_call_links l WHERE l.call=c.id)
+                         AND NOT EXISTS (SELECT 1 FROM chat_call_history_hidden h
+                                         WHERE h.viewer=? AND h.call=c.id)
                          ORDER BY c.created DESC,c.id DESC LIMIT 100''',
-                      (member, member, member, interaction.now_ms() - interaction.NOTICE_MS)).fetchall()
+                      (member, member, member, interaction.now_ms() - interaction.NOTICE_MS, member)).fetchall()
     entries = []
     for row in rows:
         state = interaction.call_state(row, member, row['first_name'])
-        entries.append({'peer': state['peer'], 'name': state['name'],
+        entries.append({'id': state['id'], 'peer': state['peer'], 'name': state['name'],
                         'company': interaction.display_company(row['company']), 'created': row['created'],
                         'incoming': state['incoming'], 'status': state['status'],
                         'video': state['video'] if row['offer'] else None})
@@ -948,6 +1037,7 @@ def read(request, email, query):
                                      FROM chat_groups g LEFT JOIN chat_group_members m ON m.room=g.id AND m.profile=?
                                      WHERE m.profile IS NOT NULL OR ?=1 ORDER BY g.updated DESC,g.id''',
                                   (own['id'], int(email == request.app.owner))).fetchall()
+                result['previews'] = private_previews(db, own['id'], result['friends'])
                 result['groups'] = [group_item(row, own['id'], email == request.app.owner) for row in rows]
             return result
         if view == 'messages':
