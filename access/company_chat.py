@@ -48,6 +48,18 @@ SCHEMA = (
     '''CREATE TABLE IF NOT EXISTS chat_status_media (
        author TEXT PRIMARY KEY REFERENCES chat_statuses(author) ON DELETE CASCADE,
        id TEXT NOT NULL UNIQUE, mime TEXT NOT NULL, data BYTEA NOT NULL)''',
+    '''CREATE TABLE IF NOT EXISTS chat_status_views (
+       author TEXT NOT NULL REFERENCES chat_statuses(author) ON DELETE CASCADE,
+       viewer TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
+       viewed BIGINT NOT NULL, PRIMARY KEY(author,viewer))''',
+    '''CREATE TABLE IF NOT EXISTS chat_privacy (
+       author TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
+       scope TEXT NOT NULL, mode TEXT NOT NULL, PRIMARY KEY(author,scope))''',
+    '''CREATE TABLE IF NOT EXISTS chat_privacy_people (
+       author TEXT NOT NULL, scope TEXT NOT NULL,
+       viewer TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
+       PRIMARY KEY(author,scope,viewer),
+       FOREIGN KEY(author,scope) REFERENCES chat_privacy(author,scope) ON DELETE CASCADE)''',
     '''CREATE TABLE IF NOT EXISTS chat_call_history_hidden (
        viewer TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
        call TEXT NOT NULL, PRIMARY KEY(viewer,call))''',
@@ -210,9 +222,9 @@ def backfill_directory(db):
         add_directory_account(db, row['email'])
 
 
-def public(row, owner):
+def public(row, owner, hidden_avatars=()):
     result = {'id': row['id'], 'company': interaction.display_company(row['company']), 'first_name': row['first_name'],
-            'has_avatar': bool(row['has_avatar'])}
+            'has_avatar': bool(row['has_avatar']) and row['id'] not in hidden_avatars}
     if 'chat_available' in row.keys():
         result['chat_available'] = bool(row['chat_available'])
     if row['company_owner']:
@@ -288,8 +300,9 @@ def group_details(db, app, member, room):
     rows = db.execute(f'''SELECT {PUBLIC_COLUMNS} FROM chat_group_members m
                           JOIN chat_profiles p ON p.id=m.profile {LOCATION}
                           WHERE m.room=? ORDER BY p.company,p.first_name,p.id''', (room,)).fetchall()
+    hidden = hidden_avatars(db, member)
     return {**group_item(group, member, group['email'] == app.owner),
-            'members': [{**public(row, app.owner), 'creator': row['id'] == group['creator']} for row in rows]}
+            'members': [{**public(row, app.owner, hidden), 'creator': row['id'] == group['creator']} for row in rows]}
 
 
 def change_group(db, app, member, body, avatar):
@@ -429,8 +442,10 @@ def thread(request, db, member, query):
                           WHERE m.room=? AND m.created>?{where} ORDER BY m.created DESC,m.id DESC LIMIT 61''',
                       (cutoff, room, cutoff, *args)).fetchall()
     result = []
+    hidden = hidden_avatars(db, member)
     for row in reversed(rows[:60]):
-        message = {'id': row['message_id'], 'body': row['body'], 'created': row['created'], 'author': public(row, request.app.owner)}
+        message = {'id': row['message_id'], 'body': row['body'], 'created': row['created'],
+                   'author': public(row, request.app.owner, hidden)}
         if row['retracted']:
             message['retracted'] = True
         elif peer and row['id'] == member and row['seen']:
@@ -488,10 +503,12 @@ def contacts(request, db, member, query, *, private_only=False):
                              ORDER BY f.accepted,p.company,p.first_name,p.id''',
                          (*availability, member, member, *(availability if private_only else ()))).fetchall()
 
+    hidden = hidden_avatars(db, member)
+
     def item(row):
         status = ('friend' if row['accepted'] else 'sent' if row['requester'] == member
                   else 'received' if row['requester'] else 'none')
-        return {**public(row, request.app.owner), 'status': status}
+        return {**public(row, request.app.owner, hidden), 'status': status}
 
     return {'directory': list(map(item, rows[:50])), 'friends': list(map(item, friends)),
             'next_offset': offset + 50 if len(rows) > 50 else None}
@@ -727,6 +744,10 @@ def change(request, email, body):
         if not own or not own['last_name']:
             raise ChatError('Önce sohbet profilini tamamla.', 409)
         member = own['id']
+        if action == 'privacy_save':
+            return save_privacy(db, member, body)
+        if action == 'status_open':
+            return open_status(request, db, member, body)
         if action == 'status_publish':
             raw = body.get('text')
             value = raw.strip() if isinstance(raw, str) else ''
@@ -738,8 +759,11 @@ def change(request, email, body):
             now = interaction.now_ms()
             db.execute('DELETE FROM chat_statuses WHERE created<=?', (now - STATUS_LIFETIME_MS,))
             db.execute('''INSERT INTO chat_statuses(author,body,created) VALUES(?,?,?)
-                          ON CONFLICT(author) DO UPDATE SET body=excluded.body,created=excluded.created''',
+                          ON CONFLICT(author) DO UPDATE SET body=excluded.body,
+                          created=CASE WHEN chat_statuses.created>=excluded.created
+                                       THEN chat_statuses.created+1 ELSE excluded.created END''',
                        (member, value, now))
+            db.execute('DELETE FROM chat_status_views WHERE author=?', (member,))
             db.execute('DELETE FROM chat_status_media WHERE author=?', (member,))
             if media:
                 db.execute('INSERT INTO chat_status_media(author,id,mime,data) VALUES(?,?,?,?)',
@@ -884,27 +908,126 @@ def change(request, email, body):
     return {'ok': True}
 
 
-STATUS_AUDIENCE = """s.created>? AND (s.author=? OR EXISTS (
-    SELECT 1 FROM chat_friends f WHERE f.accepted=1 AND
-    ((f.first_id=? AND f.second_id=s.author) OR (f.second_id=? AND f.first_id=s.author))))"""
+PRIVACY_DEFAULTS = {'status': 'friends', 'avatar': 'everyone'}
+PRIVACY_MODES = {'status': ('friends', 'except', 'only'),
+                 'avatar': ('everyone', 'friends', 'except', 'only', 'nobody')}
 
 
-def status_audience(member):
-    return interaction.now_ms() - STATUS_LIFETIME_MS, member, member, member
+def privacy_settings(db, member, scope):
+    if scope not in PRIVACY_DEFAULTS:
+        raise ChatError('Geçerli bir gizlilik bölümü seç.')
+    setting = db.execute('SELECT mode FROM chat_privacy WHERE author=? AND scope=?',
+                         (member, scope)).fetchone()
+    people = db.execute('''SELECT p.id,p.company,p.first_name FROM chat_privacy_people choice
+                           JOIN chat_profiles p ON p.id=choice.viewer
+                           WHERE choice.author=? AND choice.scope=? ORDER BY p.company,p.first_name,p.id''',
+                        (member, scope)).fetchall()
+    return {'mode': setting['mode'] if setting else PRIVACY_DEFAULTS[scope],
+            'selected': [{'id': row['id'], 'first_name': row['first_name'],
+                          'company': interaction.display_company(row['company'])} for row in people]}
+
+
+def save_privacy(db, member, body):
+    scope, mode, people = body.get('scope'), body.get('mode'), body.get('people')
+    if not isinstance(scope, str) or mode not in PRIVACY_MODES.get(scope, ()):
+        raise ChatError('Geçerli bir gizlilik seçeneği seç.')
+    if not isinstance(people, list) or len(people) > 1000 or not all(map(interaction.valid_id, people)):
+        raise ChatError('Kişi seçimi geçersiz.')
+    db.execute('''INSERT INTO chat_privacy(author,scope,mode) VALUES(?,?,?)
+                  ON CONFLICT(author,scope) DO UPDATE SET mode=excluded.mode''', (member, scope, mode))
+    db.execute('DELETE FROM chat_privacy_people WHERE author=? AND scope=?', (member, scope))
+    if mode in ('except', 'only'):
+        for person in dict.fromkeys(people):
+            if person != member:
+                db.execute('''INSERT INTO chat_privacy_people(author,scope,viewer)
+                              SELECT ?,?,p.id FROM chat_profiles p WHERE p.id=?''', (member, scope, person))
+    return {'ok': True}
+
+
+AVATAR_CHOICE = """LEFT JOIN chat_privacy_people choice ON choice.author=p.id AND choice.scope='avatar'
+                                                   AND choice.viewer=viewer.id"""
+AVATAR_ALLOWED = """(p.id=viewer.id OR CASE privacy.mode
+    WHEN 'nobody' THEN FALSE
+    WHEN 'except' THEN choice.viewer IS NULL
+    WHEN 'only' THEN choice.viewer IS NOT NULL
+    WHEN 'friends' THEN EXISTS (
+        SELECT 1 FROM chat_friends f WHERE f.accepted=1 AND
+          ((f.first_id=p.id AND f.second_id=viewer.id) OR (f.second_id=p.id AND f.first_id=viewer.id)))
+    ELSE TRUE END)"""
+
+
+def hidden_avatars(db, member):
+    rows = db.execute(f'''WITH viewer(id) AS (VALUES (CAST(? AS TEXT)))
+                           SELECT p.id FROM chat_privacy privacy JOIN chat_profiles p ON p.id=privacy.author
+                           CROSS JOIN viewer {AVATAR_CHOICE}
+                           WHERE privacy.scope='avatar' AND p.avatar IS NOT NULL AND NOT {AVATAR_ALLOWED}''',
+                      (member,)).fetchall()
+    return {row['id'] for row in rows}
+
+
+STATUS_AUDIENCE = """s.created>? AND (s.author=viewer.id OR (
+    EXISTS (SELECT 1 FROM chat_friends f WHERE f.accepted=1 AND
+            ((f.first_id=viewer.id AND f.second_id=s.author) OR (f.second_id=viewer.id AND f.first_id=s.author)))
+    AND CASE privacy.mode WHEN 'except' THEN choice.viewer IS NULL
+                          WHEN 'only' THEN choice.viewer IS NOT NULL ELSE TRUE END))"""
+STATUS_SOURCE = f"""FROM chat_statuses s JOIN chat_profiles p ON p.id=s.author CROSS JOIN viewer
+    LEFT JOIN chat_status_media media ON media.author=s.author
+    LEFT JOIN chat_status_views seen ON seen.author=s.author AND seen.viewer=viewer.id
+    LEFT JOIN chat_privacy privacy ON privacy.author=s.author AND privacy.scope='status'
+    LEFT JOIN chat_privacy_people choice ON choice.author=s.author AND choice.scope='status'
+                                        AND choice.viewer=viewer.id
+    {LOCATION} {DIRECTORY_ACCESS}
+    WHERE {CHAT_READY} AND {STATUS_AUDIENCE}"""
+
+
+def status_rows(request, db, member, author=None, created=None):
+    scope = ' AND s.author=? AND s.created=?' if author else ''
+    params = (author, created) if author else ()
+    return db.execute(f'''WITH viewer(id) AS (VALUES (CAST(? AS TEXT)))
+                           SELECT {PUBLIC_COLUMNS},s.body,s.created,media.id AS media_id,media.mime,seen.viewed
+                           {STATUS_SOURCE} {scope} ORDER BY s.created DESC,s.author''',
+                      (member, *active_params(request.app), interaction.now_ms() - STATUS_LIFETIME_MS,
+                       *params)).fetchall()
+
+
+def status_item(row, owner, hidden):
+    return {'author': public(row, owner, hidden), 'created': row['created'],
+            'expires': row['created'] + STATUS_LIFETIME_MS,
+            'media_kind': row['mime'], 'seen': row['viewed'] is not None}
 
 
 def statuses(request, db, member):
-    rows = db.execute(f'''SELECT {PUBLIC_COLUMNS},s.body,s.created,media.id AS media_id,media.mime
-                         FROM chat_statuses s JOIN chat_profiles p ON p.id=s.author
-                         LEFT JOIN chat_status_media media ON media.author=s.author
-                         {LOCATION} {DIRECTORY_ACCESS}
-                         WHERE {CHAT_READY} AND {STATUS_AUDIENCE}
-                         ORDER BY s.created DESC,s.author''',
-                      (*active_params(request.app), *status_audience(member))).fetchall()
-    return {'statuses': [{'author': public(row, request.app.owner), 'body': row['body'],
-                          'created': row['created'], 'expires': row['created'] + STATUS_LIFETIME_MS,
-                          'media': {'id': row['media_id'], 'mime': row['mime']} if row['media_id'] else None}
-                         for row in rows]}
+    hidden = hidden_avatars(db, member)
+    return {'statuses': [status_item(row, request.app.owner, hidden)
+                         for row in status_rows(request, db, member)]}
+
+
+def open_status(request, db, member, body):
+    author, created = body.get('author'), body.get('created')
+    if not interaction.valid_id(author) or type(created) is not int or not 0 < created < 10**14:
+        raise ChatError('Durum bulunamadı.', 404)
+    rows = status_rows(request, db, member, author, created)
+    if not rows:
+        raise ChatError('Bu durum artık görüntülenemiyor.', 404)
+    row = rows[0]
+    if author != member:
+        db.execute('''INSERT INTO chat_status_views(author,viewer,viewed) VALUES(?,?,?)
+                      ON CONFLICT(author,viewer) DO NOTHING''', (author, member, interaction.now_ms()))
+    return {'status': {**status_item(row, request.app.owner, hidden_avatars(db, member)), 'body': row['body'],
+                       'media': {'id': row['media_id'], 'mime': row['mime']} if row['media_id'] else None}}
+
+
+def status_viewers(db, member, created):
+    if not re.fullmatch('[0-9]{1,14}', created):
+        raise ChatError('Durum bulunamadı.', 404)
+    if not db.execute('SELECT 1 FROM chat_statuses WHERE author=? AND created=? AND created>?',
+                      (member, int(created), interaction.now_ms() - STATUS_LIFETIME_MS)).fetchone():
+        raise ChatError('Bu durum artık görüntülenemiyor.', 404)
+    rows = db.execute('''SELECT p.id,p.company,p.first_name,v.viewed FROM chat_status_views v
+                         JOIN chat_profiles p ON p.id=v.viewer WHERE v.author=?
+                         ORDER BY v.viewed DESC,p.id''', (member,)).fetchall()
+    return {'viewers': [{'id': row['id'], 'company': interaction.display_company(row['company']),
+                         'first_name': row['first_name'], 'viewed': row['viewed']} for row in rows]}
 
 
 def status_media(request, email, media_id):
@@ -913,11 +1036,11 @@ def status_media(request, email, media_id):
         with request.app.db() as db:
             own = current(db, email)
             if own and own['last_name']:
-                row = db.execute(f'''SELECT media.mime,media.data FROM chat_status_media media
-                                     JOIN chat_statuses s ON s.author=media.author
-                                     JOIN chat_profiles p ON p.id=s.author {DIRECTORY_ACCESS}
-                                     WHERE media.id=? AND {CHAT_READY} AND {STATUS_AUDIENCE}''',
-                                 (media_id, *active_params(request.app), *status_audience(own['id']))).fetchone()
+                row = db.execute(f'''WITH viewer(id) AS (VALUES (CAST(? AS TEXT)))
+                                     SELECT media.mime,media.data {STATUS_SOURCE}
+                                     AND media.id=? AND (s.author=viewer.id OR seen.viewer IS NOT NULL)''',
+                                 (own['id'], *active_params(request.app), interaction.now_ms() - STATUS_LIFETIME_MS,
+                                  media_id)).fetchone()
     if row is None:
         request.reply(404)
     else:
@@ -981,6 +1104,10 @@ def read(request, email, query):
             raise ChatError('Önce sohbet profilini tamamla.', 409)
         if view == 'statuses':
             return statuses(request, db, own['id'])
+        if view == 'status_viewers':
+            return status_viewers(db, own['id'], query.get('created', [''])[0])
+        if view == 'privacy':
+            return privacy_settings(db, own['id'], query.get('scope', [''])[0])
         if view == 'call_history':
             return call_history(db, own['id'])
         if view == 'notification_mutes':
@@ -999,7 +1126,8 @@ def read(request, email, query):
             state = ('friend' if relation and relation['accepted'] else
                      'sent' if relation and relation['requester'] == own['id'] else
                      'received' if relation else 'none')
-            result = {'profile': {**public(row, request.app.owner), 'friend': state == 'friend', 'status': state}}
+            result = {'profile': {**public(row, request.app.owner, hidden_avatars(db, own['id'])),
+                                  'friend': state == 'friend', 'status': state}}
             if email == request.app.owner:
                 result['editable_profile'] = {field: row[field] for field, *_ in PROFILE_FIELDS}
                 result['admin_email'] = row['email']
@@ -1038,7 +1166,7 @@ def read(request, email, query):
             except ChatError:
                 return {'call': None}
             return {'call': {**interaction.call_state(row, member, person['first_name']),
-                             'profile': public(person, request.app.owner),
+                             'profile': public(person, request.app.owner, hidden_avatars(db, member)),
                              'candidates': interaction.call_candidates(db, row['id'], other)},
                     'ice': interaction.ice_servers(), 'managed_turn': bool(interaction.turnix_token())}
         if view == 'friend_requests':
@@ -1105,8 +1233,11 @@ def avatar(request, email, member):
         if not own or not own['last_name']:
             request.reply(403)
             return
-        data = db.execute('SELECT p.avatar FROM chat_profiles p WHERE p.id=?',
-                          (member,)).fetchone()
+        data = db.execute(f'''WITH viewer(id) AS (VALUES (CAST(? AS TEXT)))
+                               SELECT p.avatar FROM chat_profiles p CROSS JOIN viewer
+                               LEFT JOIN chat_privacy privacy ON privacy.author=p.id AND privacy.scope='avatar'
+                               {AVATAR_CHOICE}
+                               WHERE p.id=? AND {AVATAR_ALLOWED}''', (own['id'], member)).fetchone()
     if not data or data['avatar'] is None:
         request.reply(404)
     else:
