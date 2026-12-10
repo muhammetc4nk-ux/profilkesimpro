@@ -9,6 +9,7 @@
   const messages = get('messages');
   const clock = new Intl.DateTimeFormat('tr-TR', {dateStyle: 'short', timeStyle: 'short'});
   const shortClock = new Intl.DateTimeFormat('tr-TR', {timeStyle: 'short'});
+  const shortDate = new Intl.DateTimeFormat('tr-TR', {dateStyle: 'short'});
   const backupClock = new Intl.DateTimeFormat('tr-TR', {
     dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Istanbul',
   });
@@ -349,6 +350,9 @@
         mentions: [...selectedMentions],
       });
     }
+    if (view === 'statuses' && next !== 'statuses') {
+      get('statuses').querySelectorAll('video').forEach(video => video.pause());
+    }
     view = next;
     peer = contact;
     if (changed) {
@@ -464,7 +468,11 @@
       domain.textContent = parsed.hostname;
       const address = document.createElement('span');
       address.textContent = parsed.pathname + parsed.search + parsed.hash;
-      link.append(domain, address);
+      const mark = document.createElement('span');
+      mark.className = 'chat-link-mark';
+      mark.textContent = '↗';
+      mark.setAttribute('aria-hidden', 'true');
+      link.append(mark, domain, address);
     } else {
       link.textContent = value;
     }
@@ -741,9 +749,9 @@
   async function refreshPrivateContacts() {
     const epoch = generation;
     const request = ++privateRead;
-    const {friends, groups} = await api({view: 'private_contacts'});
+    const {friends, groups, previews = {}} = await api({view: 'private_contacts'});
     if (epoch !== generation || request !== privateRead) return;
-    const snapshot = JSON.stringify([profile.id, friends, groups]);
+    const snapshot = JSON.stringify([profile.id, friends, groups, previews]);
     if (snapshot === privateSnapshot) return;
     privateSnapshot = snapshot;
     get('groups').replaceChildren(...groups.map(group => {
@@ -764,17 +772,37 @@
     const list = get('private-contacts');
     list.replaceChildren();
     get('private-empty').hidden = friends.length > 0;
-    for (const user of [profile, ...friends]) {
+    const users = [profile, ...friends].sort((first, second) =>
+      (previews[second.id]?.created || 0) - (previews[first.id]?.created || 0));
+    for (const user of users) {
       const item = document.createElement('li');
       const own = user.id === profile.id;
       const title = own ? 'Kendime mesaj' : user.company + ' · ' + user.first_name;
       item.dataset.filterName = title;
       const open = button(title, () => setView('private', user));
       open.className = 'chat-private-entry';
-      if (!own) {
-        open.setAttribute('aria-label', title);
-        open.replaceChildren(person(user, false));
+      const identity = person(user, false);
+      const details = identity.querySelector('.chat-person-button');
+      if (own) details.textContent = title;
+      details.removeAttribute('aria-label');
+      const preview = previews[user.id];
+      if (preview) {
+        const summary = document.createElement('span');
+        summary.className = 'chat-private-preview';
+        const attachmentLabels = {image: 'Fotoğraf', audio: 'Ses kaydı', document: 'Belge'};
+        const message = preview.text.replace(/\s+/g, ' ').trim() ||
+          attachmentLabels[preview.attachment] || (preview.link ? 'Bağlantı' : '');
+        summary.textContent = (preview.own ? 'Sen: ' : '') + message;
+        details.append(summary);
+        const time = document.createElement('time');
+        time.className = 'chat-private-time chat-meta';
+        const sentAt = new Date(preview.created);
+        time.dateTime = sentAt.toISOString();
+        time.textContent = sentAt.toDateString() === new Date().toDateString() ?
+          shortClock.format(sentAt) : shortDate.format(sentAt);
+        identity.append(time);
       }
+      open.replaceChildren(identity);
       item.append(open);
       list.append(item);
     }
@@ -1098,10 +1126,16 @@
     return item;
   }
 
+  let statusesSnapshot = '';
+  let statusesRequest = 0;
   async function refreshStatuses() {
     const epoch = generation;
+    const request = ++statusesRequest;
     const {statuses} = await api({view: 'statuses'});
-    if (epoch !== generation || view !== 'statuses') return;
+    if (epoch !== generation || request !== statusesRequest || view !== 'statuses') return;
+    const snapshot = JSON.stringify(statuses);
+    if (snapshot === statusesSnapshot) return;
+    statusesSnapshot = snapshot;
     const ownItems = [];
     const friendItems = [];
     for (const entry of statuses) {
@@ -1115,7 +1149,24 @@
       time.dateTime = new Date(entry.expires).toISOString();
       time.textContent = 'Bitiş ' + clock.format(entry.expires);
       if (!own) item.append(person(entry.author, false));
-      item.append(body, time);
+      if (entry.media) {
+        const video = entry.media.mime === 'video/mp4';
+        const media = document.createElement(video ? 'video' : 'img');
+        media.className = 'chat-status-media';
+        media.src = '/chat/status-media/' + encodeURIComponent(entry.media.id);
+        if (video) {
+          media.controls = true;
+          media.playsInline = true;
+          media.preload = 'metadata';
+          media.setAttribute('aria-label', entry.author.first_name + ' · Durum videosu');
+        } else {
+          media.loading = 'lazy';
+          media.alt = entry.author.first_name + ' · Durum fotoğrafı';
+        }
+        item.append(media);
+      }
+      if (entry.body) item.append(body);
+      item.append(time);
       if (own) {
         const remove = button('Durumu kaldır', async () => {
           remove.disabled = true;
@@ -1140,15 +1191,25 @@
   }
 
   submit(statusForm, async () => {
-    await api(null, {action: 'status_publish', text: statusForm.elements.text.value});
+    const file = statusForm.elements.media.files[0];
+    const text = statusForm.elements.text.value;
+    if (!file && !text.trim()) throw new Error('Bir fotoğraf veya video seç ya da durum metni yaz.');
+    const media = file ? await encodeStatusMedia(file) : null;
+    await api(null, {action: 'status_publish', text, media});
     statusForm.reset();
     await refreshStatuses();
   });
 
+  let callsRequest = 0;
+  let callsSnapshot = '';
   async function refreshCallHistory() {
     const epoch = generation;
+    const request = ++callsRequest;
     const {entries} = await api({view: 'call_history'});
-    if (epoch !== generation || view !== 'call-history') return;
+    if (epoch !== generation || request !== callsRequest || view !== 'call-history') return;
+    const snapshot = JSON.stringify(entries);
+    if (snapshot === callsSnapshot) return;
+    callsSnapshot = snapshot;
     get('call-history-list').replaceChildren(...(entries.length ? entries.map(entry => {
       const row = document.createElement('li');
       row.className = 'chat-call-entry';
@@ -1162,7 +1223,25 @@
       meta.textContent = direction + ' ' + type + ' · ' + (callLabels[entry.status] || '') +
         ' · ' + clock.format(entry.created);
       detail.append(name, meta);
-      row.append(detail);
+      const open = button('', async () => {
+        if (!confirm('Bu arama kaydı geçmişinden silinsin mi?')) return;
+        open.disabled = true;
+        try {
+          await api(null, {action: 'call_history_hide', id: entry.id});
+          await refreshCallHistory();
+        } catch (error) {
+          status(error.message);
+        } finally {
+          open.disabled = false;
+        }
+      });
+      open.className = 'chat-call-history-button';
+      open.setAttribute('aria-label', name.textContent + ' · ' + meta.textContent + ' · Kaydı sil');
+      const remove = document.createElement('span');
+      remove.className = 'chat-call-history-remove';
+      remove.textContent = 'Sil';
+      open.append(detail, remove);
+      row.append(open);
       return row;
     }) : [emptyList('Henüz arama kaydı yok.')]));
   }
@@ -1355,6 +1434,19 @@
     if (document.hidden) stopRecording();
   });
   window.addEventListener('pagehide', () => stopRecording(true));
+
+  async function encodeStatusMedia(file) {
+    if (['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      const canvas = await photoCanvas(file, 1600, '#ffffff');
+      return {name: 'durum.jpg', mime: 'image/jpeg', data: canvas.toDataURL('image/jpeg', .87).split(',')[1]};
+    }
+    if (file.size > maxBytes) throw new Error('Durum videosu en fazla 5 MB olabilir.');
+    const data = await encodeFile(file);
+    const formats = {mov: 'video/quicktime', mp4: 'video/mp4', webm: 'video/webm'};
+    data.mime = formats[file.name.split('.').at(-1).toLowerCase()] || data.mime;
+    if (!Object.values(formats).includes(data.mime)) throw new Error('MP4, MOV veya WebM videosu seç.');
+    return data;
+  }
 
   function encodeFile(file) {
     return new Promise((resolve, reject) => {

@@ -2190,7 +2190,7 @@ class Request(BaseHTTPRequestHandler):
     def do_HEAD(self):
         path = unquote(urlsplit(self.path).path)
         if (re.fullmatch(r'/project-(?:model/[A-Za-z0-9_-]{32}\.glb|share/[A-Za-z0-9_-]{32}/(?:preview|video|model))', path)
-                or re.fullmatch(r'/chat/attachment/[0-9a-f]{32}', path)):
+                or re.fullmatch(r'/chat/(?:attachment|status-media)/[0-9a-f]{32}', path)):
             self.do_GET()
         else:
             self.reply(404)
@@ -2256,6 +2256,8 @@ class Request(BaseHTTPRequestHandler):
             company_chat.group_avatar(self, email, 'group:' + group_avatar[1])
         elif avatar_match := re.fullmatch(r'/chat/avatar/([0-9a-f]{32})', path):
             company_chat.avatar(self, email, avatar_match[1])
+        elif media_match := re.fullmatch(r'/chat/status-media/([0-9a-f]{32})', path):
+            company_chat.status_media(self, email, media_match[1])
         elif attachment_match := re.fullmatch(r'/chat/attachment/([0-9a-f]{32})', path):
             company_chat.download(self, email, attachment_match[1], force=query.get('download') == ['1'])
         elif path == '/api/cut-vision':
