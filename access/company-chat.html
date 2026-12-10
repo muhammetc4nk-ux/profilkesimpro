@@ -2,7 +2,8 @@
 <div class="chat-shell">
 <header class="chat-app-header">
   <a class="chat-icon" href="{{back}}" aria-label="Uygulamaya dön">←</a>
-  <h1>Canlı Sohbet</h1>
+  <img class="chat-header-logo" src="/login-assets/profilx-launcher.png" alt="" width="32" height="32">
+  <h1>ProfilX Sohbet</h1>
   <button type="button" id="chat-pending-link" class="chat-pending-link" hidden>
     <span class="chat-pending-dot" aria-hidden="true"></span>
   </button>
@@ -224,21 +225,38 @@
   <ul id="chat-group-candidates" class="chat-list"></ul>
   <button id="chat-group-more" type="button" class="access-secondary" hidden>Daha fazla kullanıcı</button>
 </dialog>
-<section id="chat-general-call-box" class="chat-call-box" hidden>
+<section id="chat-general-call-box" class="chat-call-box" aria-label="ProfilX grup araması" hidden>
+  <div class="chat-call-brand">
+    <div class="chat-call-emblem" aria-hidden="true">
+      <img src="/login-assets/profilx-launcher.png" alt="" width="76" height="76">
+    </div>
+    <span>ProfilX</span>
+  </div>
   <p id="chat-general-call-status" role="status"></p>
   <div id="chat-general-call-streams" class="chat-general-call-streams"></div>
-  <button id="chat-general-call-camera" type="button" hidden>Kamerayı kapat</button>
-  <button id="chat-general-call-end" type="button" class="access-danger">Ayrıl</button>
+  <div class="chat-call-actions">
+    <button id="chat-general-call-camera" type="button" hidden>Kamerayı kapat</button>
+    <button id="chat-general-call-end" type="button" class="access-danger">Ayrıl</button>
+  </div>
 </section>
-<section id="chat-call-box" class="chat-call-box" aria-live="polite" hidden>
-  <p id="chat-call-status"></p>
+<section id="chat-call-box" class="chat-call-box" aria-label="ProfilX araması" hidden>
+  <div class="chat-call-brand">
+    <div class="chat-call-emblem" aria-hidden="true">
+      <img src="/login-assets/profilx-launcher.png" alt="" width="76" height="76">
+    </div>
+    <span>ProfilX</span>
+  </div>
+  <h2 id="chat-call-peer" hidden></h2>
+  <p id="chat-call-status" role="status"></p>
   <div id="chat-call-videos" class="chat-call-videos" hidden>
     <video id="chat-call-remote" aria-label="Karşı tarafın görüntüsü" autoplay playsinline muted></video>
     <video id="chat-call-local" aria-label="Kendi görüntün" autoplay playsinline muted></video>
   </div>
-  <button id="chat-call-camera" type="button" hidden>Kamerayı kapat</button>
-  <button id="chat-call-accept" type="button" hidden>Kabul et</button>
-  <button id="chat-call-end" type="button" class="access-danger">Kapat</button>
+  <div class="chat-call-actions">
+    <button id="chat-call-camera" type="button" hidden>Kamerayı kapat</button>
+    <button id="chat-call-end" type="button" class="access-danger">Aramayı bitir</button>
+    <button id="chat-call-accept" type="button" hidden>Kabul et</button>
+  </div>
   <audio id="chat-call-audio" autoplay></audio>
 </section>
 </div>
