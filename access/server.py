@@ -1085,6 +1085,7 @@ def esc(value):
 
 
 LOGIN_ASSETS = {
+    '/login-assets/profilx-launcher.png': ('profilx-launcher.png', 'image/png'),
     '/login-assets/balcony.webp': ('login-balcony.webp', 'image/webp'),
     '/login-assets/intro-rail.webp': ('intro-rail.webp', 'image/webp'),
     '/login-assets/intro-glass.webp': ('intro-glass.webp', 'image/webp'),
