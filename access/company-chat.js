@@ -853,7 +853,19 @@
     const row = document.createElement('li');
     row.append(person(user, false));
     if (user.creator) row.append('Grup yöneticisi');
-    if (actionLabel) row.append(button(actionLabel, () => groupOperation(action), true));
+    if (actionLabel) {
+      const control = document.createElement('button');
+      control.type = 'button';
+      control.className = 'access-secondary';
+      control.textContent = actionLabel;
+      control.addEventListener('click', async () => {
+        control.disabled = true;
+        await groupOperation(action);
+        if (row.dataset.member) updateGroupCandidate(control, row.dataset.member);
+        else control.disabled = false;
+      });
+      row.append(control);
+    }
     return row;
   }
 
@@ -915,7 +927,7 @@
     get('group-status').textContent = '';
     groupForm.hidden = groupSearch.hidden = !!group && !group.manage;
     get('group-remove-photo').hidden = !group?.manage || !group.has_avatar;
-    groupForm.elements.name.value = group?.name ?? 'Firmalar Arası Sohbet';
+    groupForm.elements.name.value = group?.name ?? '';
     renderGroupMembers();
     groupDialog.showModal();
     if (!groupSearch.hidden) await groupOperation(() => searchGroupMembers());
