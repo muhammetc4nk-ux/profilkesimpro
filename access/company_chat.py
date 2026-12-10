@@ -27,6 +27,8 @@ PROFILE_FIELDS = (
     ('last_name', 'Soyad', 50, 'family-name'),
 )
 
+STATUS_LIFETIME_MS = 24 * 60 * 60 * 1000
+
 SCHEMA = (
     '''CREATE TABLE IF NOT EXISTS chat_signup (
        challenge TEXT PRIMARY KEY REFERENCES challenges(id) ON DELETE CASCADE,
@@ -38,6 +40,10 @@ SCHEMA = (
        email TEXT PRIMARY KEY REFERENCES accounts(email) ON DELETE CASCADE,
        id TEXT NOT NULL UNIQUE, company TEXT NOT NULL, first_name TEXT NOT NULL,
        last_name TEXT NOT NULL, search_name TEXT NOT NULL, avatar BYTEA)''',
+    '''CREATE TABLE IF NOT EXISTS chat_statuses (
+       author TEXT PRIMARY KEY REFERENCES chat_profiles(id) ON DELETE CASCADE,
+       body TEXT NOT NULL, created BIGINT NOT NULL)''',
+    '''CREATE INDEX IF NOT EXISTS chat_statuses_created ON chat_statuses(created)''',
     '''CREATE TABLE IF NOT EXISTS chat_company_owners (
        profile TEXT PRIMARY KEY REFERENCES chat_profiles(id) ON DELETE CASCADE,
        company TEXT NOT NULL)''',
@@ -683,6 +689,23 @@ def change(request, email, body):
         if not own or not own['last_name']:
             raise ChatError('Önce sohbet profilini tamamla.', 409)
         member = own['id']
+        if action == 'status_publish':
+            raw = body.get('text')
+            value = raw.strip() if isinstance(raw, str) else ''
+            if not value or len(value) > 280 or any(
+                    unicodedata.category(char) == 'Cc' and char != '\n' for char in value):
+                raise ChatError('Durum metni 1–280 karakter olmalı.')
+            if blocked(value):
+                raise ChatError('Durum metni uygun olmayan ifadeler içeriyor.')
+            now = interaction.now_ms()
+            db.execute('DELETE FROM chat_statuses WHERE created<=?', (now - STATUS_LIFETIME_MS,))
+            db.execute('''INSERT INTO chat_statuses(author,body,created) VALUES(?,?,?)
+                          ON CONFLICT(author) DO UPDATE SET body=excluded.body,created=excluded.created''',
+                       (member, value, now))
+            return {'ok': True}
+        if action == 'status_remove':
+            db.execute('DELETE FROM chat_statuses WHERE author=?', (member,))
+            return {'ok': True}
         if action in ('group_create', 'group_edit', 'group_add', 'group_remove'):
             return change_group(db, request.app, member, body, avatar)
         if action == 'notification_mute':
@@ -808,6 +831,39 @@ def change(request, email, body):
     return {'ok': True}
 
 
+def statuses(request, db, member):
+    rows = db.execute(f'''SELECT {PUBLIC_COLUMNS},s.body,s.created
+                         FROM chat_statuses s JOIN chat_profiles p ON p.id=s.author
+                         {LOCATION} {DIRECTORY_ACCESS}
+                         WHERE {CHAT_READY} AND s.created>? AND (s.author=? OR EXISTS (
+                           SELECT 1 FROM chat_friends f WHERE f.accepted=1 AND
+                           ((f.first_id=? AND f.second_id=s.author)
+                            OR (f.second_id=? AND f.first_id=s.author))))
+                         ORDER BY s.created DESC,s.author''',
+                      (*active_params(request.app), interaction.now_ms() - STATUS_LIFETIME_MS,
+                       member, member, member)).fetchall()
+    return {'statuses': [{'author': public(row, request.app.owner), 'body': row['body'],
+                          'created': row['created'], 'expires': row['created'] + STATUS_LIFETIME_MS}
+                         for row in rows]}
+
+
+def call_history(db, member):
+    rows = db.execute('''SELECT c.*,p.first_name,p.company FROM chat_calls c
+                         JOIN chat_profiles p ON p.id=CASE WHEN c.caller=? THEN c.callee ELSE c.caller END
+                         WHERE (c.caller=? OR c.callee=?) AND c.created>?
+                         AND NOT EXISTS (SELECT 1 FROM chat_general_call_links l WHERE l.call=c.id)
+                         ORDER BY c.created DESC,c.id DESC LIMIT 100''',
+                      (member, member, member, interaction.now_ms() - interaction.NOTICE_MS)).fetchall()
+    entries = []
+    for row in rows:
+        state = interaction.call_state(row, member, row['first_name'])
+        entries.append({'peer': state['peer'], 'name': state['name'],
+                        'company': interaction.display_company(row['company']), 'created': row['created'],
+                        'incoming': state['incoming'], 'status': state['status'],
+                        'video': state['video'] if row['offer'] else None})
+    return {'entries': entries}
+
+
 def read(request, email, query):
     with request.app.db() as db:
         own = current(db, email)
@@ -816,6 +872,10 @@ def read(request, email, query):
             return {'profile': {**public(own, request.app.owner), 'last_name': own['last_name']} if own and own['last_name'] else None}
         if not own or not own['last_name']:
             raise ChatError('Önce sohbet profilini tamamla.', 409)
+        if view == 'statuses':
+            return statuses(request, db, own['id'])
+        if view == 'call_history':
+            return call_history(db, own['id'])
         if view == 'notification_mutes':
             return {'mutes': interaction.mutes(db, own['id'])}
         if view == 'general_call':
