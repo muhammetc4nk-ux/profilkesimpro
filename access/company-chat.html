@@ -51,8 +51,9 @@
   <section id="chat-statuses" class="chat-panel" hidden>
     <h2>Durumum</h2>
     <form id="chat-status-form">
-      <label>Durum metni<textarea name="text" rows="3" maxlength="280" required></textarea></label>
-      <p class="chat-meta">Arkadaşların durumunu 24 saat görebilir. Yeni durum öncekinin yerini alır.</p>
+      <label>Fotoğraf veya video<input type="file" name="media" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,.mov,.mp4,.webm"></label>
+      <label>Durum metni<textarea name="text" rows="3" maxlength="280"></textarea></label>
+      <p class="chat-meta">Dosya sınırı 5 MB. Videonun ilk 30 saniyesi paylaşılır. Durumun arkadaşlarına 24 saat görünür ve önceki durumunun yerini alır.</p>
       <button type="submit">Durum paylaş</button>
     </form>
     <ul id="chat-own-status" class="chat-list"></ul>
