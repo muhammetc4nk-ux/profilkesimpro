@@ -227,7 +227,8 @@ class CompanyChatTest(unittest.TestCase):
         owner, member, outsider = [self.profile(user)['id'] for user in (0, 1, 2)]
         group = self.group(1, (2,))
         for user in (0, 1, 2):
-            listed = self.api(user, view='private_contacts')[1]['groups'][0]
+            listed = next(item for item in self.api(user, view='private_contacts')[1]['groups']
+                          if item['id'] == group)
             self.assertEqual(listed['id'], group)
             self.assertEqual(listed['manage'], user != 2)
         self.assertEqual(self.action(2, 'group_edit', peer=group, name='Yeni ad')[0], 403)
@@ -241,9 +242,14 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(message['body'], 'Ölçü 120 cm')
         route = '/chat/attachment/' + message['id']
         self.assertEqual(self.http(route, 2)[0], 200)
-        self.assertEqual(self.api(1, view='notices')[1]['entries'][0]['peer'], group)
+        notice = self.api(1, view='notices')[1]['entries'][0]
+        self.assertEqual(notice['peer'], group)
+        self.assertEqual(notice['preview'], 'Ölçü 120 cm')
         self.assertEqual(self.action(1, 'group_remove', peer=group, member=outsider)[0], 200)
-        self.assertEqual(self.api(2, view='private_contacts')[1]['groups'], [])
+        groups = self.api(2, view='private_contacts')[1]['groups']
+        self.assertEqual([group['id'] for group in groups], [company_chat.COMPANY_GROUP])
+        self.assertTrue(groups[0]['community'])
+        self.assertFalse(groups[0]['manage'])
         self.assertEqual(self.api(2, view='messages', peer=group)[0], 404)
         self.assertEqual(self.http(route, 2)[0], 404)
         self.assertEqual(self.action(2, 'retract', message_id=message['id'])[0], 404)
@@ -711,7 +717,8 @@ class CompanyChatTest(unittest.TestCase):
                 patch.object(turn, 'warm_call_ice') as warm:
             call = self.action(0, 'call_start', peer=callee)[1]
             self.assertTrue(call['managed_turn'])
-            warm.assert_called_once_with(call['id'], callee)
+            self.assertEqual([entry.args for entry in warm.call_args_list],
+                             [(call['id'], caller), (call['id'], callee)])
             self.assertEqual(self.api(2, view='call_ice', call=call['id'])[0], 404)
             connection.assert_not_called()
             endpoint = connection.return_value

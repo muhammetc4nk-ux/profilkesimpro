@@ -772,6 +772,7 @@ class Access:
                 db.execute(statement)
             self.migrate_access_plan_dates(db)
             company_chat.backfill_directory(db)
+            company_chat.initialize_company_group(db)
             if self.database_url:
                 db.execute("ALTER TABLE customers ADD COLUMN IF NOT EXISTS directory TEXT NOT NULL DEFAULT 'customers'")
             elif not any(column['name'] == 'directory' for column in db.execute('PRAGMA table_info(customers)')):

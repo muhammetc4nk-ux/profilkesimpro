@@ -757,15 +757,26 @@
     get('groups').replaceChildren(...groups.map(group => {
       const item = document.createElement('li');
       item.dataset.filterName = group.name;
-      const open = button(group.name, () => setView('private', group));
-      open.className = 'chat-private-entry';
+      const open = button('', () => setView('private', group));
+      open.className = 'chat-private-entry chat-group-entry';
+      open.classList.toggle('chat-community-entry', group.community === true);
+      const icon = document.createElement(group.has_avatar ? 'img' : 'span');
+      icon.className = 'chat-avatar chat-group-avatar';
       if (group.has_avatar) {
-        const photo = document.createElement('img');
-        photo.className = 'chat-avatar';
-        photo.alt = '';
-        photo.src = '/chat/group-avatar/' + group.id.slice(6) + '?v=' + group.updated;
-        open.prepend(photo);
+        icon.alt = '';
+        icon.src = '/chat/group-avatar/' + group.id.slice(6) + '?v=' + group.updated;
+      } else {
+        icon.setAttribute('aria-hidden', 'true');
+        icon.textContent = group.community ? 'PX' : '●●';
       }
+      const label = document.createElement('span');
+      const name = document.createElement('strong');
+      name.textContent = group.name;
+      const type = document.createElement('small');
+      type.className = 'chat-group-type';
+      type.textContent = group.community ? 'Tüm kayıtlı üyeler · Grup sohbeti' : 'Grup sohbeti';
+      label.append(name, type);
+      open.append(icon, label);
       item.append(open);
       return item;
     }));
@@ -855,6 +866,17 @@
         } else selectedGroupMembers.delete(user.id);
         renderGroupMembers();
       })));
+    for (const row of groupCandidates.children) {
+      updateGroupCandidate(row.querySelector('button'), row.dataset.member);
+    }
+  }
+
+  function updateGroupCandidate(control, member) {
+    const added = editingGroup ? editingGroup.members.some(user => user.id === member)
+      : selectedGroupMembers.has(member);
+    control.disabled = added;
+    control.textContent = added ? 'Eklendi' : 'Ekle';
+    control.classList.toggle('chat-member-added', added);
   }
 
   async function searchGroupMembers(more = false) {
@@ -874,6 +896,8 @@
         } else selectedGroupMembers.set(user.id, user);
         renderGroupMembers();
       });
+      row.dataset.member = user.id;
+      updateGroupCandidate(row.querySelector('button'), user.id);
       groupCandidates.append(row);
     }
     groupMore.hidden = groupOffset === null;
@@ -1671,7 +1695,9 @@
           || {audio: 'Ses kaydı gönderdi', image: 'Fotoğraf gönderdi', document: 'Belge gönderdi',
             link: 'Bağlantı gönderdi'}[entry.content_kind]
           || 'Yeni mesaj');
-      item.append(button(entry.company + ' · ' + entry.first_name + ' · ' + label, async () => {
+      const notification = entry.preview ? 'ProfilX · ' + entry.first_name + ' · ' + entry.preview
+        : entry.company + ' · ' + entry.first_name + ' · ' + label;
+      item.append(button(notification, async () => {
         if (entry.ringing && entry.call_id) voice.openCall(entry.call_id);
         if (entry.target === 'people') setView('people');
         else await noticeRoom(entry.peer);
@@ -1736,8 +1762,7 @@
     }
     setView('private-list');
   }
-  window.addEventListener('optiprofil-chat-notice', event => {
-    const {peer: contact, call, target, answer} = event.detail;
+  function openNotification({peer: contact, call, target, answer}) {
     if (target === 'people' && profile) return setView('people');
     if (call) {
       stopRecording(true);
@@ -1745,11 +1770,21 @@
       if (!contact) return;
     }
     noticeRoom(contact).catch(error => status(error.message));
+  }
+  window.addEventListener('optiprofil-chat-notice', event => {
+    delete window.profilxPendingNotice;
+    openNotification(event.detail);
   });
+  window.profilxChatNotice = openNotification;
   updateProfile().then(() => {
     refreshFriendBadge().catch(() => {});
     const query = new URLSearchParams(location.search);
     const initialView = query.get('view');
+    if (window.profilxPendingNotice) {
+      const notice = window.profilxPendingNotice;
+      delete window.profilxPendingNotice;
+      return openNotification(notice);
+    }
     if (profile && ['people', 'notices', 'private-list', 'statuses', 'call-history'].includes(initialView)) setView(initialView);
     else return noticeRoom(query.get('peer'));
   }).catch(error => {

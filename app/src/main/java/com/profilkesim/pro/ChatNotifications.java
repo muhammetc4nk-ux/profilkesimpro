@@ -266,6 +266,10 @@ public final class ChatNotifications extends FirebaseMessagingService {
                     if (peer != null && peer.matches("(group:)?[0-9a-f]{32}")) row.put("peer", peer);
                     row.put("kind", kind).put("created", Long.parseLong(created))
                             .put("content_kind", data.get("content_kind"));
+                    if (data.get("sender_name") != null) {
+                        row.put("first_name", data.get("sender_name")).put("company", data.get("sender_company"))
+                                .put("preview", data.get("preview"));
+                    }
                     if ("friend_request".equals(kind) || "friend_accepted".equals(kind) || "company_owner".equals(kind)) {
                         row.put("target", "people");
                     }
@@ -444,6 +448,13 @@ public final class ChatNotifications extends FirebaseMessagingService {
                         break;
                     default: continue;
                 }
+                boolean message = "message".equals(kind) || "reply".equals(kind) || "mention".equals(kind);
+                String preview = row.optString("preview").trim();
+                String sender = row.optString("first_name").trim();
+                if (message) {
+                    source = preview.isEmpty() ? title : preview;
+                    title = sender.isEmpty() ? "ProfilX" : "ProfilX · " + sender;
+                }
                 int number = id.hashCode();
                 Intent route = new Intent(context, MainActivity.class).putExtra(OPEN_CHAT, true)
                         .putExtra(PEER, row.optString("peer")).putExtra(CALL, ringing ? row.optString("call_id") : "")
@@ -456,6 +467,7 @@ public final class ChatNotifications extends FirebaseMessagingService {
                 notice.setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle(title).setContentText(source)
                         .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(open)
                         .setPriority(ringing ? Notification.PRIORITY_HIGH : Notification.PRIORITY_DEFAULT);
+                if (message) notice.setStyle(new Notification.BigTextStyle().bigText(source));
                 if (ringing) {
                     String callId = row.optString("call_id");
                     if (!callId.matches("[0-9a-f]{32}")) continue;
@@ -474,8 +486,8 @@ public final class ChatNotifications extends FirebaseMessagingService {
                             .putExtra(CALL_NOTICE, number).putExtra(CALL_EXPIRES, expires)
                             .putExtra(CALLER_PROFILE, row.optString("peer")).putExtra(CALLER_NAME, caller)
                             .putExtra(CALLER_COMPANY, company);
-                    if (caller.isEmpty()) caller = "OptiProfil";
-                    notice.setContentTitle(caller + " · OptiProfil").setContentText("Gelen arama");
+                    if (caller.isEmpty()) caller = "ProfilX";
+                    notice.setContentTitle(caller + " · ProfilX").setContentText("Gelen arama");
                     PendingIntent fullScreen = PendingIntent.getActivity(context, number, screen, flags);
                     notice.setContentIntent(fullScreen).setVisibility(Notification.VISIBILITY_PUBLIC).setCategory(Notification.CATEGORY_CALL)
                             .setOngoing(true).setAutoCancel(false);
