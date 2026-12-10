@@ -177,3 +177,46 @@ body:has(.chat-shell)>main{max-width:62rem;margin:0 auto;padding:.65rem}
   .chat-room-actions .chat-icon{width:1.85rem;height:1.85rem}
   #chat-messages li[data-id]{max-width:92%}
 }
+
+.chat-header-logo{width:2rem;height:2rem;flex:none;border-radius:.5rem}
+.chat-shell>.chat-call-box{
+  position:fixed;z-index:10;top:max(.75rem,env(safe-area-inset-top));margin:0;
+  width:min(calc(100% - 1.5rem),29rem);max-height:calc(100dvh - 1.5rem);overflow:auto;
+  box-sizing:border-box;padding:1rem;border:1px solid #4f8f80;border-radius:1.15rem;
+  background:radial-gradient(ellipse at top,#225e55,#122e35 58%,#10252c);color:#f1fffb;
+  text-align:center;box-shadow:0 .9rem 3rem #041417b8;
+  animation:profilx-call-enter .24s ease-out both
+}
+.chat-call-brand{display:flex;align-items:center;justify-content:center;gap:.45rem;margin-bottom:.65rem}
+.chat-call-brand span{font-size:1rem;font-weight:750}
+.chat-call-emblem{position:relative;display:grid;place-items:center;isolation:isolate}
+.chat-call-emblem img{width:2rem;height:2rem;border-radius:.55rem;object-fit:contain}
+.chat-call-box[data-phase="incoming"] .chat-call-brand,
+.chat-call-box[data-phase="outgoing"] .chat-call-brand,
+.chat-call-box[data-phase="connecting"] .chat-call-brand{flex-direction:column;gap:.55rem}
+.chat-call-box[data-phase="incoming"] .chat-call-emblem img,
+.chat-call-box[data-phase="outgoing"] .chat-call-emblem img,
+.chat-call-box[data-phase="connecting"] .chat-call-emblem img{width:4.75rem;height:4.75rem;border-radius:1.1rem}
+.chat-call-emblem::before{
+  content:"";position:absolute;inset:-.18rem;z-index:-1;border:.13rem solid #91ebcf;border-radius:1.2rem;opacity:0
+}
+.chat-call-box:is([data-phase="incoming"],[data-phase="outgoing"],[data-phase="connecting"]) .chat-call-emblem::before{
+  animation:profilx-call-pulse 1.9s ease-out infinite
+}
+.chat-call-box h2{margin:0;font-size:clamp(1.2rem,5vw,1.65rem);overflow-wrap:anywhere}
+.chat-call-box p{margin:.35rem 0 .8rem;color:#d1eee7}
+.chat-call-box .chat-call-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:.5rem;margin-top:.65rem}
+.chat-call-actions button{min-height:44px;margin:0}
+#chat-call-accept{background:#a1eccd;color:#12342e}
+#chat-call-end,#chat-general-call-end{background:#a82e4b;color:#fff}
+@keyframes profilx-call-enter{
+  from{opacity:0;transform:translate(-50%,-.45rem)}
+  to{opacity:1;transform:translate(-50%,0)}
+}
+@keyframes profilx-call-pulse{
+  0%{opacity:.7;transform:scale(.96)}
+  75%,100%{opacity:0;transform:scale(1.29)}
+}
+@media(prefers-reduced-motion:reduce){
+  .chat-shell>.chat-call-box,.chat-call-box .chat-call-emblem::before{animation:none!important}
+}

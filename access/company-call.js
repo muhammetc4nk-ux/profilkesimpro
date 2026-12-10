@@ -91,6 +91,7 @@ function candidateKey(candidate) {
 window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, microphoneFree, groupBusy) {
   const box = document.getElementById('chat-call-box');
   const label = document.getElementById('chat-call-status');
+  const peerLabel = document.getElementById('chat-call-peer');
   const accept = document.getElementById('chat-call-accept');
   const end = document.getElementById('chat-call-end');
   const audio = document.getElementById('chat-call-audio');
@@ -124,12 +125,16 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
   let iceServers = [];
   let managedTurn = false;
 
-  function show(text, inbound = false) {
+  function show(phase, text, name = current?.name) {
+    const inbound = phase === 'incoming';
+    box.dataset.phase = phase;
+    peerLabel.textContent = name || '';
+    peerLabel.hidden = !name;
     label.textContent = text;
     accept.hidden = !inbound;
     accept.textContent = current?.video ? 'Görüntülü kabul et' : 'Kabul et';
     accept.disabled = inbound && !current?.offer;
-    end.textContent = inbound ? 'Reddet' : 'Kapat';
+    end.textContent = inbound ? 'Reddet' : 'Aramayı bitir';
     box.hidden = false;
   }
 
@@ -217,7 +222,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     rtc.onconnectionstatechange = () => {
       if (rtc?.connectionState === 'connected') {
         clearTimeout(connectionTimer);
-        show((video ? 'Görüntülü görüşme · ' : 'Sesli görüşme · ') + current?.name);
+        show('connected', video ? 'Görüntülü görüşme' : 'Sesli görüşme');
       }
       if (rtc?.connectionState === 'failed') close('Arama bağlantısı kurulamadı.');
     };
@@ -280,7 +285,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
   async function start(profile, video = false) {
     if (busy || current || groupBusy()) throw new Error('Bir arama zaten devam ediyor.');
     busy = true;
-    show(profile.first_name + (video ? ' görüntülü aranıyor…' : ' aranıyor…'));
+    show('outgoing', video ? 'Görüntülü aranıyor…' : 'Aranıyor…', profile.first_name);
     end.disabled = true;
     const capture = captureMedia(video).then(stream => ({stream}), error => ({error}));
     try {
@@ -315,7 +320,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('Bu cihazda mikrofon açılamadı.');
     busy = true;
     end.disabled = true;
-    show('Mikrofon açılıyor…');
+    show('connecting', 'Mikrofon açılıyor…');
     try {
       setAppMusicPaused(true);
       microphone = await window.optiprofilOpenMicrophone();
@@ -323,7 +328,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
       audio.volume = .35;
       audio.srcObject = microphone;
       await audio.play();
-      show('Kendi araman · Mikrofondan gelen sesi kulaklıkla dinleyebilirsin.');
+      show('connected', 'Mikrofondan gelen sesi kulaklıkla dinleyebilirsin.', 'Kendi araman');
     } catch (error) {
       clear(window.optiprofilMicrophoneError(error));
     } finally {
@@ -343,7 +348,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     const incoming = current;
     offerReady = true;
     end.disabled = true;
-    show(incoming.video ? 'Görüntülü bağlantı kuruluyor…' : 'Sesli bağlantı kuruluyor…');
+    show('connecting', incoming.video ? 'Görüntülü bağlantı kuruluyor…' : 'Sesli bağlantı kuruluyor…');
     try {
       await newPeer(iceForCall(incoming.id, iceServers, managedTurn), incoming.video);
       await rtc.setRemoteDescription({type: 'offer', sdp: incoming.offer});
@@ -399,8 +404,8 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
       const offerArrived = !current?.offer && !!call.offer;
       current = call;
       if ((entering || offerArrived) && call.incoming) {
-        show(call.name + (call.video ? ' seni görüntülü arıyor.' : ' seni arıyor.')
-          + (call.offer ? '' : ' Arama hazırlanıyor…'), true);
+        const kind = call.video ? 'Gelen görüntülü arama' : 'Gelen sesli arama';
+        show('incoming', call.offer ? kind : kind + ' · Hazırlanıyor…');
       }
       if (answerRequested === call.id && call.incoming && call.offer && call.status === 'ringing') {
         answerRequested = '';
@@ -410,7 +415,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
         }
       }
       if (rtc && !call.incoming && call.status === 'active' && call.answer && !rtc.remoteDescription) {
-        show(call.video ? 'Görüntülü bağlantı kuruluyor…' : 'Sesli bağlantı kuruluyor…');
+        show('connecting', call.video ? 'Görüntülü bağlantı kuruluyor…' : 'Sesli bağlantı kuruluyor…');
         await rtc.setRemoteDescription({type: 'answer', sdp: call.answer});
         watchConnection();
       }
@@ -559,6 +564,7 @@ window.optiprofilGeneralCall = function optiprofilGeneralCall(api, announce, can
     box.hidden = !joined;
     if (joined) {
       const connected = [...connections.values()].filter(peer => peer.rtc.connectionState === 'connected').length;
+      box.dataset.phase = connected ? 'connected' : 'connecting';
       label.textContent = (joined.video ? 'Grup görüntülü araması' : 'Grup sesli araması') +
         ' · ' + (joined.count === 1 ? 'Katılımcılar bekleniyor' : (connected + 1) + '/' + joined.count + ' bağlı');
     }
