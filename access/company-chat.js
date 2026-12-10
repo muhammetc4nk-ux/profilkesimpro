@@ -80,6 +80,17 @@
     if (user.has_avatar) {
       avatar.alt = '';
       avatar.loading = 'lazy';
+      avatar.addEventListener('error', () => {
+        const fallback = document.createElement('span');
+        fallback.className = 'chat-avatar';
+        fallback.textContent = [...user.first_name][0]?.toLocaleUpperCase('tr-TR') || '';
+        fallback.setAttribute('aria-hidden', 'true');
+        if (interactive) {
+          fallback.classList.add('chat-avatar-click');
+          fallback.addEventListener('click', () => previewProfile(user).catch(error => status(error.message)));
+        }
+        avatar.replaceWith(fallback);
+      }, {once: true});
       avatar.src = '/chat/avatar/' + encodeURIComponent(user.id) + (user.id === profile?.id && photoVersion ? '?v=' + photoVersion : '');
     } else {
       avatar.textContent = [...user.first_name][0]?.toLocaleUpperCase('tr-TR') || '';
@@ -1162,6 +1173,105 @@
     return item;
   }
 
+  const statusComposer = get('status-composer');
+  const statusViewer = get('status-viewer');
+  const viewerContent = get('status-viewer-content');
+  let statusFile = null;
+  let statusPreviewUrl = '';
+  let publishingStatus = false;
+
+  function displayStatusMedia(src, video, label) {
+    const media = document.createElement(video ? 'video' : 'img');
+    media.className = 'chat-status-media';
+    media.src = src;
+    if (video) {
+      media.controls = true;
+      media.playsInline = true;
+      media.preload = 'metadata';
+      media.setAttribute('aria-label', label);
+    } else media.alt = label;
+    return media;
+  }
+
+  function setStatusFile(file) {
+    const preview = get('status-preview');
+    preview.replaceChildren();
+    if (statusPreviewUrl) URL.revokeObjectURL(statusPreviewUrl);
+    statusFile = file;
+    statusPreviewUrl = file ? URL.createObjectURL(file) : '';
+    get('status-attachment').hidden = !file;
+    if (file) preview.append(displayStatusMedia(statusPreviewUrl,
+      file.type.startsWith('video/') || /\.(mp4|mov|webm)$/i.test(file.name), 'Durum önizlemesi'));
+  }
+
+  function composeStatus(kind) {
+    if (!statusComposer.open) statusComposer.showModal();
+    if (kind === 'text') statusForm.elements.text.focus();
+    else statusForm.elements[kind].click();
+  }
+  for (const kind of ['photo', 'video']) {
+    get('status-' + kind).addEventListener('click', () => composeStatus(kind));
+    get('status-pick-' + kind).addEventListener('click', () => composeStatus(kind));
+    const field = statusForm.elements[kind];
+    field.addEventListener('change', () => {
+      if (field.files[0]) setStatusFile(field.files[0]);
+      field.value = '';
+      get('status-compose-error').textContent = '';
+    });
+  }
+  get('status-text').addEventListener('click', () => composeStatus('text'));
+  get('status-clear-media').addEventListener('click', () => setStatusFile(null));
+  statusComposer.addEventListener('cancel', event => {
+    if (publishingStatus) event.preventDefault();
+  });
+  statusComposer.addEventListener('close', () => {
+    statusForm.reset();
+    setStatusFile(null);
+    get('status-compose-error').textContent = '';
+  });
+  statusViewer.addEventListener('close', () => viewerContent.replaceChildren());
+
+  async function openStatus(entry) {
+    const epoch = generation;
+    const {status: content} = await api(null, {action: 'status_open', author: entry.author.id, created: entry.created});
+    if (epoch !== generation) return;
+    get('status-viewer-title').textContent = entry.author.id === profile.id ? 'Durumum' : entry.author.first_name;
+    viewerContent.replaceChildren();
+    if (content.media) viewerContent.append(displayStatusMedia(
+      '/chat/status-media/' + encodeURIComponent(content.media.id), content.media.mime === 'video/mp4',
+      content.media.mime === 'video/mp4' ? 'Durum videosu' : 'Durum fotoğrafı'));
+    if (content.body) {
+      const text = document.createElement('p');
+      text.className = 'chat-status-text';
+      text.textContent = content.body;
+      viewerContent.append(text);
+    }
+    if (!statusViewer.open) statusViewer.showModal();
+    await refreshStatuses();
+  }
+
+  async function openStatusViewers(entry) {
+    const epoch = generation;
+    const {viewers} = await api({view: 'status_viewers', created: entry.created});
+    if (epoch !== generation) return;
+    get('status-viewer-title').textContent = 'Görenler (' + viewers.length + ')';
+    const list = document.createElement('ul');
+    list.className = 'chat-list chat-status-viewers';
+    for (const viewer of viewers) {
+      const item = document.createElement('li');
+      item.append(person(viewer, false));
+      const time = document.createElement('time');
+      time.className = 'chat-meta';
+      time.dateTime = new Date(viewer.viewed).toISOString();
+      time.textContent = clock.format(viewer.viewed);
+      item.append(time);
+      list.append(item);
+    }
+    if (!viewers.length) list.append(emptyList('Durumunu henüz kimse açmadı.'));
+    viewerContent.replaceChildren(list);
+    statusViewer.showModal();
+  }
+
   let statusesSnapshot = '';
   let statusesRequest = 0;
   async function refreshStatuses() {
@@ -1177,63 +1287,193 @@
     for (const entry of statuses) {
       const own = entry.author.id === profile.id;
       const item = document.createElement('li');
-      const body = document.createElement('p');
-      body.className = 'chat-status-text';
-      body.textContent = entry.body;
+      const open = button('', () => openStatus(entry), true);
+      open.className = 'chat-status-entry';
+      open.setAttribute('aria-label', own ? 'Durumumu görüntüle' : entry.author.first_name + ' · Durumu görüntüle');
+      open.classList.toggle('chat-status-unseen', !own && !entry.seen);
+      const identity = person(entry.author, false);
+      const label = identity.querySelector('.chat-person-button');
+      if (own) label.textContent = 'Durumum';
       const time = document.createElement('time');
       time.className = 'chat-meta';
-      time.dateTime = new Date(entry.expires).toISOString();
-      time.textContent = 'Bitiş ' + clock.format(entry.expires);
-      if (!own) item.append(person(entry.author, false));
-      if (entry.media) {
-        const video = entry.media.mime === 'video/mp4';
-        const media = document.createElement(video ? 'video' : 'img');
-        media.className = 'chat-status-media';
-        media.src = '/chat/status-media/' + encodeURIComponent(entry.media.id);
-        if (video) {
-          media.controls = true;
-          media.playsInline = true;
-          media.preload = 'metadata';
-          media.setAttribute('aria-label', entry.author.first_name + ' · Durum videosu');
-        } else {
-          media.loading = 'lazy';
-          media.alt = entry.author.first_name + ' · Durum fotoğrafı';
-        }
-        item.append(media);
-      }
-      if (entry.body) item.append(body);
-      item.append(time);
+      time.dateTime = new Date(entry.created).toISOString();
+      const type = entry.media_kind === 'video/mp4' ? 'Video' : entry.media_kind ? 'Fotoğraf' : 'Yazı';
+      time.textContent = type + ' · ' + clock.format(entry.created);
+      label.append(time);
+      open.append(identity);
+      item.append(open);
       if (own) {
-        const remove = button('Durumu kaldır', async () => {
-          remove.disabled = true;
-          try {
+        const tools = document.createElement('div');
+        tools.className = 'chat-status-tools';
+        tools.append(button('Görenler', () => openStatusViewers(entry), true),
+          button('Durumu kaldır', async () => {
             await api(null, {action: 'status_remove'});
             await refreshStatuses();
-          } catch (error) {
-            status(error.message);
-          } finally {
-            remove.disabled = false;
-          }
-        }, true);
-        item.append(remove);
+          }, true));
+        item.append(tools);
         ownItems.push(item);
-      } else {
-        friendItems.push(item);
-      }
+      } else friendItems.push(item);
     }
     get('own-status').replaceChildren(...ownItems);
     get('friend-statuses').replaceChildren(...(friendItems.length ? friendItems :
       [emptyList('Arkadaşların henüz durum paylaşmadı.')]));
   }
 
-  submit(statusForm, async () => {
-    const file = statusForm.elements.media.files[0];
+  statusForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (publishingStatus) return;
     const text = statusForm.elements.text.value;
-    if (!file && !text.trim()) throw new Error('Bir fotoğraf veya video seç ya da durum metni yaz.');
-    const media = file ? await encodeStatusMedia(file) : null;
-    await api(null, {action: 'status_publish', text, media});
-    statusForm.reset();
-    await refreshStatuses();
+    const error = get('status-compose-error');
+    error.textContent = '';
+    if (!statusFile && !text.trim()) {
+      error.textContent = 'Bir fotoğraf veya video seç ya da durum metni yaz.';
+      return;
+    }
+    const controls = [...statusComposer.querySelectorAll('button,input,textarea')];
+    publishingStatus = true;
+    controls.forEach(control => { control.disabled = true; });
+    try {
+      const media = statusFile ? await encodeStatusMedia(statusFile) : null;
+      await api(null, {action: 'status_publish', text, media});
+      statusComposer.close();
+      await refreshStatuses();
+    } catch (problem) {
+      if (statusComposer.open) error.textContent = problem.message;
+      else status(problem.message);
+    } finally {
+      publishingStatus = false;
+      controls.forEach(control => { control.disabled = false; });
+    }
+  });
+
+  const privacyDialog = get('privacy-dialog');
+  const privacyForm = get('privacy-form');
+  const privacyModes = {
+    status: [['friends', 'Arkadaşlarım'], ['except', 'Seçtiklerim hariç arkadaşlarım'],
+      ['only', 'Yalnızca seçtiğim arkadaşlarım']],
+    avatar: [['everyone', 'Herkes'], ['friends', 'Arkadaşlarım'], ['except', 'Seçtiklerim hariç herkes'],
+      ['only', 'Yalnızca seçtiklerim'], ['nobody', 'Hiç kimse']],
+  };
+  const privacySelected = new Map();
+  let privacyScope = '';
+  let privacyRequest = 0;
+  let privacyPeople = [];
+  let privacyFriends = [];
+  let privacyOffset = null;
+  let privacyTimer = 0;
+  let savingPrivacy = false;
+
+  function privacyUsesSelection() {
+    return ['except', 'only'].includes(privacyForm.elements.mode.value);
+  }
+
+  function renderPrivacyPeople() {
+    const query = privacyForm.elements.search.value.trim().toLocaleLowerCase('tr-TR');
+    const items = new Map();
+    for (const candidate of [...privacySelected.values(), ...privacyPeople]) {
+      if (privacyScope !== 'status' || (candidate.first_name + ' ' + candidate.company)
+        .toLocaleLowerCase('tr-TR').includes(query)) items.set(candidate.id, candidate);
+    }
+    const list = get('privacy-people');
+    const rows = [];
+    for (const candidate of items.values()) {
+      const item = document.createElement('li');
+      const name = document.createElement('label');
+      const check = document.createElement('input');
+      check.type = 'checkbox';
+      check.checked = privacySelected.has(candidate.id);
+      check.addEventListener('change', () => {
+        if (check.checked) privacySelected.set(candidate.id, candidate);
+        else privacySelected.delete(candidate.id);
+        get('privacy-selected').textContent = privacySelected.size + ' kişi seçildi';
+      });
+      name.append(check, candidate.first_name + ' · ' + candidate.company);
+      item.append(name);
+      rows.push(item);
+    }
+    list.replaceChildren(...(rows.length ? rows : [emptyList('Kişi bulunamadı.')]));
+    get('privacy-selected').textContent = privacySelected.size + ' kişi seçildi';
+    get('privacy-more').hidden = privacyOffset === null;
+  }
+
+  async function searchPrivacyPeople(more = false) {
+    const request = ++privacyRequest;
+    const error = get('privacy-error');
+    error.textContent = '';
+    try {
+      if (privacyScope === 'status') {
+        privacyPeople = privacyFriends;
+        privacyOffset = null;
+      } else {
+        const {directory, next_offset} = await api({view: 'people',
+          q: privacyForm.elements.search.value.trim(), offset: more ? privacyOffset : 0});
+        if (request !== privacyRequest || !privacyDialog.open) return;
+        privacyPeople = more ? [...privacyPeople, ...directory] : directory;
+        privacyOffset = next_offset;
+      }
+      renderPrivacyPeople();
+    } catch (problem) {
+      if (request === privacyRequest) error.textContent = problem.message;
+    }
+  }
+
+  async function showPrivacy(scope) {
+    const [settings, contacts] = await Promise.all([api({view: 'privacy', scope}),
+      scope === 'status' ? api({view: 'people'}) : null]);
+    privacyScope = scope;
+    privacyFriends = contacts ? contacts.friends.filter(friend => friend.status === 'friend') : [];
+    privacySelected.clear();
+    for (const candidate of settings.selected) privacySelected.set(candidate.id, candidate);
+    privacyPeople = [];
+    privacyOffset = null;
+    get('privacy-title').textContent = scope === 'status' ? 'Durum gizliliği' : 'Profil fotoğrafı gizliliği';
+    privacyForm.elements.mode.replaceChildren(...privacyModes[scope].map(([value, label]) => new Option(label, value)));
+    privacyForm.elements.mode.value = settings.mode;
+    privacyForm.elements.search.value = '';
+    get('privacy-error').textContent = '';
+    get('privacy-picker').hidden = !privacyUsesSelection();
+    privacyDialog.showModal();
+    if (privacyUsesSelection()) await searchPrivacyPeople();
+  }
+
+  get('status-privacy').addEventListener('click', () => showPrivacy('status').catch(problem => status(problem.message)));
+  get('avatar-privacy').addEventListener('click', () => showPrivacy('avatar').catch(problem => status(problem.message)));
+  privacyForm.elements.mode.addEventListener('change', () => {
+    get('privacy-picker').hidden = !privacyUsesSelection();
+    if (privacyUsesSelection()) searchPrivacyPeople();
+  });
+  privacyForm.elements.search.addEventListener('input', () => {
+    clearTimeout(privacyTimer);
+    privacyRequest++;
+    privacyTimer = setTimeout(searchPrivacyPeople, 200);
+  });
+  get('privacy-more').addEventListener('click', () => {
+    if (privacyOffset !== null) searchPrivacyPeople(true);
+  });
+  privacyDialog.addEventListener('close', () => {
+    privacyRequest++;
+    clearTimeout(privacyTimer);
+  });
+  privacyDialog.addEventListener('cancel', event => {
+    if (savingPrivacy) event.preventDefault();
+  });
+  privacyForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (savingPrivacy) return;
+    savingPrivacy = true;
+    const controls = [...privacyDialog.querySelectorAll('button,input,select')];
+    controls.forEach(control => { control.disabled = true; });
+    try {
+      await api(null, {action: 'privacy_save', scope: privacyScope, mode: privacyForm.elements.mode.value,
+        people: [...privacySelected.keys()]});
+      privacyDialog.close();
+      status('Gizlilik ayarları kaydedildi.');
+    } catch (problem) {
+      get('privacy-error').textContent = problem.message;
+    } finally {
+      savingPrivacy = false;
+      controls.forEach(control => { control.disabled = false; });
+    }
   });
 
   let callsRequest = 0;
@@ -1472,7 +1712,8 @@
   window.addEventListener('pagehide', () => stopRecording(true));
 
   async function encodeStatusMedia(file) {
-    if (['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    if (['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
+        (!file.type && /\.(jpe?g|png|webp)$/i.test(file.name))) {
       const canvas = await photoCanvas(file, 1600, '#ffffff');
       return {name: 'durum.jpg', mime: 'image/jpeg', data: canvas.toDataURL('image/jpeg', .87).split(',')[1]};
     }

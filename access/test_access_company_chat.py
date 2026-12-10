@@ -382,6 +382,57 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.http(route, 1)[0], 404)
 
 
+    @unittest.skipUnless(importlib.util.find_spec('PIL'), 'Pillow is installed in the deployed containers')
+    def test_status_views_and_privacy_are_enforced_on_media_and_avatars(self):
+        from PIL import Image
+
+        self.assertEqual(self.action(2, 'profile', company='Ada Cam', first_name='Ada', last_name='Test')[0], 200)
+        owner, friend, other = [self.profile(user)['id'] for user in (0, 1, 2)]
+        for user, peer in ((1, friend), (2, other)):
+            self.assertEqual(self.action(0, 'request', peer=peer)[0], 200)
+            self.assertEqual(self.action(user, 'accept', peer=owner)[0], 200)
+        with io.BytesIO() as photo:
+            Image.new('RGB', (64, 64), 'green').save(photo, 'PNG')
+            image = self.attachment(photo.getvalue(), 'image/png', 'durum.png')
+        self.assertEqual(self.action(0, 'avatar', image='data:image/png;base64,' + image['data'])[0], 200)
+        self.assertEqual(self.action(0, 'privacy_save', scope='status', mode='except', people=[other])[0], 200)
+        self.assertEqual(self.action(0, 'privacy_save', scope='avatar', mode='only', people=[other])[0], 200)
+        avatar = '/chat/avatar/' + owner
+        self.assertEqual(self.http(avatar, 0)[0], 200)
+        self.assertEqual(self.http(avatar, 1)[0], 404)
+        self.assertEqual(self.http(avatar, 2)[0], 200)
+        self.assertFalse(self.api(1, view='public_profile', peer=owner)[1]['profile']['has_avatar'])
+        self.assertTrue(self.api(2, view='public_profile', peer=owner)[1]['profile']['has_avatar'])
+        self.assertEqual(self.action(0, 'status_publish', text='Yeni fotoğraf', media=image)[0], 200)
+        entry = self.api(1, view='statuses')[1]['statuses'][0]
+        self.assertFalse(entry['seen'])
+        self.assertNotIn('body', entry)
+        self.assertEqual(self.api(2, view='statuses')[1]['statuses'], [])
+        created = entry['created']
+        self.assertEqual(self.action(2, 'status_open', author=owner, created=created)[0], 404)
+        opened = self.action(0, 'status_open', author=owner, created=created)[1]['status']
+        media = '/chat/status-media/' + opened['media']['id']
+        self.assertEqual(self.api(0, view='status_viewers', created=created)[1]['viewers'], [])
+        self.assertEqual(self.http(media, 1)[0], 404)
+        for _ in range(2):
+            self.assertEqual(self.action(1, 'status_open', author=owner, created=created)[0], 200)
+        self.assertEqual(self.http(media, 1)[0], 200)
+        self.assertEqual(self.http(media, 2)[0], 404)
+        self.assertTrue(self.api(1, view='statuses')[1]['statuses'][0]['seen'])
+        self.assertEqual(self.api(1, view='status_viewers', created=created)[0], 404)
+        viewers = self.api(0, view='status_viewers', created=created)[1]['viewers']
+        self.assertEqual([viewer['id'] for viewer in viewers], [friend])
+        self.assertEqual(self.action(0, 'privacy_save', scope='status', mode='only', people=[other])[0], 200)
+        self.assertEqual(self.http(media, 1)[0], 404)
+        self.assertEqual(self.action(1, 'status_open', author=owner, created=created)[0], 404)
+        self.assertEqual(self.action(2, 'status_open', author=owner, created=created)[0], 200)
+        self.assertEqual(self.http(media, 2)[0], 200)
+        self.assertEqual(self.action(0, 'status_publish', text='Yeni paylaşım')[0], 200)
+        new = self.api(0, view='statuses')[1]['statuses'][0]
+        self.assertNotEqual(new['created'], created)
+        self.assertEqual(self.api(0, view='status_viewers', created=new['created'])[1]['viewers'], [])
+        self.assertEqual(self.http(media, 2)[0], 404)
+
     @staticmethod
     def attachment(data, mime, name):
         return {'mime': mime, 'name': name, 'data': base64.b64encode(data).decode()}

@@ -258,3 +258,21 @@ body:has(.chat-shell)>main{max-width:62rem;margin:0 auto;padding:.65rem}
 #chat-mute-settings .chat-mute-options input:checked::before{transform:translateX(1.05rem)}
 .chat-call-actions button[aria-pressed="true"]{background:#783b49;color:#fff}
 @media(prefers-reduced-motion:reduce){.chat-group-entry,#chat-mute-settings .chat-mute-options input::before{transition:none}}
+
+.chat-status-tools{display:flex;flex-wrap:wrap;gap:.45rem;margin:.55rem 0}
+.chat-status-tools button{margin:0;min-height:44px}
+.chat-status-entry{display:block;margin:0;width:100%;text-align:left;background:#24444b;color:#e8fffa}
+.chat-status-entry time{display:block;margin-top:.15rem}
+.chat-status-unseen .chat-avatar{outline:2px solid #8ee7bc;outline-offset:2px}
+#chat-status-composer,#chat-status-viewer,#chat-privacy-dialog{box-sizing:border-box;width:min(35rem,calc(100% - 1.25rem));max-height:90dvh}
+#chat-status-attachment .chat-status-media,#chat-status-viewer .chat-status-media{width:100%;max-height:55dvh}
+#chat-privacy-people label{display:flex;gap:.65rem;align-items:center;margin:0;min-height:2rem}
+#chat-privacy-people input{width:auto;accent-color:#78cfa9}
+#chat-privacy-people{max-height:36dvh;overflow:auto}
+.chat-status-viewers li{display:flex;align-items:center;justify-content:space-between;gap:.65rem}
+#chat-privacy-error:empty,#chat-status-compose-error:empty{display:none}
+.chat-dialog{overflow:auto;border:1px solid #599d89;border-radius:1rem;padding:1rem;background:#17363b;color:#ecfff9}
+.chat-dialog::backdrop{background:#061b20bf}
+.chat-dialog form[method="dialog"]{display:flex;justify-content:flex-end}
+.chat-dialog h2{margin:.25rem 0 .7rem}
+.chat-dialog select,.chat-dialog textarea{box-sizing:border-box;width:100%;padding:.55rem;border:1px solid #5e8b89;border-radius:.5rem;background:#122c32;color:inherit;font:inherit}

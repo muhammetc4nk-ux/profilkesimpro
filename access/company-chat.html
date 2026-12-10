@@ -25,6 +25,7 @@
     <button>Profili kaydet</button>
   </form>
   <div id="chat-photo" hidden>
+    <button type="button" id="chat-avatar-privacy" class="access-secondary">Profil fotoğrafı gizliliği</button>
     <form id="chat-photo-form">
       <label>Profil fotoğrafı<input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required></label>
       <button>Fotoğrafı yükle</button>
@@ -50,12 +51,12 @@
   </nav>
   <section id="chat-statuses" class="chat-panel" hidden>
     <h2>Durumum</h2>
-    <form id="chat-status-form">
-      <label>Fotoğraf veya video<input type="file" name="media" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm"></label>
-      <label>Durum metni<textarea name="text" rows="3" maxlength="280"></textarea></label>
-      <p class="chat-meta">Dosya sınırı 5 MB. Videonun ilk 30 saniyesi paylaşılır. Durumun arkadaşlarına 24 saat görünür ve önceki durumunun yerini alır.</p>
-      <button type="submit">Durum paylaş</button>
-    </form>
+    <div class="chat-status-tools">
+      <button type="button" id="chat-status-photo">Fotoğraf ekle</button>
+      <button type="button" id="chat-status-video" class="access-secondary">Video ekle</button>
+      <button type="button" id="chat-status-text" class="access-secondary">Yazı paylaş</button>
+      <button type="button" id="chat-status-privacy" class="access-secondary">Durum gizliliği</button>
+    </div>
     <ul id="chat-own-status" class="chat-list"></ul>
     <h2>Arkadaşların durumları</h2>
     <ul id="chat-friend-statuses" class="chat-list"></ul>
@@ -227,6 +228,46 @@
   </form>
   <ul id="chat-group-candidates" class="chat-list"></ul>
   <button id="chat-group-more" type="button" class="access-secondary" hidden>Daha fazla kullanıcı</button>
+</dialog>
+<dialog id="chat-status-composer" class="chat-dialog" aria-labelledby="chat-status-compose-title">
+  <form method="dialog"><button type="submit" class="access-secondary" aria-label="Durum düzenleyicisini kapat">Kapat</button></form>
+  <h2 id="chat-status-compose-title">Durum paylaş</h2>
+  <form id="chat-status-form">
+    <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" hidden>
+    <input type="file" name="video" accept="video/mp4,video/quicktime,video/webm" hidden>
+    <div class="chat-status-tools">
+      <button type="button" id="chat-status-pick-photo" class="access-secondary">Fotoğraf seç</button>
+      <button type="button" id="chat-status-pick-video" class="access-secondary">Video seç</button>
+    </div>
+    <div id="chat-status-attachment" hidden>
+      <div id="chat-status-preview"></div>
+      <button type="button" id="chat-status-clear-media" class="access-secondary">Dosyayı kaldır</button>
+    </div>
+    <label>Durum metni<textarea name="text" rows="3" maxlength="280"></textarea></label>
+    <p class="chat-meta">Durumun 24 saat görünür. Yeni paylaşım önceki durumun yerini alır.</p>
+    <p id="chat-status-compose-error" role="status"></p>
+    <button type="submit">Durumu paylaş</button>
+  </form>
+</dialog>
+<dialog id="chat-status-viewer" class="chat-dialog" aria-labelledby="chat-status-viewer-title">
+  <form method="dialog"><button type="submit" class="access-secondary">Kapat</button></form>
+  <h2 id="chat-status-viewer-title"></h2>
+  <div id="chat-status-viewer-content"></div>
+</dialog>
+<dialog id="chat-privacy-dialog" class="chat-dialog" aria-labelledby="chat-privacy-title">
+  <form method="dialog"><button type="submit" class="access-secondary">Kapat</button></form>
+  <h2 id="chat-privacy-title"></h2>
+  <form id="chat-privacy-form">
+    <label>Kimler görebilir?<select name="mode"></select></label>
+    <div id="chat-privacy-picker" hidden>
+      <label>Kişi ara<input name="search" type="search" maxlength="100"></label>
+      <p id="chat-privacy-selected" class="chat-meta" aria-live="polite"></p>
+      <ul id="chat-privacy-people" class="chat-list"></ul>
+      <button type="button" id="chat-privacy-more" class="access-secondary" hidden>Daha fazla kişi</button>
+    </div>
+    <p id="chat-privacy-error" role="status"></p>
+    <button type="submit">Gizliliği kaydet</button>
+  </form>
 </dialog>
 <section id="chat-general-call-box" class="chat-call-box" aria-label="ProfilX grup araması" hidden>
   <div class="chat-call-brand">
