@@ -3,9 +3,11 @@ import base64
 import io
 import re
 import subprocess
+import tempfile
 import unicodedata
 import wave
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import unquote, urlsplit, urlunsplit
 
 MAX_BYTES = 5 * 1024 * 1024
@@ -54,6 +56,48 @@ def save_image(data):
         output = io.BytesIO()
         clean.save(output, 'JPEG', quality=88)
         return output.getvalue()
+
+
+STATUS_VIDEO_FORMATS = {'video/mp4': 'mov', 'video/quicktime': 'mov', 'video/webm': 'matroska'}
+
+
+def status_media(value, blocked):
+    if not isinstance(value, dict):
+        raise ValueError('Fotoğraf veya video seç.')
+    mime = value.get('mime')
+    if not isinstance(mime, str) or (mime not in ACCEPTED_IMAGES and mime not in STATUS_VIDEO_FORMATS):
+        raise ValueError('JPEG, PNG, WebP, MP4, MOV veya WebM dosyası seç.')
+    if mime in ACCEPTED_IMAGES:
+        image = attachment(value, blocked)
+        return image.mime, image.data
+    encoded = value.get('data')
+    if not isinstance(encoded, str) or len(encoded) > 4 * ((MAX_BYTES + 2) // 3):
+        raise ValueError('Durum videosu en fazla 5 MB olabilir.')
+    try:
+        data = base64.b64decode(encoded, validate=True)
+        if not 0 < len(data) <= MAX_BYTES:
+            raise ValueError('Durum videosu en fazla 5 MB olabilir.')
+        with tempfile.TemporaryDirectory(prefix='profilx-status-') as directory:
+            source = Path(directory) / 'source'
+            output = Path(directory) / 'status.mp4'
+            source.write_bytes(data)
+            subprocess.run(
+                ['ffmpeg', '-nostdin', '-loglevel', 'error', '-max_alloc', '32000000',
+                 '-threads', '1', '-filter_threads', '1', '-protocol_whitelist', 'file',
+                 '-f', STATUS_VIDEO_FORMATS[mime], '-i', str(source),
+                 '-map', '0:v:0', '-map', '0:a:0?', '-map_metadata', '-1', '-map_chapters', '-1',
+                 '-t', '30', '-vf', "scale='min(720,iw)':'min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+                 '-c:v', 'libx264', '-threads', '1', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+                 '-maxrate', '850k', '-bufsize', '1700k', '-c:a', 'aac', '-b:a', '80k',
+                 '-movflags', '+faststart', '-fs', str(MAX_BYTES), str(output)],
+                stderr=subprocess.DEVNULL, timeout=25, check=True,
+            )
+            video = output.read_bytes()
+            if not 0 < len(video) <= MAX_BYTES:
+                raise ValueError('İşlenen video 5 MB sınırını aşıyor.')
+            return 'video/mp4', video
+    except (OSError, subprocess.SubprocessError, UnicodeError) as error:
+        raise ValueError('Durum videosu açılamadı veya işlenemedi.') from error
 
 
 def save_audio(data, mime):
