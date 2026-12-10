@@ -40,19 +40,41 @@
 </section>
 <div id="chat-workspace" hidden>
   <nav aria-label="Sohbet bölümleri" class="chat-tabs">
-    <button type="button" data-view="private-list">Özel mesajlar</button>
+    <button type="button" data-view="private-list">Sohbetler</button>
+    <button type="button" data-view="statuses">Durum</button>
+    <button type="button" data-view="call-history">Aramalar</button>
     <button type="button" data-view="notices">Bildirimler</button>
     <button type="button" data-view="people">Kişiler <span id="chat-friend-badge" class="chat-pending-dot" hidden aria-hidden="true"></span></button>
     <button type="button" data-view="profile">Profilim</button>
   </nav>
+  <section id="chat-statuses" class="chat-panel" hidden>
+    <h2>Durumum</h2>
+    <form id="chat-status-form">
+      <label>Durum metni<textarea name="text" rows="3" maxlength="280" required></textarea></label>
+      <p class="chat-meta">Arkadaşların durumunu 24 saat görebilir. Yeni durum öncekinin yerini alır.</p>
+      <button type="submit">Durum paylaş</button>
+    </form>
+    <ul id="chat-own-status" class="chat-list"></ul>
+    <h2>Arkadaşların durumları</h2>
+    <ul id="chat-friend-statuses" class="chat-list"></ul>
+  </section>
+  <section id="chat-call-history" class="chat-panel" hidden>
+    <h2>Arama geçmişi</h2>
+    <p class="chat-meta">Son 3 gündeki bire bir aramalar</p>
+    <ul id="chat-call-history-list" class="chat-list"></ul>
+  </section>
   <section id="chat-notices" hidden>
     <h2>Sohbet bildirimleri</h2>
     <button id="chat-notice-clear" type="button" class="access-secondary" hidden>Bildirim geçmişini temizle</button>
     <ul id="chat-notice-list" class="chat-list"></ul>
   </section>
   <section id="chat-private-list" hidden>
-    <h2>Firmalar Arası Sohbet</h2>
-    <button type="button" id="chat-group-create">Grup kur</button>
+    <div class="chat-list-heading">
+      <h2>Sohbetler</h2>
+      <button type="button" id="chat-group-create">Grup kur</button>
+    </div>
+    <label>Sohbetlerde ara<input type="search" id="chat-contact-filter" maxlength="100"></label>
+    <p id="chat-filter-empty" hidden>Eşleşen sohbet yok.</p>
     <ul id="chat-groups" class="chat-list" aria-label="Sohbet grupları"></ul>
     <ul id="chat-private-contacts" class="chat-list" aria-label="Özel sohbet açılabilecek kişiler"></ul>
     <p id="chat-private-empty" hidden>Bir arkadaş eklediğinde burada sohbet açabilirsin.
@@ -74,7 +96,10 @@
   </section>
   <section id="chat-thread" hidden>
     <div class="chat-room-header">
-      <h2 id="chat-thread-title">Özel sohbet</h2>
+      <div class="chat-thread-heading">
+        <button id="chat-thread-back" class="chat-icon" type="button" aria-label="Sohbetlere dön">←</button>
+        <h2 id="chat-thread-title">Özel sohbet</h2>
+      </div>
       <div class="chat-room-actions">
         <button id="chat-mute-toggle" class="chat-icon" type="button" aria-label="Bildirim ayarları" title="Bildirim ayarları" aria-expanded="false" aria-controls="chat-mute-settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></svg></button>
         <button id="chat-clear-history" class="chat-icon chat-clear-history" type="button" aria-label="Sohbeti temizle" title="Sohbeti temizle" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16m-10 4v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
