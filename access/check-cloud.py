@@ -93,12 +93,30 @@ with build_server(restarted, port=0) as service:
         try:
             headers = {'Origin': settings[0], 'Content-Type': 'application/json',
                        'Cookie': f'__Host-px-session={token}; __Host-px-device={device}'}
+            owner_headers = {**headers, 'Cookie': f'__Host-px-session={owner_token}; __Host-px-device={owner_device}'}
+            client.request('POST', '/api/chat', json.dumps({
+                'action': 'profile', 'company': 'ProfilX', 'first_name': 'Yönetici', 'last_name': 'Test',
+            }), owner_headers)
+            response = client.getresponse()
+            assert response.status == 200 and json.loads(response.read()) == {'ok': True}
+            client.request('GET', '/api/chat?view=profile', headers=owner_headers)
+            response = client.getresponse()
+            assert response.status == 200
+            owner_id = json.loads(response.read())['profile']['id']
+            client.request('POST', '/api/chat', json.dumps({
+                'action': 'group_create', 'name': 'Firmalar Arası Sohbet', 'members': [owner_id],
+            }), headers)
+            response = client.getresponse()
+            assert response.status == 200
+            group = json.loads(response.read())['group']['id']
             expected = ('Cam ölçüsü 1400 mm', 'Cam ölçüsü 1450 mm')
             for message in expected:
-                client.request('POST', '/api/chat', json.dumps({'action': 'send', 'message': message}), headers)
+                client.request('POST', '/api/chat', json.dumps({
+                    'action': 'send', 'peer': group, 'message': message,
+                }), headers)
                 response = client.getresponse()
                 assert response.status == 200 and json.loads(response.read()) == {'ok': True}
-            client.request('GET', '/api/chat?view=messages', headers=headers)
+            client.request('GET', '/api/chat?view=messages&peer=' + group, headers=owner_headers)
             response = client.getresponse()
             assert response.status == 200
             messages = json.loads(response.read())['messages']
