@@ -91,6 +91,12 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(status, 200)
         return result['profile']
 
+    def group(self, creator=0, members=(1,)):
+        status, data = self.action(creator, 'group_create', name='Firmalar Arası Sohbet',
+                                   members=[self.profile(user)['id'] for user in members])
+        self.assertEqual(status, 200, data)
+        return data['group']['id']
+
     def test_registration_requires_fields_then_binds_names_to_verification(self):
         fields = {'email': 'signup@gmail.com', 'password': self.password, 'password_repeat': self.password,
                   'registration_notice': server.REGISTRATION_NOTICE_VERSION, 'app': 'android'}
@@ -175,72 +181,87 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.api(1, view='people')[1]['friends'][0]['status'], 'received')
         self.assertEqual(self.action(1, 'accept', peer=first)[0], 200)
         self.assertEqual(self.action(0, 'send', peer=second, message='Özel ölçü görüşmesi')[0], 200)
-        self.assertEqual(self.action(0, 'send', message='Genel mesaj')[0], 200)
+        self.assertEqual(self.action(0, 'send', message='Genel mesaj')[0], 404)
         received = self.api(1, view='messages', peer=first)[1]['messages']
         self.assertEqual([message['body'] for message in received], ['Özel ölçü görüşmesi'])
         self.assertNotIn('last_name', received[0]['author'])
         self.assertNotIn('email', received[0]['author'])
         self.assertEqual(self.api(2, view='messages', peer=first)[0], 403)
         self.assertEqual(self.api(2, view='messages', peer=second)[0], 403)
-        self.assertEqual([item['body'] for item in self.api(2, view='messages')[1]['messages']], ['Genel mesaj'])
+        self.assertEqual(self.api(2, view='messages')[0], 404)
         self.assertEqual(self.api(1, view='messages', peer=outsider)[0], 403)
         self.assertEqual(self.action(1, 'remove', peer=first)[0], 200)
         self.assertEqual(self.api(0, view='messages', peer=second)[0], 403)
 
     def test_message_reads_are_scoped_to_the_reader_and_room(self):
         owner, member = (self.profile(index)['id'] for index in (0, 1))
+        group = self.group()
         self.assertEqual(self.action(0, 'request', peer=member)[0], 200)
         self.assertEqual(self.action(1, 'accept', peer=owner)[0], 200)
-        self.assertEqual(self.action(0, 'send', message='Genel mesaj')[0], 200)
         self.assertEqual(self.action(0, 'send', peer=member, message='Özel mesaj')[0], 200)
-        general = self.api(1, view='messages')[1]['messages'][0]['id']
         private = self.api(1, view='messages', peer=owner)[1]['messages'][0]['id']
-        self.assertEqual(self.action(0, 'mark_read', message_ids=[general])[0], 200)
-        self.assertEqual(self.api(0, view='message_viewers', message=general), (200, {'viewers': []}))
-        self.assertEqual(self.action(1, 'mark_read', message_ids=[private])[0], 200)
+        self.assertEqual(self.action(1, 'mark_read', peer=group, message_ids=[private])[0], 200)
         self.assertNotIn('seen', self.api(0, view='messages', peer=member)[1]['messages'][0])
-
         for _ in range(2):
             self.assertEqual(self.action(1, 'mark_read', peer=owner, message_ids=[private])[0], 200)
-            self.assertEqual(self.action(1, 'mark_read', message_ids=[general])[0], 200)
         self.assertTrue(self.api(0, view='messages', peer=member)[1]['messages'][0]['seen'])
         self.assertNotIn('seen', self.api(1, view='messages', peer=owner)[1]['messages'][0])
-        self.assertEqual(self.api(0, view='message_viewers', message=private)[0], 404)
-        self.assertEqual(self.api(0, view='message_viewers', message=general)[1],
-                         {'viewers': [{'first_name': 'Test1', 'company': 'ÇAĞRI YAPI'}]})
-        self.assertEqual(self.action(0, 'retract', message_id=general)[0], 200)
-        self.assertEqual(self.api(0, view='message_viewers', message=general)[0], 404)
 
     def test_automatic_filter_still_applies_without_message_wait(self):
+        group = self.group()
         profile_id = self.profile(0)['id']
         for content in ('S.İ.K.T.İ.R', 'p0rn0', 'Siyaset konuşalım', 'AK Parti için oy ver',
                         'cinsel içerik', 'p o r n o'):
-            self.assertEqual(self.action(0, 'send', message=content)[0], 422, content)
+            self.assertEqual(self.action(0, 'send', peer=group, message=content)[0], 422, content)
         self.assertFalse(company_chat.blocked('Kapı sıkışıyor, iki kanatlı cam balkon montajı.'))
         with patch.object(company_chat.time, 'time_ns', return_value=1_800_000_000_000_000_000):
             with ThreadPoolExecutor(max_workers=3) as pool:
-                results = list(pool.map(lambda _: self.action(0, 'send', message='Kapı ölçüsü 1400 mm.'), range(3)))
+                results = list(pool.map(lambda _: self.action(0, 'send', peer=group, message='Kapı ölçüsü 1400 mm.'), range(3)))
         self.assertEqual([status for status, _ in results], [200, 200, 200])
         self.assertTrue(all('retry_after' not in result for _, result in results))
-        messages = self.api(1, view='messages')[1]['messages']
+        messages = self.api(1, view='messages', peer=group)[1]['messages']
         self.assertEqual([item['author']['id'] for item in messages], [profile_id] * 3)
 
-    def test_general_history_clear_is_owner_only_and_cannot_be_restored(self):
-        self.assertEqual(self.action(1, 'send', message='Eski genel mesaj')[0], 200)
-        self.assertEqual(self.action(0, 'backup_create')[0], 200)
-        existing = self.api(0, view='messages')[1]['messages'][0]['id']
-        self.assertEqual(self.action(1, 'clear_general')[0], 403)
-        status, cleared = self.action(0, 'clear_general')
-        self.assertEqual(status, 200)
-        for user in (0, 1):
-            history = self.api(user, view='messages')[1]
-            self.assertEqual(history['messages'], [])
-            self.assertEqual(history['cleared'], cleared['cleared'])
-            self.assertEqual(self.api(user, view='messages', before=existing)[1]['messages'], [])
-            self.assertEqual(self.action(user, 'backup_restore')[1]['restored'], 0)
+    def test_groups_are_private_and_managed_by_creator_and_application_owner(self):
+        self.assertEqual(self.action(2, 'profile', company='Ada Cam', first_name='Ada', last_name='Test')[0], 200)
+        owner, member, outsider = [self.profile(user)['id'] for user in (0, 1, 2)]
+        group = self.group(1, (2,))
+        for user in (0, 1, 2):
+            listed = self.api(user, view='private_contacts')[1]['groups'][0]
+            self.assertEqual(listed['id'], group)
+            self.assertEqual(listed['manage'], user != 2)
+        self.assertEqual(self.action(2, 'group_edit', peer=group, name='Yeni ad')[0], 403)
+        self.assertEqual(self.action(1, 'group_edit', peer=group, name='Montaj Ekibi')[1]['group']['name'],
+                         'Montaj Ekibi')
+        self.assertEqual(self.action(0, 'group_edit', peer=group, name='Proje Ekibi')[1]['group']['name'],
+                         'Proje Ekibi')
+        attachment = self.attachment(b'Olcu 120 cm', 'text/plain', 'olcu.txt')
+        self.assertEqual(self.action(2, 'send', peer=group, message='Ölçü 120 cm', attachment=attachment)[0], 200)
+        message = self.api(0, view='messages', peer=group)[1]['messages'][0]
+        self.assertEqual(message['body'], 'Ölçü 120 cm')
+        route = '/chat/attachment/' + message['id']
+        self.assertEqual(self.http(route, 2)[0], 200)
+        self.assertEqual(self.api(1, view='notices')[1]['entries'][0]['peer'], group)
+        self.assertEqual(self.action(1, 'group_remove', peer=group, member=outsider)[0], 200)
+        self.assertEqual(self.api(2, view='private_contacts')[1]['groups'], [])
+        self.assertEqual(self.api(2, view='messages', peer=group)[0], 404)
+        self.assertEqual(self.http(route, 2)[0], 404)
+        self.assertEqual(self.action(2, 'retract', message_id=message['id'])[0], 404)
+        self.assertEqual(self.action(2, 'send', peer=group, message='Merhaba')[0], 404)
+        self.assertEqual(self.action(2, 'general_call_join', peer=group, video=True)[0], 404)
+        self.assertEqual(self.action(0, 'group_add', peer=group, member=outsider)[0], 200)
+        self.assertEqual(self.action(0, 'group_remove', peer=group, member=member)[0], 200)
+        self.assertEqual(self.api(1, view='group', peer=group)[0], 404)
+        self.assertEqual(self.action(0, 'group_add', peer=group, member=owner)[0], 200)
+
+    def test_legacy_general_messages_are_unavailable(self):
+        member = self.profile(1)['id']
+        with self.app.db() as db:
+            db.execute("INSERT INTO chat_messages VALUES(?,?,NULL,'general','Eski mesaj',?)",
+                       ('a' * 32, member, company_chat.interaction.now_ms()))
+        self.assertEqual(self.api(0, view='messages')[0], 404)
+        self.assertEqual(self.action(0, 'backup_create')[1]['count'], 0)
         self.assertEqual(self.api(0, view='notices')[1]['entries'], [])
-        self.assertEqual(self.action(1, 'send', message='Yeni genel mesaj')[0], 200)
-        self.assertEqual(self.api(0, view='messages')[1]['messages'][0]['body'], 'Yeni genel mesaj')
 
     def test_private_history_clear_hides_old_messages_only_for_the_requester(self):
         owner, peer = [self.profile(user)['id'] for user in (0, 1)]
@@ -310,7 +331,7 @@ class CompanyChatTest(unittest.TestCase):
             for index in range(103):
                 identifier = f'{index:032x}'
                 db.execute('INSERT INTO chat_notices VALUES(?,?,?,?,?,?)',
-                           (identifier, identifier, 'message', sender, recipient, timestamp + index))
+                           (identifier, identifier, 'friend_request', sender, recipient, timestamp + index))
         self.assertEqual(self.api(1, view='notices')[1]['entries'][-1]['id'], f'{99:032x}')
         recent = self.api(1, view='notices', recent='1')[1]['entries']
         self.assertEqual(len(recent), 100)
@@ -319,8 +340,9 @@ class CompanyChatTest(unittest.TestCase):
 
     def test_notice_dismissals_are_per_account_and_leave_new_notices_visible(self):
         self.assertEqual(self.action(2, 'profile', company='Ada Cam', first_name='Deniz', last_name='Test')[0], 200)
-        self.assertEqual(self.action(0, 'send', message='İlk bildirim')[0], 200)
-        self.assertEqual(self.action(0, 'send', message='İkinci bildirim')[0], 200)
+        group = self.group(members=(1, 2))
+        self.assertEqual(self.action(0, 'send', peer=group, message='İlk bildirim')[0], 200)
+        self.assertEqual(self.action(0, 'send', peer=group, message='İkinci bildirim')[0], 200)
         entries = self.api(1, view='notices')[1]['entries']
         self.assertEqual(len(entries), 2)
         notice = entries[0]['id']
@@ -330,8 +352,8 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.action(1, 'clear_notices')[0], 200)
         self.assertEqual(self.api(1, view='notices')[1]['entries'], [])
         self.assertEqual(len(self.api(2, view='notices')[1]['entries']), 2)
-        self.assertEqual(len(self.api(1, view='messages')[1]['messages']), 2)
-        self.assertEqual(self.action(0, 'send', message='Yeni bildirim')[0], 200)
+        self.assertEqual(len(self.api(1, view='messages', peer=group)[1]['messages']), 2)
+        self.assertEqual(self.action(0, 'send', peer=group, message='Yeni bildirim')[0], 200)
         self.assertEqual(len(self.api(1, view='notices')[1]['entries']), 1)
 
     @unittest.skipUnless(importlib.util.find_spec('PIL'), 'Pillow is installed in the deployed containers')
@@ -358,16 +380,17 @@ class CompanyChatTest(unittest.TestCase):
     def attachment(data, mime, name):
         return {'mime': mime, 'name': name, 'data': base64.b64encode(data).decode()}
 
-    def test_general_and_private_documents_keep_room_permissions(self):
+    def test_group_and_private_documents_keep_room_permissions(self):
         member, friend = [self.profile(user)['id'] for user in (0, 1)]
         self.assertEqual(self.action(2, 'profile', company='Bayii', first_name='Ada', last_name='Özel')[0], 200)
+        group = self.group(members=(1, 2))
         self.assertEqual(self.action(0, 'request', peer=friend)[0], 200)
         self.assertEqual(self.action(1, 'accept', peer=member)[0], 200)
         document = self.attachment('Cam ölçüsü 1500 mm'.encode(), 'text/plain', 'Kesim Ölçüsü.txt')
-        self.assertEqual(self.action(1, 'send', attachment=document)[0], 200)
+        self.assertEqual(self.action(1, 'send', peer=group, attachment=document)[0], 200)
         self.assertEqual(self.action(0, 'send', peer=friend, attachment=document,
                                      link='https://example.com/olcu')[0], 200)
-        self.assertEqual(self.action(0, 'send', message='Tekrar')[0], 200)
+        self.assertEqual(self.action(0, 'send', peer=group, message='Tekrar')[0], 200)
         private = self.api(1, view='messages', peer=member)[1]['messages'][0]
         self.assertEqual(private['attachment'], {'kind': 'document', 'name': 'Kesim Ölçüsü.txt'})
         self.assertEqual(private['link'], 'https://example.com/olcu')
@@ -375,7 +398,7 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.http(route)[0], 401)
         self.assertEqual(self.http(route, 2)[0], 404)
         self.assertEqual(self.http(route, 1), (200, 'Cam ölçüsü 1500 mm'.encode()))
-        general = next(item for item in self.api(2, view='messages')[1]['messages'] if 'attachment' in item)
+        general = next(item for item in self.api(2, view='messages', peer=group)[1]['messages'] if 'attachment' in item)
         self.assertNotEqual(private['id'], general['id'])
         self.assertEqual(self.http('/chat/attachment/' + general['id'], 2)[0], 200)
         self.assertEqual(self.action(1, 'remove_attachment', message_id=private['id'])[0], 404)
@@ -383,6 +406,7 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.http(route, 1)[0], 404)
 
     def test_insults_and_prohibited_links_and_document_text_are_rejected(self):
+        group = self.group()
         for payload, expected in (
             ({'message': 'Sen aptalsın'}, 422),
             ({'link': 'https://xnxx.com/video'}, 422),
@@ -392,27 +416,28 @@ class CompanyChatTest(unittest.TestCase):
             ({'link': 'https://example.com@evils.example/a'}, 400),
             ({'attachment': self.attachment(b'Genel secim kampanyasi', 'text/plain', 'liste.txt')}, 422),
         ):
-            self.assertEqual(self.action(0, 'send', **payload)[0], expected, payload.keys())
-        self.assertEqual(self.api(1, view='messages')[1]['messages'], [])
-        self.assertEqual(self.action(0, 'send', link='example.com/katalog')[0], 200)
-        self.assertEqual(self.api(1, view='messages')[1]['messages'][0]['link'],
+            self.assertEqual(self.action(0, 'send', peer=group, **payload)[0], expected, payload.keys())
+        self.assertEqual(self.api(1, view='messages', peer=group)[1]['messages'], [])
+        self.assertEqual(self.action(0, 'send', peer=group, link='example.com/katalog')[0], 200)
+        self.assertEqual(self.api(1, view='messages', peer=group)[1]['messages'][0]['link'],
                          'https://example.com/katalog')
 
     @unittest.skipUnless(importlib.util.find_spec('PIL'), 'Pillow is installed in the deployed containers')
     def test_media_requires_review_and_is_not_visible_after_rejection_or_failure(self):
+        group = self.group()
         from PIL import Image
         with io.BytesIO() as photo:
             Image.new('RGB', (320, 240), 'blue').save(photo, 'PNG')
             file = self.attachment(photo.getvalue(), 'image/png', 'çekim.png')
         with patch.object(self.app, 'chat_media_verdict', side_effect=('blocked', 'unavailable', 'allowed')) as review:
-            self.assertEqual(self.action(0, 'send', attachment=file)[0], 400)
+            self.assertEqual(self.action(0, 'send', peer=group, attachment=file)[0], 400)
             review.assert_not_called()
-            self.assertEqual(self.action(0, 'send', attachment=file, review=True)[0], 422)
-            self.assertEqual(self.action(0, 'send', attachment=file, review=True)[0], 503)
-            self.assertEqual(self.api(1, view='messages')[1]['messages'], [])
-            self.assertEqual(self.action(0, 'send', attachment=file, review=True)[0], 200)
+            self.assertEqual(self.action(0, 'send', peer=group, attachment=file, review=True)[0], 422)
+            self.assertEqual(self.action(0, 'send', peer=group, attachment=file, review=True)[0], 503)
+            self.assertEqual(self.api(1, view='messages', peer=group)[1]['messages'], [])
+            self.assertEqual(self.action(0, 'send', peer=group, attachment=file, review=True)[0], 200)
             self.assertEqual(review.call_args.args[0].mime, 'image/jpeg')
-        sent = self.api(1, view='messages')[1]['messages'][0]
+        sent = self.api(1, view='messages', peer=group)[1]['messages'][0]
         self.assertEqual(sent['attachment']['kind'], 'image')
         status, data = self.http('/chat/attachment/' + sent['id'], 1)
         self.assertEqual(status, 200)
@@ -420,14 +445,15 @@ class CompanyChatTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('ffmpeg'), 'ffmpeg is installed in the deployed containers')
     def test_audio_is_sanitized_and_playable_with_byte_ranges(self):
+        group = self.group()
         with io.BytesIO() as audio:
             with wave.open(audio, 'wb') as writer:
                 writer.setparams((1, 2, 8000, 0, 'NONE', 'not compressed'))
                 writer.writeframes(b'\x00\x00' * 8000)
             attachment = self.attachment(audio.getvalue(), 'audio/wav', 'merhaba.wav')
         with patch.object(self.app, 'chat_media_verdict', return_value='allowed'):
-            self.assertEqual(self.action(0, 'send', attachment=attachment, review=True)[0], 200)
-        sent = self.api(1, view='messages')[1]['messages'][0]
+            self.assertEqual(self.action(0, 'send', peer=group, attachment=attachment, review=True)[0], 200)
+        sent = self.api(1, view='messages', peer=group)[1]['messages'][0]
         self.assertEqual(sent['attachment']['kind'], 'audio')
         route = '/chat/attachment/' + sent['id']
         status, audio = self.http(route, 1)
@@ -445,6 +471,7 @@ class CompanyChatTest(unittest.TestCase):
 
     @unittest.skipUnless(importlib.util.find_spec('pypdf'), 'pypdf is installed in the deployed containers')
     def test_pdf_preserves_pages_and_strips_javascript_and_embeds(self):
+        group = self.group()
         from pypdf import PdfReader, PdfWriter
         writer = PdfWriter()
         writer.add_blank_page(100, 200)
@@ -454,8 +481,8 @@ class CompanyChatTest(unittest.TestCase):
             writer.write(stream)
             payload = self.attachment(stream.getvalue(), 'application/pdf', 'cizim.pdf')
         with patch.object(self.app, 'chat_media_verdict', return_value='allowed'):
-            self.assertEqual(self.action(0, 'send', attachment=payload, review=True)[0], 200)
-        sent = self.api(1, view='messages')[1]['messages'][0]
+            self.assertEqual(self.action(0, 'send', peer=group, attachment=payload, review=True)[0], 200)
+        sent = self.api(1, view='messages', peer=group)[1]['messages'][0]
         status, pdf = self.http('/chat/attachment/' + sent['id'], 1)
         self.assertEqual(status, 200)
         reader = PdfReader(io.BytesIO(pdf))
@@ -483,14 +510,15 @@ class CompanyChatTest(unittest.TestCase):
         member, friend = [self.profile(user)['id'] for user in (0, 1)]
         self.assertEqual(self.action(2, 'profile', company='Üçüncü Firma', first_name='Ada',
                                      last_name='Kaya', city='İstanbul', district='Küçükçekmece')[0], 200)
+        group = self.group(members=(1, 2))
         target = self.profile(2)['id']
         visible = self.api(0, view='public_profile', peer=target)[1]['profile']
         self.assertEqual((visible['city'], visible['district']), ('İstanbul', 'Küçükçekmece'))
         self.assertNotIn('last_name', visible)
         self.assertTrue(self.api(1, view='public_profile', peer=member)[1]['profile']['admin'])
         self.assertNotIn('admin', visible)
-        self.assertEqual(self.action(0, 'send', message='Ölçü @Ada', mentions=[target])[0], 200)
-        message = self.api(1, view='messages')[1]['messages'][0]
+        self.assertEqual(self.action(0, 'send', peer=group, message='Ölçü @Ada', mentions=[target])[0], 200)
+        message = self.api(1, view='messages', peer=group)[1]['messages'][0]
         self.assertEqual(self.api(2, view='notices')[1]['entries'][0]['kind'], 'mention')
         self.assertEqual(len(self.api(2, view='notices')[1]['entries']), 1)
         self.assertEqual(self.api(1, view='notices')[1]['entries'][0]['kind'], 'message')
@@ -498,10 +526,10 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.action(1, 'accept', peer=member)[0], 200)
         self.assertEqual(self.action(1, 'send', peer=member, message='Kaç mm?', reply_to=message['id'])[0], 404)
         self.assertEqual(self.action(1, 'send', peer=member, message='@Ada merhaba', mentions=[target])[0], 403)
-        self.assertEqual(self.action(1, 'send', message='Kaç mm?', reply_to=message['id'])[0], 200)
+        self.assertEqual(self.action(1, 'send', peer=group, message='Kaç mm?', reply_to=message['id'])[0], 200)
         self.assertEqual(self.action(1, 'retract', message_id=message['id'])[0], 404)
         self.assertEqual(self.action(0, 'retract', message_id=message['id'])[0], 200)
-        history = self.api(2, view='messages')[1]
+        history = self.api(2, view='messages', peer=group)[1]
         self.assertIn(message['id'], history['retracted'])
         self.assertEqual(history['messages'][0]['body'], '')
         self.assertTrue(history['messages'][1]['reply']['retracted'])
@@ -509,13 +537,14 @@ class CompanyChatTest(unittest.TestCase):
         self.assertFalse(any(event['kind'] == 'mention' for event in self.api(2, view='notices')[1]['entries']))
 
     def test_notification_mutes_are_independent_and_keep_the_journal(self):
+        group = self.group()
         caller, callee = [self.profile(user)['id'] for user in (0, 1)]
         self.assertEqual(self.action(0, 'request', peer=callee)[0], 200)
         self.assertEqual(self.action(1, 'accept', peer=caller)[0], 200)
-        for scope, kind in (('general', 'messages'), ('private', 'calls')):
+        for scope, kind in (('group', 'messages'), ('private', 'calls')):
             self.assertEqual(self.action(1, 'notification_mute', scope=scope, kind=kind, muted=True)[0], 200)
         self.assertEqual(self.api(1, view='notification_mutes')[1]['mutes'],
-                         {'general_messages': True, 'private_calls': True})
+                         {'group_messages': True, 'private_calls': True})
         self.assertEqual(self.api(0, view='notification_mutes')[1]['mutes'], {})
         self.assertEqual(self.action(1, 'notification_mute', scope='general', kind='calls', muted='true')[0], 400)
         token = 'android-test:' + 'm' * 45
@@ -525,7 +554,7 @@ class CompanyChatTest(unittest.TestCase):
         push = company_chat.chat_push
         with patch.object(push, 'bearer', return_value=('test-project', 'test-token')), \
                 patch.object(push, 'urlopen') as dispatch, patch.object(push, 'wake') as wake:
-            for fields, expected in (({}, False), ({'peer': callee}, True)):
+            for fields, expected in (({'peer': group}, False), ({'peer': callee}, True)):
                 status, _ = self.action(0, 'send', message='Merhaba', **fields)
                 self.assertEqual(status, 200)
                 self.assertTrue(push.SLOTS.acquire(blocking=False))
@@ -546,16 +575,19 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.action(1, 'notification_mute', scope='private', kind='calls', muted=False)[0], 200)
         self.assertEqual(self.api(1, view='calls')[1]['call']['id'], call['id'])
 
-    def test_general_call_links_all_joined_members_without_private_friendship(self):
+    def test_group_call_links_all_joined_members_without_private_friendship(self):
         self.assertEqual(self.action(2, 'profile', company='Dış Firma', first_name='Ada', last_name='Aydın')[0], 200)
-        self.assertEqual(self.action(1, 'notification_mute', scope='general', kind='calls', muted=True)[0], 200)
-        status, result = self.action(0, 'general_call_join', video=True)
+        group = self.group(members=(1, 2))
+        other_group = self.group()
+        self.assertEqual(self.action(1, 'notification_mute', scope='group', kind='calls', muted=True)[0], 200)
+        status, result = self.action(0, 'general_call_join', peer=group, video=True)
         self.assertEqual(status, 200)
         room = result['room']['id']
+        self.assertIsNone(self.api(1, view='general_call', peer=other_group)[1]['room'])
         self.assertFalse(any(row['kind'] == 'general_call' for row in self.api(1, view='notices')[1]['entries']))
         self.assertTrue(any(row['kind'] == 'general_call' for row in self.api(2, view='notices')[1]['entries']))
-        self.assertEqual(self.api(1, view='general_call')[1]['room']['calls'], [])
-        status, result = self.action(1, 'general_call_join', room=room)
+        self.assertEqual(self.api(1, view='general_call', peer=group)[1]['room']['calls'], [])
+        status, result = self.action(1, 'general_call_join', peer=group, room=room)
         self.assertEqual(status, 200)
         self.assertTrue(result['room']['video'])
         link = result['room']['calls'][0]['id']
@@ -565,21 +597,21 @@ class CompanyChatTest(unittest.TestCase):
         video = audio + 'm=video 9 UDP/TLS/RTP/SAVPF 96\r\n'
         self.assertEqual(self.action(1, 'call_offer', id=link, offer=video)[0], 200)
         self.assertEqual(self.action(0, 'call_answer', id=link, answer=video)[0], 200)
-        self.assertEqual(self.api(1, view='general_call')[1]['room']['calls'][0]['answer'], video)
-        status, third = self.action(2, 'general_call_join', room=room)
+        self.assertEqual(self.api(1, view='general_call', peer=group)[1]['room']['calls'][0]['answer'], video)
+        status, third = self.action(2, 'general_call_join', peer=group, room=room)
         self.assertEqual(status, 200)
         self.assertEqual(third['room']['count'], 3)
         self.assertEqual(len(third['room']['calls']), 2)
-        self.assertEqual(self.action(1, 'general_call_ping', room=room)[0], 200)
-        self.assertEqual(self.action(1, 'general_call_leave', room=room)[0], 200)
-        remaining = self.api(0, view='general_call')[1]['room']
+        self.assertEqual(self.action(1, 'general_call_ping', peer=group, room=room)[0], 200)
+        self.assertEqual(self.action(1, 'general_call_leave', peer=group, room=room)[0], 200)
+        remaining = self.api(0, view='general_call', peer=group)[1]['room']
         self.assertEqual((remaining['count'], len(remaining['calls'])), (2, 1))
         self.assertEqual(self.api(0, view='call_ice', call=link)[0], 404)
-        self.assertEqual(self.action(0, 'general_call_leave', room=room)[0], 200)
-        self.assertEqual(self.action(2, 'general_call_leave', room=room)[0], 200)
-        self.assertIsNone(self.api(1, view='general_call')[1]['room'])
-        self.assertEqual(self.action(1, 'general_call_join', room=room)[0], 409)
-        self.assertEqual(self.action(1, 'general_call_join', video=False)[1]['room']['video'], False)
+        self.assertEqual(self.action(0, 'general_call_leave', peer=group, room=room)[0], 200)
+        self.assertEqual(self.action(2, 'general_call_leave', peer=group, room=room)[0], 200)
+        self.assertIsNone(self.api(1, view='general_call', peer=group)[1]['room'])
+        self.assertEqual(self.action(1, 'general_call_join', peer=group, room=room)[0], 409)
+        self.assertEqual(self.action(1, 'general_call_join', peer=group, video=False)[1]['room']['video'], False)
 
     def test_calls_require_friendship_and_only_callee_can_answer(self):
         member, friend = [self.profile(user)['id'] for user in (0, 1)]
@@ -734,7 +766,7 @@ class CompanyChatTest(unittest.TestCase):
         member = self.profile(0)['id']
         self.assertEqual(self.action(0, 'send', peer=member, message='Kendime not')[0], 200)
         self.assertEqual(self.api(0, view='messages', peer=member)[1]['messages'][0]['body'], 'Kendime not')
-        self.assertEqual(self.api(0, view='messages')[1]['messages'], [])
+        self.assertEqual(self.api(0, view='messages')[0], 404)
         self.assertEqual(self.api(1, view='messages', peer=member)[0], 403)
         self.assertEqual(self.api(1, view='notices')[1]['entries'], [])
         self.assertEqual(self.action(0, 'backup_create')[1]['count'], 1)
@@ -774,12 +806,13 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual([person['id'] for person in directory], [member])
 
     def test_trade_role_is_admin_managed_and_visible_on_message_authors(self):
+        group = self.group()
         member = self.profile(1)['id']
         self.assertEqual(self.action(1, 'trade_role', peer=member, role='Usta')[0], 403)
         self.assertEqual(self.action(0, 'trade_role', peer=member, role='Yönetici')[0], 400)
         self.assertEqual(self.action(0, 'trade_role', peer=member, role='Usta')[0], 200)
-        self.assertEqual(self.action(1, 'send', message='İmalat tamamlandı')[0], 200)
-        self.assertEqual(self.api(0, view='messages')[1]['messages'][0]['author']['trade_role'], 'Usta')
+        self.assertEqual(self.action(1, 'send', peer=group, message='İmalat tamamlandı')[0], 200)
+        self.assertEqual(self.api(0, view='messages', peer=group)[1]['messages'][0]['author']['trade_role'], 'Usta')
         self.assertEqual(self.action(0, 'trade_role', peer=member, role='Firma Ortağı')[0], 200)
         self.assertEqual(self.profile(1)['trade_role'], 'Firma Ortağı')
         self.assertEqual(self.action(0, 'trade_role', peer=member, role='Muhasebeci')[0], 200)
@@ -790,15 +823,17 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.action(1, 'profile', company='Yeni Firma', first_name='Deniz', last_name='Test')[0], 200)
         self.assertNotIn('trade_role', self.profile(1))
 
-    def test_general_reply_emits_one_notification_for_the_original_author(self):
-        self.assertEqual(self.action(0, 'send', message='Cam ölçüsü')[0], 200)
-        original = self.api(1, view='messages')[1]['messages'][0]['id']
-        self.assertEqual(self.action(1, 'send', message='Ölçüyü aldım', reply_to=original)[0], 200)
+    def test_group_reply_emits_one_notification_for_the_original_author(self):
+        group = self.group()
+        self.assertEqual(self.action(0, 'send', peer=group, message='Cam ölçüsü')[0], 200)
+        original = self.api(1, view='messages', peer=group)[1]['messages'][0]['id']
+        self.assertEqual(self.action(1, 'send', peer=group, message='Ölçüyü aldım', reply_to=original)[0], 200)
         notices = self.api(0, view='notices')[1]['entries']
         self.assertEqual([item['kind'] for item in notices], ['reply'])
 
     @unittest.skipUnless(shutil.which('ffmpeg'), 'ffmpeg is installed in the deployed containers')
     def test_m4a_with_index_after_audio_can_be_uploaded(self):
+        group = self.group()
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'phone.m4a'
             subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-f', 'lavfi',
@@ -807,8 +842,8 @@ class CompanyChatTest(unittest.TestCase):
             self.assertLess(data.find(b'mdat'), data.find(b'moov'))
         with patch.object(self.app, 'chat_media_verdict', return_value='allowed'):
             attachment = self.attachment(data, 'audio/mp4', 'phone.m4a')
-            self.assertEqual(self.action(0, 'send', attachment=attachment, review=True)[0], 200)
-        message = self.api(1, view='messages')[1]['messages'][0]
+            self.assertEqual(self.action(0, 'send', peer=group, attachment=attachment, review=True)[0], 200)
+        message = self.api(1, view='messages', peer=group)[1]['messages'][0]
         self.assertEqual(message['attachment']['kind'], 'audio')
 
     def test_push_registration_is_bound_to_the_signed_in_device(self):
@@ -827,13 +862,14 @@ class CompanyChatTest(unittest.TestCase):
     def test_daily_and_manual_backups_restore_only_visible_missing_messages(self):
         first, second = (self.profile(user)['id'] for user in (0, 1))
         self.assertEqual(self.action(2, 'profile', company='Diğer Firma', first_name='Ada', last_name='Aydın')[0], 200)
+        group = self.group(members=(1, 2))
         self.assertEqual(self.action(0, 'request', peer=second)[0], 200)
         self.assertEqual(self.action(1, 'accept', peer=first)[0], 200)
         attachment = self.attachment(b'Kesim 1200 mm', 'text/plain', 'liste.txt')
         self.assertEqual(self.action(0, 'send', peer=second, attachment=attachment,
                                      message='Firma icin', link='https://example.com/katalog')[0], 200)
-        self.assertEqual(self.action(1, 'send', message='Genel bilgi')[0], 200)
-        general = self.api(2, view='messages')[1]['messages'][0]['id']
+        self.assertEqual(self.action(1, 'send', peer=group, message='Genel bilgi')[0], 200)
+        general = self.api(2, view='messages', peer=group)[1]['messages'][0]['id']
         private = self.api(1, view='messages', peer=first)[1]['messages'][0]['id']
         beginning = datetime(2026, 12, 8, 2, 59, tzinfo=chat_backup.ZONE)
         chat_backup.daily(self.app, beginning)
@@ -855,11 +891,12 @@ class CompanyChatTest(unittest.TestCase):
         self.assertEqual(self.http('/chat/attachment/' + private, 1), (200, b'Kesim 1200 mm'))
 
     def test_retracted_and_removed_content_is_scrubbed_from_backup(self):
+        group = self.group()
         attachment = self.attachment(b'Kesim 1400 mm', 'text/plain', 'liste.txt')
-        self.assertEqual(self.action(0, 'send', message='Geri alinacak', attachment=attachment,
+        self.assertEqual(self.action(0, 'send', peer=group, message='Geri alinacak', attachment=attachment,
                                      link='https://example.com/olcu')[0], 200)
-        self.assertEqual(self.action(1, 'send', message='Ek kaldirilsin', attachment=attachment)[0], 200)
-        messages = {message['body']: message['id'] for message in self.api(0, view='messages')[1]['messages']}
+        self.assertEqual(self.action(1, 'send', peer=group, message='Ek kaldirilsin', attachment=attachment)[0], 200)
+        messages = {message['body']: message['id'] for message in self.api(0, view='messages', peer=group)[1]['messages']}
         first, second = messages['Geri alinacak'], messages['Ek kaldirilsin']
         self.assertEqual(self.action(0, 'backup_create')[0], 200)
         self.assertEqual(self.action(0, 'retract', message_id=first)[0], 200)
@@ -867,7 +904,7 @@ class CompanyChatTest(unittest.TestCase):
         with self.app.db() as db:
             db.execute('DELETE FROM chat_messages WHERE id IN (?,?)', (first, second))
         self.assertEqual(self.action(0, 'backup_restore')[1]['restored'], 2)
-        messages = {message['id']: message for message in self.api(0, view='messages')[1]['messages']}
+        messages = {message['id']: message for message in self.api(0, view='messages', peer=group)[1]['messages']}
         self.assertTrue(messages[first]['retracted'])
         self.assertEqual(messages[first]['body'], '')
         self.assertNotIn('link', messages[first])

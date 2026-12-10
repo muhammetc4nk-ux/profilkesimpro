@@ -263,7 +263,7 @@ public final class ChatNotifications extends FirebaseMessagingService {
                         return false;
                     }
                     String peer = data.get("peer");
-                    if (peer != null && peer.matches("[0-9a-f]{32}")) row.put("peer", peer);
+                    if (peer != null && peer.matches("(group:)?[0-9a-f]{32}")) row.put("peer", peer);
                     row.put("kind", kind).put("created", Long.parseLong(created))
                             .put("content_kind", data.get("content_kind"));
                     if ("friend_request".equals(kind) || "friend_accepted".equals(kind) || "company_owner".equals(kind)) {
@@ -427,7 +427,7 @@ public final class ChatNotifications extends FirebaseMessagingService {
                 String title;
                 switch (kind) {
                     case "call": title = ringing ? "Gelen arama" : "Cevapsız arama"; break;
-                    case "general_call": title = "Genel sohbet araması"; break;
+                    case "general_call": title = "Grup araması"; break;
                     case "mention": title = "Bir kişi sizden bahsetti"; break;
                     case "reply": title = "Mesajınıza yanıt geldi"; break;
                     case "friend_request": title = "Yeni arkadaşlık isteği"; break;

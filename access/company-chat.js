@@ -52,7 +52,7 @@
   let initialError = false;
 
   function status(message = '') {
-    const inThread = view === 'general' || view === 'private';
+    const inThread = view === 'private';
     get('status').textContent = inThread ? '' : message;
     get('compose-status').textContent = inThread ? message : '';
   }
@@ -65,6 +65,7 @@
     const result = await response.json();
     if (!response.ok) {
       const error = new Error(result.error || 'Sohbet isteği tamamlanamadı.');
+      error.status = response.status;
       throw error;
     }
     return result;
@@ -185,7 +186,7 @@
             await refreshPeople();
           }
           if (view === 'private-list') await refreshPrivateContacts();
-          if (view === 'general' || view === 'private') await refreshThread();
+          if (view === 'private') await refreshThread();
           if (request === profileRequest) {
             await previewProfile(details);
             if (personDialog.open && profileRequest === request + 1) {
@@ -247,7 +248,7 @@
         await api(null, {action: 'company_owner', peer: details.id, enabled: !details.company_owner});
         if (self) await updateProfile();
         if (view === 'people') await refreshPeople();
-        if (view === 'general' || view === 'private') await refreshThread();
+        if (view === 'private') await refreshThread();
         await previewProfile(details);
       } catch (error) { personDialog.close(); status(error.message); }
       finally { tag.disabled = false; }
@@ -268,7 +269,7 @@
           await refreshPeople();
         }
         if (view === 'private-list') await refreshPrivateContacts();
-        if (view === 'general' || view === 'private') {
+        if (view === 'private') {
           for (const message of history.values()) {
             if (message.author.id === details.id) message.author = {...message.author, trade_role: role};
           }
@@ -303,7 +304,10 @@
     const epoch = generation;
     const request = ++mentionRequest;
     const search = mentionQuery.value.trim();
-    const items = peer ? [peer] : (await api({view: 'people', q: search, mentions: '1'})).directory;
+    const items = peer?.group
+      ? (await api({view: 'group', peer: peer.id})).group.members.filter(user => user.id !== profile.id &&
+        (user.company + ' ' + user.first_name).toLocaleLowerCase('tr-TR').includes(search.toLocaleLowerCase('tr-TR')))
+      : [peer].filter(user => user && user.id !== profile.id);
     if (epoch !== generation || request !== mentionRequest) return;
     const options = items.slice(0, 8).map(user => button(user.company + ' · ' + user.first_name, () => {
       if (!selectedMentions.has(user.id) && selectedMentions.size >= 5) {
@@ -337,7 +341,7 @@
 
   function setView(next, contact = null) {
     const changed = next !== view || contact?.id !== peer?.id;
-    if (changed && ['general', 'private'].includes(view)) {
+    if (changed && view === 'private') {
       stopRecording(true);
       drafts.set(peer?.id ?? '', {
         message: sendForm.elements.message.value, link: sendForm.elements.link.value,
@@ -379,20 +383,21 @@
     get('people').hidden = view !== 'people';
     get('private-list').hidden = view !== 'private-list';
     get('notices').hidden = view !== 'notices';
-    const inThread = view === 'general' || view === 'private';
+    const inThread = view === 'private';
     get('thread').hidden = !inThread;
     document.querySelector('.chat-shell').classList.toggle('chat-thread-active', inThread);
     status();
     get('thread-title').textContent = contact?.id === profile?.id && contact ? 'Kendime mesaj'
-      : contact ? contact.company + ' · ' + contact.first_name : 'Genel sohbet';
-    get('room-profile').hidden = !contact;
+      : contact?.group ? contact.name : contact ? contact.company + ' · ' + contact.first_name : '';
+    get('room-profile').hidden = !contact || contact.group === true;
+    get('group-details').hidden = !contact?.group;
     get('voice-call').hidden = !inThread;
     get('video-call').hidden = !inThread || (contact && contact.id === profile?.id);
     get('mute-toggle').hidden = !inThread;
     generalCall.refresh();
     const clearHistory = get('clear-history');
-    clearHistory.hidden = view !== 'private' && (view !== 'general' || !profile?.admin);
-    const clearLabel = view === 'private' ? 'Özel sohbeti benden sil' : 'Genel sohbeti herkesten sil';
+    clearHistory.hidden = !inThread;
+    const clearLabel = 'Sohbeti benden sil';
     clearHistory.setAttribute('aria-label', clearLabel);
     clearHistory.title = clearLabel;
     document.querySelectorAll('.chat-tabs button').forEach(control => {
@@ -402,7 +407,7 @@
     if (view === 'people') refreshPeople().catch(error => status(error.message));
     if (view === 'notices') refreshNotices().catch(error => status(error.message));
     if (view === 'profile' && profile) refreshBackup().catch(error => status(error.message));
-    if (['general', 'private'].includes(view)) refreshThread().catch(error => status(error.message));
+    if (view === 'private') refreshThread().catch(error => status(error.message));
   }
 
   async function updateProfile() {
@@ -520,28 +525,6 @@
     element.append(text.slice(offset));
   }
 
-  function messageViewers(message) {
-    const details = document.createElement('details');
-    details.className = 'chat-read-receipt';
-    const summary = document.createElement('summary');
-    summary.textContent = 'Görenler';
-    const names = document.createElement('p');
-    details.append(summary, names);
-    details.addEventListener('toggle', async () => {
-      if (!details.open) return;
-      names.textContent = 'Yükleniyor…';
-      try {
-        const {viewers} = await api({view: 'message_viewers', message: message.id});
-        names.textContent = viewers.length
-          ? viewers.map(person => person.first_name + ' · ' + person.company).join(', ')
-          : 'Henüz gören yok.';
-      } catch (error) {
-        names.textContent = error.message;
-      }
-    });
-    return details;
-  }
-
   let readFrame = 0;
   function checkVisibleReads() {
     if (readFrame) return;
@@ -552,7 +535,7 @@
   }
 
   async function recordVisibleReads() {
-    if (document.hidden || sendingReads || !profile || !['general', 'private'].includes(view)) return;
+    if (document.hidden || sendingReads || !profile || view !== 'private') return;
     const ids = visibleMessageIds(item => item.author.id !== profile.id && !recordedReads.has(item.id));
     if (!ids.length) return;
     const epoch = generation;
@@ -637,8 +620,7 @@
           actions.append(time);
           replacement.append(actions);
           if (!message.retracted) {
-            if (view === 'general') replacement.append(messageViewers(message));
-            else if (message.seen) {
+            if (message.seen) {
               const seen = document.createElement('span');
               seen.className = 'chat-read-receipt';
               seen.textContent = 'Görüldü';
@@ -686,14 +668,11 @@
   get('clear-history').addEventListener('click', async () => {
     const epoch = generation;
     const contact = peer?.id;
-    const prompt = contact
-      ? 'Bu özel sohbetin eski mesajları kendi geçmişinden silinsin mi?'
-      : 'Genel sohbetteki bütün mesajlar ve ekler, yedekler dahil, herkes için silinecek. Onaylıyor musun?';
-    if (!window.confirm(prompt)) return;
+    if (!contact || !window.confirm('Bu sohbetin eski mesajları kendi geçmişinden silinsin mi?')) return;
     const control = get('clear-history');
     control.disabled = true;
     try {
-      await api(null, contact ? {action: 'clear_private', peer: contact} : {action: 'clear_general'});
+      await api(null, {action: 'clear_private', peer: contact});
       if (epoch !== generation) return;
       history.clear();
       older = false;
@@ -712,9 +691,12 @@
   async function refreshThread(before = '') {
     const epoch = generation;
     const requestId = ++threadRead;
-    const watch = peer && visibleMessageIds(item => item.author.id === profile.id && !item.seen).join(',');
+    const watch = peer && !peer.group && visibleMessageIds(item => item.author.id === profile.id && !item.seen).join(',');
     const result = await api({view: 'messages', ...(peer ? {peer: peer.id} : {}),
-      ...(before ? {before} : {}), ...(messageQuery ? {q: messageQuery} : {}), ...(watch ? {watch} : {})});
+      ...(before ? {before} : {}), ...(messageQuery ? {q: messageQuery} : {}), ...(watch ? {watch} : {})}).catch(error => {
+      if (epoch === generation && peer?.group && error.status === 404) setView('private-list');
+      throw error;
+    });
     if (epoch !== generation || requestId !== threadRead) return;
     const previous = JSON.stringify([...history.values()]);
     const oldHeight = messages.scrollHeight;
@@ -755,11 +737,25 @@
   async function refreshPrivateContacts() {
     const epoch = generation;
     const request = ++privateRead;
-    const {friends} = await api({view: 'private_contacts'});
+    const {friends, groups} = await api({view: 'private_contacts'});
     if (epoch !== generation || request !== privateRead) return;
-    const snapshot = JSON.stringify([profile.id, friends]);
+    const snapshot = JSON.stringify([profile.id, friends, groups]);
     if (snapshot === privateSnapshot) return;
     privateSnapshot = snapshot;
+    get('groups').replaceChildren(...groups.map(group => {
+      const item = document.createElement('li');
+      const open = button(group.name, () => setView('private', group));
+      open.className = 'chat-private-entry';
+      if (group.has_avatar) {
+        const photo = document.createElement('img');
+        photo.className = 'chat-avatar';
+        photo.alt = '';
+        photo.src = '/chat/group-avatar/' + group.id.slice(6) + '?v=' + group.updated;
+        open.prepend(photo);
+      }
+      item.append(open);
+      return item;
+    }));
     const list = get('private-contacts');
     list.replaceChildren();
     get('private-empty').hidden = friends.length > 0;
@@ -777,6 +773,113 @@
       list.append(item);
     }
   }
+
+  const groupDialog = get('group-dialog');
+  const groupForm = get('group-form');
+  const groupSearch = get('group-search');
+  const groupMembers = get('group-members');
+  const groupCandidates = get('group-candidates');
+  const groupMore = get('group-more');
+  const selectedGroupMembers = new Map();
+  let editingGroup = null;
+  let groupOffset = null;
+  let groupQuery = '';
+  let groupSearchVersion = 0;
+
+  async function groupOperation(action) {
+    get('group-status').textContent = '';
+    try { await action(); } catch (error) { get('group-status').textContent = error.message; }
+  }
+
+  function memberRow(user, actionLabel, action) {
+    const row = document.createElement('li');
+    row.append(person(user, false));
+    if (user.creator) row.append('Grup yöneticisi');
+    if (actionLabel) row.append(button(actionLabel, () => groupOperation(action), true));
+    return row;
+  }
+
+  function renderGroupMembers() {
+    const users = editingGroup?.members ?? [...selectedGroupMembers.values()];
+    groupMembers.replaceChildren(...users.map(user => memberRow(user,
+      !editingGroup || (editingGroup.manage && (!user.creator || profile.admin)) ? 'Çıkar' : '', async () => {
+        if (editingGroup) {
+          ({group: editingGroup} = await api(null, {action: 'group_remove', peer: editingGroup.id, member: user.id}));
+        } else selectedGroupMembers.delete(user.id);
+        renderGroupMembers();
+      })));
+  }
+
+  async function searchGroupMembers(more = false) {
+    const version = ++groupSearchVersion;
+    if (!more) {
+      groupQuery = groupSearch.elements.q.value.trim();
+      groupCandidates.replaceChildren();
+      groupMore.hidden = true;
+    }
+    const result = await api({view: 'people', mentions: '1', q: groupQuery, offset: more ? groupOffset : 0});
+    if (version !== groupSearchVersion || !groupDialog.open) return;
+    groupOffset = result.next_offset;
+    for (const user of result.directory) {
+      const row = memberRow(user, 'Ekle', async () => {
+        if (editingGroup) {
+          ({group: editingGroup} = await api(null, {action: 'group_add', peer: editingGroup.id, member: user.id}));
+        } else selectedGroupMembers.set(user.id, user);
+        renderGroupMembers();
+      });
+      groupCandidates.append(row);
+    }
+    groupMore.hidden = groupOffset === null;
+    if (!groupCandidates.children.length) get('group-status').textContent = 'Kullanıcı bulunamadı.';
+  }
+
+  async function openGroupDialog(group = null) {
+    editingGroup = group;
+    selectedGroupMembers.clear();
+    groupForm.reset();
+    groupSearch.reset();
+    groupCandidates.replaceChildren();
+    groupMore.hidden = true;
+    get('group-dialog-title').textContent = group?.name ?? 'Grup kur';
+    get('group-status').textContent = '';
+    groupForm.hidden = groupSearch.hidden = !!group && !group.manage;
+    get('group-remove-photo').hidden = !group?.manage || !group.has_avatar;
+    groupForm.elements.name.value = group?.name ?? 'Firmalar Arası Sohbet';
+    renderGroupMembers();
+    groupDialog.showModal();
+    if (!groupSearch.hidden) await groupOperation(() => searchGroupMembers());
+  }
+
+  get('group-create').addEventListener('click', () => openGroupDialog());
+  get('group-details').addEventListener('click', () => {
+    const contact = peer;
+    api({view: 'group', peer: contact.id}).then(({group}) => {
+      if (peer?.id === contact.id && !groupDialog.open) return openGroupDialog(group);
+    }).catch(error => status(error.message));
+  });
+  groupDialog.addEventListener('close', () => { groupSearchVersion++; });
+  groupSearch.addEventListener('submit', event => {
+    event.preventDefault();
+    groupOperation(() => searchGroupMembers());
+  });
+  groupMore.addEventListener('click', () => groupOperation(() => searchGroupMembers(true)));
+  groupForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const save = groupForm.querySelector('button[type=submit]');
+    if (save.disabled) return;
+    save.disabled = true;
+    groupOperation(async () => {
+      const fields = groupForm.elements;
+      const current = editingGroup;
+      const data = {action: current ? 'group_edit' : 'group_create', name: fields.name.value,
+        ...(current ? {peer: current.id} : {members: [...selectedGroupMembers.keys()]})};
+      if (fields.photo.files.length) data.image = await scaledImage(fields.photo.files[0]);
+      else if (fields.removePhoto.checked) data.image = '';
+      const {group} = await api(null, data);
+      groupDialog.close();
+      setView('private', group);
+    }).finally(() => { save.disabled = false; });
+  });
 
   const relationLabels = {
     none: [['Arkadaş ekle', 'request']],
@@ -967,7 +1070,7 @@
     const newProfile = !profile;
     await api(null, {action: 'profile', ...Object.fromEntries(new FormData(profileForm))});
     await updateProfile();
-    if (newProfile) setView('general');
+    if (newProfile) setView('private-list');
     status('Sohbet profili kaydedildi.');
   });
   submit(photoForm, async () => savePhoto(await scaledImage(photoForm.elements.photo.files[0])));
@@ -1234,14 +1337,14 @@
   const voice = window.optiprofilVoice(api, status, contact => setView('private', contact),
     () => !recording && !microphonePending, () => generalCall.inCall());
   const generalCall = window.optiprofilGeneralCall(api, status,
-    () => !recording && !microphonePending && !voice.inCall(), () => view === 'general');
+    () => !recording && !microphonePending && !voice.inCall(), () => peer?.group ? peer.id : null);
 
   const muteControls = ['messages', 'calls'].map(kind => [kind, get('mute-' + kind)]);
   const mutePanel = get('mute-settings');
   let mutePending = false;
 
   async function editMutes(kind, checked) {
-    const scope = view === 'private' ? 'private' : 'general';
+    const scope = peer?.group ? 'group' : 'private';
     mutePending = true;
     muteControls.forEach(([, control]) => { control.disabled = true; });
     try {
@@ -1249,7 +1352,7 @@
         ? await api(null, {action: 'notification_mute', scope, kind, muted: checked})
         : await api({view: 'notification_mutes'});
       if (!mutePanel.hidden) {
-        const activeScope = view === 'private' ? 'private' : 'general';
+        const activeScope = peer?.group ? 'group' : 'private';
         for (const [category, control] of muteControls) {
           control.checked = !!result.mutes[activeScope + '_' + category];
         }
@@ -1272,7 +1375,7 @@
     mutePanel.hidden = !mutePanel.hidden;
     get('mute-toggle').setAttribute('aria-expanded', String(!mutePanel.hidden));
     if (!mutePanel.hidden) {
-      get('mute-scope').textContent = view === 'private' ? 'Özel sohbet bildirimleri' : 'Genel sohbet bildirimleri';
+      get('mute-scope').textContent = peer?.group ? 'Grup bildirimleri' : 'Özel sohbet bildirimleri';
       editMutes();
     }
   });
@@ -1281,11 +1384,11 @@
   }
   get('video-call').addEventListener('click', () => {
     if (recording || microphonePending) return status('Arama için önce ses kaydını durdur.');
-    (view === 'general' ? generalCall.join(true) : voice.start(peer, true)).catch(error => status(error.message));
+    (peer?.group ? generalCall.join(true) : voice.start(peer, true)).catch(error => status(error.message));
   });
   get('voice-call').addEventListener('click', () => {
     if (recording || microphonePending) status('Arama için önce ses kaydını durdur.');
-    else if (view === 'general') generalCall.join(false).catch(error => status(error.message));
+    else if (peer?.group) generalCall.join(false).catch(error => status(error.message));
     else (peer?.id === profile?.id ? voice.test() : voice.start(peer)).catch(error => status(error.message));
   });
   get('room-profile').addEventListener('click', () => previewProfile(peer).catch(error => status(error.message)));
@@ -1368,13 +1471,13 @@
     for (const entry of entries) {
       const item = document.createElement('li');
       const label = entry.kind === 'mention' ? 'Senden bahsetti'
-        : entry.kind === 'general_call' ? 'Genel sohbet araması'
+        : entry.kind === 'general_call' ? 'Grup araması'
         : entry.kind === 'call' ? (entry.ringing ? 'Gelen arama' : 'Arama')
         : ({reply: 'Mesajını yanıtladı', friend_request: 'Arkadaşlık isteği gönderdi',
           friend_accepted: 'Arkadaşlık isteğini kabul etti', company_owner: 'Firma Sahibi rozeti verdi'}[entry.kind]
           || {audio: 'Ses kaydı gönderdi', image: 'Fotoğraf gönderdi', document: 'Belge gönderdi',
             link: 'Bağlantı gönderdi'}[entry.content_kind]
-          || (entry.peer ? 'Özel mesaj' : 'Genel sohbet mesajı'));
+          || 'Yeni mesaj');
       item.append(button(entry.company + ' · ' + entry.first_name + ' · ' + label, async () => {
         if (entry.ringing && entry.call_id) voice.openCall(entry.call_id);
         if (entry.target === 'people') setView('people');
@@ -1423,11 +1526,15 @@
 
   async function noticeRoom(contact) {
     if (!profile) return setView('profile');
+    if (contact?.startsWith('group:')) {
+      const {group} = await api({view: 'group', peer: contact});
+      return setView('private', group);
+    }
     if (contact) {
       const details = (await api({view: 'public_profile', peer: contact})).profile;
       if (details.id === profile.id || (details.friend && details.chat_available)) return setView('private', details);
     }
-    setView('general');
+    setView('private-list');
   }
   window.addEventListener('optiprofil-chat-notice', event => {
     const {peer: contact, call, target, answer} = event.detail;
@@ -1454,6 +1561,6 @@
     if (document.hidden || initialError || !profile) return;
     if (view === 'private-list') refreshPrivateContacts().catch(error => status(error.message));
     if (view === 'people' && !morePending) refreshPeople().catch(error => status(error.message));
-    if (!loadingOlder && ['general', 'private'].includes(view)) refreshThread().catch(error => status(error.message));
+    if (!loadingOlder && view === 'private') refreshThread().catch(error => status(error.message));
   }, 3500);
 })();

@@ -109,7 +109,7 @@ public final class AccessGate {
     static void chatFromNotice(Activity activity, String peer, String call, String target, boolean answer) {
         AccessGate gate = forActivity(activity);
         if (!gate.unlocked) return;
-        String safePeer = peer != null && peer.matches("[0-9a-f]{32}") ? peer : "";
+        String safePeer = peer != null && peer.matches("(group:)?[0-9a-f]{32}") ? peer : "";
         String safeCall = call != null && call.matches("[0-9a-f]{32}") ? call : "";
         String view = "people".equals(target) ? "people" : "";
         if (gate.onChat(gate.web)) {

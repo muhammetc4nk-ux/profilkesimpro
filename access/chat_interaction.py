@@ -52,6 +52,10 @@ SCHEMA = (
        candidate TEXT NOT NULL, PRIMARY KEY(call,sender,candidate))''',
     '''CREATE TABLE IF NOT EXISTS chat_general_call (
        id TEXT PRIMARY KEY, video INTEGER NOT NULL, expires BIGINT NOT NULL)''',
+    '''CREATE TABLE IF NOT EXISTS chat_group_calls (
+       call TEXT PRIMARY KEY REFERENCES chat_general_call(id) ON DELETE CASCADE,
+       room TEXT NOT NULL REFERENCES chat_groups(id) ON DELETE CASCADE)''',
+    '''CREATE INDEX IF NOT EXISTS chat_group_calls_room ON chat_group_calls(room)''',
     '''CREATE TABLE IF NOT EXISTS chat_general_call_members (
        room TEXT NOT NULL REFERENCES chat_general_call(id) ON DELETE CASCADE,
        profile TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
@@ -118,9 +122,18 @@ def notification_filter(profile, *, close_push=False):
     return f"""AND NOT EXISTS (
         SELECT 1 FROM chat_notification_mutes mute WHERE mute.profile={profile}
         AND ((n.kind='call' {ringing_only} AND mute.scope='private' AND mute.kind='calls')
-             OR (n.kind='general_call' AND mute.scope='general' AND mute.kind='calls')
+             OR (n.kind='general_call' AND mute.scope='group' AND mute.kind='calls')
              OR (n.kind IN ('message','mention','reply') AND mute.kind='messages'
-                 AND mute.scope=CASE WHEN m.recipient IS NULL THEN 'general' ELSE 'private' END)))"""
+                 AND mute.scope=CASE WHEN m.room LIKE 'group:%' THEN 'group' ELSE 'private' END)))"""
+
+
+def notice_visibility(profile):
+    return f'''AND n.recipient IS NOT NULL
+        AND (n.kind NOT IN ('message','mention','reply') OR (m.room<>'general' AND
+             (m.room NOT LIKE 'group:%' OR EXISTS (SELECT 1 FROM chat_group_members gm
+                WHERE gm.room=m.room AND gm.profile={profile}))))
+        AND (n.kind<>'general_call' OR EXISTS (SELECT 1 FROM chat_group_members gm
+                WHERE gm.room=gc.room AND gm.profile={profile}))'''
 
 
 def mutes(db, member):
@@ -130,7 +143,7 @@ def mutes(db, member):
 
 def set_mute(db, member, body):
     scope, kind, muted = body.get('scope'), body.get('kind'), body.get('muted')
-    if scope not in ('general', 'private') or kind not in ('messages', 'calls') or type(muted) is not bool:
+    if scope not in ('group', 'private') or kind not in ('messages', 'calls') or type(muted) is not bool:
         raise InteractionError('Bildirim ayarı geçersiz.')
     if muted:
         db.execute('INSERT INTO chat_notification_mutes VALUES(?,?,?) ON CONFLICT DO NOTHING',
@@ -141,16 +154,17 @@ def set_mute(db, member, body):
     return {'mutes': mutes(db, member)}
 
 
-def active_general_call(db, now):
-    return db.execute('''SELECT r.* FROM chat_general_call r WHERE r.expires>?
+def active_general_call(db, now, scope):
+    return db.execute('''SELECT r.* FROM chat_general_call r JOIN chat_group_calls g ON g.call=r.id
+                         WHERE g.room=? AND r.expires>?
                          AND EXISTS (SELECT 1 FROM chat_general_call_members m
                                      WHERE m.room=r.id AND m.seen>?)''',
-                      (now, now - HEARTBEAT_MS)).fetchone()
+                      (scope, now, now - HEARTBEAT_MS)).fetchone()
 
 
-def general_call_state(db, member):
+def general_call_state(db, member, scope):
     now = now_ms()
-    room = active_general_call(db, now)
+    room = active_general_call(db, now, scope)
     if not room:
         return {'room': None}
     members = db.execute('''SELECT m.profile,p.first_name FROM chat_general_call_members m
@@ -182,10 +196,10 @@ def remove_general_members(db, room, condition, args):
     db.execute(f'DELETE FROM chat_general_call_members AS m WHERE room=? AND {condition}', (room, *args))
 
 
-def update_general_call(db, member, body):
+def update_general_call(db, member, body, scope):
     now = now_ms()
     action = body['action']
-    room = active_general_call(db, now)
+    room = active_general_call(db, now, scope)
     room_id = room['id'] if room else None
     if action == 'general_call_leave':
         if room_id and room_id == body.get('room'):
@@ -201,9 +215,9 @@ def update_general_call(db, member, body):
                                AND EXISTS (SELECT 1 FROM chat_general_call_members
                                            WHERE room=? AND profile=? AND seen=?)''',
                            (now, member, room_id, room_id, member, now))
-        return general_call_state(db, member)
+        return general_call_state(db, member, scope)
     if body.get('room') and body['room'] != room_id:
-        raise InteractionError('Genel arama sona erdi.', 409)
+        raise InteractionError('Grup araması sona erdi.', 409)
     if not room and type(body.get('video')) is not bool:
         raise InteractionError('Arama türü geçersiz.')
     if db.execute('''SELECT 1 FROM chat_calls c WHERE (c.caller=? OR c.callee=?) AND c.expires>?
@@ -211,27 +225,38 @@ def update_general_call(db, member, body):
                      AND NOT EXISTS (SELECT 1 FROM chat_general_call_links l WHERE l.call=c.id)''',
                   (member, member, now, now - HEARTBEAT_MS, now - HEARTBEAT_MS)).fetchone():
         raise InteractionError('Önce özel aramanı bitir.', 409)
+    if db.execute('''SELECT 1 FROM chat_general_call_members m
+                     JOIN chat_general_call r ON r.id=m.room JOIN chat_group_calls g ON g.call=r.id
+                     WHERE m.profile=? AND m.seen>? AND r.expires>? AND g.room<>?''',
+                  (member, now - HEARTBEAT_MS, now, scope)).fetchone():
+        raise InteractionError('Önce diğer grup aramasından ayrıl.', 409)
     if room:
         remove_general_members(db, room_id, 'm.seen<=?', (now - HEARTBEAT_MS,))
     else:
-        db.execute('DELETE FROM chat_calls WHERE id IN (SELECT call FROM chat_general_call_links)')
-        db.execute('DELETE FROM chat_general_call')
+        db.execute('''DELETE FROM chat_calls WHERE id IN (
+                      SELECT l.call FROM chat_general_call_links l JOIN chat_general_call r ON r.id=l.room
+                      LEFT JOIN chat_group_calls g ON g.call=r.id WHERE g.room=? OR r.expires<=?)''', (scope, now))
+        db.execute('DELETE FROM chat_general_call WHERE expires<=? OR id IN (SELECT call FROM chat_group_calls WHERE room=?)',
+                   (now, scope))
         room_id = uuid.uuid4().hex
         db.execute('INSERT INTO chat_general_call VALUES(?,?,?)', (room_id, int(body['video']), now + CALL_MS))
+        db.execute('INSERT INTO chat_group_calls VALUES(?,?)', (room_id, scope))
     members = [row['profile'] for row in db.execute(
         'SELECT profile FROM chat_general_call_members WHERE room=?', (room_id,)).fetchall()]
     if member not in members:
         if len(members) >= GROUP_LIMIT:
-            raise InteractionError(f'Genel arama en fazla {GROUP_LIMIT} kişi alabilir.', 409)
+            raise InteractionError(f'Grup araması en fazla {GROUP_LIMIT} kişi alabilir.', 409)
         db.execute('INSERT INTO chat_general_call_members VALUES(?,?,?)', (room_id, member, now))
         for other in members:
             call_id = uuid.uuid4().hex
             db.execute('INSERT INTO chat_calls VALUES(?,?,?,?,?,?,?,NULL,?,?)',
                        (call_id, member, other, 'ringing', now, now + RING_MS, '', now, now))
             db.execute('INSERT INTO chat_general_call_links VALUES(?,?)', (call_id, room_id))
-    result = general_call_state(db, member)
+    result = general_call_state(db, member, scope)
     if not room:
-        notice(db, room_id, 'general_call', member, None, now)
+        for row in db.execute('SELECT profile FROM chat_group_members WHERE room=? AND profile<>?',
+                              (scope, member)).fetchall():
+            notice(db, room_id, 'general_call', member, row['profile'], now)
         result['_notify'] = room_id
     return result
 
@@ -242,11 +267,12 @@ def general_link(db, call_id):
 
 def check_general_link(db, link, member, other):
     now = now_ms()
-    room = active_general_call(db, now)
-    if not room or room['id'] != link['room'] or db.execute('''SELECT COUNT(*) AS total
+    room = db.execute('''SELECT r.* FROM chat_general_call r JOIN chat_group_calls g ON g.call=r.id
+                         WHERE r.id=? AND r.expires>?''', (link['room'], now)).fetchone()
+    if not room or db.execute('''SELECT COUNT(*) AS total
         FROM chat_general_call_members WHERE room=? AND profile IN (?,?) AND seen>?''',
         (link['room'], member, other, now - HEARTBEAT_MS)).fetchone()['total'] != 2:
-        raise InteractionError('Genel arama sona erdi.', 409)
+        raise InteractionError('Grup araması sona erdi.', 409)
     return room
 
 
@@ -254,37 +280,37 @@ def notices(db, member, since, event=None, *, newest=False):
     now = now_ms()
     constraint = ' AND n.id=?' if event else ''
     order = 'n.created DESC,n.id DESC' if newest else 'n.created,n.id'
-    arguments = (max(since, now - NOTICE_MS), member, member, member, member, member) + ((event,) if event else ())
+    arguments = (max(since, now - NOTICE_MS), member, member, member, member) + ((event,) if event else ())
     delivery = '' if newest else notification_filter('?')
     if not newest:
         delivery += '''
             AND (n.kind<>'general_call' OR EXISTS (
                 SELECT 1 FROM chat_general_call r JOIN chat_general_call_members g ON g.room=r.id
                 WHERE r.id=n.subject AND r.expires>? AND g.seen>?))'''
-        arguments = (*arguments[:6], member, now, now - HEARTBEAT_MS, *arguments[6:])
+        arguments = (*arguments[:5], member, now, now - HEARTBEAT_MS, *arguments[5:])
     rows = db.execute(f'''SELECT n.id,n.subject,n.kind,n.created,n.sender,p.company,p.first_name,
-                         m.recipient AS private_peer,c.status AS call_status,c.expires AS call_expires,
+                         m.recipient AS private_peer,m.room AS message_room,gc.room AS group_room,c.status AS call_status,c.expires AS call_expires,
                          a.kind AS attachment_kind,l.message AS has_link
                          FROM chat_notices n JOIN chat_profiles p ON p.id=n.sender
                          LEFT JOIN chat_messages m ON m.id=n.subject
                          LEFT JOIN chat_attachments a ON a.message=m.id
                          LEFT JOIN chat_links l ON l.message=m.id
                          LEFT JOIN chat_calls c ON c.id=n.subject AND n.kind='call'
-                         WHERE n.created>=? AND n.sender<>? AND (n.recipient=? OR n.recipient IS NULL)
-                         AND (n.recipient IS NOT NULL OR NOT EXISTS (
-                             SELECT 1 FROM chat_notices specific
-                             WHERE specific.subject=n.subject AND specific.recipient=?))
+                         LEFT JOIN chat_group_calls gc ON gc.call=n.subject AND n.kind='general_call'
+                         WHERE n.created>=? AND n.sender<>? AND n.recipient=?
                          AND NOT EXISTS (SELECT 1 FROM chat_history_clears hidden
                              WHERE hidden.room=m.room AND hidden.viewer=? AND m.created<=hidden.cleared)
                          AND NOT EXISTS (SELECT 1 FROM chat_notice_dismissals dismissed
                              WHERE dismissed.viewer=? AND dismissed.notice=n.id)
                          AND (n.kind<>'call' OR c.status IN ('ringing','ended'))
                          {delivery}
-                         {constraint} ORDER BY {order} LIMIT 100''', arguments).fetchall()
+                         {constraint} {notice_visibility('n.recipient')} ORDER BY {order} LIMIT 100''', arguments).fetchall()
     return [
         {'id': row['id'], 'kind': row['kind'], 'created': row['created'],
          'company': display_company(row['company']), 'first_name': row['first_name'],
-         'peer': row['sender'] if row['private_peer'] or row['kind'] == 'call' else '',
+         'peer': (row['group_room'] or row['message_room']
+                  if row['group_room'] or (row['message_room'] or '').startswith('group:')
+                  else row['sender'] if row['private_peer'] or row['kind'] == 'call' else ''),
          'content_kind': row['attachment_kind'] or ('link' if row['has_link'] else ''),
          'call_id': row['subject'] if row['kind'] == 'call' else '',
          'target': 'people' if row['kind'] in ('friend_request', 'friend_accepted', 'company_owner') else '',
@@ -484,10 +510,10 @@ def update_call(db, member, body, check_peer):
                              AND expires>? AND
                              (status='ringing' OR (status='active' AND caller_seen>? AND callee_seen>?))''',
                           (member, peer, member, peer, now, now - HEARTBEAT_MS, now - HEARTBEAT_MS)).fetchone()
-        room = active_general_call(db, now)
-        if room and db.execute('''SELECT 1 FROM chat_general_call_members
-                                  WHERE room=? AND profile IN (?,?) AND seen>?''',
-                               (room['id'], member, peer, now - HEARTBEAT_MS)).fetchone():
+        if db.execute('''SELECT 1 FROM chat_general_call_members m
+                         JOIN chat_general_call r ON r.id=m.room JOIN chat_group_calls g ON g.call=r.id
+                         WHERE m.profile IN (?,?) AND m.seen>? AND r.expires>?''',
+                      (member, peer, now - HEARTBEAT_MS, now)).fetchone():
             busy = True
         if busy:
             raise InteractionError('Bir arama zaten devam ediyor.', 409)

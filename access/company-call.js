@@ -532,7 +532,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
   };
 };
 
-window.optiprofilGeneralCall = function optiprofilGeneralCall(api, announce, canJoin, isGeneralView) {
+window.optiprofilGeneralCall = function optiprofilGeneralCall(api, announce, canJoin, currentGroup) {
   const get = id => document.getElementById('chat-general-' + id);
   const joinButton = get('join');
   const box = get('call-box');
@@ -541,6 +541,7 @@ window.optiprofilGeneralCall = function optiprofilGeneralCall(api, announce, can
   const streams = get('call-streams');
   const connections = new Map();
   let available = null;
+  let availableGroup = null;
   let joined = null;
   let media = null;
   let busy = false;
@@ -550,7 +551,7 @@ window.optiprofilGeneralCall = function optiprofilGeneralCall(api, announce, can
   let leaving = false;
 
   function render() {
-    joinButton.hidden = !isGeneralView() || !available || !!joined;
+    joinButton.hidden = currentGroup() !== availableGroup || !available || !!joined;
     if (available) {
       joinButton.textContent = (available.video ? 'Görüntülü aramaya katıl' : 'Sesli aramaya katıl') +
         ' · ' + available.count + ' kişi';
@@ -558,7 +559,7 @@ window.optiprofilGeneralCall = function optiprofilGeneralCall(api, announce, can
     box.hidden = !joined;
     if (joined) {
       const connected = [...connections.values()].filter(peer => peer.rtc.connectionState === 'connected').length;
-      label.textContent = (joined.video ? 'Genel görüntülü arama' : 'Genel sesli arama') +
+      label.textContent = (joined.video ? 'Grup görüntülü araması' : 'Grup sesli araması') +
         ' · ' + (joined.count === 1 ? 'Katılımcılar bekleniyor' : (connected + 1) + '/' + joined.count + ' bağlı');
     }
   }
@@ -655,20 +656,22 @@ window.optiprofilGeneralCall = function optiprofilGeneralCall(api, announce, can
   }
 
   async function poll() {
-    if (!enabled || polling || busy || leaving || (!joined && (document.hidden || !isGeneralView()))) return;
+    if (!enabled || polling || busy || leaving || (!joined && (document.hidden || !currentGroup()))) return;
     polling = true;
     try {
       const active = joined;
+      const group = active?.group ?? currentGroup();
       const ping = active && Date.now() - lastPing >= 8000;
-      const result = ping ? await api(null, {action: 'general_call_ping', room: active.id})
-        : await api({view: 'general_call'});
-      if (busy || leaving || joined !== active) return;
+      const result = ping ? await api(null, {action: 'general_call_ping', room: active.id, peer: group})
+        : await api({view: 'general_call', peer: group});
+      if (busy || leaving || joined !== active || (!active && currentGroup() !== group)) return;
       if (ping) lastPing = Date.now();
       if (active && (!result.room?.joined || result.room.id !== active.id)) {
         clear();
-        announce('Genel arama sona erdi.');
+        announce('Grup araması sona erdi.');
       }
       available = result.room;
+      availableGroup = group;
       if (joined) {
         joined.count = available.count;
         const calls = available.calls.filter(call => ['ringing', 'active'].includes(call.status));
@@ -679,8 +682,11 @@ window.optiprofilGeneralCall = function optiprofilGeneralCall(api, announce, can
         await Promise.allSettled(calls.map(call => syncPeer(call, result)));
       }
       render();
-    } catch {
-      // A later poll can recover from a temporary connection error.
+    } catch (error) {
+      if (joined && error.status === 404) {
+        clear();
+        announce('Grup araması sona erdi.');
+      }
     } finally {
       polling = false;
     }
@@ -688,23 +694,27 @@ window.optiprofilGeneralCall = function optiprofilGeneralCall(api, announce, can
 
   async function join(video) {
     if (busy || joined) return;
-    if (!canJoin()) throw new Error('Genel arama için önce mevcut aramayı veya kaydı bitir.');
+    if (!canJoin()) throw new Error('Grup araması için önce mevcut aramayı veya kaydı bitir.');
     if (!window.RTCPeerConnection) throw new Error('Bu cihazda arama kullanılamıyor.');
     busy = true;
-    const room = available;
+    const group = currentGroup();
+    if (!group) { busy = false; return; }
+    const room = group === availableGroup ? available : null;
     const withVideo = room?.video ?? video;
     let stream;
     let roomId;
     try {
       window.OptiProfilCallAudio?.setActive(true);
       stream = await captureMedia(withVideo);
-      if (leaving) return;
-      const result = await api(null, {action: 'general_call_join', room: room?.id, video: withVideo});
+      if (leaving || group !== currentGroup()) return;
+      const result = await api(null, {action: 'general_call_join', room: room?.id, video: withVideo, peer: group});
       roomId = result.room.id;
       if (leaving) return;
-      if (withVideo !== result.room.video) throw new Error('Arama türü değişti. Genel aramaya tekrar katıl.');
+      if (withVideo !== result.room.video) throw new Error('Arama türü değişti. Grup aramasına tekrar katıl.');
       media = stream;
-      joined = available = result.room;
+      joined = {...result.room, group};
+      available = result.room;
+      availableGroup = group;
       lastPing = Date.now();
       if (withVideo) {
         const local = document.createElement('video');
@@ -720,7 +730,7 @@ window.optiprofilGeneralCall = function optiprofilGeneralCall(api, announce, can
     } finally {
       if (!joined) {
         stream?.getTracks().forEach(track => track.stop());
-        if (roomId) api(null, {action: 'general_call_leave', room: roomId}).catch(() => {});
+        if (roomId) api(null, {action: 'general_call_leave', room: roomId, peer: group}).catch(() => {});
         window.OptiProfilCallAudio?.setActive(false);
       }
       busy = false;
@@ -729,12 +739,12 @@ window.optiprofilGeneralCall = function optiprofilGeneralCall(api, announce, can
   }
 
   get('call-end').addEventListener('click', async () => {
-    const room = joined?.id;
-    if (!room) return;
+    if (!joined) return;
+    const {id: room, group} = joined;
     busy = true;
     clear();
     try {
-      await api(null, {action: 'general_call_leave', room});
+      await api(null, {action: 'general_call_leave', room, peer: group});
     } catch (error) {
       announce(error.message);
     } finally {
@@ -754,7 +764,7 @@ window.optiprofilGeneralCall = function optiprofilGeneralCall(api, announce, can
     leaving = true;
     if (!joined) return;
     fetch('/api/chat', {method: 'POST', keepalive: true, headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({action: 'general_call_leave', room: joined.id})}).catch(() => {});
+      body: JSON.stringify({action: 'general_call_leave', room: joined.id, peer: joined.group})}).catch(() => {});
     clear();
   });
   return {

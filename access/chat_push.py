@@ -10,7 +10,7 @@ import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from chat_interaction import HEARTBEAT_MS, display_company, notification_filter
+from chat_interaction import HEARTBEAT_MS, notice_visibility, display_company, notification_filter
 
 SCHEMA = (
     '''CREATE TABLE IF NOT EXISTS chat_push_devices (
@@ -86,7 +86,10 @@ def send_notice(endpoint, token, registration, item, subject):
         if item['kind'] == 'general_call':
             ttl = 35
         data.update(kind=item['kind'], created=str(item['created']))
-        if item['private_peer']:
+        group = item['group_room'] or item['message_room']
+        if group and group.startswith('group:'):
+            data['peer'] = group
+        elif item['private_peer']:
             data['peer'] = item['sender']
         if item['attachment_kind']:
             data['content_kind'] = item['attachment_kind']
@@ -115,10 +118,11 @@ def deliver(app, subject, *, broadcast=False, slots=SLOTS):
         now = int(time.time())
         with app.db() as db:
             rows = db.execute(f'''SELECT n.id,n.kind,n.created,n.sender,d.token,d.profile,c.expires AS call_expires,
-              c.status AS call_status,m.recipient AS private_peer,aft.kind AS attachment_kind,l.message AS has_link,
+              c.status AS call_status,m.recipient AS private_peer,m.room AS message_room,gc.room AS group_room,aft.kind AS attachment_kind,l.message AS has_link,
               caller.first_name AS caller_name,caller.company AS caller_company
               FROM chat_notices n
               LEFT JOIN chat_calls c ON c.id=n.subject AND n.kind='call'
+              LEFT JOIN chat_group_calls gc ON gc.call=n.subject AND n.kind='general_call'
               LEFT JOIN chat_profiles caller ON caller.id=c.caller
               LEFT JOIN chat_messages m ON m.id=n.subject AND n.kind IN ('message','mention','reply')
               LEFT JOIN chat_attachments aft ON aft.message=m.id
@@ -130,6 +134,7 @@ def deliver(app, subject, *, broadcast=False, slots=SLOTS):
               WHERE n.subject=? AND n.sender<>p.id
               AND NOT EXISTS (SELECT 1 FROM chat_history_clears hidden
                   WHERE hidden.room=m.room AND hidden.viewer=p.id AND m.created<=hidden.cleared)
+              {notice_visibility('p.id')}
               {notification_filter('p.id', close_push=True)}
               AND (n.kind<>'general_call' OR EXISTS (
                   SELECT 1 FROM chat_general_call r JOIN chat_general_call_members g ON g.room=r.id

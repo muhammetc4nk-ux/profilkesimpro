@@ -50,6 +50,14 @@ SCHEMA = (
        requester TEXT NOT NULL, accepted INTEGER NOT NULL DEFAULT 0,
        PRIMARY KEY (first_id, second_id))''',
     '''CREATE INDEX IF NOT EXISTS chat_friends_second ON chat_friends(second_id, first_id)''',
+    '''CREATE TABLE IF NOT EXISTS chat_groups (
+       id TEXT PRIMARY KEY, creator TEXT REFERENCES chat_profiles(id) ON DELETE SET NULL,
+       name TEXT NOT NULL, avatar BYTEA, updated BIGINT NOT NULL)''',
+    '''CREATE TABLE IF NOT EXISTS chat_group_members (
+       room TEXT NOT NULL REFERENCES chat_groups(id) ON DELETE CASCADE,
+       profile TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
+       PRIMARY KEY(room, profile))''',
+    '''CREATE INDEX IF NOT EXISTS chat_group_members_profile ON chat_group_members(profile, room)''',
     '''CREATE TABLE IF NOT EXISTS chat_messages (
        id TEXT PRIMARY KEY, author TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
        recipient TEXT REFERENCES chat_profiles(id) ON DELETE CASCADE,
@@ -220,9 +228,95 @@ def friendship(db, one, two):
                       tuple(sorted((one, two)))).fetchone()
 
 
+def is_group(room):
+    return isinstance(room, str) and re.fullmatch(r'group:[0-9a-f]{32}', room) is not None
+
+
+def group_access(db, app, member, room, *, manage=False):
+    if not is_group(room):
+        raise ChatError('Geçerli bir grup seç.')
+    row = db.execute('''SELECT g.id,g.creator,g.name,g.updated,
+                        CASE WHEN g.avatar IS NULL THEN 0 ELSE 1 END AS has_avatar,
+                        CASE WHEN m.profile IS NULL THEN 0 ELSE 1 END AS joined,p.email
+                        FROM chat_groups g JOIN chat_profiles p ON p.id=?
+                        LEFT JOIN chat_group_members m ON m.room=g.id AND m.profile=p.id
+                        WHERE g.id=?''', (member, room)).fetchone()
+    if not row or not (row['joined'] or row['email'] == app.owner):
+        raise ChatError('Sohbet grubu bulunamadı.', 404)
+    if manage and not (row['creator'] == member or row['email'] == app.owner):
+        raise ChatError('Grubu yalnızca yöneticileri düzenleyebilir.', 403)
+    return row
+
+
+def group_item(row, member, owner):
+    return {'id': row['id'], 'name': row['name'], 'group': True, 'updated': row['updated'],
+            'has_avatar': bool(row['has_avatar']), 'manage': row['creator'] == member or owner}
+
+
+def group_details(db, app, member, room):
+    group = group_access(db, app, member, room)
+    rows = db.execute(f'''SELECT {PUBLIC_COLUMNS} FROM chat_group_members m
+                          JOIN chat_profiles p ON p.id=m.profile {LOCATION}
+                          WHERE m.room=? ORDER BY p.company,p.first_name,p.id''', (room,)).fetchall()
+    return {**group_item(group, member, group['email'] == app.owner),
+            'members': [{**public(row, app.owner), 'creator': row['id'] == group['creator']} for row in rows]}
+
+
+def change_group(db, app, member, body, avatar):
+    action = body['action']
+    if action in ('group_create', 'group_edit'):
+        name = body.get('name')
+        if (not isinstance(name, str) or not 1 <= len(name.strip()) <= 80
+                or any(unicodedata.category(char) in ('Cc', 'Cs') for char in name)
+                or blocked(name)):
+            raise ChatError('Geçerli bir grup adı yaz.')
+        now = interaction.now_ms()
+        if action == 'group_create':
+            room = 'group:' + uuid.uuid4().hex
+            members = body.get('members')
+            if not isinstance(members, list) or not members or not all(map(interaction.valid_id, members)):
+                raise ChatError('Gruba en az bir kullanıcı ekle.')
+            db.execute('INSERT INTO chat_groups VALUES(?,?,?,?,?)', (room, member, name.strip(), avatar, now))
+            db.execute('INSERT INTO chat_group_members VALUES(?,?)', (room, member))
+            for target in dict.fromkeys(members):
+                add_group_member(db, app, room, target)
+        else:
+            room = body.get('peer')
+            group_access(db, app, member, room, manage=True)
+            db.execute('UPDATE chat_groups SET name=?,updated=? WHERE id=?', (name.strip(), now, room))
+            if 'image' in body:
+                db.execute('UPDATE chat_groups SET avatar=? WHERE id=?', (avatar, room))
+    else:
+        room = body.get('peer')
+        group = group_access(db, app, member, room, manage=True)
+        target = body.get('member')
+        if not interaction.valid_id(target):
+            raise ChatError('Geçerli bir kullanıcı seç.')
+        if action == 'group_add':
+            add_group_member(db, app, room, target)
+        else:
+            if target == group['creator'] and group['email'] != app.owner:
+                raise ChatError('Grup kurucusunu yalnızca uygulama yöneticisi çıkarabilir.', 403)
+            db.execute('DELETE FROM chat_group_members WHERE room=? AND profile=?', (room, target))
+            if target == group['creator']:
+                db.execute('UPDATE chat_groups SET creator=NULL WHERE id=?', (room,))
+            for call in db.execute('SELECT call AS id FROM chat_group_calls WHERE room=?', (room,)).fetchall():
+                interaction.remove_general_members(db, call['id'], 'm.profile=?', (target,))
+    return {'group': group_details(db, app, member, room)}
+
+
+def add_group_member(db, app, room, target):
+    partner(db, app, target)
+    db.execute('INSERT INTO chat_group_members VALUES(?,?) ON CONFLICT(room,profile) DO NOTHING',
+               (room, target))
+
+
 def room_for(db, app, member, peer):
+    if is_group(peer):
+        group_access(db, app, member, peer)
+        return peer
     if not peer:
-        return 'general'
+        raise ChatError('Özel bir sohbet seç.', 404)
     if peer == member:
         return 'self:' + member
     partner(db, app, peer)
@@ -234,21 +328,14 @@ def room_for(db, app, member, peer):
 
 def clear_marker(db, room, member):
     row = db.execute('SELECT cleared FROM chat_history_clears WHERE room=? AND viewer=?',
-                     (room, '' if room == 'general' else member)).fetchone()
+                     (room, member)).fetchone()
     return row['cleared'] if row else 0
 
 
 def clear_history(db, room, member):
-    viewer = '' if room == 'general' else member
     stamp = max(interaction.now_ms(), clear_marker(db, room, member) + 1)
     db.execute('''INSERT INTO chat_history_clears VALUES(?,?,?)
-                  ON CONFLICT(room,viewer) DO UPDATE SET cleared=excluded.cleared''', (room, viewer, stamp))
-    if room == 'general':
-        db.execute('''DELETE FROM chat_notices WHERE kind IN ('message','mention','reply') AND subject IN (
-                      SELECT id FROM chat_messages WHERE room=? UNION SELECT id FROM chat_backup_messages WHERE room=?)''',
-                   (room, room))
-        db.execute('DELETE FROM chat_messages WHERE room=?', (room,))
-        db.execute('DELETE FROM chat_backup_messages WHERE room=?', (room,))
+                  ON CONFLICT(room,viewer) DO UPDATE SET cleared=excluded.cleared''', (room, member, stamp))
     return {'ok': True, 'cleared': stamp}
 
 
@@ -259,7 +346,7 @@ def escape_like(query):
 def mark_messages_read(request, db, member, body):
     peer = body.get('peer', '')
     ids = body.get('message_ids')
-    if (peer != '' and not interaction.valid_id(peer)
+    if (not (interaction.valid_id(peer) or is_group(peer))
             or not isinstance(ids, list) or not 1 <= len(ids) <= 60
             or not all(interaction.valid_id(item) for item in ids)):
         raise ChatError('Okunan mesajlar doğrulanamadı.')
@@ -273,18 +360,6 @@ def mark_messages_read(request, db, member, body):
                      AND removed.message IS NULL AND m.id IN ({placeholders})
                    ON CONFLICT(message,reader) DO NOTHING''', (member, room, cutoff, member, *ids))
     return {'ok': True}
-
-
-def general_message_viewers(db, message):
-    if not interaction.valid_id(message) or not db.execute(
-            '''SELECT m.id FROM chat_messages m LEFT JOIN chat_retractions r ON r.message=m.id
-               WHERE m.id=? AND m.room='general' AND r.message IS NULL''', (message,)).fetchone():
-        raise ChatError('Mesaj bulunamadı.', 404)
-    rows = db.execute('''SELECT p.first_name,p.company FROM chat_message_reads r
-                         JOIN chat_profiles p ON p.id=r.reader WHERE r.message=?
-                         ORDER BY p.first_name,p.company,p.id''', (message,)).fetchall()
-    return {'viewers': [{'first_name': row['first_name'], 'company': interaction.display_company(row['company'])}
-                        for row in rows]}
 
 
 def thread(request, db, member, query):
@@ -446,7 +521,11 @@ def sending_room(db, app, email, peer):
         raise ChatError('Geçerli bir sohbet seç.')
     member = own['id']
     room = room_for(db, app, member, peer)
-    after = max(clear_marker(db, room, member), clear_marker(db, room, peer)) if peer else 0
+    if is_group(room):
+        after = db.execute('SELECT MAX(cleared) AS latest FROM chat_history_clears WHERE room=?',
+                           (room,)).fetchone()['latest'] or 0
+    else:
+        after = max(clear_marker(db, room, member), clear_marker(db, room, peer))
     return member, room, max(interaction.now_ms(), after + 1)
 
 
@@ -481,6 +560,7 @@ def send(request, email, body):
         raise ChatError(str(error)) from None
 
     peer = body.get('peer')
+    group = is_group(peer)
     prepared = None
     if file is not None:
         with request.app.db() as db:
@@ -529,7 +609,9 @@ def send(request, email, body):
             raise ChatError('Bir mesajda en fazla beş kişiden bahsedebilirsin.')
         tagged = []
         for tag in dict.fromkeys(tags):
-            if tag == member or (peer and tag != peer):
+            if tag == member or (group and not db.execute(
+                    'SELECT 1 FROM chat_group_members WHERE room=? AND profile=?', (room, tag)).fetchone()
+                    or not group and tag != peer):
                 raise ChatError('Bu kişiden bu sohbette bahsedemezsin.', 403)
             person = partner(db, request.app, tag)
             if f'@{person["first_name"]}' not in message:
@@ -537,16 +619,24 @@ def send(request, email, body):
             tagged.append(tag)
         message_id = uuid.uuid4().hex
         db.execute('INSERT INTO chat_messages(id,author,recipient,room,body,created) VALUES(?,?,?,?,?,?)',
-                   (message_id, member, peer, room, message, now))
+                   (message_id, member, None if group else peer, room, message, now))
         if original:
             db.execute('INSERT INTO chat_replies VALUES(?,?)', (message_id, original))
         for tag in tagged:
             db.execute('INSERT INTO chat_mentions VALUES(?,?)', (message_id, tag))
             interaction.notice(db, message_id, 'mention', member, tag, now)
         replied_to = replied['author'] if replied else None
+        if group and replied_to and not db.execute(
+                'SELECT 1 FROM chat_group_members WHERE room=? AND profile=?', (room, replied_to)).fetchone():
+            replied_to = None
         if replied_to and replied_to != member and replied_to not in tagged:
             interaction.notice(db, message_id, 'reply', member, replied_to, now)
-        if peer != member and (not peer or (peer not in tagged and peer != replied_to)):
+        if group:
+            for row in db.execute('SELECT profile FROM chat_group_members WHERE room=?', (room,)).fetchall():
+                recipient = row['profile']
+                if recipient not in (member, replied_to) and recipient not in tagged:
+                    interaction.notice(db, message_id, 'message', member, recipient, now)
+        elif peer != member and peer not in tagged and peer != replied_to:
             interaction.notice(db, message_id, 'message', member, peer, now)
         if prepared:
             db.execute('INSERT INTO chat_attachments VALUES(?,?,?,?,?,?,?)',
@@ -560,12 +650,23 @@ def send(request, email, body):
     return result
 
 
+def own_message(db, app, member, message, error):
+    row = db.execute('SELECT room FROM chat_messages WHERE id=? AND author=?',
+                     (message, member)).fetchone() if interaction.valid_id(message) else None
+    if not row or row['room'] == 'general':
+        raise ChatError(error, 404)
+    if is_group(row['room']):
+        group_access(db, app, member, row['room'])
+
+
 def change(request, email, body):
     action = body.get('action')
     if action == 'send':
         return send(request, email, body)
     profile = profile_values(body) if action == 'profile' else None
-    avatar = picture(body.get('image')) if action == 'avatar' else None
+    avatar = picture(body['image']) if action in ('avatar', 'group_create', 'group_edit') and 'image' in body else None
+    if action == 'avatar' and 'image' not in body:
+        raise ChatError('Geçerli bir profil fotoğrafı seç.')
     with request.app.db(serialize=True) as db:
         if profile:
             save_profile(db, email, profile)
@@ -582,10 +683,14 @@ def change(request, email, body):
         if not own or not own['last_name']:
             raise ChatError('Önce sohbet profilini tamamla.', 409)
         member = own['id']
+        if action in ('group_create', 'group_edit', 'group_add', 'group_remove'):
+            return change_group(db, request.app, member, body, avatar)
         if action == 'notification_mute':
             return interaction.set_mute(db, member, body)
         if action in ('general_call_join', 'general_call_leave', 'general_call_ping'):
-            return interaction.update_general_call(db, member, body)
+            scope = body.get('peer')
+            group_access(db, request.app, member, scope)
+            return interaction.update_general_call(db, member, body, scope)
         if action == 'mark_read':
             return mark_messages_read(request, db, member, body)
         if action == 'dismiss_notice':
@@ -601,13 +706,9 @@ def change(request, email, body):
             return chat_backup.manual(db, member)
         if action == 'backup_restore':
             return {'restored': chat_backup.restore(db, member), **chat_backup.status(db, member)}
-        if action == 'clear_general':
-            if email != request.app.owner:
-                raise ChatError('Genel sohbeti yalnızca yönetici temizleyebilir.', 403)
-            return clear_history(db, 'general', member)
         if action == 'clear_private':
             peer = body.get('peer')
-            if not interaction.valid_id(peer):
+            if not (interaction.valid_id(peer) or is_group(peer)):
                 raise ChatError('Geçerli bir özel sohbet seç.')
             return clear_history(db, room_for(db, request.app, member, peer), member)
         if action == 'avatar':
@@ -622,9 +723,7 @@ def change(request, email, body):
             return {'ok': True, 'profile_id': member}
         elif action == 'retract':
             message_id = body.get('message_id')
-            if not interaction.valid_id(message_id) or not db.execute(
-                    'SELECT 1 FROM chat_messages WHERE id=? AND author=?', (message_id, member)).fetchone():
-                raise ChatError('Yalnızca kendi mesajını geri alabilirsin.', 404)
+            own_message(db, request.app, member, message_id, 'Yalnızca kendi mesajını geri alabilirsin.')
             erased_at = interaction.now_ms()
             db.execute('INSERT INTO chat_retractions VALUES(?,?) ON CONFLICT(message) DO NOTHING',
                        (message_id, erased_at))
@@ -640,8 +739,7 @@ def change(request, email, body):
             return interaction.update_call(db, member, body, lambda peer: room_for(db, request.app, member, peer))
         elif action == 'remove_attachment':
             message_id = body.get('message_id')
-            if not isinstance(message_id, str) or not re.fullmatch('[0-9a-f]{32}', message_id):
-                raise ChatError('Ek bulunamadı.', 404)
+            own_message(db, request.app, member, message_id, 'Ek bulunamadı.')
             removed = db.execute('DELETE FROM chat_attachments WHERE message=? AND author=?',
                                  (message_id, member)).rowcount
             if not removed:
@@ -721,7 +819,11 @@ def read(request, email, query):
         if view == 'notification_mutes':
             return {'mutes': interaction.mutes(db, own['id'])}
         if view == 'general_call':
-            return interaction.general_call_state(db, own['id'])
+            scope = query.get('peer', [''])[0]
+            group_access(db, request.app, own['id'], scope)
+            return interaction.general_call_state(db, own['id'], scope)
+        if view == 'group':
+            return {'group': group_details(db, request.app, own['id'], query.get('peer', [''])[0])}
         if view == 'backup':
             return chat_backup.status(db, own['id'])
         if view == 'public_profile':
@@ -779,11 +881,17 @@ def read(request, email, query):
                                  (member, member, member)).fetchone()['pending']
             return {'pending': pending}
         if view in ('people', 'private_contacts'):
-            return contacts(request, db, own['id'], query, private_only=view == 'private_contacts')
+            result = contacts(request, db, own['id'], query, private_only=view == 'private_contacts')
+            if view == 'private_contacts':
+                rows = db.execute('''SELECT g.id,g.creator,g.name,g.updated,
+                                     CASE WHEN g.avatar IS NULL THEN 0 ELSE 1 END AS has_avatar
+                                     FROM chat_groups g LEFT JOIN chat_group_members m ON m.room=g.id AND m.profile=?
+                                     WHERE m.profile IS NOT NULL OR ?=1 ORDER BY g.updated DESC,g.id''',
+                                  (own['id'], int(email == request.app.owner))).fetchall()
+                result['groups'] = [group_item(row, own['id'], email == request.app.owner) for row in rows]
+            return result
         if view == 'messages':
             return thread(request, db, own['id'], query)
-        if view == 'message_viewers':
-            return general_message_viewers(db, query.get('message', [''])[0])
         raise ChatError('Geçerli bir sohbet bölümü seç.')
 
 
@@ -812,7 +920,7 @@ def api(request, email, cookies, query='', *, write=False):
         result['ice'] = interaction.call_ice_servers(*ice_request)
     if notify:
         action = body['action']
-        chat_push.wake(request.app, notify, broadcast=(action == 'send' and not body.get('peer')) or action == 'general_call_join',
+        chat_push.wake(request.app, notify, broadcast=False,
                        call=action.startswith('call_'))
     if warm := result.pop('_warm_ice', None):
         interaction.warm_call_ice(*warm)
@@ -837,6 +945,23 @@ def avatar(request, email, member):
         request.reply(200, bytes(data['avatar']), 'image/jpeg')
 
 
+def group_avatar(request, email, room):
+    with request.app.db() as db:
+        own = current(db, email) if email else None
+        try:
+            if not own or not own['last_name']:
+                raise ChatError('Sohbet profili bulunamadı.', 404)
+            group_access(db, request.app, own['id'], room)
+        except ChatError:
+            request.reply(404)
+            return
+        data = db.execute('SELECT avatar FROM chat_groups WHERE id=?', (room,)).fetchone()['avatar']
+    if data is None:
+        request.reply(404)
+    else:
+        request.reply(200, bytes(data), 'image/jpeg')
+
+
 def download(request, email, message_id, force=False):
     if not email:
         request.reply(401)
@@ -850,7 +975,18 @@ def download(request, email, message_id, force=False):
         if not target:
             request.reply(404)
             return
-        if target['recipient'] is not None:
+        if is_group(target['room']):
+            try:
+                group_access(db, request.app, own['id'], target['room'])
+                if target['created'] <= clear_marker(db, target['room'], own['id']):
+                    raise ChatError('Mesaj bulunamadı.', 404)
+            except ChatError:
+                request.reply(404)
+                return
+        elif target['recipient'] is None:
+            request.reply(404)
+            return
+        else:
             member = own['id']
             if (member not in (target['author'], target['recipient'])
                     or target['created'] <= clear_marker(db, target['room'], member)):

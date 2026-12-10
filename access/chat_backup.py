@@ -23,7 +23,8 @@ SCHEMA = (
        profile TEXT PRIMARY KEY REFERENCES chat_profiles(id) ON DELETE CASCADE, completed BIGINT NOT NULL)''',
 )
 
-VISIBLE = '''(m.recipient IS NULL OR ((m.author=? OR m.recipient=?) AND
+VISIBLE = '''(EXISTS (SELECT 1 FROM chat_group_members gm WHERE gm.room=m.room AND gm.profile=?)
+              OR ((m.author=? OR m.recipient=?) AND
               (m.author=m.recipient OR EXISTS (
                SELECT 1 FROM chat_friends f WHERE f.accepted=1 AND
                 ((f.first_id=m.author AND f.second_id=m.recipient) OR
@@ -34,7 +35,7 @@ VISIBLE = '''(m.recipient IS NULL OR ((m.author=? OR m.recipient=?) AND
 def copy_missing(db, member=None):
     # Message bodies are immutable. Retractions and attachment removals scrub the mirror in the same transaction.
     scope = ' AND ' + VISIBLE if member else ''
-    params = (member, member, member) if member else ()
+    params = (member, member, member, member) if member else ()
     db.execute(f'''INSERT INTO chat_backup_messages ({COLUMNS})
                    SELECT m.id,m.author,m.recipient,m.room,m.body,m.created,r.original,l.url,t.retracted_at,
                           a.kind,a.name,a.mime,a.data,a.size
@@ -51,7 +52,7 @@ def status(db, member):
     daily = db.execute('SELECT MAX(completed) AS value FROM chat_backup_daily').fetchone()['value']
     manual = db.execute('SELECT completed FROM chat_backup_manual WHERE profile=?', (member,)).fetchone()
     count = db.execute(f'SELECT COUNT(*) AS value FROM chat_backup_messages m WHERE {VISIBLE}',
-                       (member, member, member)).fetchone()['value']
+                       (member, member, member, member)).fetchone()['value']
     return {'daily': daily, 'manual': manual['completed'] if manual else None, 'count': count}
 
 
@@ -102,7 +103,7 @@ def restore(db, member):
     rows = db.execute(f'''INSERT INTO chat_messages(id,author,recipient,room,body,created)
                           SELECT m.id,m.author,m.recipient,m.room,m.body,m.created FROM chat_backup_messages m
                           WHERE {VISIBLE} AND NOT EXISTS (SELECT 1 FROM chat_messages x WHERE x.id=m.id)
-                          ON CONFLICT(id) DO NOTHING RETURNING id''', (member, member, member)).fetchall()
+                          ON CONFLICT(id) DO NOTHING RETURNING id''', (member, member, member, member)).fetchall()
     for item in rows:
         message_id = item['id']
         db.execute('''INSERT INTO chat_retractions(message,retracted_at)

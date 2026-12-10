@@ -1226,8 +1226,8 @@ def registration_notice(version):
       Profiline eklediğin il ve ilçe firma profilinde görünür. Soyadını profil düzenleme ekranında sen ve hesap bilgilerini düzenleyebilen yönetici görebilir. Yönetici firma profilinde hesap e-postasını da görebilir.
       Sesli aramalar için görüşmeye katılınca mikrofon iznin kullanılır. Arama kurulumu ve bildirim
       için arayan ve aranan hesap ile arama zamanı işlenir. Android bildirimleri etkinleştirildiğinde
-      Firebase’e cihaz bildirim belirteci ve bildirim kimliği iletilebilir. Genel sohbet mesajları yetkili sohbet
-      kullanıcılarına, özel mesajlar konuşmanın taraflarına gösterilir. Arkadaşlık istekleri,
+      Firebase’e cihaz bildirim belirteci ve bildirim kimliği iletilebilir. Özel mesajlar konuşmanın taraflarına, grup mesajları grup üyelerine ve
+      uygulama yöneticisine gösterilir. Arkadaşlık istekleri,
       mesajlar ve gönderim zamanı sohbeti çalıştırmak için saklanır. Yasaklı içerik otomatik olarak
       denetlenir. Engellenen mesaj sohbet geçmişine eklenmez. Fotoğraf, PDF ve ses eklerinin
       denetimi için gönderim ekranında onay verdiğinde ekin içeriği Google Gemini’ye iletilir.
@@ -2251,6 +2251,8 @@ class Request(BaseHTTPRequestHandler):
             destination = '/mobile/ready' if mobile else '/app/'
             self.html('Canlı Sohbet', page.replace('{{back}}', destination),
                       cookies=cookies, show_heading=False, brand='OptiProfil')
+        elif group_avatar := re.fullmatch(r'/chat/group-avatar/([0-9a-f]{32})', path):
+            company_chat.group_avatar(self, email, 'group:' + group_avatar[1])
         elif avatar_match := re.fullmatch(r'/chat/avatar/([0-9a-f]{32})', path):
             company_chat.avatar(self, email, avatar_match[1])
         elif attachment_match := re.fullmatch(r'/chat/attachment/([0-9a-f]{32})', path):
