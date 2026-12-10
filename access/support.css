@@ -1,0 +1,22 @@
+.profilx-support-link{
+  position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));
+  width:52px;height:52px;display:grid;place-items:center;border-radius:50%;z-index:100;
+  color:#082d24;background:#68eac1;border:1px solid #b4ffe7;box-shadow:0 6px 22px #061b2b99;
+}
+.profilx-support-link svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.profilx-support-link:hover,.profilx-support-link:focus-visible{background:#a6f5dc}
+.support-panel textarea{display:block;box-sizing:border-box;width:100%;margin:.4rem 0;color:inherit;background:#142a3b;border:1px solid #628095;border-radius:.5rem;padding:.6rem;font:inherit}
+#support-transcript{padding:0;list-style:none}
+#support-transcript li{padding:.6rem;margin:.35rem 0;background:#1d4150;border-radius:.6rem;white-space:pre-wrap;overflow-wrap:anywhere}
+.approval-pending{
+  position:relative;font-size:clamp(1.25rem,4vw,2rem);font-weight:800;color:#fcffd4;
+  padding:1.05rem;border:2px solid transparent;
+  background:linear-gradient(#172238,#172238) padding-box,linear-gradient(90deg,#fd77bd,#8e9dff,#68ffca,#f8bc66,#fd77bd) border-box;
+  background-size:100% 100%,220% 100%;animation:approval-rgb 4s linear infinite;
+  box-shadow:0 0 calc(8px + 28px * var(--bass,0)) rgb(88 234 230 / calc(.3 + .45 * var(--bass,0)));
+}
+@keyframes approval-rgb{to{background-position:0 0,220% 0}}
+@media(prefers-reduced-motion:reduce){.approval-pending{animation:none;box-shadow:none}}
+body:has(.chat-thread-active) .profilx-support-link{
+  bottom:calc(4.75rem + env(safe-area-inset-bottom));
+}

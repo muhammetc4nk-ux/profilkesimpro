@@ -1113,7 +1113,6 @@ LOGIN_BRAND = '''
   <strong>OptiProfil</strong>
   <span class="signature">muhammet.c.k</span>
   <p class="login-slogan">Her milimetre hesapta, her kesim planda.</p>
-  <p class="subtle">Giriş sorunları için <a href="tel:+905302668452">05302668452</a> numaralı hattımızdan destek isteyebilirsiniz.</p>
   <audio src="/login-assets/track.mp3" preload="none" loop></audio>
   <button type="button">Müziği aç</button>
   <small class="login-music-credit"><a href="https://ccmixter.org/files/Robbero/48909">This Beat</a> · Robbero ft. Donnie Ozone · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · Bas düzenlemesi</small>
@@ -1220,7 +1219,7 @@ LOGIN_INTRO = """
 """
 LOGIN_NOTICE = '''<footer class="login-notice">
   <div class="login-rail" aria-hidden="true"></div>
-  <p>Kayıt olduktan sonra <a href="tel:+905302668452">05302668452</a> numaralı yönetim hattımızla iletişime geçerek uygulamaya giriş yetkisi isteyebilirsiniz.</p>
+  <p>Kayıt olmak için destek hattına yazınız.</p>
   <small>(Ücretli abonelik içerir)</small>
 </footer>'''
 
@@ -1439,11 +1438,40 @@ class Request(BaseHTTPRequestHandler):
         email,renew,self.access_seconds = self.app.session_details(token,self.cookie('device'))
         return email, [('session',token,SESSION_SECONDS)] if renew else []
 
+    def support_link(self, mobile=False):
+        mobile = mobile or parse_qs(urlsplit(self.path).query).get('app') == ['android']
+        tail = '?app=android' if mobile else ''
+        return (f'<a class="profilx-support-link" href="/support{tail}" aria-label="Canlı destek hattı" '
+                'title="Canlı destek hattı"><svg viewBox="0 0 24 24" aria-hidden="true">'
+                '<path d="M4 5h16v12H9l-5 4zM8 10h8m-8 3h5"/></svg></a>')
+
+    def support_page(self, email, mobile, cookies):
+        with self.app.db() as db:
+            profile = company_chat.current(db, email) if email else None
+        name = f"{profile['first_name']} {profile['last_name']}".strip() if profile else ''
+        tail = '?app=android' if mobile else ''
+        back = ('/account' if email else '/login') + tail
+        self.html('Canlı destek', f'''<section class="support-panel" id="support-assistant"
+              data-email="{esc(email or '')}" data-name="{esc(name)}">
+            <p>Kayıt ve abonelik hakkında yazabilirsiniz. Aylık abonelik ücreti 1.000 TL.</p>
+            <ul id="support-transcript" aria-live="polite"></ul>
+            <form id="support-form">
+              <label>Mesajınız<textarea name="question" maxlength="600" rows="3" required></textarea></label>
+              <button type="submit">Asistana sor</button>
+            </form>
+            <p class="subtle">WhatsApp’a geçerken konuşmanız ve varsa kayıtlı adınız ve Gmail adresiniz gönderi taslağına eklenir.</p>
+            <a class="button" id="support-whatsapp" href="https://wa.me/905302668452">WhatsApp’ta devam et</a>
+            <a class="button access-secondary" href="{back}">Geri dön</a>
+          </section><script src="/support-assets/assistant.js" defer></script>''', cookies=cookies)
+
     def html(self, title, content, message='', *, cookies=(), status=200, theme='', show_heading=True, brand='OptiProfil'):
-        notice = '<section class="alert" role="status">'+esc(message)+'</section>' if message else ''
+        pending = 'yönetici onayı bekleniyor' in message.lower()
+        notice = (f'<section class="alert{" approval-pending" if pending else ""}" role="status">'
+                  + esc(message) + '</section>') if message else ''
         heading = f'<header><strong>{esc(brand)}</strong><h1>{esc(title)}</h1></header>' if show_heading else ''
         body = f'''<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{esc(title)} · {esc(brand)}</title><style>{STYLE}</style><body class="{theme}"><main>{heading}{notice}{content}</main></body></html>'''
+<title>{esc(title)} · {esc(brand)}</title><style>{STYLE}</style>
+<link rel="stylesheet" href="/support-assets/support.css"><body class="{theme}"><main>{heading}{notice}{content}</main>{self.support_link('embedded-login' in theme)}</body></html>'''
         self.reply(status,body.encode(),cookies=cookies)
 
     def form(self, mode, mobile, message='', *, cookies=(), selected='', current=None, registration=None):
@@ -1506,8 +1534,9 @@ class Request(BaseHTTPRequestHandler):
                            f'{self.logout_form(mobile)}</section>' + chooser)
         intro = LOGIN_INTRO if not mobile and mode == 'login' and not message else ''
         branding = '' if mobile else LOGIN_BRAND
-        footer = '' if mobile else LOGIN_NOTICE
-        notice = f'<p class="auth-message" role="status">{esc(message)}</p>' if message else ''
+        footer = '<p class="subtle">Kayıt olmak için destek hattına yazınız.</p>' if mobile else LOGIN_NOTICE
+        state = ' approval-pending' if 'yönetici onayı bekleniyor' in message.lower() else ''
+        notice = f'<p class="auth-message{state}" role="status">{esc(message)}</p>' if message else ''
         panel = (f'<div class="auth-card"><header class="auth-heading">'
                  f'<span class="auth-kicker">Profil<span>X</span></span>'
                  f'<h1>{title}</h1><p>{description}</p></header>{tabs}{notice}{chooser}'
@@ -1537,7 +1566,8 @@ class Request(BaseHTTPRequestHandler):
             elif plan:
                 details = f'<p class="subtle">Süresiz erişim · {plan["device_limit"]} cihaz</p>'
         self.html('Hesabım', f'<section><p>{esc(email)}</p>{details}<a class="button" href="{destination}">Uygulamaya dön</a>'
-                  f'<a class="button" href="/chat{tail}">Firma sohbeti</a>{admin}{self.logout_form(mobile)}</section>', cookies=cookies)
+                  f'<a class="button" href="/chat{tail}">Firma sohbeti</a>'
+                  f'<a class="button" href="/chat?view=settings{"&amp;app=android" if mobile else ""}">Ayarlar</a>{admin}{self.logout_form(mobile)}</section>', cookies=cookies)
 
     def admin(self, mobile, cookies=(), message='', submitted=None):
         tail = '?app=android' if mobile else ''
@@ -2251,6 +2281,12 @@ class Request(BaseHTTPRequestHandler):
             else:
                 self.reply(200, asset.read_bytes(), content_type)
             return
+        support_asset = {'/support-assets/support.css': ('support.css', 'text/css; charset=utf-8'),
+                         '/support-assets/assistant.js': ('support.js', 'text/javascript; charset=utf-8')}.get(path)
+        if support_asset:
+            name, kind = support_asset
+            self.reply(200, (ROOT / name).read_bytes(), kind)
+            return
         chat_asset = {'/chat-assets/company-chat.js': ('company-chat.js', 'text/javascript; charset=utf-8'),
                       '/chat-assets/company-call.js': ('company-call.js', 'text/javascript; charset=utf-8'),
                       '/chat-assets/company-chat.css': ('company-chat.css', 'text/css; charset=utf-8')}.get(path)
@@ -2314,6 +2350,8 @@ class Request(BaseHTTPRequestHandler):
                 self.reply(303,where='/login?app=android')
             else:
                 self.html('Oturum açık','<section><p>OptiProfil çalışma alanı açılıyor.</p></section>',cookies=cookies,theme='embedded-login')
+        elif path == '/support':
+            self.support_page(email, mobile, cookies)
         elif path == '/account':
             if not email:
                 self.reply(303, where='/login?app=android' if mobile else '/login')
@@ -2353,6 +2391,9 @@ class Request(BaseHTTPRequestHandler):
                 content = content.replace(
                     b'<main>', f'<main data-measure-draft-scope="{draft_scope}">{opening}{music}{player}'.encode('utf-8'), 1
                 )
+            if target.name == 'ProfilX-PC.html':
+                content = content.replace(b'<title>', b'<link rel="stylesheet" href="/support-assets/support.css"><title>', 1)
+                content = content.replace(b'</html>', self.support_link().encode() + b'</html>', 1)
             self.reply(200,content,kind,cookies=cookies)
         else:
             self.reply(404)
@@ -2616,7 +2657,7 @@ class Request(BaseHTTPRequestHandler):
         if path == '/verify':
             code = form.get('code','')
             if re.fullmatch(r'[0-9]{8}',code) and self.app.verify(self.cookie('verify'),code):
-                self.form('login',mobile,'Gmail doğrulandı. Yönetici adresine izin verince giriş yapabilirsin.',cookies=[('verify','',0)])
+                self.form('login',mobile,'Gmail doğrulandı. Yönetici onayı bekleniyor.',cookies=[('verify','',0)])
             else:
                 self.form('verify',mobile,'Kod hatalı veya süresi dolmuş. Gerekirse yeniden kayıt ol.')
             return

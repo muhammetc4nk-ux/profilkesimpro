@@ -175,6 +175,25 @@ public class MainActivity extends Activity {
   backdrop.setHome(home);
   root=new LinearLayout(this);root.setOrientation(1);
   shell.addView(root, new FrameLayout.LayoutParams(-1, -1));
+  View previousSupport = shell.findViewWithTag("profilx-support");
+  if (previousSupport != null) shell.removeView(previousSupport);
+  Button support = new Button(this);
+  support.setTag("profilx-support");
+  support.setText("?");
+  support.setContentDescription("Canlı destek hattı");
+  support.setTextColor(0xff083426);
+  support.setTextSize(21);
+  support.setPadding(0, 0, 0, 0);
+  android.graphics.drawable.GradientDrawable supportBackground = new android.graphics.drawable.GradientDrawable();
+  supportBackground.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+  supportBackground.setColor(0xff66ecc0);
+  support.setBackground(supportBackground);
+  support.setElevation(dp(8));
+  support.setOnClickListener(view -> AccessGate.openSupport(this));
+  FrameLayout.LayoutParams supportPosition = new FrameLayout.LayoutParams(dp(52), dp(52), Gravity.BOTTOM | Gravity.END);
+  supportPosition.setMarginEnd(dp(16));
+  supportPosition.bottomMargin = dp(16);
+  shell.addView(support, supportPosition);
   LoginLights workspaceLights = new LoginLights(this);
   root.getOverlay().add(workspaceLights);
   root.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
@@ -242,6 +261,11 @@ public class MainActivity extends Activity {
    android.widget.PopupMenu menu = new android.widget.PopupMenu(this, view);
    menu.getMenu().add("Hesabım").setOnMenuItemClickListener(item -> {
     openAccount.run();
+    return true;
+   });
+   menu.getMenu().add("Uygulama izinleri").setOnMenuItemClickListener(item -> {
+    startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+      Uri.fromParts("package", getPackageName(), null)));
     return true;
    });
    menu.getMenu().add("Tam ekran arama izni").setOnMenuItemClickListener(item -> {
@@ -935,7 +959,7 @@ public class MainActivity extends Activity {
 
   homeSearch();
   planLabel(body, "Projeler ve kayıtlar", 16, 0xffdff5ff);
-  homeButton("Projeler ve montaj", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.PRIMARY,
+  homeButton("Projeler ve Montaj 3B Çizim", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.PRIMARY,
    0xff70e7e0, () -> openProjectStudio(null, this::home));
   homeButton("Ölçü Al", android.R.drawable.ic_menu_edit, WorkshopActions.Tone.DOCUMENT,
    0xff78ddae, () -> openDrawingWorkspace("Ölçü Al", "measure", this::home));
@@ -951,8 +975,14 @@ public class MainActivity extends Activity {
    WorkshopActions.Tone.DOCUMENT, 0xff70e7e0, this::openInsulatedSystems);
   temaMenu(TemaCatalog.Series.ALDOKS);
   temaMenu(TemaCatalog.Series.C60);
-  homeButton("Sürme cam ve plise", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.DOCUMENT,
-   0xff8fddd0, () -> openDrawingWorkspace("Sürme cam ve plise", "sliding-pleated", this::home));
+  homeButton("Sürme Sistemleri", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.DOCUMENT,
+   0xff8fddd0, () -> openDrawingWorkspace("Sürme Sistemleri", "sliding-pleated", this::home));
+  homeButton("Plise Sineklik Çizimi", android.R.drawable.ic_menu_edit, WorkshopActions.Tone.DOCUMENT,
+   0xff8fddd0, () -> openDrawingWorkspace("Plise Sineklik Çizimi", "pleated-screen", this::home));
+  homeButton("Giyotin Çizimi", android.R.drawable.ic_menu_edit, WorkshopActions.Tone.DOCUMENT,
+   0xff8fddd0, () -> openDrawingWorkspace("Giyotin Çizimi", "guillotine-drawing", this::home));
+  homeButton("Tambalkon Çizimi", android.R.drawable.ic_menu_edit, WorkshopActions.Tone.DOCUMENT,
+   0xff8fddd0, () -> openDrawingWorkspace("Tambalkon Çizimi", "tambalkon-drawing", this::home));
   homeButton("Sineklik çizimi", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.DOCUMENT,
    0xff8fddd0, () -> openDrawingWorkspace("Sineklik çizimi", "screen-project", this::home));
   homeButton("ZIP perde çizimi", android.R.drawable.ic_menu_gallery, WorkshopActions.Tone.DOCUMENT,
@@ -1192,7 +1222,7 @@ public class MainActivity extends Activity {
  }
 
  void openProjectStudio(String project, Runnable back) {
-  openDrawingWorkspace("Projeler ve montaj", "project", back, project);
+  openDrawingWorkspace("Projeler ve Montaj 3B Çizim", "project", back, project);
  }
 
  private void openCompositeWorkspace() {

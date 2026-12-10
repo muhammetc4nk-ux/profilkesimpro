@@ -100,7 +100,19 @@ def valid_id(value):
     return isinstance(value, str) and ID.fullmatch(value) is not None
 
 
+def block_filter(one, other):
+    return f"""NOT EXISTS (SELECT 1 FROM chat_blocks b
+        WHERE (b.owner={one} AND b.peer={other}) OR (b.owner={other} AND b.peer={one}))"""
+
+
+def blocked_pair(db, one, other):
+    return db.execute(f'SELECT 1 AS allowed WHERE {block_filter("?", "?")}',
+                      (one, other, other, one)).fetchone() is None
+
+
 def notice(db, subject, kind, sender, recipient, now):
+    if recipient and blocked_pair(db, sender, recipient):
+        return
     db.execute('DELETE FROM chat_notices WHERE created<?', (now - NOTICE_MS,))
     db.execute('INSERT INTO chat_notices(id,subject,kind,sender,recipient,created) VALUES(?,?,?,?,?,?)',
                (uuid.uuid4().hex, subject, kind, sender, recipient, now))
@@ -129,6 +141,7 @@ def notification_filter(profile, *, close_push=False):
 
 def notice_visibility(profile):
     return f'''AND n.recipient IS NOT NULL
+        AND {block_filter('n.sender', 'n.recipient')}
         AND (n.kind NOT IN ('message','mention','reply') OR (m.room<>'general' AND
              (SUBSTR(m.room,1,6)<>'group:' OR EXISTS (SELECT 1 FROM chat_group_members gm
                 WHERE gm.room=m.room AND gm.profile={profile}))))
@@ -170,7 +183,8 @@ def general_call_state(db, member, scope):
     members = db.execute('''SELECT m.profile,p.first_name FROM chat_general_call_members m
                             JOIN chat_profiles p ON p.id=m.profile WHERE m.room=? AND m.seen>?
                             ORDER BY m.profile''', (room['id'], now - HEARTBEAT_MS)).fetchall()
-    people = {row['profile']: row['first_name'] for row in members}
+    people = {row['profile']: row['first_name'] for row in members
+              if not blocked_pair(db, member, row['profile'])}
     calls = []
     if member in people:
         rows = db.execute('''SELECT c.* FROM chat_calls c JOIN chat_general_call_links l ON l.call=c.id
@@ -248,6 +262,8 @@ def update_general_call(db, member, body, scope):
             raise InteractionError(f'Grup araması en fazla {GROUP_LIMIT} kişi alabilir.', 409)
         db.execute('INSERT INTO chat_general_call_members VALUES(?,?,?)', (room_id, member, now))
         for other in members:
+            if blocked_pair(db, member, other):
+                continue
             call_id = uuid.uuid4().hex
             db.execute('INSERT INTO chat_calls VALUES(?,?,?,?,?,?,?,NULL,?,?)',
                        (call_id, member, other, 'ringing', now, now + RING_MS, '', now, now))
@@ -442,7 +458,7 @@ def call_row(db, member, call_id):
         raise InteractionError('Arama bulunamadı.', 404)
     call = db.execute('SELECT * FROM chat_calls WHERE id=? AND (caller=? OR callee=?)',
                       (call_id, member, member)).fetchone()
-    if not call:
+    if not call or blocked_pair(db, call['caller'], call['callee']):
         raise InteractionError('Arama bulunamadı.', 404)
     return call
 
@@ -464,10 +480,11 @@ def call_state(call, member, name):
 
 
 def incoming_call(db, member):
-    return db.execute('''SELECT * FROM chat_calls WHERE callee=? AND status='ringing' AND expires>?
+    return db.execute(f'''SELECT * FROM chat_calls WHERE callee=? AND status='ringing' AND expires>?
                          AND NOT EXISTS (SELECT 1 FROM chat_general_call_links l WHERE l.call=chat_calls.id)
                          AND NOT EXISTS (SELECT 1 FROM chat_notification_mutes m
                              WHERE m.profile=callee AND m.scope='private' AND m.kind='calls')
+                         AND {block_filter('caller', 'callee')}
                          ORDER BY created DESC LIMIT 1''', (member, now_ms())).fetchone()
 
 

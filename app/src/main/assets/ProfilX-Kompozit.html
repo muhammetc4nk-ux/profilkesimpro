@@ -350,8 +350,11 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
   <button id="balconyTab" type="button">Cam Balkon</button>
   <button id="pvcTab" type="button">PVC Doğrama</button>
   <button id="thermalTab" type="button">Isı Yalıtımlı Doğrama</button>
-  <button id="projectTab" type="button">Projeler ve montaj</button>
-  <button id="slidingPleatedTab" type="button">Sürme cam ve plise</button>
+  <button id="projectTab" type="button">Projeler ve Montaj 3B Çizim</button>
+  <button id="slidingPleatedTab" type="button">Sürme Sistemleri</button>
+  <button id="pleatedScreenTab" type="button">Plise Sineklik Çizimi</button>
+  <button id="guillotineTab" type="button">Giyotin Çizimi</button>
+  <button id="tambalkonDrawingTab" type="button">Tambalkon Çizimi</button>
   <button id="screenProjectTab" type="button">Sineklik çizimi</button>
   <button id="zipProjectTab" type="button">ZIP perde çizimi</button>
  </nav>
@@ -1186,7 +1189,7 @@ $('workspaceDirectoryNav').hidden=nativeWorkspace;
 for(const id of ['optFolderLabel','drawFolderLabel','saveDrawingHistory'])$(id).hidden=!nativeWorkspace;
 $('workshopHistoryActions').hidden=false;
 if(!nativeWorkspace)$('saveWorkshopHistory').textContent='Kayıtlı çizimlere ekle';
-const routeTitles={desktop:'OptiProfil',aldox:'Aldox imalat',c60:'C60 imalat',feedback:'Bildirimler',customers:'Müşterilerimiz',project:'Projeler ve montaj',tools:'Katalog ve Atölye Araçları',modules:'OptiProfil · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
+const routeTitles={desktop:'OptiProfil',aldox:'Aldox imalat',c60:'C60 imalat',feedback:'Bildirimler',customers:'Müşterilerimiz',project:'Projeler ve Montaj 3B Çizim',tools:'Katalog ve Atölye Araçları',modules:'OptiProfil · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
  draw:'Kompozit Çizimi',balcony:'Cam Balkon Çizimi',pvc:'PVC Doğrama Çizimi',thermal:'Isı Yalıtımlı Doğrama'};
 let directoryReturn=null;
 const routeStack=[];
@@ -1269,8 +1272,17 @@ $('nativeBack').onclick=()=>{
  if(route==='feedback')ProfilXProjects.openFeedback();
  if(route==='desktop')$('pageTitle').textContent=desktopTitle;
 };
-function openSlidingPleated(){activeWorkshop=null;showRoute('project');ProfilXProjects.startSlidingPleated();}
-$('slidingPleatedTab').onclick=openSlidingPleated;
+const drawingEntries={
+ 'sliding-pleated':['slidingPleatedTab','sliding',3],
+ 'pleated-screen':['pleatedScreenTab','screenPleated',1],
+ 'guillotine-drawing':['guillotineTab','guillotine',3],
+ 'tambalkon-drawing':['tambalkonDrawingTab','tam',3]
+};
+function openSystemDrawing(type){
+ const [,system,panels]=drawingEntries[type];
+ openProject({system,panels});
+}
+for(const [type,[id]] of Object.entries(drawingEntries))$(id).onclick=()=>openSystemDrawing(type);
 function openWorkshopPreview(state){activeWorkshop=null;showRoute('project');ProfilXProjects.startWorkshopPreview(state);}
 window.openProfilXDrawing=(system,snapshot)=>{
  if(window.ProfilX?.openDrawingEditor&&['aldox','c60','tam'].includes(system)){
@@ -1645,7 +1657,7 @@ window.restoreProfilXHistory = (mode,json)=>{
  }
 };
 window.openProfilXWorkspace = type=>{
- if(type==='sliding-pleated')openSlidingPleated();
+ if(Object.hasOwn(drawingEntries,type))openSystemDrawing(type);
  else if(type==='project')openProject();
  else if(type==='feedback')openFeedback();
  else if(['customers','glass-firms','zip-firms','screen-firms','dealers','suppliers'].includes(type))openCustomers(type);

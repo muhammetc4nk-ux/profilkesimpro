@@ -3132,6 +3132,6 @@ const ProfilXProjects = (() => {
  return {init,open,response,photo,saveWebDrawing,localSceneHistory,clearLocalSceneHistory,flushDraft,leave,resume(){setStep(studioStep,false);},arResult,openFeedback,leaveFeedback,startWorkshopPreview(data){
   const color=data.color||'#3e4b53';
   open({...data,color,preview3d:true,layoutRows:data.frames?.[0]?.rows||1,sceneSystems:importedFaces(data,color,'clear')});
- },startSlidingPleated(){open({system:'sliding',panels:3});},startAccessory(kind){open(null);project.accessoryOnly=true;addLayer(kind);refresh();}};
+ },startAccessory(kind){open(null);project.accessoryOnly=true;addLayer(kind);refresh();}};
 })();
 

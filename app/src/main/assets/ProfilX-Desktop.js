@@ -428,6 +428,7 @@ const ProfilXDesktop=(()=>{
   const folders=[
    ['Projeler ve kayıtlar',[$('projectTab'),button(menu,'Geçmiş',recent)]],
    ['Çizim ve imalat',[$('balconyTab'),$('pvcTab'),$('thermalTab'),$('screenProjectTab'),$('zipProjectTab'),$('slidingPleatedTab'),
+    $('pleatedScreenTab'),$('guillotineTab'),$('tambalkonDrawingTab'),
     button(menu,'Aldox imalat',()=>actions.openJoinery('aldox')),
     button(menu,'C60 imalat',()=>actions.openJoinery('c60')),
     button(menu,'Albert Genau İmalat Kesim Listesi',dealer)]],

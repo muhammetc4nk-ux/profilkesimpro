@@ -69,6 +69,12 @@ SCHEMA = (
     '''CREATE TABLE IF NOT EXISTS chat_trade_roles (
        profile TEXT PRIMARY KEY REFERENCES chat_profiles(id) ON DELETE CASCADE,
        company TEXT NOT NULL, role TEXT NOT NULL)''',
+    '''CREATE TABLE IF NOT EXISTS chat_blocks (
+       owner TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
+       peer TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE, PRIMARY KEY(owner,peer))''',
+    '''CREATE INDEX IF NOT EXISTS chat_blocks_peer ON chat_blocks(peer,owner)''',
+    '''CREATE TABLE IF NOT EXISTS chat_message_permissions (
+       profile TEXT PRIMARY KEY REFERENCES chat_profiles(id) ON DELETE CASCADE, mode TEXT NOT NULL)''',
     '''CREATE TABLE IF NOT EXISTS chat_friends (
        first_id TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
        second_id TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
@@ -292,7 +298,8 @@ def group_access(db, app, member, room, *, manage=False):
 def group_item(row, member, owner):
     return {'id': row['id'], 'name': row['name'], 'group': True, 'updated': row['updated'],
             'has_avatar': bool(row['has_avatar']), 'community': row['id'] == COMPANY_GROUP,
-            'manage': row['id'] != COMPANY_GROUP and (row['creator'] == member or owner)}
+            'manage': row['id'] != COMPANY_GROUP and (row['creator'] == member or owner),
+            'edit_photo': owner or (row['id'] != COMPANY_GROUP and row['creator'] == member)}
 
 
 def group_details(db, app, member, room):
@@ -307,6 +314,14 @@ def group_details(db, app, member, room):
 
 def change_group(db, app, member, body, avatar):
     action = body['action']
+    if action == 'group_photo':
+        room = body.get('peer')
+        group = group_access(db, app, member, room)
+        if 'image' not in body or not group_item(group, member, group['email'] == app.owner)['edit_photo']:
+            raise ChatError('Grup fotoğrafını yalnızca yöneticileri değiştirebilir.', 403)
+        db.execute('UPDATE chat_groups SET avatar=?,updated=? WHERE id=?',
+                   (avatar, interaction.now_ms(), room))
+        return {'group': group_details(db, app, member, room)}
     if action in ('group_create', 'group_edit'):
         name = body.get('name')
         if (not isinstance(name, str) or not 1 <= len(name.strip()) <= 80
@@ -354,7 +369,21 @@ def add_group_member(db, app, room, target):
                (room, target))
 
 
-def room_for(db, app, member, peer):
+def message_permission(db, profile):
+    row = db.execute('SELECT mode FROM chat_message_permissions WHERE profile=?', (profile,)).fetchone()
+    return row['mode'] if row else 'friends'
+
+
+def accepts_message(db, sender, recipient):
+    if sender == recipient:
+        return True
+    if interaction.blocked_pair(db, sender, recipient):
+        return False
+    relation = friendship(db, sender, recipient)
+    return bool(relation and relation['accepted']) or message_permission(db, recipient) == 'everyone'
+
+
+def room_for(db, app, member, peer, *, sending=False):
     if is_group(peer):
         group_access(db, app, member, peer)
         return peer
@@ -363,9 +392,8 @@ def room_for(db, app, member, peer):
     if peer == member:
         return 'self:' + member
     partner(db, app, peer)
-    relation = friendship(db, member, peer)
-    if not relation or not relation['accepted']:
-        raise ChatError('Özel sohbet için arkadaşlık isteğinin onaylanması gerekiyor.', 403)
+    if not (accepts_message(db, member, peer) or (not sending and accepts_message(db, peer, member))):
+        raise ChatError('Bu kişiyle özel sohbet için arkadaşlık veya mesaj izni gerekiyor.', 403)
     return ':'.join(sorted((member, peer)))
 
 
@@ -427,20 +455,23 @@ def thread(request, db, member, query):
         args += (f'%{escape_like(search)}%',)
     rows = db.execute(f'''SELECT m.id AS message_id,m.body,m.created,{PUBLIC_COLUMNS},
                           f.kind AS attachment_kind,f.name AS attachment_name,l.url,removed.message AS retracted,
-                          original.id AS reply_id,original.body AS reply_body,qp.first_name AS reply_author,
+                          original.id AS reply_id,original.body AS reply_body,qp.first_name AS reply_author,qp.id AS reply_author_id,
                           erased.message AS reply_retracted,seen.message AS seen
                           FROM chat_messages m JOIN chat_profiles p ON p.id=m.author
+                          JOIN chat_profiles viewer ON viewer.id=?
                           {LOCATION}
                           LEFT JOIN chat_attachments f ON f.message=m.id
                           LEFT JOIN chat_links l ON l.message=m.id
                           LEFT JOIN chat_retractions removed ON removed.message=m.id
                           LEFT JOIN chat_replies reply ON reply.message=m.id
                           LEFT JOIN chat_messages original ON original.id=reply.original AND original.created>?
+                            AND {interaction.block_filter('original.author', 'viewer.id')}
                           LEFT JOIN chat_profiles qp ON qp.id=original.author
                           LEFT JOIN chat_retractions erased ON erased.message=original.id
                           LEFT JOIN chat_message_reads seen ON seen.message=m.id AND seen.reader=m.recipient
-                          WHERE m.room=? AND m.created>?{where} ORDER BY m.created DESC,m.id DESC LIMIT 61''',
-                      (cutoff, room, cutoff, *args)).fetchall()
+                          WHERE m.room=? AND m.created>? AND {interaction.block_filter('m.author', 'viewer.id')}
+                          {where} ORDER BY m.created DESC,m.id DESC LIMIT 61''',
+                      (member, cutoff, room, cutoff, *args)).fetchall()
     result = []
     hidden = hidden_avatars(db, member)
     for row in reversed(rows[:60]):
@@ -451,7 +482,7 @@ def thread(request, db, member, query):
         elif peer and row['id'] == member and row['seen']:
             message['seen'] = True
         if row['reply_id']:
-            message['reply'] = {'id': row['reply_id'], 'author': row['reply_author'],
+            message['reply'] = {'id': row['reply_id'], 'author': row['reply_author'], 'author_id': row['reply_author_id'],
                                 'body': '' if row['reply_retracted'] else row['reply_body'][:140],
                                 'retracted': bool(row['reply_retracted'])}
         if row['attachment_kind']:
@@ -462,7 +493,9 @@ def thread(request, db, member, query):
     retracted = db.execute('''SELECT r.message FROM chat_retractions r JOIN chat_messages m ON m.id=r.message
                               WHERE m.room=? AND m.created>? ORDER BY r.retracted_at DESC,r.message DESC LIMIT 150''',
                            (room, cutoff)).fetchall()
-    response = {'cleared': cleared, 'messages': result, 'retracted': [row['message'] for row in retracted],
+    excluded = db.execute('''SELECT peer AS id FROM chat_blocks WHERE owner=?
+                             UNION SELECT owner AS id FROM chat_blocks WHERE peer=?''', (member, member)).fetchall()
+    response = {'excluded': [row['id'] for row in excluded], 'cleared': cleared, 'messages': result, 'retracted': [row['message'] for row in retracted],
                 'older': len(rows) > 60}
     watch = query.get('watch', [''])[0].split(',')
     if peer and len(watch) <= 60 and all(interaction.valid_id(item) for item in watch):
@@ -510,7 +543,8 @@ def contacts(request, db, member, query, *, private_only=False):
                   else 'received' if row['requester'] else 'none')
         return {**public(row, request.app.owner, hidden), 'status': status}
 
-    return {'directory': list(map(item, rows[:50])), 'friends': list(map(item, friends)),
+    return {'directory': list(map(item, rows[:50])),
+            'friends': [item(row) for row in friends if not interaction.blocked_pair(db, member, row['id'])],
             'next_offset': offset + 50 if len(rows) > 50 else None}
 
 
@@ -567,7 +601,7 @@ def sending_room(db, app, email, peer):
     if peer is not None and (not isinstance(peer, str) or not peer):
         raise ChatError('Geçerli bir sohbet seç.')
     member = own['id']
-    room = room_for(db, app, member, peer)
+    room = room_for(db, app, member, peer, sending=True)
     if is_group(room):
         after = db.execute('SELECT MAX(cleared) AS latest FROM chat_history_clears WHERE room=?',
                            (room,)).fetchone()['latest'] or 0
@@ -649,7 +683,7 @@ def send(request, email, body):
                 cutoff = clear_marker(db, room, member) if peer else 0
                 replied = db.execute('SELECT author FROM chat_messages WHERE id=? AND room=? AND created>?',
                                      (original, room, cutoff)).fetchone()
-            if not replied:
+            if not replied or interaction.blocked_pair(db, member, replied['author']):
                 raise ChatError('Yanıtlanacak mesaj bu sohbette bulunamadı.', 404)
         tags = body.get('mentions', [])
         if not isinstance(tags, list) or len(tags) > 5 or any(not interaction.valid_id(tag) for tag in tags):
@@ -711,7 +745,7 @@ def change(request, email, body):
     if action == 'send':
         return send(request, email, body)
     profile = profile_values(body) if action == 'profile' else None
-    avatar = picture(body['image']) if action in ('avatar', 'group_create', 'group_edit') and 'image' in body else None
+    avatar = picture(body['image']) if action in ('avatar', 'group_create', 'group_edit', 'group_photo') and 'image' in body else None
     if action == 'avatar' and 'image' not in body:
         raise ChatError('Geçerli bir profil fotoğrafı seç.')
     media = None
@@ -744,6 +778,26 @@ def change(request, email, body):
         if not own or not own['last_name']:
             raise ChatError('Önce sohbet profilini tamamla.', 409)
         member = own['id']
+        if action in ('block', 'unblock'):
+            peer = body.get('peer')
+            if not interaction.valid_id(peer) or peer == member:
+                raise ChatError('Bir kişi seç.')
+            partner(db, request.app, peer, directory=True)
+            if action == 'block':
+                db.execute('INSERT INTO chat_blocks VALUES(?,?) ON CONFLICT DO NOTHING', (member, peer))
+                db.execute('''UPDATE chat_calls SET status='ended',expires=? WHERE status IN ('ringing','active')
+                              AND ((caller=? AND callee=?) OR (caller=? AND callee=?))''',
+                           (interaction.now_ms(), member, peer, peer, member))
+            else:
+                db.execute('DELETE FROM chat_blocks WHERE owner=? AND peer=?', (member, peer))
+            return {'ok': True}
+        if action == 'message_permission':
+            mode = body.get('mode')
+            if mode not in ('friends', 'everyone'):
+                raise ChatError('Geçerli bir mesaj izni seç.')
+            db.execute('''INSERT INTO chat_message_permissions VALUES (?,?)
+                          ON CONFLICT(profile) DO UPDATE SET mode=excluded.mode''', (member, mode))
+            return {'mode': mode}
         if action == 'privacy_save':
             return save_privacy(db, member, body)
         if action == 'status_open':
@@ -783,7 +837,7 @@ def change(request, email, body):
         if action == 'status_remove':
             db.execute('DELETE FROM chat_statuses WHERE author=?', (member,))
             return {'ok': True}
-        if action in ('group_create', 'group_edit', 'group_add', 'group_remove'):
+        if action in ('group_create', 'group_edit', 'group_add', 'group_remove', 'group_photo'):
             return change_group(db, request.app, member, body, avatar)
         if action == 'notification_mute':
             return interaction.set_mute(db, member, body)
@@ -836,7 +890,7 @@ def change(request, email, body):
             db.execute('DELETE FROM chat_message_reads WHERE message=?', (message_id,))
             db.execute('DELETE FROM chat_notices WHERE subject=? AND kind<>?', (message_id, 'call'))
         elif action in ('call_start', 'call_offer', 'call_answer', 'call_candidates', 'call_decline', 'call_end', 'call_ping'):
-            return interaction.update_call(db, member, body, lambda peer: room_for(db, request.app, member, peer))
+            return interaction.update_call(db, member, body, lambda peer: room_for(db, request.app, member, peer, sending=action == 'call_start'))
         elif action == 'remove_attachment':
             message_id = body.get('message_id')
             own_message(db, request.app, member, message_id, 'Ek bulunamadı.')
@@ -884,6 +938,8 @@ def change(request, email, body):
             if peer == member:
                 raise ChatError('Kendi profiline arkadaşlık isteği gönderemezsin.')
             pair = tuple(sorted((member, peer)))
+            if action in ('request', 'accept') and interaction.blocked_pair(db, member, peer):
+                raise ChatError('Bu işlem yapılamıyor.', 403)
             link = friendship(db, *pair)
             if action == 'request':
                 created = db.execute('''INSERT INTO chat_friends(first_id,second_id,requester) VALUES(?,?,?)
@@ -977,7 +1033,7 @@ STATUS_SOURCE = f"""FROM chat_statuses s JOIN chat_profiles p ON p.id=s.author C
     LEFT JOIN chat_privacy_people choice ON choice.author=s.author AND choice.scope='status'
                                         AND choice.viewer=viewer.id
     {LOCATION} {DIRECTORY_ACCESS}
-    WHERE {CHAT_READY} AND {STATUS_AUDIENCE}"""
+    WHERE {CHAT_READY} AND {STATUS_AUDIENCE} AND {interaction.block_filter('s.author', 'viewer.id')}"""
 
 
 def status_rows(request, db, member, author=None, created=None):
@@ -1005,6 +1061,8 @@ def statuses(request, db, member):
 def open_status(request, db, member, body):
     author, created = body.get('author'), body.get('created')
     if not interaction.valid_id(author) or type(created) is not int or not 0 < created < 10**14:
+        raise ChatError('Durum bulunamadı.', 404)
+    if interaction.blocked_pair(db, member, author):
         raise ChatError('Durum bulunamadı.', 404)
     rows = status_rows(request, db, member, author, created)
     if not rows:
@@ -1076,10 +1134,11 @@ def private_previews(db, member, friends):
 
 
 def call_history(db, member):
-    rows = db.execute('''SELECT c.*,p.first_name,p.company FROM chat_calls c
+    rows = db.execute(f'''SELECT c.*,p.first_name,p.company FROM chat_calls c
                          JOIN chat_profiles p ON p.id=CASE WHEN c.caller=? THEN c.callee ELSE c.caller END
                          WHERE (c.caller=? OR c.callee=?) AND c.created>?
                          AND NOT EXISTS (SELECT 1 FROM chat_general_call_links l WHERE l.call=c.id)
+                         AND {interaction.block_filter('c.caller', 'c.callee')}
                          AND NOT EXISTS (SELECT 1 FROM chat_call_history_hidden h
                                          WHERE h.viewer=? AND h.call=c.id)
                          ORDER BY c.created DESC,c.id DESC LIMIT 100''',
@@ -1102,6 +1161,11 @@ def read(request, email, query):
             return {'profile': {**public(own, request.app.owner), 'last_name': own['last_name']} if own and own['last_name'] else None}
         if not own or not own['last_name']:
             raise ChatError('Önce sohbet profilini tamamla.', 409)
+        if view == 'settings':
+            rows = db.execute('''SELECT p.id,p.first_name,p.last_name FROM chat_blocks b
+                                 JOIN chat_profiles p ON p.id=b.peer WHERE b.owner=?
+                                 ORDER BY p.first_name,p.id''', (own['id'],)).fetchall()
+            return {'mode': message_permission(db, own['id']), 'blocked': [dict(row) for row in rows]}
         if view == 'statuses':
             return statuses(request, db, own['id'])
         if view == 'status_viewers':
@@ -1127,7 +1191,12 @@ def read(request, email, query):
                      'sent' if relation and relation['requester'] == own['id'] else
                      'received' if relation else 'none')
             result = {'profile': {**public(row, request.app.owner, hidden_avatars(db, own['id'])),
-                                  'friend': state == 'friend', 'status': state}}
+                                  'friend': state == 'friend', 'status': state,
+                                  'can_message': accepts_message(db, own['id'], row['id']),
+                                  'can_read': accepts_message(db, row['id'], own['id']),
+                                  'blocked': bool(db.execute('SELECT 1 FROM chat_blocks WHERE owner=? AND peer=?',
+                                                             (own['id'], row['id'])).fetchone()),
+                                  'unavailable': interaction.blocked_pair(db, own['id'], row['id'])}}
             if email == request.app.owner:
                 result['editable_profile'] = {field: row[field] for field, *_ in PROFILE_FIELDS}
                 result['admin_email'] = row['email']
@@ -1188,7 +1257,25 @@ def read(request, email, query):
                                      ORDER BY CASE WHEN g.id=? THEN 0 ELSE 1 END,g.updated DESC,g.id''',
                                   (own['id'], int(email == request.app.owner), COMPANY_GROUP,
                                    'Firmalar Arası Sohbet', COMPANY_GROUP)).fetchall()
-                result['previews'] = private_previews(db, own['id'], result['friends'])
+                member = own['id']
+                peers = db.execute(f'''WITH viewer(id) AS (VALUES (CAST(? AS TEXT))), recent AS (
+                                SELECT CASE WHEN m.author=viewer.id THEN m.recipient ELSE m.author END AS peer,
+                                       MAX(m.created) AS latest
+                                FROM chat_messages m CROSS JOIN viewer
+                                WHERE m.recipient IS NOT NULL AND m.author<>m.recipient
+                                      AND (m.author=viewer.id OR m.recipient=viewer.id)
+                                GROUP BY 1 ORDER BY latest DESC LIMIT 100)
+                              SELECT {PUBLIC_COLUMNS} FROM recent r JOIN chat_profiles p ON p.id=r.peer
+                              CROSS JOIN viewer {LOCATION} {DIRECTORY_ACCESS}
+                              WHERE {CHAT_READY} AND {interaction.block_filter('p.id', 'viewer.id')}''',
+                                   (member, *active_params(request.app))).fetchall()
+                friends = result['friends']
+                known = {friend['id'] for friend in friends}
+                hidden = hidden_avatars(db, member)
+                open_inbox = message_permission(db, member) == 'everyone'
+                friends.extend(public(row, request.app.owner, hidden) for row in peers if row['id'] not in known
+                               and (open_inbox or message_permission(db, row['id']) == 'everyone'))
+                result['previews'] = private_previews(db, member, friends)
                 result['groups'] = [group_item(row, own['id'], email == request.app.owner) for row in rows]
             return result
         if view == 'messages':
@@ -1276,7 +1363,7 @@ def download(request, email, message_id, force=False):
             '''SELECT a.name,a.mime,m.author,m.recipient,m.room,m.created FROM chat_messages m
                JOIN chat_attachments a ON a.message=m.id WHERE m.id=?''', (message_id,),
         ).fetchone() if own and own['last_name'] else None
-        if not target:
+        if not target or interaction.blocked_pair(db, own['id'], target['author']):
             request.reply(404)
             return
         if is_group(target['room']):

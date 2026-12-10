@@ -96,6 +96,10 @@ public final class AccessGate {
         };
     }
 
+    public static void openSupport(Activity activity) {
+        forActivity(activity).showWeb("/support?app=android", true);
+    }
+
     public static Runnable chatAction(Activity activity) {
         return () -> {
             AccessGate gate = forActivity(activity);
@@ -512,6 +516,15 @@ public final class AccessGate {
         }
     }
 
+    private void animateApproval(WebView target, String url) {
+        if (target != web || !url.equals(target.getUrl())) return;
+        String script = "(()=>{if(!document.querySelector('.approval-pending'))return false;"
+                + "document.body.style.setProperty('--bass'," + WorkshopMusic.pulse() + ");return true;})()";
+        target.evaluateJavascript(script, result -> {
+            if ("true".equals(result)) target.postDelayed(() -> animateApproval(target, url), 80);
+        });
+    }
+
     private void showWeb(String path, boolean account) {
         closeDialog();
         accountPage = account;
@@ -631,7 +644,8 @@ public final class AccessGate {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri url = request.getUrl();
                 if (!trusted(url.toString()) && request.isForMainFrame() && request.hasGesture()
-                        && onChat(view) && "https".equals(url.getScheme()) && url.getHost() != null
+                        && (onChat(view) || ("wa.me".equals(url.getHost()) && "/905302668452".equals(url.getPath())))
+                        && "https".equals(url.getScheme()) && url.getHost() != null
                         && url.getUserInfo() == null) {
                     try {
                         activity.startActivity(new Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE));
@@ -643,6 +657,7 @@ public final class AccessGate {
             @Override public void onPageFinished(WebView view, String url) {
                 if (view != web || !trusted(url)) return;
                 String path = URI.create(url).getPath();
+                if ("/login".equals(path) || "/verify".equals(path)) animateApproval(view, url);
                 if ("/mobile/ready".equals(path) || (accountPage && "/login".equals(path))) {
                     CookieManager.getInstance().flush();
                     verify(true);

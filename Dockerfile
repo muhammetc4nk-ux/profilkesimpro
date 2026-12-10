@@ -22,7 +22,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     OPENBLAS_NUM_THREADS=1 \
     PROFILX_BIND=0.0.0.0 \
     PROFILX_DATA=/var/data/profilx
-COPY access/server.py access/company_chat.py access/chat_media.py access/chat_interaction.py access/chat_backup.py access/chat_push.py access/company-chat.* access/company-call.js access/desktop_server.py access/handwritten_lengths.py access/handwritten_digits.npz .
+COPY access/server.py access/company_chat.py access/chat_media.py access/chat_interaction.py access/chat_backup.py access/chat_push.py access/company-chat.* access/company-call.js access/support.js access/support.css access/desktop_server.py access/handwritten_lengths.py access/handwritten_digits.npz .
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir 'psycopg[binary]==3.2.13' 'numpy==2.3.5' 'Pillow==13.0.0' 'pypdf==6.21.4' 'google-auth[requests]>=2.40,<3' tzdata
 COPY --from=desktop /build/desktop ./app

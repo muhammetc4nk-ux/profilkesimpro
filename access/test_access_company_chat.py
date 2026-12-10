@@ -222,6 +222,51 @@ class CompanyChatTest(unittest.TestCase):
         messages = self.api(1, view='messages', peer=group)[1]['messages']
         self.assertEqual([item['author']['id'] for item in messages], [profile_id] * 3)
 
+    def test_message_permission_and_block_cover_direct_group_notices_and_calls(self):
+        owner, member = self.profile(0)['id'], self.profile(1)['id']
+        group = self.group()
+        self.assertEqual(self.action(1, 'send', peer=owner, message='Ölçü hazır.')[0], 403)
+        self.assertEqual(self.action(0, 'message_permission', mode='everyone')[0], 200)
+        self.assertEqual(self.action(1, 'send', peer=owner, message='Ölçü hazır.')[0], 200)
+        self.assertIn(member, [row['id'] for row in self.api(0, view='private_contacts')[1]['friends']])
+        self.assertEqual(self.action(1, 'send', peer=group, message='Dosya hazır.')[0], 200)
+        self.assertEqual(self.action(1, 'call_start', peer=owner)[0], 200)
+        self.assertEqual(self.action(0, 'block', peer=member)[0], 200)
+        self.assertEqual(self.api(0, view='settings')[1]['blocked'][0]['id'], member)
+        self.assertEqual(self.api(0, view='messages', peer=member)[0], 403)
+        self.assertEqual(self.api(0, view='messages', peer=group)[1]['messages'], [])
+        self.assertEqual(self.api(0, view='notices')[1]['entries'], [])
+        self.assertEqual(self.api(0, view='call_history')[1]['entries'], [])
+        self.assertEqual(self.action(1, 'send', peer=owner, message='Başka ölçü.')[0], 403)
+        self.assertEqual(self.action(1, 'call_start', peer=owner)[0], 403)
+        self.assertEqual(self.action(0, 'unblock', peer=member)[0], 200)
+        self.assertEqual(self.action(1, 'send', peer=owner, message='Yeni ölçü.')[0], 200)
+
+    @unittest.skipUnless(importlib.util.find_spec('PIL'), 'Pillow is installed in the deployed containers')
+    def test_group_photo_is_editable_by_creator_and_application_owner(self):
+        from PIL import Image
+        photo = io.BytesIO()
+        Image.new('RGB', (48, 48), '#234566').save(photo, 'PNG')
+        image = 'data:image/png;base64,' + base64.b64encode(photo.getvalue()).decode()
+        group = self.group(1, (0,))
+        self.assertEqual(self.action(1, 'group_photo', peer=group, image=image)[0], 200)
+        self.assertTrue(self.api(0, view='group', peer=group)[1]['group']['has_avatar'])
+        self.assertEqual(self.action(1, 'group_photo', peer=company_chat.COMPANY_GROUP, image=image)[0], 403)
+        self.assertEqual(self.action(0, 'group_photo', peer=company_chat.COMPANY_GROUP, image=image)[0], 200)
+        self.assertTrue(self.api(1, view='group', peer=company_chat.COMPANY_GROUP)[1]['group']['has_avatar'])
+        self.assertEqual(self.action(0, 'group_photo', peer=group, image='')[0], 200)
+
+    def test_support_only_shows_registered_identity_for_authenticated_visitor(self):
+        status, anonymous = self.http('/support')
+        self.assertEqual(status, 200)
+        self.assertIn(b'data-email=""', anonymous)
+        self.assertIn(b'1.000 TL', anonymous)
+        status, signed_in = self.http('/support?app=android', 1)
+        self.assertEqual(status, 200)
+        self.assertIn(b'data-email="member@gmail.com"', signed_in)
+        self.assertIn(b'data-name="Test1 GizliSoyad1"', signed_in)
+        self.assertEqual(self.http('/support-assets/assistant.js')[0], 200)
+
     def test_only_empty_duplicate_company_chat_is_hidden(self):
         group = self.group(name='Firmalar Arası Sohbet')
         regular = self.group()

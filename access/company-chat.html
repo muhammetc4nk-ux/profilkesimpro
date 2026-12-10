@@ -48,7 +48,22 @@
     <button type="button" data-view="notices">Bildirimler</button>
     <button type="button" data-view="people">Kişiler <span id="chat-friend-badge" class="chat-pending-dot" hidden aria-hidden="true"></span></button>
     <button type="button" data-view="profile">Profilim</button>
+    <button type="button" data-view="settings">Ayarlar</button>
   </nav>
+  <section id="chat-settings" class="chat-panel" hidden>
+    <h2>Hesap ayarları</h2>
+    <form id="chat-message-permission">
+      <label>Bana kim özel mesaj gönderebilir?
+        <select name="mode"><option value="friends">Arkadaşlarım</option><option value="everyone">Herkes</option></select>
+      </label>
+      <button type="submit">Kaydet</button>
+    </form>
+    <p id="chat-settings-status" role="status"></p>
+    <h3>Engellediğim kişiler</h3><ul id="chat-blocked-people" class="chat-list"></ul>
+    <h3>Arkadaşlarım</h3><ul id="chat-settings-friends" class="chat-list"></ul>
+    <h3>Uygulama izinleri</h3><ul id="chat-app-permissions"></ul>
+    <p class="subtle">İzinleri cihazınızın uygulama ayarlarından veya tarayıcınızın site ayarlarından değiştirebilirsiniz.</p>
+  </section>
   <section id="chat-statuses" class="chat-panel" hidden>
     <h2>Durumum</h2>
     <div class="chat-status-tools">
@@ -190,6 +205,7 @@
     </form>
   </details>
   <div class="chat-profile-actions">
+    <button id="chat-person-block" type="button" class="access-danger" hidden>Engelle</button>
     <button id="chat-person-message" type="button" hidden>Özel mesaj gönder</button>
     <button id="chat-person-call" type="button" hidden>Sesli ara</button>
     <button id="chat-person-video" type="button" hidden>Görüntülü ara</button>
@@ -219,6 +235,11 @@
     <label>Grup fotoğrafı<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
     <label id="chat-group-remove-photo" hidden><input name="removePhoto" type="checkbox"> Fotoğrafı kaldır</label>
     <button type="submit">Kaydet</button>
+  </form>
+  <form id="chat-group-photo" hidden>
+    <label>Grup profil fotoğrafını değiştir<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
+    <label><input name="removePhoto" type="checkbox"> Fotoğrafı kaldır</label>
+    <button type="submit">Fotoğrafı kaydet</button>
   </form>
   <h3>Üyeler</h3>
   <ul id="chat-group-members" class="chat-list"></ul>

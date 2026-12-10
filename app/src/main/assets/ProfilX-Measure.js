@@ -11,6 +11,20 @@ const MeasureTools = (() => {
   ['RAL 9005 Siyah', '#141416'], ['RAL 9016 Beyaz', '#f1f0ea'],
   ['RAL 8017 Kahverengi', '#49352f'], ['RAL 7035 Açık Gri', '#c8cbc7']
  ];
+ const templates = {
+  door: ['Tek kanat kapı', 'M14 88V12H86V88 M14 12L86 50 14 88 M76 47V56'],
+  doubleDoor: ['Çift kanat kapı', 'M14 88V12H86V88 M50 12V88 M14 12L50 50 14 88 M86 12L50 50 86 88 M44 47V56 M56 47V56'],
+  slider: ['İki kanat sürme', 'M11 13H55V87H11Z M45 13H89V87H45Z M23 50H75 M32 43L23 50 32 57 M66 43L75 50 66 57'],
+  threeTrack: ['Üç kanat sürme', 'M10 13H40V87H10Z M35 13H65V87H35Z M60 13H90V87H60Z M68 50H26L34 43 M26 50L34 57'],
+  fixedWindow: ['Sabit pencere', 'M12 12H88V88H12Z M22 77L77 22 M38 77L77 38'],
+  sashWindow: ['Çift açılım pencere', 'M12 12H88V88H12Z M12 88L88 50 12 12 M12 88L50 12 88 88'],
+  folding: ['Katlanır cam balkon', 'M9 12H91V88H9Z M30 12V88 M50 12V88 M70 12V88 M9 50L30 30 50 50 70 30 91 50'],
+  guillotine: ['Giyotin cam', 'M12 12H88V88H12Z M12 38H88 M12 63H88 M50 70V25 M43 32L50 25 57 32'],
+  pleatedScreen: ['Plise sineklik', 'M11 12H89V88H11Z M18 13L25 87 32 13 39 87 46 13 53 87 60 13 67 87 74 13 81 87'],
+  railing: ['Cam korkuluk', 'M12 30H88 M18 30V82 M50 30V82 M82 30V82 M11 82H89 M26 66L43 48 M57 66L74 48'],
+  skylight: ['Cam tavan', 'M8 82L24 19H92L76 82Z M31 82L47 19 M54 82L70 19 M16 50H84'],
+  vent: ['Menfez', 'M10 24H90V76H10Z M18 35H82 M18 45H82 M18 55H82 M18 65H82']
+ };
  const modes = [
   ['select', 'Seç / taşı'], ['line', 'Çizgi'], ['rect', 'Dikdörtgen'],
   ['ellipse', 'Elips'], ['polygon', 'Çokgen'], ['pen', 'Serbest çizim'],
@@ -101,6 +115,18 @@ const MeasureTools = (() => {
    case 'line':
     line(start, end);
     break;
+   case 'template': {
+    const template = Object.hasOwn(templates, shape.template) ? templates[shape.template] : null;
+    if (!template) break;
+    const x = Math.min(start.x, end.x), y = Math.min(start.y, end.y);
+    const width = Math.abs(end.x - start.x), height = Math.abs(end.y - start.y);
+    if (!width || !height) break;
+    const symbol = svg(group, 'svg', {x,y,width,height,viewBox:'0 0 100 100',preserveAspectRatio:'none'});
+    svg(symbol, 'rect', {x:2,y:2,width:96,height:96,fill:'transparent'});
+    svg(symbol, 'rect', {...style,x:3,y:3,width:94,height:94,'vector-effect':'non-scaling-stroke'});
+    svg(symbol, 'path', {...style,d:template[1],'vector-effect':'non-scaling-stroke'});
+    break;
+   }
    case 'rect':
     svg(group, 'rect', { ...style, x: Math.min(start.x, end.x), y: Math.min(start.y, end.y), width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y) });
     break;
@@ -214,6 +240,10 @@ const MeasureTools = (() => {
   toolbar.setAttribute('role', 'group');
   toolbar.setAttribute('aria-label', 'Çizim araçları');
   const toolButtons = modes.map(([id, title]) => button(toolbar, title, () => setMode(id)));
+  const templatesBar = html(editor, 'div', null, 'measure-toolbar');
+  const templateChoice = field(templatesBar, 'Hazır çizim', 'select');
+  for (const [value, [title]] of Object.entries(templates)) option(templateChoice, title, value);
+  const templateMode = button(templatesBar, 'Görsel ekle', () => setMode('template'));
   const commands = html(editor, 'div', null, 'measure-toolbar');
   const fullscreen = button(commands, 'Tam ekran', () => {
    if (dialog.open) dialog.close();
@@ -384,7 +414,7 @@ const MeasureTools = (() => {
     item.dataset.measureShape = index;
     if (shape.type !== 'text') {
      for (const stroke of [...item.children]) {
-      if (stroke.localName === 'text') continue;
+      if (stroke.localName === 'text' || stroke.localName === 'svg') continue;
       const target = stroke.cloneNode();
       target.setAttribute('stroke', 'transparent');
       target.setAttribute('stroke-width', '16');
@@ -404,7 +434,9 @@ const MeasureTools = (() => {
    }
    drawPreview();
    toolButtons.forEach((node, index) => node.setAttribute('aria-pressed', String(modes[index][0] === mode)));
-   instruction.textContent = hint[mode];
+   templateMode.setAttribute('aria-pressed', String(mode === 'template'));
+   instruction.textContent = mode === 'template'
+    ? 'Hazır çizimi yerleştirmek için iki karşı köşe seç veya köşeden köşeye sürükle.' : hint[mode];
    drawing.dataset.mode = mode;
    back.disabled = !undoStack.length;
    forward.disabled = !redoStack.length;
@@ -412,7 +444,8 @@ const MeasureTools = (() => {
    figures.replaceChildren();
    option(figures, 'Öğe seç', '');
    data.shapes.forEach((shape, index) => {
-    const title = modes.find(([id]) => id === shape.type)?.[1] || 'Çizim';
+    const title = shape.type === 'template' && Object.hasOwn(templates, shape.template)
+     ? templates[shape.template][0] : modes.find(([id]) => id === shape.type)?.[1] || 'Çizim';
     const label = shape.type === 'dimension' && shape.label ? ' · ' + format.format(Number(shape.label)) + ' mm' : '';
     option(figures, `${index + 1}. ${title}${label}`, String(index));
    });
@@ -462,7 +495,10 @@ const MeasureTools = (() => {
   }
 
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  const makeShape = (type, points, closed = false) => ({ type, points, closed, color: data.color.hex, label: '' });
+  const makeShape = (type, points, closed = false) => ({
+   type, points, closed, color: data.color.hex, label: '',
+   ...(type === 'template' ? {template: templateChoice.value} : {})
+  });
 
   function addShape(type, points, closed = false) {
    if (data.shapes.length >= 250) {
@@ -503,7 +539,7 @@ const MeasureTools = (() => {
   function movedShape(shape, point, start, vertex) {
    if (vertex !== undefined) {
     const points = shape.points.map((original, index) => index === Number(vertex) ? point : original);
-    if (shape.type === 'rect' || shape.type === 'ellipse') {
+    if (['rect', 'ellipse', 'template'].includes(shape.type)) {
      if (Math.abs(points[0].x - points[1].x) < 3 || Math.abs(points[0].y - points[1].y) < 3) return shape;
     }
     if ((shape.type === 'line' || shape.type === 'dimension') && distance(points[0], points[1]) < 3) return shape;
@@ -560,7 +596,7 @@ const MeasureTools = (() => {
     preview = path.length > 1 ? makeShape(mode, path) : null;
    } else {
     const first = path[0] || start;
-    const diagonal = mode === 'rect' || mode === 'ellipse';
+    const diagonal = ['rect', 'ellipse', 'template'].includes(mode);
     if (distance(first, point) > 3 && (!diagonal || (Math.abs(first.x - point.x) > 2 && Math.abs(first.y - point.y) > 2))) {
      path = [];
      addShape(mode, [first, point]);
