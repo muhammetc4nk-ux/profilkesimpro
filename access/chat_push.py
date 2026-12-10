@@ -91,6 +91,9 @@ def send_notice(endpoint, token, registration, item, subject):
             data['peer'] = group
         elif item['private_peer']:
             data['peer'] = item['sender']
+        if item['kind'] in ('message', 'mention', 'reply'):
+            data.update(sender_name=item['sender_name'] or '', sender_company=display_company(item['sender_company'] or ''),
+                        preview=' '.join((item['preview'] or '').split())[:180])
         if item['attachment_kind']:
             data['content_kind'] = item['attachment_kind']
         elif item['has_link']:
@@ -119,12 +122,15 @@ def deliver(app, subject, *, broadcast=False, slots=SLOTS):
         with app.db() as db:
             rows = db.execute(f'''SELECT n.id,n.kind,n.created,n.sender,d.token,d.profile,c.expires AS call_expires,
               c.status AS call_status,m.recipient AS private_peer,m.room AS message_room,gc.room AS group_room,aft.kind AS attachment_kind,l.message AS has_link,
-              caller.first_name AS caller_name,caller.company AS caller_company
-              FROM chat_notices n
+              caller.first_name AS caller_name,caller.company AS caller_company,
+              sender.first_name AS sender_name,sender.company AS sender_company,
+              CASE WHEN erased.message IS NULL THEN m.body ELSE NULL END AS preview
+              FROM chat_notices n JOIN chat_profiles sender ON sender.id=n.sender
               LEFT JOIN chat_calls c ON c.id=n.subject AND n.kind='call'
               LEFT JOIN chat_group_calls gc ON gc.call=n.subject AND n.kind='general_call'
               LEFT JOIN chat_profiles caller ON caller.id=c.caller
               LEFT JOIN chat_messages m ON m.id=n.subject AND n.kind IN ('message','mention','reply')
+              LEFT JOIN chat_retractions erased ON erased.message=m.id
               LEFT JOIN chat_attachments aft ON aft.message=m.id
               LEFT JOIN chat_links l ON l.message=m.id
               JOIN chat_push_devices d ON (n.recipient=d.profile OR n.recipient IS NULL)

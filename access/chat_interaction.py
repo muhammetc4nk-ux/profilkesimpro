@@ -290,10 +290,12 @@ def notices(db, member, since, event=None, *, newest=False):
         arguments = (*arguments[:5], member, now, now - HEARTBEAT_MS, *arguments[5:])
     rows = db.execute(f'''SELECT n.id,n.subject,n.kind,n.created,n.sender,p.company,p.first_name,
                          m.recipient AS private_peer,m.room AS message_room,gc.room AS group_room,c.status AS call_status,c.expires AS call_expires,
-                         a.kind AS attachment_kind,l.message AS has_link
+                         a.kind AS attachment_kind,l.message AS has_link,
+                         CASE WHEN erased.message IS NULL THEN m.body ELSE NULL END AS preview
                          FROM chat_notices n JOIN chat_profiles p ON p.id=n.sender
                          LEFT JOIN chat_messages m ON m.id=n.subject
                          LEFT JOIN chat_attachments a ON a.message=m.id
+                         LEFT JOIN chat_retractions erased ON erased.message=m.id
                          LEFT JOIN chat_links l ON l.message=m.id
                          LEFT JOIN chat_calls c ON c.id=n.subject AND n.kind='call'
                          LEFT JOIN chat_group_calls gc ON gc.call=n.subject AND n.kind='general_call'
@@ -311,6 +313,7 @@ def notices(db, member, since, event=None, *, newest=False):
          'peer': (row['group_room'] or row['message_room']
                   if row['group_room'] or (row['message_room'] or '').startswith('group:')
                   else row['sender'] if row['private_peer'] or row['kind'] == 'call' else ''),
+         'preview': ' '.join((row['preview'] or '').split())[:180],
          'content_kind': row['attachment_kind'] or ('link' if row['has_link'] else ''),
          'call_id': row['subject'] if row['kind'] == 'call' else '',
          'target': 'people' if row['kind'] in ('friend_request', 'friend_accepted', 'company_owner') else '',
@@ -522,7 +525,7 @@ def update_call(db, member, body, check_peer):
                    (call_id, member, peer, 'ringing', now, now + RING_MS, offer, now, now))
         notice(db, call_id, 'call', member, peer, now)
         return {'id': call_id, 'ice': ice_servers(), 'managed_turn': bool(turnix_token()),
-                '_notify': call_id, '_warm_ice': (call_id, peer)}
+                '_notify': call_id, '_warm_ice': ((call_id, member), (call_id, peer))}
     call = call_row(db, member, body.get('id'))
     peer = call['callee'] if call['caller'] == member else call['caller']
     link = general_link(db, call['id'])

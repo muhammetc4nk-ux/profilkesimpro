@@ -27,6 +27,7 @@ PROFILE_FIELDS = (
     ('last_name', 'Soyad', 50, 'family-name'),
 )
 
+COMPANY_GROUP = 'group:00000000000000000000000000000001'
 STATUS_LIFETIME_MS = 24 * 60 * 60 * 1000
 
 SCHEMA = (
@@ -163,6 +164,20 @@ def profile_values(data):
     return fields
 
 
+def initialize_company_group(db):
+    db.execute('''INSERT INTO chat_groups(id,creator,name,avatar,updated) VALUES(?,NULL,?,NULL,?)
+                  ON CONFLICT(id) DO NOTHING''',
+               (COMPANY_GROUP, 'Firmalar Arası Sohbet', interaction.now_ms()))
+    db.execute('''INSERT INTO chat_group_members(room,profile) SELECT ?,id FROM chat_profiles WHERE 1=1
+                  ON CONFLICT(room,profile) DO NOTHING''', (COMPANY_GROUP,))
+
+
+def join_company_group(db, email):
+    db.execute('''INSERT INTO chat_group_members(room,profile)
+                  SELECT g.id,p.id FROM chat_groups g CROSS JOIN chat_profiles p WHERE g.id=? AND p.email=?
+                  ON CONFLICT(room,profile) DO NOTHING''', (COMPANY_GROUP, email))
+
+
 def save_profile(db, email, values):
     company, first_name, last_name = values
     existing = db.execute('SELECT company FROM chat_profiles WHERE email=?', (email,)).fetchone()
@@ -173,6 +188,7 @@ def save_profile(db, email, values):
                   first_name=excluded.first_name,last_name=excluded.last_name,search_name=excluded.search_name''',
                (email, uuid.uuid4().hex, company, first_name, last_name, fold(f'{company} {first_name}')))
 
+    join_company_group(db, email)
     db.execute('''DELETE FROM chat_company_owners WHERE company<>? AND profile IN
                   (SELECT id FROM chat_profiles WHERE email=?)''', (company, email))
     db.execute('''DELETE FROM chat_trade_roles WHERE company<>? AND profile IN
@@ -185,6 +201,7 @@ def add_directory_account(db, email):
     db.execute('''INSERT INTO chat_profiles(email,id,company,first_name,last_name,search_name)
                   VALUES(?,?,?,?,?,?) ON CONFLICT(email) DO NOTHING''',
                (email, member, 'Firma bilgisi eklenmedi', name, '', fold(name)))
+    join_company_group(db, email)
 
 
 def backfill_directory(db):
@@ -255,14 +272,15 @@ def group_access(db, app, member, room, *, manage=False):
                         WHERE g.id=?''', (member, room)).fetchone()
     if not row or not (row['joined'] or row['email'] == app.owner):
         raise ChatError('Sohbet grubu bulunamadı.', 404)
-    if manage and not (row['creator'] == member or row['email'] == app.owner):
+    if manage and (room == COMPANY_GROUP or not (row['creator'] == member or row['email'] == app.owner)):
         raise ChatError('Grubu yalnızca yöneticileri düzenleyebilir.', 403)
     return row
 
 
 def group_item(row, member, owner):
     return {'id': row['id'], 'name': row['name'], 'group': True, 'updated': row['updated'],
-            'has_avatar': bool(row['has_avatar']), 'manage': row['creator'] == member or owner}
+            'has_avatar': bool(row['has_avatar']), 'community': row['id'] == COMPANY_GROUP,
+            'manage': row['id'] != COMPANY_GROUP and (row['creator'] == member or owner)}
 
 
 def group_details(db, app, member, room):
@@ -1035,8 +1053,8 @@ def read(request, email, query):
                 rows = db.execute('''SELECT g.id,g.creator,g.name,g.updated,
                                      CASE WHEN g.avatar IS NULL THEN 0 ELSE 1 END AS has_avatar
                                      FROM chat_groups g LEFT JOIN chat_group_members m ON m.room=g.id AND m.profile=?
-                                     WHERE m.profile IS NOT NULL OR ?=1 ORDER BY g.updated DESC,g.id''',
-                                  (own['id'], int(email == request.app.owner))).fetchall()
+                                     WHERE m.profile IS NOT NULL OR ?=1 ORDER BY CASE WHEN g.id=? THEN 0 ELSE 1 END,g.updated DESC,g.id''',
+                                  (own['id'], int(email == request.app.owner), COMPANY_GROUP)).fetchall()
                 result['previews'] = private_previews(db, own['id'], result['friends'])
                 result['groups'] = [group_item(row, own['id'], email == request.app.owner) for row in rows]
             return result
@@ -1072,8 +1090,8 @@ def api(request, email, cookies, query='', *, write=False):
         action = body['action']
         chat_push.wake(request.app, notify, broadcast=False,
                        call=action.startswith('call_'))
-    if warm := result.pop('_warm_ice', None):
-        interaction.warm_call_ice(*warm)
+    for target in result.pop('_warm_ice', ()):
+        interaction.warm_call_ice(*target)
     request.reply(status, json.dumps(result, ensure_ascii=False).encode(),
                   'application/json; charset=utf-8', cookies=cookies, account=account)
 

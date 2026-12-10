@@ -51,7 +51,7 @@
   <section id="chat-statuses" class="chat-panel" hidden>
     <h2>Durumum</h2>
     <form id="chat-status-form">
-      <label>Fotoğraf veya video<input type="file" name="media" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,.mov,.mp4,.webm"></label>
+      <label>Fotoğraf veya video<input type="file" name="media" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm"></label>
       <label>Durum metni<textarea name="text" rows="3" maxlength="280"></textarea></label>
       <p class="chat-meta">Dosya sınırı 5 MB. Videonun ilk 30 saniyesi paylaşılır. Durumun arkadaşlarına 24 saat görünür ve önceki durumunun yerini alır.</p>
       <button type="submit">Durum paylaş</button>
@@ -114,8 +114,10 @@
     </div>
     <fieldset id="chat-mute-settings" hidden>
       <legend id="chat-mute-scope">Bildirim ayarları</legend>
-      <label><input id="chat-mute-messages" type="checkbox"> Mesajları sessize al</label>
-      <label><input id="chat-mute-calls" type="checkbox"> Aramaları sessize al</label>
+      <div class="chat-mute-options">
+        <label><span>Mesajları sessize al</span><input id="chat-mute-messages" type="checkbox" role="switch"></label>
+        <label><span>Aramaları sessize al</span><input id="chat-mute-calls" type="checkbox" role="switch"></label>
+      </div>
     </fieldset>
     <button id="chat-general-join" type="button" hidden></button>
     <form id="chat-message-search" class="chat-inline-search" role="search" hidden>
@@ -236,6 +238,7 @@
   <p id="chat-general-call-status" role="status"></p>
   <div id="chat-general-call-streams" class="chat-general-call-streams"></div>
   <div class="chat-call-actions">
+    <button id="chat-general-call-mute" type="button" aria-pressed="false" hidden>Sesimi kapat</button>
     <button id="chat-general-call-camera" type="button" hidden>Kamerayı kapat</button>
     <button id="chat-general-call-end" type="button" class="access-danger">Ayrıl</button>
   </div>
@@ -254,6 +257,7 @@
     <video id="chat-call-local" aria-label="Kendi görüntün" autoplay playsinline muted></video>
   </div>
   <div class="chat-call-actions">
+    <button id="chat-call-mute" type="button" aria-pressed="false" hidden>Sesimi kapat</button>
     <button id="chat-call-camera" type="button" hidden>Kamerayı kapat</button>
     <button id="chat-call-end" type="button" class="access-danger">Aramayı bitir</button>
     <button id="chat-call-accept" type="button" hidden>Kabul et</button>

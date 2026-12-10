@@ -88,6 +88,23 @@ function candidateKey(candidate) {
   return JSON.stringify([candidate.candidate, candidate.sdpMid, candidate.sdpMLineIndex]);
 }
 
+function callMicrophoneToggle(control, getStream) {
+  const sync = () => {
+    const tracks = getStream()?.getAudioTracks() || [];
+    const muted = tracks.length > 0 && tracks.every(track => !track.enabled);
+    control.hidden = tracks.length === 0;
+    control.setAttribute('aria-pressed', String(muted));
+    control.textContent = muted ? 'Sesimi aç' : 'Sesimi kapat';
+  };
+  control.addEventListener('click', () => {
+    const tracks = getStream()?.getAudioTracks() || [];
+    const enable = tracks.every(track => !track.enabled);
+    for (const track of tracks) track.enabled = enable;
+    sync();
+  });
+  return sync;
+}
+
 window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, microphoneFree, groupBusy) {
   const box = document.getElementById('chat-call-box');
   const label = document.getElementById('chat-call-status');
@@ -107,6 +124,8 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
   let facingMode = 'user';
   let rtc = null;
   let microphone = null;
+  const syncMicrophone = callMicrophoneToggle(document.getElementById('chat-call-mute'), () => microphone);
+  let incomingIce = null;
   let busy = false;
   let polling = false;
   let interval = 0;
@@ -155,6 +174,8 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     clearTimeout(connectionTimer);
     microphone?.getTracks().forEach(track => track.stop());
     microphone = null;
+    syncMicrophone();
+    incomingIce = null;
     audio.srcObject = null;
     audio.controls = false;
     localVideo.srcObject = null;
@@ -184,6 +205,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
       throw new Error('Arama sona erdi.');
     }
     microphone = stream;
+    syncMicrophone();
     if (video) {
       localVideo.hidden = false;
       localVideo.srcObject = stream;
@@ -263,7 +285,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
   async function localSdp(description) {
     const connection = rtc;
     await connection.setLocalDescription(description);
-    await Promise.all(connection.getSenders().map(sender => tuneSender(sender, sender.track.kind)));
+    for (const sender of connection.getSenders()) void tuneSender(sender, sender.track.kind);
     return connection.localDescription.sdp;
   }
 
@@ -324,6 +346,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     try {
       setAppMusicPaused(true);
       microphone = await window.optiprofilOpenMicrophone();
+      syncMicrophone();
       current = {local: true};
       audio.volume = .35;
       audio.srcObject = microphone;
@@ -350,7 +373,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
     end.disabled = true;
     show('connecting', incoming.video ? 'Görüntülü bağlantı kuruluyor…' : 'Sesli bağlantı kuruluyor…');
     try {
-      await newPeer(iceForCall(incoming.id, iceServers, managedTurn), incoming.video);
+      await newPeer(incomingIce ?? iceForCall(incoming.id, iceServers, managedTurn), incoming.video);
       await rtc.setRemoteDescription({type: 'offer', sdp: incoming.offer});
       const answer = await localSdp(await rtc.createAnswer());
       receiveCandidates(incoming.candidates);
@@ -376,7 +399,7 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
   }
 
   async function poll() {
-    if (polling || busy || groupBusy() || current?.local || (document.hidden && !current)) return;
+    if (polling || busy || groupBusy() || current?.local || (document.hidden && !current && !pendingId)) return;
     if (!current && !pendingId) {
       const now = Date.now();
       if (now - lastIdlePoll < 1000) return;
@@ -400,7 +423,8 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
           'Arama reddedildi.' : 'Arama sona erdi.');
         return;
       }
-      const entering = !current;
+      const entering = current?.id !== call.id;
+      if (entering && call.incoming) incomingIce = iceForCall(call.id, iceServers, managedTurn);
       const offerArrived = !current?.offer && !!call.offer;
       current = call;
       if ((entering || offerArrived) && call.incoming) {
@@ -408,11 +432,8 @@ window.optiprofilVoice = function optiprofilVoice(api, announce, showPeer, micro
         show('incoming', call.offer ? kind : kind + ' · Hazırlanıyor…');
       }
       if (answerRequested === call.id && call.incoming && call.offer && call.status === 'ringing') {
-        answerRequested = '';
-        if (!call.video) {
-          await answer();
-          return;
-        }
+        await answer();
+        return;
       }
       if (rtc && !call.incoming && call.status === 'active' && call.answer && !rtc.remoteDescription) {
         show('connecting', call.video ? 'Görüntülü bağlantı kuruluyor…' : 'Sesli bağlantı kuruluyor…');
@@ -549,6 +570,7 @@ window.optiprofilGeneralCall = function optiprofilGeneralCall(api, announce, can
   let availableGroup = null;
   let joined = null;
   let media = null;
+  const syncMicrophone = callMicrophoneToggle(get('call-mute'), () => media);
   let busy = false;
   let polling = false;
   let enabled = false;
@@ -587,6 +609,7 @@ window.optiprofilGeneralCall = function optiprofilGeneralCall(api, announce, can
     streams.replaceChildren();
     media?.getTracks().forEach(track => track.stop());
     media = null;
+    syncMicrophone();
     joined = null;
     available = null;
     camera.hidden = true;
@@ -718,6 +741,7 @@ window.optiprofilGeneralCall = function optiprofilGeneralCall(api, announce, can
       if (leaving) return;
       if (withVideo !== result.room.video) throw new Error('Arama türü değişti. Grup aramasına tekrar katıl.');
       media = stream;
+      syncMicrophone();
       joined = {...result.room, group};
       available = result.room;
       availableGroup = group;

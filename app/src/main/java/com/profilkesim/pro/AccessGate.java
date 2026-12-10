@@ -113,8 +113,9 @@ public final class AccessGate {
         String safeCall = call != null && call.matches("[0-9a-f]{32}") ? call : "";
         String view = "people".equals(target) ? "people" : "";
         if (gate.onChat(gate.web)) {
-            gate.web.evaluateJavascript("window.dispatchEvent(new CustomEvent('optiprofil-chat-notice',{detail:{peer:'"
-                    + safePeer + "',call:'" + safeCall + "',target:'" + view + "',answer:" + answer + "}}));", null);
+            gate.web.evaluateJavascript("(function(d){if(window.profilxChatNotice) window.profilxChatNotice(d);"
+                    + "else {window.profilxPendingNotice=d;window.dispatchEvent(new CustomEvent('optiprofil-chat-notice',{detail:d}));}})"
+                    + "({peer:'" + safePeer + "',call:'" + safeCall + "',target:'" + view + "',answer:" + answer + "});", null);
         } else {
             gate.showWeb(CHAT + "&peer=" + safePeer + "&call=" + safeCall + "&view=" + view + "&answer=" + (answer ? "1" : "0"), true);
         }
@@ -556,9 +557,15 @@ public final class AccessGate {
                         // Older or customized Android builds may only provide the document picker.
                     }
                 }
+                boolean statusMedia = java.util.Arrays.stream(accepted)
+                        .flatMap(type -> java.util.Arrays.stream(type.split(",")))
+                        .anyMatch(type -> type.trim().startsWith("video/"));
+                String[] types = photo ? PROFILE_MIME_TYPES : statusMedia
+                        ? new String[]{"image/jpeg", "image/png", "image/webp", "video/mp4", "video/quicktime", "video/webm"}
+                        : CHAT_MIME_TYPES;
                 Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(photo ? "image/*" : "*/*")
                         .addCategory(Intent.CATEGORY_OPENABLE)
-                        .putExtra(Intent.EXTRA_MIME_TYPES, photo ? PROFILE_MIME_TYPES : CHAT_MIME_TYPES)
+                        .putExtra(Intent.EXTRA_MIME_TYPES, types)
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 try {
                     activity.startActivityForResult(picker, CHOOSE_CHAT_FILE);

@@ -54,7 +54,7 @@ public final class IncomingChatCall extends Activity {
         content.setGravity(Gravity.CENTER);
         content.setPadding(dp(24), dp(24), dp(24), dp(24));
         content.setBackgroundColor(0xff12232c);
-        TextView brand = label("OptiProfil", 19, 0xffa7eed2);
+        TextView brand = label("ProfilX", 19, 0xffa7eed2);
         brand.setTypeface(Typeface.DEFAULT_BOLD);
         content.addView(brand);
         content.addView(label("Gelen arama", 15, 0xffb9ced5));

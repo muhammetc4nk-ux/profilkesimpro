@@ -65,11 +65,9 @@ final class AndroidUpdates {
     private volatile boolean closed;
     private boolean checking;
     private long lastCheck = -TimeUnit.MINUTES.toMillis(15);
-    private boolean offered;
     private boolean waitingForPermission;
     private long downloadId = NO_DOWNLOAD;
     private boolean verifying;
-    private boolean progressMinimized;
     private String downloadStatus;
     private int downloadPercent = -1;
     private Release available;
@@ -91,6 +89,15 @@ final class AndroidUpdates {
             }
         } catch (Exception invalid) {
             clearDownload(pending);
+        }
+        if (available == null) {
+            try {
+                Release required = new Release(new JSONObject(preferences.getString("requiredRelease", "")));
+                if (required.versionCode > BuildConfig.VERSION_CODE) available = required;
+                else preferences.edit().remove("requiredRelease").apply();
+            } catch (Exception ignored) {
+                preferences.edit().remove("requiredRelease").apply();
+            }
         }
         ContextCompat.registerReceiver(activity, completion,
                 new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), ContextCompat.RECEIVER_EXPORTED);
@@ -129,7 +136,6 @@ final class AndroidUpdates {
         if (!visible()) return true;
         intent.removeExtra(UpdateNotifications.OPEN_UPDATE);
         if (downloadId != NO_DOWNLOAD || staged != null) return true;
-        offered = false;
         checkForUpdate(true);
         return true;
     }
@@ -140,7 +146,7 @@ final class AndroidUpdates {
 
     private void checkForUpdate(boolean immediate) {
         long now = SystemClock.elapsedRealtime();
-        if (checking || (!immediate && now - lastCheck < TimeUnit.MINUTES.toMillis(15))) return;
+        if (checking || (!immediate && lastCheck != 0 && now - lastCheck < TimeUnit.MINUTES.toMillis(15))) return;
         checking = true;
         lastCheck = now;
         worker.execute(() -> {
@@ -151,10 +157,11 @@ final class AndroidUpdates {
                     if (closed) return;
                     if (downloadId != NO_DOWNLOAD || staged != null) return;
                     UpdateNotifications.announce(activity, release);
-                    if (release != null && (available == null || available.versionCode != release.versionCode)) {
-                        offered = false;
-                    }
                     available = release;
+                    SharedPreferences.Editor requirement = preferences.edit();
+                    if (release == null) requirement.remove("requiredRelease");
+                    else requirement.putString("requiredRelease", release.manifest);
+                    requirement.apply();
                     showOffer();
                 });
             } catch (Exception ignored) {
@@ -199,12 +206,11 @@ final class AndroidUpdates {
     }
 
     private void showOffer() {
-        if (!visible() || offered || available == null || (dialog != null && dialog.isShowing())) return;
-        offered = true;
+        if (!visible() || available == null || (dialog != null && dialog.isShowing())) return;
         dialog = new AlertDialog.Builder(activity)
-                .setTitle("OptiProfil güncellemesi")
-                .setMessage(available.version + " sürümü hazır. İndirmeyi telefonunuzun bildirimlerinden izleyebilirsiniz.")
-                .setNegativeButton("Daha sonra", null)
+                .setTitle("ProfilX güncellemesi")
+                .setMessage(available.version + " sürümü hazır. Uygulamayı kullanmaya devam etmek için güncelleyin.")
+                .setCancelable(false)
                 .setPositiveButton("Güncelle", (ignored, button) -> download())
                 .show();
     }
@@ -226,7 +232,6 @@ final class AndroidUpdates {
                 clearDownload(downloadId);
                 throw new IOException("Could not remember download");
             }
-            progressMinimized = false;
             UpdateNotifications.cleared(activity);
             updateDownloadStatus("İndirme başlatılıyor…", -1);
             showDownloadProgress();
@@ -286,7 +291,7 @@ final class AndroidUpdates {
                     verifying = false;
                     dismissDownloadProgress();
                     staged = apk;
-                    if (visible() && !progressMinimized) install();
+                    if (visible()) install();
                 });
             } catch (Exception failure) {
                 activity.runOnUiThread(() -> {
@@ -308,19 +313,17 @@ final class AndroidUpdates {
         clearDownload(id);
         verifying = false;
         dismissDownloadProgress();
-        offered = false;
         showDownloadError(release, invalid);
     }
 
     private void showDownloadError(Release release, boolean invalid) {
         if (!visible()) return;
-        offered = true;
         AlertDialog.Builder error = new AlertDialog.Builder(activity)
                 .setTitle(invalid ? "Güncelleme dosyası doğrulanamadı" : "Güncelleme indirilemedi")
                 .setMessage(invalid ? "Kuruluma geçmeden önce dosyayı tekrar indirebilirsiniz."
                         : "İndirmeyi tekrar deneyebilir veya APK’yı tarayıcıda açabilirsiniz.")
-                .setNegativeButton("Daha sonra", null)
-                .setPositiveButton("Tekrar dene", (window, button) -> download());
+                .setCancelable(false)
+                .setPositiveButton("Güncelle", (window, button) -> download());
         if (!invalid) error.setNeutralButton("Tarayıcıda indir", (window, button) -> openDownloadInBrowser(release));
         dialog = error.show();
     }
@@ -340,18 +343,13 @@ final class AndroidUpdates {
     }
 
     private void showDownloadProgress() {
-        if (!visible() || progressMinimized || downloadId == NO_DOWNLOAD || downloadProgress != null) return;
+        if (!visible() || downloadId == NO_DOWNLOAD || downloadProgress != null) return;
         showcase = new UpdateShowcase(activity, available.version);
         showcase.showStatus(downloadStatus, downloadPercent);
 
         downloadProgress = new AlertDialog.Builder(activity)
                 .setTitle("Güncelleniyor…")
                 .setView(showcase)
-                .setNegativeButton("Arka planda sürdür", (ignored, button) -> {
-                    progressMinimized = true;
-                    downloadProgress = null;
-                    showcase = null;
-                })
                 .setCancelable(false)
                 .show();
     }
@@ -370,10 +368,9 @@ final class AndroidUpdates {
         if (!visible()) return;
         dialog = new AlertDialog.Builder(activity)
                 .setTitle("Güncelleme indirildi")
-                .setMessage("Kurulumu başlatmak için OptiProfil’e uygulama yükleme izni verebilirsiniz.")
-                .setNegativeButton("Daha sonra", (ignored, button) -> discardStaged())
-                .setPositiveButton("Kuruluma devam et", (ignored, button) -> install())
-                .setOnCancelListener(ignored -> discardStaged())
+                .setMessage("Kurulumu başlatmak için ProfilX’e uygulama yükleme izni verin.")
+                .setCancelable(false)
+                .setPositiveButton("Güncelle", (ignored, button) -> install())
                 .show();
     }
 
@@ -403,6 +400,7 @@ final class AndroidUpdates {
             waitingForPermission = false;
             discardStaged();
             Toast.makeText(activity, "Android kurulum ekranı açılamadı.", Toast.LENGTH_LONG).show();
+            showOffer();
         }
     }
 
