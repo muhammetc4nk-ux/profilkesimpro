@@ -53,6 +53,8 @@ public class MainActivity extends Activity {
  private LinearLayout scanPanel;
  private Runnable savePhotoReview;
  Runnable pageBack;
+ static final int PHONE_CONTACTS_PERMISSION = 132;
+ private PhoneContactsPage phoneContacts;
 
  private static final class PhotoReview {
   final String title;
@@ -157,6 +159,7 @@ public class MainActivity extends Activity {
   }
   savePhotoReview = null;
   pageBack = null;
+  phoneContacts = null;
   historyStatusView = null;
   refreshHistoryView = null;
   scanPanel = null;
@@ -316,7 +319,7 @@ public class MainActivity extends Activity {
    shortcuts.addView(quickAccess, new LinearLayout.LayoutParams(-1, -2));
    homeShortcut(quickAccess, "Bildirimler", R.drawable.ic_home_bell,
     () -> openDrawingWorkspace("Bildirimler", "feedback", this::home));
-   homeShortcut(quickAccess, "Kişiler", R.drawable.ic_home_people, this::openPeople);
+   homeShortcut(quickAccess, "Telefonumdaki Kişiler", R.drawable.ic_home_people, this::openPhoneContacts);
    homeShortcut(quickAccess, "Canlı Sohbet", R.drawable.ic_live_chat, AccessGate.chatAction(this));
    root.addView(shortcuts, new LinearLayout.LayoutParams(-1, -2));
   }
@@ -342,6 +345,7 @@ public class MainActivity extends Activity {
   shortcut.setText(title);
   shortcut.setAllCaps(false);
   shortcut.setTextSize(12);
+  shortcut.setMaxLines(2);
   shortcut.setMinWidth(0);
   shortcut.setPadding(dp(3), dp(4), dp(3), dp(4));
   WorkshopActions.style(this, shortcut, WorkshopActions.Tone.PRIMARY);
@@ -349,7 +353,7 @@ public class MainActivity extends Activity {
   shortcut.setCompoundDrawablePadding(dp(2));
   shortcut.setOnClickListener(view -> action.run());
   InterfaceMotion.buttonFeedback(shortcut);
-  LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, dp(54), 1);
+  LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, dp(64), 1);
   if (row.getChildCount() > 0) size.setMarginStart(dp(5));
   row.addView(shortcut, size);
  }
@@ -410,7 +414,7 @@ public class MainActivity extends Activity {
  }
  Button button(String s, Runnable r) { return button(body, s, r); }
 
- private Button button(LinearLayout parent, String s, Runnable r) {
+ Button button(LinearLayout parent, String s, Runnable r) {
   Button b=new Button(this);b.setText(s);b.setAllCaps(false);
   WorkshopActions.style(this, b, WorkshopActions.byLabel(s));
   b.setPadding(dp(12), 0, dp(12), 0);
@@ -1007,9 +1011,16 @@ public class MainActivity extends Activity {
    WorkshopActions.Tone.DOCUMENT, 0xffffd192, this::openMotorGuides);
  }
 
- private void openPeople() {
-  page("Kişiler");
+ private void openPhoneContacts() {
+  page("Telefonumdaki Kişiler");
   pageBack = this::home;
+  phoneContacts = new PhoneContactsPage(this, this::openPeople);
+  phoneContacts.load();
+ }
+
+ private void openPeople() {
+  page("Firma ve müşteri rehberleri");
+  pageBack = this::openPhoneContacts;
   homeButton("Müşterilerimiz", android.R.drawable.ic_menu_myplaces, WorkshopActions.Tone.PRIMARY,
    0xff78ddae, () -> openDrawingWorkspace("Müşterilerimiz", "customers", this::openPeople));
   homeButton("Cam Firmalarımız", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.DOCUMENT,
@@ -1909,6 +1920,11 @@ public class MainActivity extends Activity {
 
  @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
   super.onRequestPermissionsResult(request, permissions, results);
+  if (request == PHONE_CONTACTS_PERMISSION) {
+   if (phoneContacts != null) phoneContacts.permissionResult(results.length > 0
+    && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
+   return;
+  }
   if (AccessGate.onRequestPermissionsResult(this, request, results)) return;
   if (request == FeedbackNotifications.PERMISSION_REQUEST) {
    if (results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
