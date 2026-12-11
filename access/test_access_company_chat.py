@@ -21,6 +21,7 @@ import chat_backup
 import chat_media
 import company_chat
 import server
+import support_whatsapp
 
 
 class CompanyChatTest(unittest.TestCase):
@@ -266,6 +267,43 @@ class CompanyChatTest(unittest.TestCase):
         self.assertIn(b'data-email="member@gmail.com"', signed_in)
         self.assertIn(b'data-name="Test1 GizliSoyad1"', signed_in)
         self.assertEqual(self.http('/support-assets/assistant.js')[0], 200)
+
+    def test_support_handoff_uses_authenticated_identity_and_prepared_transcript(self):
+        payload = {'email': 'spoofed@gmail.com', 'name': 'Spoofed', 'messages': [
+            {'role': 'user', 'text': 'Özel talebim var.'},
+            {'role': 'assistant', 'text': 'Bu talep için bir yanıt bulamadım.'},
+        ]}
+        self.assertEqual(self.http('/api/support-handoff', data=payload)[0], 401)
+        with patch.object(support_whatsapp, 'settings', return_value=None):
+            self.assertEqual(self.http('/api/support-handoff', 1, payload)[0], 503)
+        config = ('12345', 'test-token', 'profilx_test')
+        with patch.object(support_whatsapp, 'settings', return_value=config), \
+             patch.object(support_whatsapp, 'deliver') as send:
+            self.assertEqual(self.http('/api/support-handoff', 1, payload, origin='https://other.invalid')[0], 403)
+            self.assertEqual(self.http('/api/support-handoff', 1, {'messages': []})[0], 400)
+            self.assertEqual(self.http('/api/support-handoff', 1, payload), (200, {'accepted': True}))
+            send.assert_called_once_with(config, 'Test1 GizliSoyad1', 'member@gmail.com',
+                                         'Kullanıcı: Özel talebim var. | Asistan: Bu talep için bir yanıt bulamadım.')
+
+    def test_whatsapp_template_repeats_identity_across_ordered_parts(self):
+        name = 'Örnek Kişi'
+        email = 'sample@gmail.com'
+        conversation = 'Çizim ' * 130
+        with patch.object(support_whatsapp, 'urlopen') as provider:
+            provider.return_value.__enter__.return_value.read.return_value = b'{"messages":[{"id":"test"}]}'
+            support_whatsapp.deliver(('12345', 'test-token', 'profilx_test'), name, email, conversation)
+        parts = []
+        for index, call in enumerate(provider.call_args_list, 1):
+            request = call.args[0]
+            payload = json.loads(request.data)
+            self.assertEqual(payload['to'], '905302668452')
+            self.assertEqual(payload['template']['language'], {'code': 'tr'})
+            values = [field['text'] for field in payload['template']['components'][0]['parameters']]
+            self.assertEqual(values[:2], [name, email])
+            prefix = f'[{index}/{provider.call_count}] '
+            self.assertTrue(values[2].startswith(prefix))
+            parts.append(values[2][len(prefix):])
+        self.assertEqual(''.join(parts), conversation)
 
     def test_only_empty_duplicate_company_chat_is_hidden(self):
         group = self.group(name='Firmalar Arası Sohbet')

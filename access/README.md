@@ -109,3 +109,9 @@ doğrudan bağlantı hâlâ denenir.
 Başka bir TURN sağlayıcısı için `PROFILX_CHAT_ICE_SERVERS` ortam
 değişkenine uygulama kullanıcılarıyla paylaşılabilen STUN/TURN ayarlarını
 JSON dizisi olarak tanımlayabilirsiniz.
+
+### WhatsApp destek teslimi
+
+Canlı destek asistanının yanıtsız soruları, oturum açmış kullanıcının izniyle doğrudan gönderebilmesi için Render hizmetinde `PROFILX_WHATSAPP_PHONE_ID`, `PROFILX_WHATSAPP_TOKEN` ve `PROFILX_WHATSAPP_TEMPLATE` ayarlanır. İlk değer Meta WhatsApp Business gönderici numarasının kimliği, ikinci değer mesaj gönderme yetkisi olan erişim belirteci ve son değer onaylı Türkçe şablonun adıdır.
+
+Şablon gövdesindeki üç sıralı değişken ad soyad, kayıtlı Gmail adresi ve konuşma metnidir. Şablon gövdesinde `ProfilX destek talebi. Ad soyad: {{1}}. Gmail: {{2}}. Konuşma: {{3}}.` metni kullanılabilir. Destek hattı alıcısı `+90 530 266 84 52` olarak tanımlıdır. Uzun konuşmalar sıralı parçalar halinde aktarılır. Yapılandırma beklenirken kullanıcı, yanıtsız soruda hazırlanan konuşmayı WhatsApp’ta açabilir.

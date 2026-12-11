@@ -29,6 +29,7 @@ from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 from urllib.request import Request as HttpRequest, urlopen
 from zoneinfo import ZoneInfo
 
+import support_whatsapp
 import company_chat
 import chat_backup
 import chat_interaction
@@ -1489,18 +1490,66 @@ class Request(BaseHTTPRequestHandler):
         name = f"{profile['first_name']} {profile['last_name']}".strip() if profile else ''
         tail = '?app=android' if mobile else ''
         back = ('/account' if email else '/login') + tail
+        consent = (
+            '<label><input type="checkbox" name="forward"> Asistan yanıt bulamazsa bu konuşmayı ve '
+            'kayıtlı adımı, soyadımı ve Gmail adresimi WhatsApp üzerinden destek ekibine gönder.</label>'
+            if name and email and support_whatsapp.settings() else ''
+        )
         self.html('Canlı destek', f'''<section class="support-panel" id="support-assistant"
               data-email="{esc(email or '')}" data-name="{esc(name)}">
-            <p>Kayıt ve abonelik hakkında yazabilirsiniz. Aylık abonelik ücreti 1.000 TL.</p>
+            <p>Kayıt, abonelik, rehber, sohbet ve çizim hakkında asistana soru sorabilirsiniz. Aylık abonelik ücreti 1.000 TL.</p>
             <ul id="support-transcript" aria-live="polite"></ul>
             <form id="support-form">
               <label>Mesajınız<textarea name="question" maxlength="600" rows="3" required></textarea></label>
+              {consent}
               <button type="submit">Asistana sor</button>
             </form>
-            <p class="subtle">WhatsApp’a geçerken konuşmanız ve varsa kayıtlı adınız ve Gmail adresiniz gönderi taslağına eklenir.</p>
-            <a class="button" id="support-whatsapp" href="https://wa.me/905302668452">WhatsApp’ta devam et</a>
+            <p id="support-delivery" role="status"></p>
+            <a class="button" id="support-whatsapp" href="https://wa.me/{support_whatsapp.RECIPIENT}" hidden>Konuşmayı WhatsApp’ta aç</a>
             <a class="button access-secondary" href="{back}">Geri dön</a>
           </section><script src="/support-assets/assistant.js" defer></script>''', cookies=cookies)
+
+    def support_handoff(self):
+        self.close_connection = True
+        email, cookies = self.authenticated()
+        if not email:
+            self.reply(401)
+            return
+        if self.headers.get('Origin') != self.app.origin:
+            self.reply(403)
+            return
+        config = support_whatsapp.settings()
+        if not config:
+            self.reply(503)
+            return
+        length = self.headers.get('Content-Length', '')
+        if (not length.isdecimal() or len(length) > 5 or not 2 <= int(length) <= 48_000
+                or self.headers.get('Transfer-Encoding') or self.headers.get_content_type() != 'application/json'):
+            self.reply(400)
+            return
+        try:
+            self.connection.settimeout(12)
+            body = json.loads(self.rfile.read(int(length)))
+            conversation = support_whatsapp.transcript(body.get('messages'))
+        except (AttributeError, ValueError, OSError, RecursionError):
+            self.reply(400)
+            return
+        with self.app.db() as db:
+            profile = company_chat.current(db, email)
+        if not profile or not profile['last_name']:
+            self.reply(409)
+            return
+        if not self.app.rate('support-whatsapp:' + email, 4, 3600):
+            self.reply(429)
+            return
+        try:
+            name = f"{profile['first_name']} {profile['last_name']}"
+            support_whatsapp.deliver(config, name, email, conversation)
+        except (OSError, ValueError, AttributeError, TypeError):
+            logging.warning('WhatsApp support handoff failed')
+            self.reply(502)
+            return
+        self.project_share_json({'accepted': True}, cookies)
 
     def html(self, title, content, message='', *, cookies=(), status=200, theme='', show_heading=True, brand='OptiProfil'):
         pending = 'yönetici onayı bekleniyor' in message.lower()
@@ -2673,6 +2722,9 @@ class Request(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
+        if path == '/api/support-handoff':
+            self.support_handoff()
+            return
         if path == '/api/chat':
             email, cookies = self.authenticated()
             company_chat.api(self, email, cookies, write=True)

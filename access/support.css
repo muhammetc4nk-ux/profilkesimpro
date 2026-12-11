@@ -20,3 +20,5 @@
 body:has(.chat-thread-active) .profilx-support-link{
   bottom:calc(4.75rem + env(safe-area-inset-bottom));
 }
+#support-whatsapp[hidden],#support-delivery:empty{display:none}
+#support-form input[type=checkbox]{width:1.1rem;height:1.1rem;margin:.3rem .35rem .3rem 0;vertical-align:middle;accent-color:#68eac1}
