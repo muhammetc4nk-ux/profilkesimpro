@@ -30,7 +30,7 @@ final class AccessBranding extends LinearLayout {
         logo.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         int size = dp(compact ? 36 : 48);
         addView(logo, new LayoutParams(size, size));
-        TextView name = label(context, "ProfilX", compact ? 14 : 18, 0xfff8e1a4);
+        TextView name = label(context, context.getApplicationInfo().loadLabel(context.getPackageManager()).toString(), compact ? 14 : 18, 0xfff8e1a4);
         name.setTypeface(null, Typeface.BOLD);
         addView(name, new LayoutParams(-1, -2));
 

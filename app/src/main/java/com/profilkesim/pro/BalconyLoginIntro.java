@@ -104,6 +104,7 @@ final class BalconyLoginIntro extends FrameLayout {
         private final Bitmap glass;
         private final Bitmap terrace;
         private final Bitmap logo;
+        private final String brand;
         private final RectF destination = new RectF();
         private final Shader reflection = new LinearGradient(0, 0, 1, .25f,
                 new int[]{0x00ffdda9, 0x96ffdda9, 0x00e0efff}, null, Shader.TileMode.CLAMP);
@@ -118,6 +119,7 @@ final class BalconyLoginIntro extends FrameLayout {
             glass = BitmapFactory.decodeResource(getResources(), R.drawable.intro_glass);
             terrace = BitmapFactory.decodeResource(getResources(), R.drawable.intro_terrace);
             logo = BitmapFactory.decodeResource(getResources(), R.drawable.profilx_launcher);
+            brand = context.getApplicationInfo().loadLabel(context.getPackageManager()).toString();
             setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
 
@@ -175,10 +177,7 @@ final class BalconyLoginIntro extends FrameLayout {
             paint.setTypeface(title);
             paint.setTextSize(72 * unit);
             paint.setColor(opacity(0xfffffaf1, reveal));
-            canvas.drawText("Profil", left, brandBaseline, paint);
-            float wordWidth = paint.measureText("Profil");
-            paint.setColor(opacity(GOLD, reveal));
-            canvas.drawText("X", left + wordWidth, brandBaseline, paint);
+            canvas.drawText(brand, left, brandBaseline, paint);
 
             float right = width * .92f;
             float bar = height * .9475f;

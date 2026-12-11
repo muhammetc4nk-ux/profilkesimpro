@@ -46,7 +46,10 @@ jobs:
             --output registration.html 'http://127.0.0.1:8787/register?app=android'
           grep -q 'action="/register"' registration.html
           curl --fail --silent --show-error 'http://127.0.0.1:8787/login' --output pc-login.html
-          grep -q '<strong>ProfilX</strong>' pc-login.html
+          grep -q '<strong>OptiProfil</strong>' pc-login.html
+          grep -q 'class="auth-kicker">OptiProfil<' registration.html
+          grep -q 'href="/support?app=android">Destek hattına yaz<' registration.html
+          grep -q 'href="/support">Destek hattına yaz<' pc-login.html
           grep -q 'intro-identity' pc-login.html
           grep -q '/login-assets/profilx-launcher.png' pc-login.html
           ! grep -q '/login-assets/logo.webp' pc-login.html

@@ -257,6 +257,17 @@ class CompanyChatTest(unittest.TestCase):
         self.assertTrue(self.api(1, view='group', peer=company_chat.COMPANY_GROUP)[1]['group']['has_avatar'])
         self.assertEqual(self.action(0, 'group_photo', peer=group, image='')[0], 200)
 
+    def test_auth_pages_show_optiprofil_and_link_to_support(self):
+        for path in ('/login', '/register', '/verify'):
+            for suffix in ('', '?app=android'):
+                with self.subTest(path=path, suffix=suffix):
+                    status, page = self.http(path + suffix)
+                    self.assertEqual(status, 200)
+                    self.assertIn(b'class="auth-kicker">OptiProfil</span>', page)
+                    self.assertNotIn(b'<strong>ProfilX</strong>', page)
+                    self.assertIn(f'href="/support{suffix}">Destek hattına yaz</a>'.encode(), page)
+                    self.assertLess(page.index(b'id="auth-support-title"'), page.index(b'class="auth-form"'))
+
     def test_support_only_shows_registered_identity_for_authenticated_visitor(self):
         status, anonymous = self.http('/support')
         self.assertEqual(status, 200)

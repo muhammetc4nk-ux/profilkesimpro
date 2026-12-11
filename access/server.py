@@ -137,7 +137,6 @@ h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;mar
 .login-brand strong{display:block;color:#f6daa1}.login-brand .signature{display:block;margin:.3rem 0;background:linear-gradient(90deg,#fa78ad,#ffd165,#76f0d9,#ad94ff);background-clip:text;color:transparent;font-size:1.35rem;font-weight:750}
 .login-slogan{margin:.75rem 0;padding:.75rem;border:1px solid #77d8e789;border-radius:12px;background:linear-gradient(120deg,#5b2772b0,#17546fba,#60224fba);color:#faffff;font-size:clamp(1.15rem,3vw,1.55rem);font-weight:750;text-shadow:0 0 calc(12px + var(--bass)*14px) #59d7ff}
 .login-rail{height:5px;margin:.6rem 0;border-radius:8px;background:linear-gradient(90deg,#ff69a8,#a37bff,#61dfff,#6bf2b2,#ffbf50,#ff69a8);background-size:200% 100%;animation:profilx-rgb 5s linear infinite;transform:scaleY(calc(1 + var(--bass,0)*.9));box-shadow:0 0 calc(3px + var(--bass,0)*22px) #66dfff}
-.login-notice{margin-top:1rem;padding:.7rem 1rem;border:1px solid #557da7;border-radius:.7rem;text-align:center;color:#dceefa}.login-notice p{margin:.45rem 0}.login-notice small{color:#f8dca1}
 .recent-accounts h2{margin:0 0 .5rem}.recent-accounts button{max-width:100%;overflow-wrap:anywhere;background:#1a3b51;color:#e6faff;border:1px solid #71cee6}.logout-form{display:inline-block}
 .pc-login{--bass:0;--rainbow:#ff57ad,#a37bff,#55eaff,#64f7ad,#ffc365,#ff57ad}
 .pc-login main{box-shadow:0 0 calc(28px + var(--bass)*40px) #57bdff70,0 0 calc(52px + var(--bass)*60px) #c55bff68}
@@ -211,8 +210,7 @@ h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;mar
   background:linear-gradient(152deg,#142b3ce8,#0b1a29fa 67%);box-shadow:0 1.2rem 3.8rem #020a12ac
 }
 .auth-heading { border:0;margin:0 0 1.22rem }
-.auth-kicker { display:block;color:#f4f8fb;font-size:1.05rem;font-weight:750;letter-spacing:-.035em }
-.auth-kicker span { color:var(--auth-gold) }
+.auth-kicker { display:block;color:var(--auth-gold);font-size:1.05rem;font-weight:750;letter-spacing:-.035em }
 .auth-heading h1 { margin:.38rem 0 .3rem;font-size:clamp(2rem,4.6vw,3rem);line-height:1.08;letter-spacing:-.055em;color:#fff9f1 }
 .auth-heading p { margin:0;color:var(--auth-muted);font-size:.95rem;line-height:1.45 }
 .auth-tabs {
@@ -248,10 +246,22 @@ h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;mar
 .auth-card .recent-accounts,.auth-card .auth-session { padding:.75rem .85rem;margin:.8rem 0;border-color:#3c576a;background:#152d3e;box-shadow:none }
 .auth-card .recent-accounts h2 { font-size:.91rem;color:#d8e9f4 }
 .auth-card .auth-session p { margin:0 0 .35rem;color:#d8e9f4;overflow-wrap:anywhere }
-.pc-login.auth-page .login-notice { margin:1rem 0 1.5rem }
 .embedded-login.auth-page main { width:100%;max-width:35rem;margin:0 auto;padding:.35rem clamp(.5rem,3vw,.95rem) .8rem }
 .embedded-login .auth-card { padding:.95rem clamp(.85rem,3.5vw,1.3rem);border-radius:1rem;box-shadow:none }
-.embedded-login .auth-kicker { display:none }
+.auth-card .auth-support {
+  margin:0 0 1rem;padding:.9rem;border:1px solid #4e9d8d;border-radius:.85rem;
+  background:#113435;color:#effff9;
+}
+.auth-support h2{margin:0;font-size:1.05rem;color:#affce3}
+.auth-support p{margin:.35rem 0 .65rem;line-height:1.45}
+.auth-support .auth-support-link{
+  display:inline-flex;align-items:center;min-height:44px;padding:.4rem .8rem;border-radius:.55rem;
+  background:#80ebc7;color:#102e29;font-weight:750;text-decoration:none
+}
+.auth-support details{margin-top:.65rem}
+.auth-support summary{cursor:pointer;color:#c4faea}
+.auth-support li{margin:.35rem 0;line-height:1.4}
+.auth-support small{display:block;margin-top:.45rem;color:#c4e6df}
 .embedded-login .auth-heading { margin-bottom:.65rem }
 .embedded-login .auth-heading h1 { font-size:1.75rem;margin-top:0 }
 .embedded-login .auth-heading p { font-size:.84rem }
@@ -1144,10 +1154,10 @@ LOGIN_ASSETS = {
 }
 LOGIN_BRAND = '''
 <div class="login-edges" aria-hidden="true"><i class="edge-left"></i><i class="edge-right"></i><i class="edge-top"></i><i class="edge-bottom"></i></div>
-<section class="login-brand" aria-label="ProfilX">
+<section class="login-brand" aria-label="OptiProfil">
   <div class="login-rail" aria-hidden="true"></div>
   <img class="login-brand-logo" src="/login-assets/profilx-launcher.png" alt="">
-  <strong>ProfilX</strong>
+  <strong>OptiProfil</strong>
   <span class="signature">muhammet.c.k</span>
   <p class="login-slogan">Her milimetre hesapta, her kesim planda.</p>
   <audio src="/login-assets/track.mp3" preload="none" loop></audio>
@@ -1158,7 +1168,7 @@ LOGIN_BRAND = '''
 <script src="/login-assets/player.js" defer></script>
 '''
 LOGIN_INTRO = """
-<div class="balcony-login-intro" role="dialog" aria-modal="true" aria-label="ProfilX açılışı" hidden>
+<div class="balcony-login-intro" role="dialog" aria-modal="true" aria-label="OptiProfil açılışı" hidden>
   <img class="intro-shot intro-shot-rail" src="/login-assets/intro-rail.webp" alt="">
   <img class="intro-shot intro-shot-glass" src="/login-assets/intro-glass.webp" alt="">
   <img class="intro-shot intro-shot-terrace" src="/login-assets/intro-terrace.webp" alt="">
@@ -1168,7 +1178,7 @@ LOGIN_INTRO = """
   <p class="intro-caption intro-caption-second">Her kesim<br>planda.</p>
   <div class="intro-identity">
     <img src="/login-assets/profilx-launcher.png" alt="">
-    <strong>Profil<span>X</span></strong>
+    <strong>OptiProfil</strong>
   </div>
   <button class="intro-skip" type="button" aria-label="Açılış animasyonunu geç">Geç</button>
   <div class="intro-progress" aria-hidden="true"><i></i></div>
@@ -1207,7 +1217,6 @@ LOGIN_INTRO = """
   display:block;color:#fffaf1;font-size:clamp(46px,min(13vw,12vh),98px);font-weight:600;
   letter-spacing:-.076em;line-height:1.07;
 }
-.intro-identity strong span { color:#ffc082 }
 .balcony-login-intro .intro-skip {
   position:absolute;top:max(16px,4.4%,env(safe-area-inset-top));right:max(16px,5.4%,env(safe-area-inset-right));
   margin:0;min-height:44px;padding:0 1rem;border:1px solid #d8e5ee86;border-radius:24px;
@@ -1256,11 +1265,6 @@ LOGIN_INTRO = """
 @media (prefers-reduced-motion:reduce) { .balcony-login-intro,.balcony-login-intro * { animation:none } }
 </style>
 """
-LOGIN_NOTICE = '''<footer class="login-notice">
-  <div class="login-rail" aria-hidden="true"></div>
-  <p>Kayıt olmak için destek hattına yazınız.</p>
-  <small>(Ücretli abonelik içerir)</small>
-</footer>'''
 
 
 def registration_notice(version):
@@ -1621,16 +1625,29 @@ class Request(BaseHTTPRequestHandler):
                            f'{self.logout_form(mobile)}</section>' + chooser)
         intro = LOGIN_INTRO if not mobile and mode == 'login' and not message else ''
         branding = '' if mobile else LOGIN_BRAND
-        footer = '<p class="subtle">Kayıt olmak için destek hattına yazınız.</p>' if mobile else LOGIN_NOTICE
+        support = f'''<aside class="auth-support" aria-labelledby="auth-support-title">
+          <h2 id="auth-support-title">Canlı destek hattı</h2>
+          <p>Kayıt olmak için destek hattına yazınız. Giriş veya hesap onayıyla ilgili yardım da alabilirsiniz.</p>
+          <a class="auth-support-link" href="/support{tail}">Destek hattına yaz</a>
+          <details><summary>Hangi konularda yardım alabilirim?</summary>
+            <ul>
+              <li>Yeni hesap kaydı ve Gmail doğrulama kodu</li>
+              <li>Yönetici onayı ve hesaba erişim</li>
+              <li>Giriş sorunları ve abonelik</li>
+            </ul>
+            <p>Asistan sık sorulan soruları yanıtlar. Yanıt bulamazsa görüşmeyi WhatsApp’ta açabilirsiniz.</p>
+          </details>
+          <small>(Ücretli abonelik içerir) · Aylık 1.000 TL</small>
+        </aside>'''
         state = ' approval-pending' if 'yönetici onayı bekleniyor' in message.lower() else ''
         notice = f'<p class="auth-message{state}" role="status">{esc(message)}</p>' if message else ''
         panel = (f'<div class="auth-card"><header class="auth-heading">'
-                 f'<span class="auth-kicker">Profil<span>X</span></span>'
-                 f'<h1>{title}</h1><p>{description}</p></header>{tabs}{notice}{chooser}'
+                 f'<span class="auth-kicker">OptiProfil</span>'
+                 f'<h1>{title}</h1><p>{description}</p></header>{tabs}{notice}{chooser}{support}'
                  f'<form class="auth-form" method="post" action="/{mode}">{platform}{fields}'
                  f'<button type="submit" class="auth-submit">{title}</button></form>{script}</div>')
         theme = 'embedded-login' if mobile else 'pc-login'
-        self.html(title, f'{intro}<div class="auth-layout">{panel}{branding}</div>{footer}',
+        self.html(title, f'{intro}<div class="auth-layout">{panel}{branding}</div>',
                   cookies=cookies, theme=f'{theme} auth-page', show_heading=False)
 
     def logout_form(self, mobile):
