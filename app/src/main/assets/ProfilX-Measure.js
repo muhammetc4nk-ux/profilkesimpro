@@ -188,7 +188,7 @@ const MeasureTools = (() => {
     html(details, 'summary', 'Saha notları ve tesisat');
     details = html(details, 'div', null, 'measure-fields');
    }
-   const control = field(details || basic, label, type);
+   const control = field(key === 'notes' ? basic : details || basic, label, type);
    controls[key] = control;
    if (type === 'select') {
     option(control, 'Belirtilmedi', '');
@@ -333,7 +333,23 @@ const MeasureTools = (() => {
   });
   const status = html(editor, 'p', loadFailed ? 'Önceki taslak açılamadı.' : 'Taslak bu tarayıcıya kaydedilir.', 'measure-hint');
   status.setAttribute('role', 'status');
-  button(editor, 'Çizimi SVG indir', exportDrawing);
+  const download = button(commands, 'Çizimi SVG indir', exportDrawing);
+  const exportNotice = html(editor, 'p', null, 'measure-export-status');
+  exportNotice.hidden = true;
+  exportNotice.setAttribute('role', 'status');
+  let exportTimer = 0;
+  function showExport(message, busy = false, error = false) {
+   clearTimeout(exportTimer);
+   download.disabled = busy;
+   exportNotice.hidden = !message;
+   exportNotice.textContent = message;
+   exportNotice.dataset.error = String(error);
+   if (message && !busy) exportTimer = setTimeout(() => {exportNotice.hidden = true;}, 6500);
+  }
+  window.showProfilXMeasureExport = (request, message, error) => {
+   if (downloadRequest === request) showExport(message, false, error);
+  };
+  let downloadRequest;
 
   function save() {
    try {
@@ -631,13 +647,30 @@ const MeasureTools = (() => {
    const layer = svg(output, 'g', { 'font-family': 'system-ui, sans-serif' });
    data.shapes.forEach(shape => drawShape(layer, shape));
    lines.forEach((line, index) => svg(layer, 'text', { x: 20, y: stageHeight + 26 + index * 23, fill: '#182739', 'font-size': 15 }, line));
-   const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(output)], { type: 'image/svg+xml;charset=utf-8' }));
-   const link = document.createElement('a');
-   link.href = url;
+   const content = new XMLSerializer().serializeToString(output);
    const title = (data.info.title || 'OptiProfil-olcu').trim().replace(/[<>:"/\\|?*]/g, '-').slice(0, 90);
-   link.download = (title || 'OptiProfil-olcu') + '.svg';
-   link.click();
-   setTimeout(() => URL.revokeObjectURL(url), 1000);
+   const name = (title || 'OptiProfil-olcu') + '.svg';
+   if (typeof window.ProfilX?.saveMeasureSvg === 'function') {
+    downloadRequest = String(Date.now());
+    showExport('SVG kaydediliyor…', true);
+    try { window.ProfilX.saveMeasureSvg(downloadRequest, name, content); }
+    catch { showExport('SVG kaydedilemedi. Yeniden deneyin.', false, true); }
+    return;
+   }
+   try {
+    const url = URL.createObjectURL(new Blob([content], {type:'image/svg+xml;charset=utf-8'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.hidden = true;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    showExport('SVG indirmesi başlatıldı · ' + name);
+   } catch {
+    showExport('SVG indirilemedi. Yeniden deneyin.', false, true);
+   }
   }
 
   renderColor();

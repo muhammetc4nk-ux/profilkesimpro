@@ -9,7 +9,7 @@ import time
 import unicodedata
 import uuid
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import chat_backup
 import chat_interaction as interaction
@@ -75,6 +75,9 @@ SCHEMA = (
     '''CREATE INDEX IF NOT EXISTS chat_blocks_peer ON chat_blocks(peer,owner)''',
     '''CREATE TABLE IF NOT EXISTS chat_message_permissions (
        profile TEXT PRIMARY KEY REFERENCES chat_profiles(id) ON DELETE CASCADE, mode TEXT NOT NULL)''',
+    '''CREATE TABLE IF NOT EXISTS chat_business_links (
+       profile TEXT PRIMARY KEY REFERENCES chat_profiles(id) ON DELETE CASCADE,
+       shop_location TEXT NOT NULL, website TEXT NOT NULL)''',
     '''CREATE TABLE IF NOT EXISTS chat_friends (
        first_id TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
        second_id TEXT NOT NULL REFERENCES chat_profiles(id) ON DELETE CASCADE,
@@ -242,6 +245,59 @@ def public(row, owner, hidden_avatars=()):
     if row['city'] and row['district']:
         result.update(city=row['city'], district=row['district'])
     return result
+
+
+def business_links(db, profile):
+    row = db.execute('SELECT shop_location,website FROM chat_business_links WHERE profile=?', (profile,)).fetchone()
+    if not row:
+        return {'shop_location': '', 'website': '', 'map_url': ''}
+    location = row['shop_location']
+    map_url = location if location.startswith('https://') else (
+        'https://www.google.com/maps/search/?' + urlencode({'api': 1, 'query': location}) if location else ''
+    )
+    return {**dict(row), 'map_url': map_url}
+
+
+def valid_https_link(value):
+    if re.search(r'[\s\\\x00-\x1f\x7f]', value):
+        raise ChatError('Geçerli bir HTTPS bağlantısı girin.')
+    try:
+        parsed = urlsplit(value)
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError as error:
+        raise ChatError('Geçerli bir HTTPS bağlantısı girin.') from error
+    if (parsed.scheme != 'https' or not hostname or '.' not in hostname
+            or parsed.username is not None or parsed.password is not None
+            or port is not None and port != 443):
+        raise ChatError('Geçerli bir HTTPS bağlantısı girin.')
+    return hostname
+
+
+def save_business_links(db, profile, body):
+    fields = ('shop_location', 'website')
+    if not any(field in body for field in fields):
+        return
+    previous = business_links(db, profile)
+    values = []
+    for field in fields:
+        value = body.get(field, previous[field])
+        if not isinstance(value, str) or len(value) > 500 or re.search(r'[\x00-\x1f\x7f]', value):
+            raise ChatError('Dükkân konumu ve web sitesi en fazla 500 karakter olabilir.')
+        values.append(value.strip())
+    location, website = values
+    if '://' in location:
+        hostname = valid_https_link(location)
+        if (hostname not in ('maps.app.goo.gl', 'maps.google.com', 'www.google.com', 'google.com',
+                             'maps.apple.com', 'openstreetmap.org', 'www.openstreetmap.org', 'goo.gl')
+                or hostname in ('www.google.com', 'google.com', 'goo.gl') and not urlsplit(location).path.startswith('/maps')):
+            raise ChatError('Bir harita bağlantısı veya açık dükkân adresi girin.')
+    if website:
+        website = website if '://' in website else 'https://' + website
+        valid_https_link(website)
+    db.execute('''INSERT INTO chat_business_links VALUES (?,?,?)
+                  ON CONFLICT(profile) DO UPDATE SET shop_location=excluded.shop_location,website=excluded.website''',
+               (profile, location, website))
 
 
 def active_params(app):
@@ -765,8 +821,10 @@ def change(request, email, body):
     with request.app.db(serialize=True) as db:
         if profile:
             save_profile(db, email, profile)
+            member = current(db, email)['id']
             if 'city' in body or 'district' in body:
-                interaction.set_location(db, current(db, email)['id'], interaction.location(body))
+                interaction.set_location(db, member, interaction.location(body))
+            save_business_links(db, member, body)
             return {'ok': True}
         if action == 'admin_edit_profile':
             if email != request.app.owner:
@@ -1158,7 +1216,8 @@ def read(request, email, query):
         own = current(db, email)
         view = query.get('view', ['profile'])[0]
         if view == 'profile':
-            return {'profile': {**public(own, request.app.owner), 'last_name': own['last_name']} if own and own['last_name'] else None}
+            return {'profile': {**public(own, request.app.owner), **business_links(db, own['id']),
+                                'last_name': own['last_name']} if own and own['last_name'] else None}
         if not own or not own['last_name']:
             raise ChatError('Önce sohbet profilini tamamla.', 409)
         if view == 'settings':
@@ -1191,7 +1250,7 @@ def read(request, email, query):
                      'sent' if relation and relation['requester'] == own['id'] else
                      'received' if relation else 'none')
             result = {'profile': {**public(row, request.app.owner, hidden_avatars(db, own['id'])),
-                                  'friend': state == 'friend', 'status': state,
+                                  **business_links(db, row['id']), 'friend': state == 'friend', 'status': state,
                                   'can_message': accepts_message(db, own['id'], row['id']),
                                   'can_read': accepts_message(db, row['id'], own['id']),
                                   'blocked': bool(db.execute('SELECT 1 FROM chat_blocks WHERE owner=? AND peer=?',

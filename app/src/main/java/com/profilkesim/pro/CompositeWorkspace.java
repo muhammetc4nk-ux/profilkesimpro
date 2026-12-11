@@ -327,6 +327,19 @@ final class CompositeWorkspace extends WebView {
    });
   }
 
+  @JavascriptInterface public void saveMeasureSvg(String request, String name, String content) {
+   if (request == null || !request.matches("[0-9]{1,16}")) return;
+   app.runOnUiThread(() -> {
+    if (isAttachedToWindow() && AccessGate.isUnlocked(app)) {
+     app.saveMeasureSvg(name, content, (message, failed) -> {
+      if (!isAttachedToWindow()) return;
+      evaluateJavascript("window.showProfilXMeasureExport && window.showProfilXMeasureExport("
+       + org.json.JSONObject.quote(request) + "," + org.json.JSONObject.quote(message) + "," + failed + ")", null);
+     });
+    }
+   });
+  }
+
   @JavascriptInterface public void saveWorkspacePdf(String name, String encoded) {
    app.runOnUiThread(() -> {
     if (!isAttachedToWindow() || !AccessGate.isUnlocked(app)) return;

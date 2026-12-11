@@ -358,3 +358,65 @@ body:has(.chat-shell)>main{max-width:62rem;margin:0 auto;padding:.65rem}
 #chat-settings-notifications input { width:1.15rem;height:1.15rem;margin:0;accent-color:#63e3c1 }
 #chat-settings-status:empty { display:none }
 @media(max-width:620px) { .chat-settings-grid { grid-template-columns:1fr } }
+
+.chat-avatar[data-status-author] {
+  position:relative;
+  display:grid;
+  place-items:center;
+  overflow:hidden;
+  aspect-ratio:1;
+  flex:0 0 auto;
+  line-height:1;
+  transform:none;
+}
+.chat-avatar[data-status-author] img {
+  position:absolute;
+  inset:0;
+  display:block;
+  max-width:none;
+  max-height:none;
+  margin:0;
+  padding:0;
+  object-position:center;
+}
+#chat-person-info .chat-person{align-items:center}
+#chat-person-location:empty,#chat-person-links:empty{display:none}
+#chat-person-links{margin:.65rem 0}
+#chat-profile-form input[name=shop_location],#chat-profile-form input[name=website]{width:100%}
+
+.chat-shell {
+  --chat-rgb:linear-gradient(110deg,#4ee6bd,#599efa 23%,#a681f8 43%,#f48dcc 59%,#efad69 77%,#58ead3);
+  border-color:transparent;
+  background:linear-gradient(160deg,#153743,#10252d 55%) padding-box,var(--chat-rgb) border-box;
+  background-size:100% 100%,255% 100%;
+  animation:chat-rgb-flow 14s ease-in-out infinite alternate;
+}
+.chat-room-header {
+  border:1px solid transparent;
+  background:linear-gradient(130deg,#193749,#154238) padding-box,var(--chat-rgb) border-box;
+  background-size:100% 100%,235% 100%;
+  animation:chat-rgb-flow 12s ease-in-out infinite alternate;
+}
+.chat-private-entry,#chat-messages li[data-id] {
+  border-color:transparent;
+  background:linear-gradient(120deg,#1e404e,#142a38 68%) padding-box,var(--chat-rgb) border-box;
+  background-size:100% 100%,250% 100%;
+}
+#chat-messages li.chat-own[data-id] {
+  border-color:transparent;
+  background:linear-gradient(125deg,#1c5c50,#173844 70%) padding-box,var(--chat-rgb) border-box;
+  background-size:100% 100%,250% 100%;
+  background-position:0 0,55% 0;
+}
+.chat-private-entry:is(:hover,:focus-visible),#chat-messages li[data-id]:is(:hover,:focus-within) {
+  border-color:transparent;
+  background-position:0 0,100% 0;
+  box-shadow:0 0 16px #7dc4ff48;
+}
+@keyframes chat-rgb-flow {
+  from{background-position:0 0,0 0}
+  to{background-position:0 0,100% 0}
+}
+@media(prefers-reduced-motion:reduce) {
+  .chat-shell,.chat-room-header{animation:none}
+}

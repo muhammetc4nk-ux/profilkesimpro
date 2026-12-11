@@ -184,6 +184,9 @@ dialog.measure-fullscreen{box-sizing:border-box;width:100%;height:100%;max-width
 dialog.measure-fullscreen .measure-editor{max-width:1600px;margin:0 auto}
 dialog.measure-fullscreen .measure-viewport{max-height:82vh}
 dialog.measure-fullscreen::backdrop{background:#08121e}
+.measure-export-status{position:fixed;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:9500;width:max-content;max-width:calc(100% - 24px);padding:.7rem 1rem;border:1px solid #59af90;border-radius:.7rem;background:#123f38;color:#ecfff9;box-shadow:0 5px 22px #061d25bb;overflow-wrap:anywhere;pointer-events:none}
+.measure-export-status[data-error=true]{background:#662638;border-color:#e19eaa}
+.measure-tool .measure-fields textarea{min-height:4rem}
 .measure-toolbar input,.measure-inspector input[type=number]{max-width:7rem}
 #shopTools .measure-tool .measure-viewport svg[data-mode=pan]{touch-action:pan-x pan-y;cursor:grab}
 .measure-tool svg[data-mode=select] [data-measure-vertex]{cursor:crosshair}

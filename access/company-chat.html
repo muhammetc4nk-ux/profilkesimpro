@@ -22,6 +22,8 @@
       <label>İl<input name="city" maxlength="50" autocomplete="address-level1"></label>
       <label>İlçe<input name="district" maxlength="50" autocomplete="address-level2"></label>
     </div>
+    <label>Dükkân konumu<input name="shop_location" maxlength="500" placeholder="Açık adres veya harita bağlantısı"></label>
+    <label>Web sitesi<input name="website" type="text" inputmode="url" maxlength="500" autocomplete="url" placeholder="www.ornek.com"></label>
     <button>Profili kaydet</button>
   </form>
   <div id="chat-photo" hidden>
@@ -219,6 +221,7 @@
   <form method="dialog"><button type="submit" class="chat-icon" aria-label="Profili kapat">×</button></form>
   <div id="chat-person-info"></div>
   <p id="chat-person-location"></p>
+  <div id="chat-person-links" class="chat-profile-actions"></div>
   <p id="chat-person-email" hidden></p>
   <p id="chat-person-hint" class="subtle" aria-live="polite"></p>
   <details id="chat-person-edit" hidden>

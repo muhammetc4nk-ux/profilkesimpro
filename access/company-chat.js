@@ -176,6 +176,7 @@
     roleForm.hidden = true;
     get('person-info').textContent = user.first_name;
     get('person-location').textContent = '';
+    get('person-links').replaceChildren();
     const email = get('person-email');
     email.hidden = true;
     email.textContent = '';
@@ -199,7 +200,18 @@
     const identity = summary.querySelector('.chat-person-button');
     identity.replaceWith(...identity.childNodes);
     get('person-info').replaceChildren(summary);
-    get('person-location').textContent = details.city ? details.city + ' / ' + details.district : 'Konum bilgisi eklenmemiş.';
+    get('person-location').textContent = [details.city, details.district].filter(Boolean).join(' / ');
+    const links = get('person-links');
+    for (const [label, url] of [['Dükkân konumunu aç', details.map_url], ['Web sitesini aç', details.website]]) {
+      if (!url?.startsWith('https://')) continue;
+      const link = document.createElement('a');
+      link.className = 'button access-secondary';
+      if (!mobile) link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.href = url;
+      link.textContent = label;
+      links.append(link);
+    }
     if (adminEmail) {
       email.textContent = 'E-posta: ' + adminEmail;
       email.hidden = false;
@@ -561,7 +573,7 @@
     get('own-card').replaceChildren();
     if (profile) {
       get('own-card').append(person(profile));
-      for (const field of ['company', 'first_name', 'last_name', 'city', 'district']) {
+      for (const field of ['company', 'first_name', 'last_name', 'city', 'district', 'shop_location', 'website']) {
         profileForm.elements[field].value = profile[field] || '';
       }
       voice.enable();

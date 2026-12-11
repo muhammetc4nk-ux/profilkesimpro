@@ -45,6 +45,10 @@ public class MainActivity extends Activity {
  private final PhotoReview albertReview = new PhotoReview("Albert Genau İmalat Kesim Listesi", null, null, null);
  private PhotoReview photoReview = generalReview;
  private static final int SAVE_TEMA_PDF = 48;
+ private static final int SAVE_MEASURE_SVG = 133;
+ private byte[] pendingMeasureSvg;
+ interface SvgSaveStatus { void show(String message, boolean failed); }
+ private SvgSaveStatus measureSvgStatus;
  private java.io.File pendingTemaPdf;
  private CompositeWorkspace compositeWorkspace;
  private boolean preparingTemaPdf;
@@ -2123,6 +2127,79 @@ public class MainActivity extends Activity {
  private String pendingWorkspacePdfName;
  private CompositeWorkspace pendingWorkspacePdfView;
 
+ void saveMeasureSvg(String name, String content, SvgSaveStatus status) {
+  if (measureSvgStatus != null) {
+   status.show("Açık SVG kaydetme işlemini tamamlayın.", true);
+   return;
+  }
+  if (name == null || name.length() > 94 || !name.endsWith(".svg") || name.length() <= 4
+    || name.contains("/") || name.indexOf('\\') >= 0 || name.matches("(?s).*\\p{Cntrl}.*")
+    || content == null || content.length() > 8 * 1024 * 1024
+    || !content.startsWith("<svg ") || !content.endsWith("</svg>")) {
+   status.show("SVG dosyası geçersiz veya çok büyük.", true);
+   return;
+  }
+  measureSvgStatus = status;
+  byte[] bytes = content.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+  if (android.os.Build.VERSION.SDK_INT >= 29) {
+   writeMeasureSvg(bytes, null, name);
+   return;
+  }
+  pendingMeasureSvg = bytes;
+  try {
+   Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("image/svg+xml")
+    .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, name);
+   startActivityForResult(save, SAVE_MEASURE_SVG);
+  } catch (RuntimeException error) {
+   completeMeasureSvg("SVG kaydetme ekranı açılamadı.", true);
+  }
+ }
+
+ private void writeMeasureSvg(byte[] bytes, Uri destination, String name) {
+  new Thread(() -> {
+   Uri download = null;
+   String message;
+   boolean failed = false;
+   try {
+    if (destination == null) {
+     android.content.ContentValues values = new android.content.ContentValues();
+     values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+     values.put(MediaStore.MediaColumns.MIME_TYPE, "image/svg+xml");
+     values.put(MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
+     values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+     download = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+     if (download == null) throw new java.io.IOException("SVG destination unavailable");
+    }
+    try (java.io.OutputStream stream = getContentResolver().openOutputStream(destination == null ? download : destination)) {
+     if (stream == null) throw new java.io.IOException("SVG destination unavailable");
+     stream.write(bytes);
+    }
+    if (download != null) {
+     android.content.ContentValues values = new android.content.ContentValues();
+     values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+     if (getContentResolver().update(download, values, null, null) != 1) throw new java.io.IOException("SVG incomplete");
+    }
+    message = download == null ? "SVG kaydedildi." : "SVG İndirilenler’e kaydedildi · " + name;
+   } catch (java.io.IOException | RuntimeException error) {
+    if (download != null) {
+     try { getContentResolver().delete(download, null, null); } catch (RuntimeException ignored) {}
+    }
+    message = "SVG kaydedilemedi. Yeniden deneyin.";
+    failed = true;
+   }
+   String result = message;
+   boolean error = failed;
+   runOnUiThread(() -> completeMeasureSvg(result, error));
+  }, "measure-svg-save").start();
+ }
+
+ private void completeMeasureSvg(String message, boolean failed) {
+  SvgSaveStatus status = measureSvgStatus;
+  pendingMeasureSvg = null;
+  measureSvgStatus = null;
+  if (status != null) status.show(message, failed);
+ }
+
  void saveWorkspacePdf(String name, String encoded, CompositeWorkspace workspace) {
   if (preparingTemaPdf || pendingTemaPdf != null) {
    workspace.pdfStatus("Önce açık PDF kaydetme işlemini tamamlayın.", false, true);
@@ -2232,6 +2309,13 @@ public class MainActivity extends Activity {
  @Override protected void onActivityResult(int request, int result, Intent data) {
   super.onActivityResult(request, result, data);
   if (AccessGate.onActivityResult(this, request, result, data)) return;
+  if (request == SAVE_MEASURE_SVG) {
+   Uri destination = data == null ? null : data.getData();
+   if (result == RESULT_OK && destination != null && pendingMeasureSvg != null) {
+    writeMeasureSvg(pendingMeasureSvg, destination, null);
+   } else completeMeasureSvg("SVG kaydetme iptal edildi.", false);
+   return;
+  }
   if (request == SAVE_MONTAGE_CLIP) {
    byte[] clip = pendingMontageClip;
    pendingMontageClip = null;

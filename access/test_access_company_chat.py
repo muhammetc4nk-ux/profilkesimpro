@@ -257,6 +257,24 @@ class CompanyChatTest(unittest.TestCase):
         self.assertTrue(self.api(1, view='group', peer=company_chat.COMPANY_GROUP)[1]['group']['has_avatar'])
         self.assertEqual(self.action(0, 'group_photo', peer=group, image='')[0], 200)
 
+    def test_shop_address_and_site_are_openable_and_can_be_cleared(self):
+        member = self.profile(1)['id']
+        fields = {'company': 'Ada Cam', 'first_name': 'Deniz', 'last_name': 'Duman'}
+        self.assertEqual(self.action(1, 'profile', **fields, shop_location='Üsküdar, İstanbul',
+                                     website='example.com/profil')[0], 200)
+        profile = self.api(0, view='public_profile', peer=member)[1]['profile']
+        self.assertEqual(profile['website'], 'https://example.com/profil')
+        self.assertTrue(profile['map_url'].startswith('https://www.google.com/maps/search/?'))
+        self.assertIn('%C3%9Csk%C3%BCdar', profile['map_url'])
+        self.assertEqual(self.action(1, 'profile', **fields, shop_location='https://example.com/maps')[0], 400)
+        self.assertEqual(self.action(1, 'profile', **fields, website='javascript:alert(1)')[0], 400)
+        link = 'https://maps.app.goo.gl/SampleMap123'
+        self.assertEqual(self.action(1, 'profile', **fields, shop_location=link)[0], 200)
+        self.assertEqual(self.api(1, view='profile')[1]['profile']['map_url'], link)
+        self.assertEqual(self.api(1, view='profile')[1]['profile']['website'], 'https://example.com/profil')
+        self.assertEqual(self.action(1, 'profile', **fields, shop_location='', website='')[0], 200)
+        self.assertEqual(self.api(0, view='public_profile', peer=member)[1]['profile']['map_url'], '')
+
     def test_auth_pages_show_optiprofil_and_link_to_support(self):
         for path in ('/login', '/register', '/verify'):
             for suffix in ('', '?app=android'):
