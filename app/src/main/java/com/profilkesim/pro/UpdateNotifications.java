@@ -25,6 +25,9 @@ public final class UpdateNotifications extends JobService {
     private static final String CHANNEL = "app_release_updates";
     private static final int JOB_ID = 24501;
     private static final int NOTICE_ID = 24502;
+    static final long REMINDER_INTERVAL = TimeUnit.MINUTES.toMillis(30);
+    private static final String NOTIFIED_VERSION = "notifiedVersion";
+    private static final String NOTIFIED_AT = "updateReminderAt";
     private static final Object LOCK = new Object();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -40,11 +43,11 @@ public final class UpdateNotifications extends JobService {
         }
         JobScheduler jobs = context.getSystemService(JobScheduler.class);
         for (JobInfo job : jobs.getAllPendingJobs()) {
-            if (job.getId() == JOB_ID) return;
+            if (job.getId() == JOB_ID && job.getIntervalMillis() == REMINDER_INTERVAL) return;
         }
         jobs.schedule(new JobInfo.Builder(JOB_ID, new ComponentName(context, UpdateNotifications.class))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setPeriodic(TimeUnit.MINUTES.toMillis(15))
+                .setPeriodic(REMINDER_INTERVAL)
                 .setPersisted(true).build());
     }
 
@@ -66,18 +69,25 @@ public final class UpdateNotifications extends JobService {
         }
         synchronized (LOCK) {
             SharedPreferences state = context.getSharedPreferences("profilx_updates", MODE_PRIVATE);
-            if (state.getInt("notifiedVersion", 0) >= release.versionCode) return;
+            long now = System.currentTimeMillis();
+            if (!reminderDue(release.versionCode, state.getInt(NOTIFIED_VERSION, 0),
+                    state.getLong(NOTIFIED_AT, 0), now)) return;
             Intent launch = new Intent(context, MainActivity.class).putExtra(OPEN_UPDATE, true)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             PendingIntent open = PendingIntent.getActivity(context, NOTICE_ID, launch,
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             notifications.notify(NOTICE_ID, new NotificationCompat.Builder(context, CHANNEL)
                     .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                    .setContentTitle("OptiProfil " + release.version + " hazır")
-                    .setContentText("Güncellemeyi görmek için dokun.")
+                    .setContentTitle("ProfilX " + release.version + " güncellemesi hazır")
+                    .setContentText("Yeni sürümü yüklemek için dokunun.")
                     .setAutoCancel(true).setContentIntent(open).build());
-            state.edit().putInt("notifiedVersion", release.versionCode).apply();
+            state.edit().putInt(NOTIFIED_VERSION, release.versionCode).putLong(NOTIFIED_AT, now).apply();
         }
+    }
+
+    static boolean reminderDue(int availableVersion, int lastVersion, long lastReminder, long now) {
+        return availableVersion != lastVersion || lastReminder <= 0
+                || now < lastReminder || now - lastReminder >= REMINDER_INTERVAL;
     }
 
     @Override public boolean onStartJob(JobParameters params) {
