@@ -408,9 +408,8 @@ public final class ChatNotifications extends FirebaseMessagingService {
         synchronized (LOCK) {
             if (!account.equals(preferences.getString("account", ""))) return;
             NotificationManager manager = context.getSystemService(NotificationManager.class);
-            if (Build.VERSION.SDK_INT >= 26) {
-                manager.createNotificationChannel(new NotificationChannel(MESSAGES, "Canlı Sohbet", NotificationManager.IMPORTANCE_DEFAULT));
-            }
+            String messageChannel = ProfilXNotificationSound.channel(
+                    context, MESSAGES, "Canlı Sohbet", NotificationManager.IMPORTANCE_DEFAULT);
             String callChannel = prepareCallChannel(context, manager);
             LinkedHashSet<String> seen = seenNotices(preferences);
             long cursor = preferences.getLong("cursor", 0);
@@ -463,10 +462,11 @@ public final class ChatNotifications extends FirebaseMessagingService {
                 PendingIntent open = PendingIntent.getActivity(context, number, route,
                         PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
                 Notification.Builder notice = Build.VERSION.SDK_INT >= 26
-                        ? new Notification.Builder(context, ringing ? callChannel : MESSAGES) : new Notification.Builder(context);
+                        ? new Notification.Builder(context, ringing ? callChannel : messageChannel) : new Notification.Builder(context);
                 notice.setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle(title).setContentText(source)
                         .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(open)
                         .setPriority(ringing ? Notification.PRIORITY_HIGH : Notification.PRIORITY_DEFAULT);
+                if (!ringing && Build.VERSION.SDK_INT < 26) notice.setSound(ProfilXNotificationSound.tone(context));
                 if (message) notice.setStyle(new Notification.BigTextStyle().bigText(source));
                 if (ringing) {
                     String callId = row.optString("call_id");

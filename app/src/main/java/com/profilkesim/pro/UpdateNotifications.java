@@ -36,11 +36,7 @@ public final class UpdateNotifications extends JobService {
 
     static void schedule(Context context) {
         if (!AndroidUpdates.supported(context)) return;
-        NotificationManager notifications = context.getSystemService(NotificationManager.class);
-        if (Build.VERSION.SDK_INT >= 26) {
-            notifications.createNotificationChannel(new NotificationChannel(
-                    CHANNEL, "OptiProfil güncellemeleri", NotificationManager.IMPORTANCE_DEFAULT));
-        }
+        updateChannel(context);
         JobScheduler jobs = context.getSystemService(JobScheduler.class);
         for (JobInfo job : jobs.getAllPendingJobs()) {
             if (job.getId() == JOB_ID && job.getIntervalMillis() == REMINDER_INTERVAL) return;
@@ -49,6 +45,10 @@ public final class UpdateNotifications extends JobService {
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setPeriodic(REMINDER_INTERVAL)
                 .setPersisted(true).build());
+    }
+
+    private static String updateChannel(Context context) {
+        return ProfilXNotificationSound.channel(context, CHANNEL, "ProfilX güncellemeleri", NotificationManager.IMPORTANCE_DEFAULT);
     }
 
     static void cleared(Context context) {
@@ -63,8 +63,9 @@ public final class UpdateNotifications extends JobService {
         if (!ChatNotifications.permitted(context)) return;
         NotificationManager notifications = context.getSystemService(NotificationManager.class);
         if (Build.VERSION.SDK_INT >= 24 && !notifications.areNotificationsEnabled()) return;
+        String channelId = updateChannel(context);
         if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel channel = notifications.getNotificationChannel(CHANNEL);
+            NotificationChannel channel = notifications.getNotificationChannel(channelId);
             if (channel == null || channel.getImportance() == NotificationManager.IMPORTANCE_NONE) return;
         }
         synchronized (LOCK) {
@@ -76,11 +77,13 @@ public final class UpdateNotifications extends JobService {
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             PendingIntent open = PendingIntent.getActivity(context, NOTICE_ID, launch,
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-            notifications.notify(NOTICE_ID, new NotificationCompat.Builder(context, CHANNEL)
+            NotificationCompat.Builder notice = new NotificationCompat.Builder(context, channelId)
                     .setSmallIcon(android.R.drawable.stat_sys_download_done)
                     .setContentTitle("ProfilX " + release.version + " güncellemesi hazır")
                     .setContentText("Yeni sürümü yüklemek için dokunun.")
-                    .setAutoCancel(true).setContentIntent(open).build());
+                    .setAutoCancel(true).setContentIntent(open);
+            if (Build.VERSION.SDK_INT < 26) notice.setSound(ProfilXNotificationSound.tone(context));
+            notifications.notify(NOTICE_ID, notice.build());
             state.edit().putInt(NOTIFIED_VERSION, release.versionCode).putLong(NOTIFIED_AT, now).apply();
         }
     }

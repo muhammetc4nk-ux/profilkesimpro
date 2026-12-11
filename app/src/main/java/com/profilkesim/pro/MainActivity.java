@@ -2211,9 +2211,13 @@ public class MainActivity extends Activity {
  private void pdfNotification(String title, String fileName, boolean running, Uri uri) {
   try {
    android.app.NotificationManager manager = (android.app.NotificationManager)getSystemService(NOTIFICATION_SERVICE);
-   if (android.os.Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(new android.app.NotificationChannel("pdf_downloads", "PDF indirmeleri", android.app.NotificationManager.IMPORTANCE_DEFAULT));
-   android.app.Notification.Builder b = android.os.Build.VERSION.SDK_INT >= 26 ? new android.app.Notification.Builder(this, "pdf_downloads") : new android.app.Notification.Builder(this);
-   b.setSmallIcon(running ? android.R.drawable.stat_sys_download : android.R.drawable.stat_sys_download_done).setContentTitle(title).setContentText(fileName).setOngoing(running).setAutoCancel(!running).setProgress(0, 0, running);
+   String channel = ProfilXNotificationSound.channel(this, "pdf_downloads", "PDF indirmeleri",
+    android.app.NotificationManager.IMPORTANCE_DEFAULT);
+   androidx.core.app.NotificationCompat.Builder b = new androidx.core.app.NotificationCompat.Builder(this, channel);
+   b.setSmallIcon(running ? android.R.drawable.stat_sys_download : android.R.drawable.stat_sys_download_done)
+    .setContentTitle(title).setContentText(fileName).setOngoing(running).setAutoCancel(!running)
+    .setProgress(0, 0, running).setSilent(running);
+   if (!running && android.os.Build.VERSION.SDK_INT < 26) b.setSound(ProfilXNotificationSound.tone(this));
    if (uri != null) {
     Intent open = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
     b.setContentIntent(android.app.PendingIntent.getActivity(this, 48, open, android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE));

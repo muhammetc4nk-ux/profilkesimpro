@@ -2,7 +2,6 @@ package com.profilkesim.pro;
 
 import android.Manifest;
 import android.app.Notification;
-import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.job.JobInfo;
@@ -111,13 +110,9 @@ public final class FeedbackNotifications extends JobService {
   NotificationManager notices = getSystemService(NotificationManager.class);
   if (account.isEmpty() || BuildConfig.ACCESS_ORIGIN.isEmpty() || (Build.VERSION.SDK_INT >= 24 && !notices.areNotificationsEnabled())
       || (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)) return false;
-  if (Build.VERSION.SDK_INT >= 26) {
-   NotificationChannel channel = new NotificationChannel(CHANNEL, "Müşteri geri bildirimleri", NotificationManager.IMPORTANCE_HIGH);
-   channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
-   notices.createNotificationChannel(channel);
-  }
+  String channel = feedbackChannel();
   boolean feedbackEnabled = Build.VERSION.SDK_INT < 26
-   || notices.getNotificationChannel(CHANNEL).getImportance() != NotificationManager.IMPORTANCE_NONE;
+   || notices.getNotificationChannel(channel).getImportance() != NotificationManager.IMPORTANCE_NONE;
   for (int job : running.keySet()) if (job != params.getJobId()) return false;
   long latest = settings.getLong("latest", 0);
   String endpoint = BuildConfig.ACCESS_ORIGIN + "/api/android-feedback?since=" + latest;
@@ -190,6 +185,10 @@ public final class FeedbackNotifications extends JobService {
   jobFinished(params, retry);
  }
 
+ private String feedbackChannel() {
+  return ProfilXNotificationSound.channel(this, CHANNEL, "Müşteri geri bildirimleri", NotificationManager.IMPORTANCE_HIGH);
+ }
+
  private void deliver(JSONArray entries, SharedPreferences settings) {
   long latest = settings.getLong("latest", 0), newest = latest;
   Set<String> seen = settings.getStringSet("tokens", new HashSet<>());
@@ -211,12 +210,13 @@ public final class FeedbackNotifications extends JobService {
   Intent route = new Intent(this, MainActivity.class).putExtra(OPEN_FEEDBACK, true)
    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
   PendingIntent open = PendingIntent.getActivity(this, NOTICE, route, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-  Notification.Builder notice = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
+  Notification.Builder notice = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, feedbackChannel()) : new Notification.Builder(this);
   notice.setSmallIcon(android.R.drawable.stat_notify_chat)
    .setContentTitle(messages.size() == 1 ? "Müşteri geri bildirimi" : messages.size() + " yeni müşteri geri bildirimi")
    .setContentText(messages.get(0)).setVisibility(Notification.VISIBILITY_PRIVATE)
-   .setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL)
+   .setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_LIGHTS | Notification.DEFAULT_VIBRATE)
    .setAutoCancel(true).setContentIntent(open);
+  if (Build.VERSION.SDK_INT < 26) notice.setSound(ProfilXNotificationSound.tone(this));
   if (messages.size() > 1) {
    Notification.InboxStyle style = new Notification.InboxStyle();
    for (String message : messages.subList(0, Math.min(messages.size(), 5))) style.addLine(message);
