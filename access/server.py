@@ -52,6 +52,12 @@ PROJECT_SHARE_MODEL_ACCOUNT_BYTES = 48 * 1024 * 1024
 PROJECT_VIDEO_ACCOUNT_BYTES = 48 * 1024 * 1024
 PROJECT_SHARE_TOKEN = r'[A-Za-z0-9_-]{32}'
 COOKIE_NAMES = ('session', 'device', 'verify')
+ADMIN_CONFIRM_SECONDS = 5 * 60
+ADMIN_CONFIRM_ACTIONS = {
+    'revoke': ('Erişimi kaldır', 'Bu hesabın uygulama erişimi kaldırılır ve açık oturumları kapatılır.'),
+    'reset': ('Cihazları sıfırla', 'Bu hesabın bağlı cihazları sıfırlanır ve açık oturumları kapatılır.'),
+    'delete_registration': ('Kaydı kalıcı olarak sil', 'Hesap ve sunucudaki verileri silinir. Kullanıcının yeniden kayıt olması gerekir.'),
+}
 ACCESS_ZONE = ZoneInfo('Europe/Istanbul')
 MAX_DEVICES = 100
 REGISTRATION_NOTICE_VERSION = '2026-12-08.4'
@@ -709,6 +715,9 @@ class Access:
         with self.db(serialize=True) as db:
             schema = (
                 'CREATE TABLE IF NOT EXISTS approvals (email TEXT PRIMARY KEY, added BIGINT NOT NULL)',
+                '''CREATE TABLE IF NOT EXISTS admin_confirmations (
+                   session TEXT PRIMARY KEY, token TEXT NOT NULL, email TEXT NOT NULL,
+                   action TEXT NOT NULL, expires BIGINT NOT NULL)''',
                 '''CREATE TABLE IF NOT EXISTS accounts (email TEXT PRIMARY KEY, salt BYTEA NOT NULL,
                    password BYTEA NOT NULL, created BIGINT NOT NULL, device TEXT)''',
                 '''CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY,
@@ -1048,10 +1057,35 @@ class Access:
                 self.remember_account(db, digest(device), email)
             self.delete_session(db, digest(token))
 
-    def change_access(self, email, action, plan=None):
+    def prepare_access_confirmation(self, session, email, action):
+        if email == self.owner and action != 'reset':
+            raise ValueError('Yönetici hesabı için bu işlem yapılamaz.')
+        token = secrets.token_urlsafe(24)
+        now = timestamp()
+        with self.db(serialize=True) as db:
+            db.execute('DELETE FROM admin_confirmations WHERE expires<=?', (now,))
+            db.execute('''INSERT INTO admin_confirmations VALUES (?,?,?,?,?)
+                          ON CONFLICT(session) DO UPDATE SET token=excluded.token,email=excluded.email,
+                           action=excluded.action,expires=excluded.expires''',
+                       (digest(session), digest(token), email, action, now + ADMIN_CONFIRM_SECONDS))
+        return token
+
+    def cancel_access_confirmation(self, session, token):
+        with self.db(serialize=True) as db:
+            db.execute('DELETE FROM admin_confirmations WHERE session=? AND token=?',
+                       (digest(session), digest(token)))
+
+    def change_access(self, email, action, plan=None, *, confirmation=None):
         if action == 'approve' and email == self.owner and plan is not None:
             raise ValueError('Yönetici hesabının süre ve cihaz sınırı değiştirilemez.')
         with self.db(serialize=True) as db:
+            if confirmation is not None:
+                session, token = confirmation
+                used = db.execute('''DELETE FROM admin_confirmations WHERE session=? AND token=?
+                                     AND email=? AND action=? AND expires>?''',
+                                  (digest(session), digest(token), email, action, timestamp()))
+                if not used.rowcount:
+                    raise ValueError('Onay süresi dolmuş veya onay geçersiz. İşlemi yeniden başlatın.')
             if action == 'approve':
                 db.execute('INSERT INTO approvals VALUES (?,?) ON CONFLICT (email) DO NOTHING',(email,timestamp()))
                 if plan is not None:
@@ -1572,6 +1606,20 @@ class Request(BaseHTTPRequestHandler):
         self.html('Hesabım', f'<section><p>{esc(email)}</p>{details}<a class="button" href="{destination}">Uygulamaya dön</a>'
                   f'<a class="button" href="/chat{tail}">Firma sohbeti</a>'
                   f'<a class="button" href="/chat?view=settings{"&amp;app=android" if mobile else ""}">Ayarlar</a>{admin}{self.logout_form(mobile)}</section>', cookies=cookies)
+
+    def admin_confirm(self, mobile, email, action, token, cookies):
+        platform = '<input type="hidden" name="app" value="android">' if mobile else ''
+        label, consequence = ADMIN_CONFIRM_ACTIONS[action]
+        if email == self.app.owner and action == 'reset':
+            label, consequence = 'Tüm oturumları kapat', 'Şu an kullandığınız oturum dahil tüm yönetici oturumları kapatılır.'
+        self.html('İşlemi onayla',
+                  f'<section><h2>{esc(label)}</h2><p>Hesap <strong>{esc(email)}</strong></p>'
+                  f'<p>{esc(consequence)}</p><form action="/admin" method="post">{platform}'
+                  f'<input type="hidden" name="email" value="{esc(email)}">'
+                  f'<input type="hidden" name="confirmation" value="{esc(token)}">'
+                  '<button class="access-secondary" name="action" value="cancel_confirmation">Vazgeç</button>'
+                  f'<button class="access-danger" name="action" value="{esc(action)}">Onayla ve uygula</button>'
+                  '</form></section>', cookies=cookies)
 
     def admin(self, mobile, cookies=(), message='', submitted=None):
         tail = '?app=android' if mobile else ''
@@ -2675,7 +2723,7 @@ class Request(BaseHTTPRequestHandler):
                 selected = ''
             self.form('login',mobile,cookies=cookies,selected=selected,current=current)
             return
-        user,_ = self.authenticated() if path == '/admin' else (None,[])
+        user,admin_cookies = self.authenticated() if path == '/admin' else (None,[])
         if path == '/admin' and user != self.app.owner:
             self.reply(403)
             return
@@ -2696,12 +2744,22 @@ class Request(BaseHTTPRequestHandler):
                 elif action == 'approve_lifetime':
                     plan = (None, None, access_device_limit(form.get('device_limit', '')))
                     self.app.change_access(email, 'approve', plan)
-                elif action == 'delete_registration':
-                    if form.get('confirm_delete') != 'yes':
-                        raise ValueError('Kaydı silmek için onay kutusunu işaretle.')
-                    self.app.change_access(email, action)
-                elif action in ('revoke','reset'):
-                    self.app.change_access(email, action)
+                elif action == 'cancel_confirmation':
+                    self.app.cancel_access_confirmation(self.cookie('session'), form.get('confirmation', ''))
+                elif action in ADMIN_CONFIRM_ACTIONS:
+                    token = form.get('confirmation')
+                    session = self.cookie('session')
+                    if token is None:
+                        if action == 'delete_registration' and form.get('confirm_delete') != 'yes':
+                            raise ValueError('Kaydı silmek için onay kutusunu işaretle.')
+                        token = self.app.prepare_access_confirmation(session, email, action)
+                        self.admin_confirm(mobile, email, action, token, admin_cookies)
+                        return
+                    self.app.change_access(email, action, confirmation=(session, token))
+                    if email == self.app.owner:
+                        self.reply(303, where='/login?app=android' if mobile else '/login',
+                                   cookies=[('session', '', 0)])
+                        return
                 else:
                     raise ValueError('Geçerli bir erişim işlemi seç.')
             except ValueError as error:

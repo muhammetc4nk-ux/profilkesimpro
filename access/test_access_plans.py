@@ -2,6 +2,7 @@ import base64
 import hashlib
 import http.client
 import json
+import re
 import tempfile
 import threading
 import unittest
@@ -380,8 +381,61 @@ class AccessPlanTest(unittest.TestCase):
             self.assertEqual(request('GET', '/session/android', member)[0], 204)
             self.assertIn('Cihaz sınırına', self.login(self.devices[2])[1])
             fields['action'] = 'revoke'
+            status, confirmation = request('POST', '/admin', owner)
+            self.assertEqual(status, 200)
+            self.assertIn(self.member, confirmation)
+            self.assertEqual(request('GET', '/session/android', member)[0], 204)
+            fields['confirmation'] = re.search(r'name="confirmation" value="([^"]+)"', confirmation)[1]
             self.assertEqual(request('POST', '/admin', owner)[0], 303)
             self.assertEqual(request('GET', '/session/android', member)[0], 401)
+
+    def test_admin_confirmation_is_bound_to_action_session_and_expires(self):
+        self.now = 10
+        self.app.change_access(self.member, 'approve')
+        member, _ = self.login(self.devices[0])
+        owner, _ = self.login(self.devices[1], self.owner)
+        other_session, _ = self.login(self.devices[2], self.owner)
+
+        with self.http() as port:
+            def post(action, cookie=owner, **fields):
+                device = self.devices[1] if cookie == owner else self.devices[2]
+                headers = {'Cookie': f'__Host-px-session={cookie}; __Host-px-device={device}',
+                           'Origin': self.origin, 'Content-Type': 'application/x-www-form-urlencoded'}
+                conn = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
+                try:
+                    data = urlencode({'email': self.member, 'action': action, 'app': 'android', **fields})
+                    conn.request('POST', '/admin', data, headers)
+                    result = conn.getresponse()
+                    return result.status, result.read().decode()
+                finally:
+                    conn.close()
+
+            def challenge(action, **fields):
+                status, page = post(action, **fields)
+                self.assertEqual(status, 200)
+                self.assertIn(self.member, page)
+                self.assertIn('Vazgeç', page)
+                return re.search(r'name="confirmation" value="([^"]+)"', page)[1]
+
+            token = challenge('reset')
+            self.assertEqual(self.app.session(member, self.devices[0])[0], self.member)
+            self.assertEqual(post('revoke', confirmation=token)[0], 200)
+            self.assertEqual(post('reset', cookie=other_session, confirmation=token)[0], 200)
+            self.assertEqual(self.app.session(member, self.devices[0])[0], self.member)
+            self.assertEqual(post('reset', confirmation=token)[0], 303)
+            self.assertIsNone(self.app.session(member, self.devices[0])[0])
+            member, _ = self.login(self.devices[0])
+            self.assertEqual(post('reset', confirmation=token)[0], 200)
+            self.assertEqual(self.app.session(member, self.devices[0])[0], self.member)
+
+            token = challenge('delete_registration', confirm_delete='yes')
+            self.assertEqual(post('cancel_confirmation', confirmation=token)[0], 303)
+            self.assertEqual(post('delete_registration', confirmation=token)[0], 200)
+            self.assertEqual(self.app.session(member, self.devices[0])[0], self.member)
+            token = challenge('revoke')
+            self.now += server.ADMIN_CONFIRM_SECONDS
+            self.assertEqual(post('revoke', confirmation=token)[0], 200)
+            self.assertEqual(self.app.session(member, self.devices[0])[0], self.member)
 
     def test_access_plan_migration_preserves_timed_plans_and_accepts_lifetime_dates(self):
         self.app.change_access(self.member, 'approve', (0, 1000, 2))
