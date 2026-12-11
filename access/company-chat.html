@@ -52,17 +52,44 @@
   </nav>
   <section id="chat-settings" class="chat-panel" hidden>
     <h2>Hesap ayarları</h2>
-    <form id="chat-message-permission">
-      <label>Bana kim özel mesaj gönderebilir?
-        <select name="mode"><option value="friends">Arkadaşlarım</option><option value="everyone">Herkes</option></select>
-      </label>
-      <button type="submit">Kaydet</button>
-    </form>
     <p id="chat-settings-status" role="status"></p>
-    <h3>Engellediğim kişiler</h3><ul id="chat-blocked-people" class="chat-list"></ul>
-    <h3>Arkadaşlarım</h3><ul id="chat-settings-friends" class="chat-list"></ul>
-    <h3>Uygulama izinleri</h3><ul id="chat-app-permissions"></ul>
-    <p class="subtle">İzinleri cihazınızın uygulama ayarlarından veya tarayıcınızın site ayarlarından değiştirebilirsiniz.</p>
+    <div class="chat-settings-grid">
+      <section class="chat-settings-card" aria-labelledby="chat-settings-privacy-heading">
+        <h3 id="chat-settings-privacy-heading">Gizlilik</h3>
+        <form id="chat-message-permission">
+          <label>Bana kim özel mesaj gönderebilir?
+            <select name="mode"><option value="friends">Arkadaşlarım</option><option value="everyone">Herkes</option></select>
+          </label>
+          <button type="submit">Mesaj iznini kaydet</button>
+        </form>
+        <div class="chat-status-tools">
+          <button type="button" id="chat-settings-status-privacy" class="access-secondary">Durum gizliliği</button>
+          <button type="button" id="chat-settings-avatar-privacy" class="access-secondary">Profil fotoğrafı gizliliği</button>
+        </div>
+      </section>
+      <section class="chat-settings-card" aria-labelledby="chat-settings-notification-heading">
+        <h3 id="chat-settings-notification-heading">Bildirimler</h3>
+        <fieldset id="chat-settings-notifications">
+          <legend>Sessize al</legend>
+          <label><input type="checkbox" data-scope="private" data-kind="messages"> Özel mesajlar</label>
+          <label><input type="checkbox" data-scope="private" data-kind="calls"> Bire bir aramalar</label>
+          <label><input type="checkbox" data-scope="group" data-kind="messages"> Grup mesajları</label>
+          <label><input type="checkbox" data-scope="group" data-kind="calls"> Grup aramaları</label>
+        </fieldset>
+      </section>
+      <section class="chat-settings-card" aria-labelledby="chat-settings-contacts-heading">
+        <h3 id="chat-settings-contacts-heading">Kişiler</h3>
+        <label>Kişilerde ara<input type="search" id="chat-settings-search" maxlength="100"></label>
+        <details open><summary id="chat-settings-blocked-label">Engellediğim kişiler</summary><ul id="chat-blocked-people" class="chat-list"></ul></details>
+        <details open><summary id="chat-settings-friends-label">Arkadaşlarım</summary><ul id="chat-settings-friends" class="chat-list"></ul></details>
+      </section>
+      <section class="chat-settings-card" aria-labelledby="chat-settings-permissions-heading">
+        <h3 id="chat-settings-permissions-heading">Uygulama izinleri</h3>
+        <ul id="chat-app-permissions" class="chat-list"></ul>
+        <p class="subtle">İzinleri cihazınızın uygulama ayarlarından veya tarayıcınızın site ayarlarından değiştirebilirsiniz.</p>
+        <button id="chat-settings-edit-profile" type="button" class="access-secondary">Profilimi düzenle</button>
+      </section>
+    </div>
   </section>
   <section id="chat-statuses" class="chat-panel" hidden>
     <h2>Durumum</h2>

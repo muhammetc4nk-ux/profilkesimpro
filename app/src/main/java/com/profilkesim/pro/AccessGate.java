@@ -96,6 +96,11 @@ public final class AccessGate {
         };
     }
 
+    public static void openSettings(Activity activity) {
+        AccessGate gate = forActivity(activity);
+        if (gate.unlocked) gate.showWeb(CHAT + "&view=settings", true);
+    }
+
     public static void openSupport(Activity activity) {
         forActivity(activity).showWeb("/support?app=android", true);
     }
@@ -488,7 +493,7 @@ public final class AccessGate {
         status.setTextColor(Color.WHITE);
         status.setTextSize(19);
         status.setBackgroundColor(0xd90b1724);
-        status.setText(failed ? "Giriş sunucusuna ulaşılamadı. İnternet bağlantını kontrol et." : "OptiProfil oturumu kontrol ediliyor…");
+        status.setText(failed ? "Giriş sunucusuna ulaşılamadı. İnternet bağlantını kontrol et." : "Hesabınıza giriliyor, lütfen bekleyiniz.");
         panel.addView(status);
         if (failed) {
             Button retry = new Button(activity);

@@ -72,42 +72,60 @@
     return result;
   }
 
-  let activeStatusAuthors = new Set();
+  let activeStatuses = new Map();
   function reflectStatus(avatar) {
-    const active = activeStatusAuthors.has(avatar.dataset.statusAuthor);
+    const entry = activeStatuses.get(avatar.dataset.statusAuthor);
+    const active = Boolean(entry && entry.expires > Date.now());
     avatar.classList.toggle('chat-avatar-status', active);
-    if (active) avatar.title = 'Durum paylaştı';
+    if (avatar.matches('button')) {
+      avatar.disabled = !active && avatar.dataset.profileFallback !== 'true';
+      const name = avatar.dataset.personName;
+      const label = active ? name + ' · Durumu görüntüle' : name + ' · Profili aç';
+      if (avatar.disabled) avatar.removeAttribute('aria-label');
+      else avatar.setAttribute('aria-label', label);
+    }
+    if (active) avatar.title = 'Durumu görüntüle';
     else avatar.removeAttribute('title');
   }
 
-  function person(user, interactive = true) {
-    const row = document.createElement('div');
-    row.className = 'chat-person' + (user.admin ? ' chat-admin' : '');
-    const avatar = document.createElement(user.has_avatar ? 'img' : 'span');
+  function personAvatar(user, profileFallback, actionable) {
+    const avatar = document.createElement(actionable ? 'button' : 'span');
     avatar.className = 'chat-avatar';
     avatar.dataset.statusAuthor = user.id;
-    reflectStatus(avatar);
-    if (user.has_avatar) {
-      avatar.alt = '';
-      avatar.loading = 'lazy';
-      avatar.addEventListener('error', () => {
-        const fallback = document.createElement('span');
-        fallback.className = 'chat-avatar';
-        fallback.dataset.statusAuthor = user.id;
-        reflectStatus(fallback);
-        fallback.textContent = [...user.first_name][0]?.toLocaleUpperCase('tr-TR') || '';
-        fallback.setAttribute('aria-hidden', 'true');
-        if (interactive) {
-          fallback.classList.add('chat-avatar-click');
-          fallback.addEventListener('click', () => previewProfile(user).catch(error => status(error.message)));
+    avatar.dataset.personName = user.first_name;
+    avatar.dataset.profileFallback = String(profileFallback);
+    const initial = [...user.first_name][0]?.toLocaleUpperCase('tr-TR') || '';
+    avatar.textContent = initial;
+    if (actionable) {
+      avatar.type = 'button';
+      avatar.addEventListener('click', async () => {
+        const entry = activeStatuses.get(user.id);
+        try {
+          if (entry && entry.expires > Date.now()) await openStatus(entry);
+          else if (profileFallback) await previewProfile(user);
+          else reflectStatus(avatar);
+        } catch (error) {
+          if (error.status === 404 || error.status === 403) refreshStatuses().catch(() => {});
+          status(error.message);
         }
-        avatar.replaceWith(fallback);
-      }, {once: true});
-      avatar.src = '/chat/avatar/' + encodeURIComponent(user.id) + (user.id === profile?.id && photoVersion ? '?v=' + photoVersion : '');
-    } else {
-      avatar.textContent = [...user.first_name][0]?.toLocaleUpperCase('tr-TR') || '';
-      avatar.setAttribute('aria-hidden', 'true');
+      });
+    } else avatar.setAttribute('aria-hidden', 'true');
+    if (user.has_avatar) {
+      const image = document.createElement('img');
+      image.alt = '';
+      image.loading = 'lazy';
+      image.addEventListener('error', () => { avatar.textContent = initial; }, {once: true});
+      image.src = '/chat/avatar/' + encodeURIComponent(user.id) + (user.id === profile?.id && photoVersion ? '?v=' + photoVersion : '');
+      avatar.replaceChildren(image);
     }
+    reflectStatus(avatar);
+    return avatar;
+  }
+
+  function person(user, interactive = true, statusButton = interactive) {
+    const row = document.createElement('div');
+    row.className = 'chat-person' + (user.admin ? ' chat-admin' : '');
+    const avatar = personAvatar(user, interactive, statusButton);
     const name = document.createElement('strong');
     name.className = 'chat-name';
     name.textContent = user.first_name;
@@ -137,10 +155,7 @@
     }
     details.append(company, separator, name);
     if (interactive) {
-      const open = () => previewProfile(user).catch(error => status(error.message));
-      details.addEventListener('click', open);
-      avatar.classList.add('chat-avatar-click');
-      avatar.addEventListener('click', open);
+      details.addEventListener('click', () => previewProfile(user).catch(error => status(error.message)));
     }
     row.append(avatar, details);
     return row;
@@ -180,7 +195,7 @@
       return;
     }
     if (request !== profileRequest) return;
-    const summary = person(details, false);
+    const summary = person(details, false, true);
     const identity = summary.querySelector('.chat-person-button');
     identity.replaceWith(...identity.childNodes);
     get('person-info').replaceChildren(summary);
@@ -463,25 +478,17 @@
 
   async function refreshSettings() {
     const epoch = generation;
-    const [{mode, blocked}, {friends}] = await Promise.all([
-      api({view: 'settings'}), api({view: 'people'})
+    const [{mode, blocked}, {friends}, {mutes}] = await Promise.all([
+      api({view: 'settings'}), api({view: 'people'}), api({view: 'notification_mutes'})
     ]);
     if (view !== 'settings' || epoch !== generation) return;
     get('message-permission').elements.mode.value = mode;
-    get('blocked-people').replaceChildren(...(blocked.length ? blocked.map(user => {
-      const row = document.createElement('li');
-      row.append(user.first_name + ' ' + user.last_name + ' ', button('Engeli kaldır', async () => {
-        await api(null, {action: 'unblock', peer: user.id});
-        await refreshSettings();
-      }, true));
-      return row;
-    }) : [emptyList('Engellenen kişi yok.')]));
-    const list = friends.filter(user => user.status === 'friend');
-    get('settings-friends').replaceChildren(...(list.length ? list.map(user => {
-      const row = document.createElement('li');
-      row.append(person(user));
-      return row;
-    }) : [emptyList('Henüz arkadaş eklenmedi.')]));
+    for (const control of get('settings-notifications').elements) {
+      const {scope, kind} = control.dataset;
+      if (!control.disabled) control.checked = Boolean(mutes[scope + '_' + kind]);
+    }
+    settingsPeople = {blocked, friends: friends.filter(user => user.status === 'friend')};
+    renderSettingsPeople();
     const permissions = await Promise.all([['camera', 'Kamera'], ['microphone', 'Mikrofon'], ['notifications', 'Bildirimler']]
       .map(async ([name, label]) => {
         let state;
@@ -490,6 +497,52 @@
       }));
     if (epoch === generation) get('app-permissions').replaceChildren(...permissions);
   }
+
+  let settingsPeople = {blocked: [], friends: []};
+  function renderSettingsPeople() {
+    const query = get('settings-search').value.trim().toLocaleLowerCase('tr-TR');
+    const matches = user => [user.first_name, user.last_name, user.company].join(' ').toLocaleLowerCase('tr-TR').includes(query);
+    const blocked = settingsPeople.blocked.filter(matches);
+    get('settings-blocked-label').textContent = 'Engellediğim kişiler (' + settingsPeople.blocked.length + ')';
+    get('settings-friends-label').textContent = 'Arkadaşlarım (' + settingsPeople.friends.length + ')';
+    get('blocked-people').replaceChildren(...(blocked.length ? blocked.map(user => {
+      const row = document.createElement('li');
+      row.append(user.first_name + ' ' + user.last_name + ' ', button('Engeli kaldır', async () => {
+        await api(null, {action: 'unblock', peer: user.id});
+        await refreshSettings();
+      }, true));
+      return row;
+    }) : [emptyList(query ? 'Aramayla eşleşen kişi yok.' : 'Engellenen kişi yok.')]));
+    const list = settingsPeople.friends.filter(matches);
+    get('settings-friends').replaceChildren(...(list.length ? list.map(user => {
+      const row = document.createElement('li');
+      row.append(person(user));
+      return row;
+    }) : [emptyList(query ? 'Aramayla eşleşen kişi yok.' : 'Henüz arkadaş eklenmedi.')]));
+  }
+
+  get('settings-search').addEventListener('input', renderSettingsPeople);
+  get('settings-edit-profile').addEventListener('click', () => setView('profile'));
+  for (const scope of ['status', 'avatar']) {
+    get('settings-' + scope + '-privacy').addEventListener('click', () => showPrivacy(scope).catch(error => status(error.message)));
+  }
+  get('settings-notifications').addEventListener('change', async event => {
+    const control = event.target;
+    const {scope, kind} = control.dataset;
+    if (!scope || !kind) return;
+    const checked = control.checked;
+    const message = get('settings-status');
+    control.disabled = true;
+    try {
+      await api(null, {action: 'notification_mute', scope, kind, muted: checked});
+      message.textContent = 'Bildirim ayarı kaydedildi.';
+    } catch (error) {
+      control.checked = !checked;
+      message.textContent = error.message;
+    } finally {
+      control.disabled = false;
+    }
+  });
 
   get('message-permission').addEventListener('submit', async event => {
     event.preventDefault();
@@ -877,7 +930,8 @@
       item.dataset.filterName = title;
       const open = button(title, () => setView('private', user));
       open.className = 'chat-private-entry';
-      const identity = person(user, false);
+      const identity = person(user, false, true);
+      const avatar = identity.firstElementChild;
       const details = identity.querySelector('.chat-person-button');
       if (own) details.textContent = title;
       details.removeAttribute('aria-label');
@@ -898,6 +952,8 @@
           shortClock.format(sentAt) : shortDate.format(sentAt);
         identity.append(time);
       }
+      item.classList.add('chat-private-person-row');
+      item.append(avatar);
       open.replaceChildren(identity);
       item.append(open);
       list.append(item);
@@ -936,7 +992,7 @@
 
   function memberRow(user, actionLabel, action) {
     const row = document.createElement('li');
-    row.append(person(user, false));
+    row.append(person(user, false, true));
     if (user.creator) row.append('Grup yöneticisi');
     if (actionLabel) {
       const control = document.createElement('button');
@@ -1327,10 +1383,12 @@
   });
   statusViewer.addEventListener('close', () => viewerContent.replaceChildren());
 
+  let statusOpenRequest = 0;
   async function openStatus(entry) {
+    const request = ++statusOpenRequest;
     const epoch = generation;
     const {status: content} = await api(null, {action: 'status_open', author: entry.author.id, created: entry.created});
-    if (epoch !== generation) return;
+    if (epoch !== generation || request !== statusOpenRequest) return;
     get('status-viewer-title').textContent = entry.author.id === profile.id ? 'Durumum' : entry.author.first_name;
     viewerContent.replaceChildren();
     if (content.media) viewerContent.append(displayStatusMedia(
@@ -1376,7 +1434,7 @@
     const request = ++statusesRequest;
     const {statuses} = await api({view: 'statuses'});
     if (viewer !== profile?.id || request !== statusesRequest) return;
-    activeStatusAuthors = new Set(statuses.map(entry => entry.author.id));
+    activeStatuses = new Map(statuses.map(entry => [entry.author.id, entry]));
     document.querySelectorAll('[data-status-author]').forEach(reflectStatus);
     if (view !== 'statuses') return;
     const snapshot = JSON.stringify(statuses);

@@ -263,6 +263,10 @@ public class MainActivity extends Activity {
     openAccount.run();
     return true;
    });
+   menu.getMenu().add("Ayarlar").setOnMenuItemClickListener(item -> {
+    AccessGate.openSettings(this);
+    return true;
+   });
    menu.getMenu().add("Uygulama izinleri").setOnMenuItemClickListener(item -> {
     startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
       Uri.fromParts("package", getPackageName(), null)));

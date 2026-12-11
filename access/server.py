@@ -126,6 +126,7 @@ h1{font-size:1.9rem;margin:0 0 .4rem}h2{font-size:1.2rem}label{display:block;mar
 .pc-login section,.pc-login footer,.embedded-login section{background:#102337e8;box-shadow:0 1rem 3rem #030a15a0}.embedded-login{background:transparent}
 .pc-login main{isolation:isolate;border:1px solid #6cd7e77a;border-radius:1.15rem;background:#0b172481;box-shadow:0 0 30px #57bdff48,0 0 65px #c55bff38}
 .login-brand{text-align:center}
+.login-brand-logo{display:block;width:clamp(48px,10vmin,100px);height:auto;border-radius:18%;margin:0 auto .55rem}
 .login-brand strong{display:block;color:#f6daa1}.login-brand .signature{display:block;margin:.3rem 0;background:linear-gradient(90deg,#fa78ad,#ffd165,#76f0d9,#ad94ff);background-clip:text;color:transparent;font-size:1.35rem;font-weight:750}
 .login-slogan{margin:.75rem 0;padding:.75rem;border:1px solid #77d8e789;border-radius:12px;background:linear-gradient(120deg,#5b2772b0,#17546fba,#60224fba);color:#faffff;font-size:clamp(1.15rem,3vw,1.55rem);font-weight:750;text-shadow:0 0 calc(12px + var(--bass)*14px) #59d7ff}
 .login-rail{height:5px;margin:.6rem 0;border-radius:8px;background:linear-gradient(90deg,#ff69a8,#a37bff,#61dfff,#6bf2b2,#ffbf50,#ff69a8);background-size:200% 100%;animation:profilx-rgb 5s linear infinite;transform:scaleY(calc(1 + var(--bass,0)*.9));box-shadow:0 0 calc(3px + var(--bass,0)*22px) #66dfff}
@@ -1108,9 +1109,10 @@ LOGIN_ASSETS = {
 }
 LOGIN_BRAND = '''
 <div class="login-edges" aria-hidden="true"><i class="edge-left"></i><i class="edge-right"></i><i class="edge-top"></i><i class="edge-bottom"></i></div>
-<section class="login-brand" aria-label="OptiProfil">
+<section class="login-brand" aria-label="ProfilX">
   <div class="login-rail" aria-hidden="true"></div>
-  <strong>OptiProfil</strong>
+  <img class="login-brand-logo" src="/login-assets/profilx-launcher.png" alt="">
+  <strong>ProfilX</strong>
   <span class="signature">muhammet.c.k</span>
   <p class="login-slogan">Her milimetre hesapta, her kesim planda.</p>
   <audio src="/login-assets/track.mp3" preload="none" loop></audio>
@@ -1121,7 +1123,7 @@ LOGIN_BRAND = '''
 <script src="/login-assets/player.js" defer></script>
 '''
 LOGIN_INTRO = """
-<div class="balcony-login-intro" role="dialog" aria-modal="true" aria-label="OptiProfil açılışı" hidden>
+<div class="balcony-login-intro" role="dialog" aria-modal="true" aria-label="ProfilX açılışı" hidden>
   <img class="intro-shot intro-shot-rail" src="/login-assets/intro-rail.webp" alt="">
   <img class="intro-shot intro-shot-glass" src="/login-assets/intro-glass.webp" alt="">
   <img class="intro-shot intro-shot-terrace" src="/login-assets/intro-terrace.webp" alt="">
@@ -1130,6 +1132,7 @@ LOGIN_INTRO = """
   <p class="intro-caption intro-caption-first">Her milimetre<br>hesapta.</p>
   <p class="intro-caption intro-caption-second">Her kesim<br>planda.</p>
   <div class="intro-identity">
+    <img src="/login-assets/profilx-launcher.png" alt="">
     <strong>Profil<span>X</span></strong>
   </div>
   <button class="intro-skip" type="button" aria-label="Açılış animasyonunu geç">Geç</button>
@@ -1163,6 +1166,7 @@ LOGIN_INTRO = """
 .intro-caption::before { display:block;content:'';width:30px;height:2px;margin-bottom:16px;background:#f8b774 }
 .intro-caption-first { animation:intro-caption-first var(--intro-duration) ease-in-out both }
 .intro-caption-second { animation:intro-caption-second var(--intro-duration) ease-in-out both }
+.intro-identity img { display:block;width:clamp(48px,10vmin,100px);height:auto;border-radius:18%;margin-bottom:.55rem }
 .intro-identity { bottom:12%;animation:intro-identity var(--intro-duration) ease-in-out both }
 .intro-identity strong {
   display:block;color:#fffaf1;font-size:clamp(46px,min(13vw,12vh),98px);font-weight:600;

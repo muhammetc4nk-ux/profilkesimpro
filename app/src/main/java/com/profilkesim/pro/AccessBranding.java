@@ -25,7 +25,12 @@ final class AccessBranding extends LinearLayout {
         setPadding(dp(14), dp(compact ? 6 : 12), dp(14), dp(compact ? 3 : 12));
         addView(new InterfaceMotion.BeatStrip(context), new LayoutParams(-1, dp(23)));
 
-        TextView name = label(context, "OptiProfil", compact ? 14 : 18, 0xfff8e1a4);
+        android.widget.ImageView logo = new android.widget.ImageView(context);
+        logo.setImageResource(R.drawable.profilx_launcher);
+        logo.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        int size = dp(compact ? 36 : 48);
+        addView(logo, new LayoutParams(size, size));
+        TextView name = label(context, "ProfilX", compact ? 14 : 18, 0xfff8e1a4);
         name.setTypeface(null, Typeface.BOLD);
         addView(name, new LayoutParams(-1, -2));
 

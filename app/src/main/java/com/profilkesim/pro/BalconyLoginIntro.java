@@ -103,6 +103,7 @@ final class BalconyLoginIntro extends FrameLayout {
         private final Bitmap rail;
         private final Bitmap glass;
         private final Bitmap terrace;
+        private final Bitmap logo;
         private final RectF destination = new RectF();
         private final Shader reflection = new LinearGradient(0, 0, 1, .25f,
                 new int[]{0x00ffdda9, 0x96ffdda9, 0x00e0efff}, null, Shader.TileMode.CLAMP);
@@ -116,6 +117,7 @@ final class BalconyLoginIntro extends FrameLayout {
             rail = BitmapFactory.decodeResource(getResources(), R.drawable.intro_rail);
             glass = BitmapFactory.decodeResource(getResources(), R.drawable.intro_glass);
             terrace = BitmapFactory.decodeResource(getResources(), R.drawable.intro_terrace);
+            logo = BitmapFactory.decodeResource(getResources(), R.drawable.profilx_launcher);
             setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
 
@@ -162,6 +164,14 @@ final class BalconyLoginIntro extends FrameLayout {
 
             float reveal = ease(seconds, 21.15f, 23.6f);
             float brandBaseline = height * .83f + 15 * unit * (1 - reveal);
+            if (logo != null && reveal > 0) {
+                float size = 88 * unit;
+                destination.set(left, brandBaseline - size - 66 * unit, left + size, brandBaseline - 66 * unit);
+                paint.setColor(0xffffffff);
+                paint.setAlpha(Math.round(reveal * 255));
+                canvas.drawBitmap(logo, null, destination, paint);
+                paint.setAlpha(255);
+            }
             paint.setTypeface(title);
             paint.setTextSize(72 * unit);
             paint.setColor(opacity(0xfffffaf1, reveal));
