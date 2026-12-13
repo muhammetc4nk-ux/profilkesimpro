@@ -63,7 +63,7 @@ final class CompositeWorkspace extends WebView {
     app.runOnUiThread(() -> {
      Uri origin = request.getOrigin();
      String video = android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE;
-     if (!mode.matches("project|screen-project|zip-project") || !isAttachedToWindow() || !AccessGate.isUnlocked(app)
+     if (!mode.matches("project|screen-project|zip-project|drawing-setup") || !isAttachedToWindow() || !AccessGate.isUnlocked(app)
       || !"https".equals(origin.getScheme()) || !"composite.profilx.invalid".equals(origin.getAuthority())
       || request.getResources().length != 1 || !video.equals(request.getResources()[0])
       || cameraRequest != null) {
@@ -252,6 +252,29 @@ final class CompositeWorkspace extends WebView {
        org.json.JSONObject.quote(result.sourceText) + ")", null);
      });
     });
+   });
+  }
+
+  @JavascriptInterface public String joineryDrawingBrands(String system) {
+   TemaCatalog.Series[] choices = MainActivity.joineryDrawingChoices(system);
+   if (choices.length == 0) return "";
+   org.json.JSONArray result = new org.json.JSONArray();
+   for (TemaCatalog.Series choice : choices) {
+    org.json.JSONObject item = new org.json.JSONObject();
+    try {
+     item.put("name", choice.displayTitle());
+     item.put("value", choice.name());
+    } catch (org.json.JSONException impossible) {
+     throw new IllegalStateException(impossible);
+    }
+    result.put(item);
+   }
+   return result.toString();
+  }
+
+  @JavascriptInterface public void openConfiguredJoineryDrawing(String system, String brand) {
+   app.runOnUiThread(() -> {
+    if (isAttachedToWindow() && AccessGate.isUnlocked(app)) app.openConfiguredJoineryDrawing(system, brand);
    });
   }
 

@@ -978,7 +978,9 @@ public class MainActivity extends Activity {
   homeButton("Geçmiş", android.R.drawable.ic_menu_recent_history, WorkshopActions.Tone.NAVIGATION,
    0xffa9c4e1, this::history);
 
-  planLabel(body, "Çizim ve imalat", 16, 0xffdff5ff);
+  planLabel(body, "Çizimden İmalata", 16, 0xffdff5ff);
+  homeButton("Sistem çizimi yap ve imalat raporu al", android.R.drawable.ic_menu_edit,
+   WorkshopActions.Tone.PRIMARY, 0xff70e7e0, this::openDrawingSetup);
   homeButton("Cam Balkon İmalatları", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.DOCUMENT,
    0xff70e7e0, this::openBalconySystems);
   homeButton("PVC Doğrama İmalat", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.DOCUMENT,
@@ -1242,6 +1244,28 @@ public class MainActivity extends Activity {
 
  void openProjectStudio(String project, Runnable back) {
   openDrawingWorkspace("Projeler ve Montaj 3B Çizim", "project", back, project);
+ }
+
+ private void openDrawingSetup() {
+  openDrawingWorkspace("Çizimden İmalata", "drawing-setup", this::home);
+ }
+
+ void openConfiguredJoineryDrawing(String system, String brand) {
+  for (TemaCatalog.Series choice : joineryDrawingChoices(system)) {
+   if (!choice.name().equals(brand)) continue;
+   temaWorkshop = temaWorkshops.get(choice);
+   temaWorkshop.startDrawing();
+   pageBack = this::openDrawingSetup;
+   return;
+  }
+ }
+
+ static TemaCatalog.Series[] joineryDrawingChoices(String system) {
+  if ("c60".equals(system)) return new TemaCatalog.Series[]{TemaCatalog.Series.C60,
+   TemaCatalog.Series.ASISTAL_C60, TemaCatalog.Series.SARAY_C60, TemaCatalog.Series.ASAS_RW60};
+  if ("aldox".equals(system)) return new TemaCatalog.Series[]{TemaCatalog.Series.ALDOKS,
+   TemaCatalog.Series.ASISTAL_AL45, TemaCatalog.Series.SARAY_ALDOKS, TemaCatalog.Series.ASAS_ALDOKS};
+  return new TemaCatalog.Series[0];
  }
 
  private void openCompositeWorkspace() {
@@ -1516,12 +1540,7 @@ public class MainActivity extends Activity {
 
  private void chooseBrand(TemaCatalog.Series series, java.util.function.Consumer<TemaCatalog.Series> action) {
   boolean c60 = series == TemaCatalog.Series.C60;
-  TemaCatalog.Series[] choices = {
-   series,
-   c60 ? TemaCatalog.Series.ASISTAL_C60 : TemaCatalog.Series.ASISTAL_AL45,
-   c60 ? TemaCatalog.Series.SARAY_C60 : TemaCatalog.Series.SARAY_ALDOKS,
-   c60 ? TemaCatalog.Series.ASAS_RW60 : TemaCatalog.Series.ASAS_ALDOKS
-  };
+  TemaCatalog.Series[] choices = joineryDrawingChoices(c60 ? "c60" : "aldox");
   String[] labels = new String[choices.length];
   for (int i = 0; i < choices.length; i++) labels[i] = choices[i].displayTitle();
   new android.app.AlertDialog.Builder(this)

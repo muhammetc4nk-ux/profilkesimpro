@@ -502,12 +502,16 @@ const ProfilXProjects = (() => {
   $('studioDepthGroup').hidden=$('studioSupportsGroup').hidden=!isRoof;
   $('studioBaseMeasure').hidden=$('studioBaseDrawing').hidden=project.accessoryOnly;
   const accessoryKind=project.accessoryOnly&&drawingSystemLabel();
+  $('studioSystem').disabled=Boolean(project.configuredDrawing);
+  const label=accessoryKind||systems[project.system];
+  $('studioDrawingHeading').textContent=project.configuredDrawing?label+' çizimi':'3B montaj sahnesi';
   const slidingPleat=project.system==='sliding'&&!project.accessoryOnly;
   $('studioAddSlidingPleat').hidden=!slidingPleat;
   $('studioSlidingClearance').hidden=!slidingPleat;
   $('studioAccessoryTitle').textContent=(accessoryKind||'Sineklik ve ZIP perde')+' çizimi';
   $('studioAccessoryHelp').textContent=project.accessoryOnly?'Marka, seri ve dış ölçüleri seçin. Bir ana sistem de eklemek için aşağıdaki kutunun işaretini kaldırın.':'Sineklik veya ZIP perde çizimini ana montaja ekleyin.';
-  if(document.body.dataset.route==='project')$('pageTitle').textContent=accessoryKind?accessoryKind+' çizimi':'Projeler ve montaj';
+  if(document.body.dataset.route==='project')$('pageTitle').textContent=project.configuredDrawing||accessoryKind
+   ? label+' · Çizim' : 'Projeler ve montaj';
   $('studioPanelLabel').textContent=isRoof?'Panel / lamel sayısı':'Kanat / bölüm sayısı';
   try{updateConnections();renderPreviews();$('studioMeasureStatus').textContent='';}
   catch(error){$('studioMeasureStatus').textContent=error.message;}
@@ -674,6 +678,15 @@ const ProfilXProjects = (() => {
    loadProject(state,step);
   }).catch(error=>status(error.message));
  }
+ async function openConfigured(state,enter){
+  const owner=project;
+  if(hasDealerDesign(state)){
+   if(!await verifyDealerDesign(true)||project!==owner)return;
+   dealerVerified=true;
+  }else dealerVerified=false;
+  enter();
+  loadProject(state,2);
+ }
  function loadProject(state,step=0){
   flushDraft();draftActive=false;lastDraftSnapshot='';
   $('studioDraftStatus').textContent='';
@@ -741,7 +754,7 @@ const ProfilXProjects = (() => {
   if(step===4){
    if(project.approval?.status==='approved')project.approval={...project.approval,fingerprint:fingerprint()};
    setStep(4);
-  }else if(preview3d)setStep(2);
+  }else if(step===2||preview3d)setStep(2);
   status('');
   if(!window.ProfilX)savedProjects().then(flushDraft).catch(error=>status(error.message));
   drawingOptions().catch(error=>{$('studioDrawingStatus').textContent=error.message;});
@@ -1434,6 +1447,33 @@ const ProfilXProjects = (() => {
   if(motionFrame)cancelAnimationFrame(motionFrame);
   motionFrame=0;motion={open:{},blind:{},tilt:{},layers:{}};
  }
+ function renderDrawingSettings(step){
+  const fieldsBox=$('studioDrawingFields');
+  const available=step===2&&project.configuredDrawing;
+  $('studioDrawingWorkbench').hidden=!available;
+  (available?$('studioDrawingModelTop'):$('studioModelStageHome')).append($('studioModelStage'));
+  const inAccessory=available&&project.accessoryOnly;
+  (inAccessory?$('studioDrawingAccessorySettings'):$('studioLayerEditorHome')).append($('studioLayerEditor'));
+  fieldsBox.replaceChildren();
+  if(!available||inAccessory)return;
+  const dimensions=[['width','Dış en (mm)'],['height','Dış boy (mm)']];
+  if(roofs.has(project.system))dimensions.push(['depth','Açılım (mm)'],['supports','Modül sayısı']);
+  if(!isLinked())dimensions.push(['panels',roofs.has(project.system)?'Panel / lamel sayısı':isScreen(project.system)?'Kanat / bölüm sayısı':'Panel sayısı']);
+  function apply(key,value){
+   const field=$(fields[key]);field.value=value;field.dispatchEvent(new Event('input'));
+  }
+  for(const [key,label] of dimensions){
+   const input=control(fieldsBox,label,project[key],()=>{},null,'number');
+   input.oninput=null;
+   input.onchange=()=>apply(key,input.value);
+  }
+  control(fieldsBox,'Profil rengi',project.color,value=>apply('color',value),null,'color');
+  if(ProfilXMontage.glaze(project.system))control(fieldsBox,'Cam rengi',project.glassColor,value=>apply('glassColor',value),
+   [...Object.entries(glazing).map(([key,finish])=>[key,finish.name]),...(project.glassColor==='custom'?[['custom','Özel renk']]:[])]);
+  const options=el('button','Panel ve açılım ayarları',fieldsBox);options.type='button';
+  options.onclick=()=>perform(()=>setStep(1));
+ }
+
  function setStep(step,validate=true){
   if(validate&&step>0){
    dims();
@@ -1448,6 +1488,7 @@ const ProfilXProjects = (() => {
   if(studioStep===2&&step!==2){leave();$('studioArLaunch').hidden=true;}
   if(studioStep===3&&step!==3){customerTicket++;clearTimeout(customerTimer);}
   studioStep=step;
+  renderDrawingSettings(step);
   for(const page of document.querySelectorAll('[data-studio-page]'))page.hidden=Number(page.dataset.studioPage)!==step;
   for(const button of document.querySelectorAll('[data-studio-step]')){
    if(Number(button.dataset.studioStep)===step)button.setAttribute('aria-current','step');
@@ -1867,6 +1908,8 @@ const ProfilXProjects = (() => {
   const item=sceneItem(selectedSystem),pose=scenePose(selectedSystem);
   for(const [key,id] of Object.entries(sceneInput))$(id).value=(item?.[key]??pose[key])??'';
   syncSceneColor();
+  $('studioSceneType').disabled=Boolean(item?.catalogueSelected);
+  $('studioSceneSeries').readOnly=Boolean(item?.catalogueSelected);
   $('studioAddSystem').disabled=$('studioCloneSystem').disabled=sceneSystems().length>=sceneMaxSystems;
   for(const id of ['studioSceneTypeGroup','studioSceneSeriesGroup','studioSceneNameGroup','studioSceneSizes','studioSceneRemove'])$(id).hidden=!item;
   $('studioSceneRelative').hidden=!reference.options.length;
@@ -1905,7 +1948,7 @@ const ProfilXProjects = (() => {
   const source=sceneItem(selectedSystem)||project;
   const system=choice?.system||(project.accessoryOnly&&selectedSystem==='main'?'sliding':source.system);
   const linked=ProfilXMontage.linkedGiyotin(system);
-  const item={id:newId(),system,series:choice?.series||(copy?source.series:''),name:(copy?(source.name||systems[system])+' · Kopya':systems[system]).slice(0,70),
+  const item={id:newId(),system,catalogueSelected:Boolean(choice||source.catalogueSelected),series:choice?.series||(copy?source.series:''),name:(copy?(source.name||systems[system])+' · Kopya':systems[system]).slice(0,70),
    width:Math.max(linked?250:100,Math.min(50000,Math.round(Number(source.width)||2400))),
    height:Math.max(linked?500:100,Math.min(15000,Math.round(Number(source.height)||2200))),
    depth:Math.max(100,Math.min(30000,Math.round(Number(source.depth)||2500))),
@@ -3184,9 +3227,14 @@ const ProfilXProjects = (() => {
   if(!base64||!project)return;
   project.photo='data:image/jpeg;base64,'+base64;project.corners=[];setPhoto();
  }
- return {init,open,response,photo,addConfiguredSystem,saveWebDrawing,localSceneHistory,clearLocalSceneHistory,flushDraft,leave,resume(){setStep(studioStep,false);},arResult,openFeedback,leaveFeedback,startWorkshopPreview(data){
+ return {init,open,openConfigured,response,photo,addConfiguredSystem,saveWebDrawing,localSceneHistory,clearLocalSceneHistory,flushDraft,leave,resume(){setStep(studioStep,false);},arResult,openFeedback,leaveFeedback,startWorkshopPreview(data){
   const color=data.color||'#3e4b53';
   open({...data,color,preview3d:true,layoutRows:data.frames?.[0]?.rows||1,sceneSystems:importedFaces(data,color,'clear')});
- },startAccessory(kind,catalog){open(null);project.accessoryOnly=true;addLayer(kind,null,catalog);refresh();}};
+ },startAccessory(kind,catalog,drawNow=false){
+  open(drawNow?{configuredDrawing:true}:null);project.accessoryOnly=true;
+  addLayer(kind,null,catalog);
+  if(drawNow)setStep(2);
+  refresh();
+ }};
 })();
 

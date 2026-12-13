@@ -164,9 +164,9 @@ const ProjectTools = (() => {
   position.oninput=refresh;
   refresh();
  }
- function assembly(panel,{d,system,calculate,frame}) {
+ function assembly(panel,{d,system,calculate,frame,hasRail}) {
   const {inputs,refresh}=form(panel,'Parçaları göster',result=>{
-   const draw=drawing(result,[0,0,640,405],'Ray, kasa, kanat, cam ve aksesuarların izometrik görünüşü');
+   const draw=drawing(result,[0,0,640,405],'Kasa, kanat, cam ve aksesuarların izometrik görünüşü');
    const points=[[0,0],[240,0],[240,180],[0,180]];
    const gap=Number(spacing.value);
    const project=([x,y],z)=>[190+x+z*.6-y*.32,132+y*.84-z*.48-x*.16];
@@ -180,13 +180,14 @@ const ProjectTools = (() => {
     ['Cam','#327fc3',/cam/i,3],
     ['Aksesuar','#eead60',/teker|kilit|menteşe|kapak/i,4]
    ];
-   const note=node(result,'p','Çizimde kasayı, rayı, kanadı, camı veya aksesuarı seçin.');
+   const note=node(result,'p','Çizimde bir parçayı seçin.');
    const renderParts=(part,label,pattern)=>{
     const codes=[...new Set(cuts.filter(x=>pattern.test(x.label)&&x.code).map(x=>x.code))];
     note.textContent=label+(codes.length?' · Profil kodu: '+codes.join(', '):' · Bu parça için kayıtlı profil kodu yok.');
     part.setAttribute('aria-pressed','true');
    };
    for(const [name,color,pattern,index] of layers){
+    if(name==='Ray'&&!hasRail)continue;
     const z=(index-2)*(gap+12),p=(x,y)=>project([x,y],z);
     const shapes={
      Kasa:[points,[[15,15],[225,15],[225,165],[15,165]]],
