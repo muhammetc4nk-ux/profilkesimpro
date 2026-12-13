@@ -535,6 +535,7 @@ const ProfilXProjects = (() => {
   if(studioStep===3)quoteTotal();
   $('studioScreenResult').textContent=screen&&validScreenMesh()
    ? 'Tül · '+fmt(project.screenMesh.width)+' × '+fmt(project.screenMesh.height)+' mm · '+project.screenMesh.qty+' adet' : '';
+  if(studioStep===4)updateCatalogStatus();
   $('studioMaterialHint').textContent=screen?'Kasa paylarını kullandığınız serinin imalat föyünden alın.'
    :'İmalat için çizimdeki net cam ve profil ölçülerini kontrol edin.';
  }
@@ -762,8 +763,10 @@ const ProfilXProjects = (() => {
  }
  function docRows(kind){
   if(kind!=='glass')return allParts();
-  if(!project.glass.length)throw Error('En az bir net cam ölçüsü girin.');
-  return project.glass.map(row=>{
+  const generated=!project.glass.length&&catalogCuts();
+  const glass=generated?[generated.glass]:project.glass;
+  if(!glass.length)throw Error('En az bir net cam ölçüsü girin.');
+  return glass.map(row=>{
    const name=String(row.name||'').trim();
    if(!name)throw Error('Cam tipi veya işareti girin.');
    const qty=number(row.qty,'Cam adedi',1,1000,true), meta=glassDetails(row);
@@ -886,7 +889,12 @@ const ProfilXProjects = (() => {
    el('p',approved?.status==='approved'?'Müşteri onayı · '+new Date(approved.decidedAt*1000).toLocaleString('tr-TR'):'Müşteri onayı · Bu sürüm için kayıt yok',root);
    if(type==='parts'){
     const data=allParts();
-    if(!data.length&&!sceneSystems().length)throw Error('En az bir profil kesim satırı girin.');
+    if(!data.length&&!sceneSystems().length)throw Error(ProfilXSystemCatalog.model(project)?.cut
+     ?'İmalat ekranında ortak stok boyunu veya profil kesim satırlarını girin.':'En az bir profil kesim satırı girin.');
+    if(!project.parts.length&&catalogCuts()){
+     const entry=ProfilXSystemCatalog.model(project);
+     el('p','Kesim föyü · '+ProfilXSystemCatalog.name(entry)+' · '+entry.source,root);
+    }
     const plan=optimize(data);
     const base=data.filter(item=>item.origin==='base');
     if(base.length){el('h2','Ana sistem profil kesimleri',root);profileTable(root,base);}
@@ -915,7 +923,7 @@ const ProfilXProjects = (() => {
     }
     if(plan.length)printBars(root,plan);
    }
-   if(!project.accessoryOnly&&(type==='glass'||project.glass.length)){
+   if(!project.accessoryOnly&&(type==='glass'||project.glass.length||catalogCuts())){
     el('h2','Cam siparişi',root);glassTable(root,docRows('glass'));
    }
   }
@@ -1503,6 +1511,7 @@ const ProfilXProjects = (() => {
   if(step===3){renderQuote();renderCustomerChoices();refreshCustomerChoices();}
   $('studioProductionPdf').textContent=zipOnly()&&!sceneSystems().length?'ZIP perde PDF indir':'İmalat raporu PDF al';
   if(step===4){
+   renderCatalogProduction();
    const cuts=$('studioLayerCut'), systemsReport=$('studioProductionSystems');
    cuts.replaceChildren();project.layers.forEach(layer=>appendLayerCut(cuts,layer));
    systemsReport.replaceChildren();renderProductionSystems(systemsReport);
@@ -1528,7 +1537,7 @@ const ProfilXProjects = (() => {
    const card=el('div',null,editor);card.className='studio-panel-card';
    el('strong',panel.label,card);
    const select=el('select',null,el('label','Hareket biçimi ',card));
-   for(const key of ProfilXMontage.options(project.system))el('option',ProfilXMontage.labels[key],select).value=key;
+   for(const key of ProfilXMontage.options(project.system,project))el('option',ProfilXMontage.labels[key],select).value=key;
    select.value=panel.motion;
    select.disabled=isLinked()&&panel.row>0;
    if(isLinked()&&panel.row===1)el('p',isTambalkon()
@@ -1571,6 +1580,50 @@ const ProfilXProjects = (() => {
    }
   }
  }
+ function activeMechanism(){
+  const item=sceneItem(selectedSystem);
+  if(item)return {model:item,layers:[],panels:ProfilXMontage.panels(item,sceneDimensions(item))};
+  return {model:project,layers:project.accessoryOnly?visibleLayers():[],panels:panels()};
+ }
+ function appendCatalogSource(parent,entry){
+  if(!entry)return;
+  const link=el('a','Üretici teknik föyü',parent);
+  link.href=entry.source;link.target='_blank';link.rel='noopener noreferrer';
+  if(window.ProfilX?.serviceManual)link.onclick=event=>{event.preventDefault();window.ProfilX.serviceManual(entry.source);};
+ }
+ function renderMechanism(){
+  const {model,layers,panels}=activeMechanism();
+  const entry=ProfilXSystemCatalog.model(model);
+  const system=layers.length&&layers[0].kind==='zip'?'zip':model.system;
+  $('studioMechanismName').textContent=entry?ProfilXSystemCatalog.name(entry):layers.length?accessoryName(layers[0]):systems[system];
+  $('studioMechanismHelp').textContent=ProfilXSystemCatalog.description(system===model.system?model:{system});
+  const source=$('studioMechanismSource');
+  source.replaceChildren();
+  appendCatalogSource(source,entry);
+  $('studioMotionPosition').disabled=!panels.some(panel=>panel.motion!=='fixed')&&!layers.some(layer=>layer.direction!=='fixed');
+  syncMechanismPosition();
+ }
+ function syncMechanismPosition(){
+  const range=$('studioMotionPosition');
+  const item=sceneItem(selectedSystem);
+  const values=item?[motion.systems?.[item.id]||0]:project.accessoryOnly?Object.values(motion.layers):Object.values(motion.open);
+  range.value=range.disabled?0:Math.round(100*Math.max(0,...values));
+  range.setAttribute('aria-valuetext',range.value+' yüzde açık');
+ }
+ function seekMechanism(value){
+  checkClip();
+  const {model,layers,panels}=activeMechanism();
+  if(motionFrame){cancelAnimationFrame(motionFrame);motionFrame=0;}
+  if(model!==project)(motion.systems??={})[model.id]=value;
+  else if(isLinked()){
+   motion.cleaning=0;
+   setTwinOpening(motion,value,dims().h);
+  }else{
+   for(const panel of panels)if(panel.motion!=='fixed')motion.open[panel.id]=value;
+   for(const layer of layers)if(layer.direction!=='fixed')motion.layers[layer.id]=value;
+  }
+  renderPreviews();renderPanelControls();renderLayerMotion();
+ }
  function renderPreviews(force=false){
   if(!force&&studioStep!==2)return;
   const detailed=!$('studioTamProfiles').hidden;
@@ -1579,6 +1632,7 @@ const ProfilXProjects = (() => {
   const [width,height]=!detailed?[900,550]:compactTambalkon.matches?[820,940]:[1240,820];
   if(canvas.width!==width){canvas.width=width;canvas.height=height;}
   renderModel(canvas);
+  if(studioStep===2)syncMechanismPosition();
   if(detailKey)renderModel($('studioDetailView'),motion,{detail:detailKey,angle:detailAngle});
   renderPhoto();
   if(liveStream)renderModel($('studioLiveOverlay'),motion,{
@@ -1723,7 +1777,7 @@ const ProfilXProjects = (() => {
  const sceneName=id=>id==='main'?(project.accessoryOnly?'Ana aksesuar grubu':'Ana sistem · '+systems[project.system]):sceneItem(id).name;
  const hasSceneLayout=()=>sceneSystems().length>0||Boolean(project.scenePose);
  const sceneMessage=message=>{$('studioSceneStatus').textContent=message;};
- const hasOpening=model=>ProfilXMontage.options(model.system).some(mode=>mode!=='fixed');
+ const hasOpening=model=>ProfilXMontage.options(model.system,model).some(mode=>mode!=='fixed');
  function validScenePose(pose){
   return pose&&['x','y','z'].every(axis=>within(pose[axis],-sceneLimit,sceneLimit))&&within(pose.angle,-360,360);
  }
@@ -1839,7 +1893,7 @@ const ProfilXProjects = (() => {
   const model=sceneItem(selectedSystem)||project;
   if(project.accessoryOnly&&selectedSystem==='main')return;
   const dimensions=model===project?dims():sceneDimensions(model);
-  const choices=ProfilXMontage.options(model.system);
+  const choices=ProfilXMontage.options(model.system,model);
   if(choices.length<2){el('p','Bu sistem sabit.',target);return;}
   for(const pane of ProfilXMontage.panels(model,dimensions)){
    if(ProfilXMontage.linkedGiyotin(model.system)&&pane.id>1)continue;
@@ -1927,18 +1981,18 @@ const ProfilXProjects = (() => {
   $('studioMoveSystem').setAttribute('aria-pressed',String(moveSystem));
   $('studioModel').classList.toggle('studio-place-active',moveSystem);
   renderSceneProfiles();
-  try{renderSceneDirections();}catch(error){$('studioSceneDirections').textContent=error.message;}
+  try{renderSceneDirections();renderMechanism();}catch(error){$('studioSceneDirections').textContent=error.message;}
  }
  function selectSceneSystem(id){
   if(id!==selectedSystem){selectedSystem=id;detailKey='';$('studioTwinProfile').value='';}
   renderSceneEditor();perform(renderPreviews);
  }
- async function addConfiguredSystem(system,series,spec){
+ async function addConfiguredSystem(system,series,spec,entry){
   const owner=project;
   try{
    if(spec){addLayer(spec.kind,null,spec.id);renderLayerPlacement();renderPreviews();return;}
-   if(!await authorizeDesign({system},owner)||project!==owner)return;
-   addSceneSystem(false,{system,series});
+   if(!await authorizeDesign({system,series},owner)||project!==owner)return;
+   addSceneSystem(false,{system,series,entry});
   }catch(error){sceneMessage(error.message);}
  }
  function addSceneSystem(copy=false,choice=null){
@@ -1954,7 +2008,9 @@ const ProfilXProjects = (() => {
    depth:Math.max(100,Math.min(30000,Math.round(Number(source.depth)||2500))),
    panels:linked?3:Math.max(1,Math.min(48,Math.round(Number(source.panels)||3))),color:source.color,
    glassColor:source.glassColor==='custom'?'clear':source.glassColor,
-   ...(copy?{layoutRows:source.layoutRows||1,panelSetup:JSON.parse(JSON.stringify(source.panelSetup||{}))}:{}),
+   ...ProfilXSystemCatalog.defaults(choice?.entry),
+   ...(copy?{layoutRows:source.layoutRows||1,panelSetup:JSON.parse(JSON.stringify(source.panelSetup||{})),
+    catalogId:source.catalogId,catalogStock:source.catalogStock,glassUnit:source.glassUnit}:{}),
    pose:{...sceneOrigin,x:clampScene((right+.16)*1000),y:scenePose(selectedSystem).y,z:scenePose(selectedSystem).z}};
   (project.sceneSystems??=[]).push(item);
   moveSystem=true;
@@ -2627,8 +2683,43 @@ const ProfilXProjects = (() => {
     [state,item.production?.warning].filter(Boolean).join(' · ')];
   }));
  }
+ function catalogCuts(){
+  if(project.accessoryOnly||!project.catalogStock||!ProfilXSystemCatalog.model(project)?.cut)return null;
+  if(project.parts.length&&project.glass.length)return null;
+  return ProfilXSystemCatalog.calculate(project,panels());
+ }
+ function renderCatalogProduction(){
+  const entry=ProfilXSystemCatalog.model(project),box=$('studioProductionCatalog'),link=$('studioCatalogSource');
+  box.hidden=!entry||project.accessoryOnly;
+  if(box.hidden)return;
+  $('studioCatalogTitle').textContent=ProfilXSystemCatalog.name(entry);
+  $('studioCatalogStockGroup').hidden=!entry.cut;
+  $('studioCatalogStock').value=project.catalogStock||'';
+  link.replaceChildren();
+  appendCatalogSource(link,entry);
+  updateCatalogStatus();
+ }
+ function updateCatalogStatus(){
+  const entry=ProfilXSystemCatalog.model(project);
+  if(!entry)return;
+  const status=$('studioCatalogStatus');
+  if(!entry.cut){
+   status.textContent='Profil ve cam kesim satırlarını üretici föyüne göre aşağıya girin.';
+   return;
+  }
+  if(project.parts.length&&project.glass.length){
+   status.textContent='Rapor girdiğiniz profil ve cam satırlarını kullanacak.';
+   return;
+  }
+  try{
+   const data=catalogCuts();
+   status.textContent=data?data.parts.length+' profil kalemi · '+data.glass.qty+' adet 8 mm kanat camı. Elle girilen satırlar ilgili listede önceliklidir.'
+    :'Tek kasa ve 8 mm cam için ortak profil stok boyunu yazın. Profil stokları farklıysa kesim satırlarını ayrı ayrı girin.';
+  }catch(error){status.textContent=error.message;}
+ }
  function allParts(){
-  const data=project.accessoryOnly?[]:project.parts.map(row=>({...row,origin:'base'}));
+  const base=project.accessoryOnly?[]:project.parts.length?project.parts:catalogCuts()?.parts||[];
+  const data=base.map(row=>({...row,origin:'base'}));
   for(const item of sceneSystems()){
    data.push(...sceneProductionRows(item,'parts').map(row=>({...row,origin:item.id,source:item.series,color:item.color})));
   }
@@ -2858,6 +2949,8 @@ const ProfilXProjects = (() => {
  }
  let syncStudioColor,syncLiveColor,syncSceneColor,syncCladdingColor;
  function init(){
+  $('studioMotionPosition').oninput=event=>perform(()=>seekMechanism(Number(event.target.value)/100));
+  $('studioCatalogStock').oninput=event=>{project.catalogStock=event.target.value;updateCatalogStatus();scheduleDraft();};
   syncCladdingColor=attachColorCode($('studioCladding'),'Özel kompozit rengi');
   $('studioCladding').oninput=()=>{project.claddingColor=$('studioCladding').value;refresh();};
   syncStudioColor=attachColorCode($('studioColor'),'Özel profil veya kompozit rengi');

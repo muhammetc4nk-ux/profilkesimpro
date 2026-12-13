@@ -318,6 +318,10 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
 .drawing-quick .grid{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
 .drawing-workbench #drawingStage{min-width:0}
 #studioDrawingSettings{margin:.7rem 0}
+.studio-mechanism{display:grid;gap:.55rem;margin:.75rem 0;padding:.9rem 1rem;border:1px solid #34c9d374;border-radius:1rem;background:linear-gradient(120deg,#092b3a,#182540);color:#e6faff}
+.studio-mechanism p{margin:0;line-height:1.42}.studio-mechanism strong{color:#88f3ed}.studio-mechanism a,#studioCatalogSource a{color:inherit;text-decoration:underline}
+.studio-motion-track{display:grid;grid-template-columns:auto minmax(50px,1fr) auto;gap:.7rem;align-items:center}.studio-motion-track input{width:100%;min-width:0;padding:0;accent-color:#26cec7}.studio-motion-track input:disabled{opacity:.4}
+#studioProductionCatalog{margin:.65rem 0;padding:.85rem 1rem;border:1px solid #34c9d374;border-radius:.85rem}#studioProductionCatalog p{margin:.4rem 0}
 .drawing-expanded .drawing-workbench{display:contents}
 .drawing-expanded #drawingQuickSettings{display:none}
 @media(max-width:760px){.drawing-workbench{grid-template-columns:1fr}.drawing-quick .grid{grid-template-columns:repeat(auto-fit,minmax(105px,1fr))}}
@@ -333,6 +337,7 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
 <script src="ProfilX-ShopTools.js"></script>
 <script src="ProfilX-Workshop.js"></script>
 <script src="ProfilX-VertiflexTwin.js"></script>
+<script src="ProfilX-SystemCatalog.js"></script>
 <script src="ProfilX-Montage.js"></script>
 <script src="ProfilX-Fabrication.js"></script>
 <script src="ProfilX-ZipPdf.js"></script>
@@ -587,6 +592,14 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
     </aside>
    </div>
    </div>
+   <div class="studio-mechanism" aria-label="3B açılım inceleme">
+    <strong id="studioMechanismName"></strong>
+    <p id="studioMechanismHelp"></p>
+    <div id="studioMechanismSource"></div>
+    <div class="studio-motion-track">
+     <span>Kapalı</span><input id="studioMotionPosition" type="range" min="0" max="100" value="0" aria-label="Seçili sistemin açılma konumu"><span>Açık</span>
+    </div>
+   </div>
    <figure id="studioDetail" hidden>
     <figcaption id="studioDetailLabel"></figcaption>
     <canvas id="studioDetailView" width="690" height="350" aria-label="Seçilen profilin veya donanımın yakın plan görünümü"></canvas>
@@ -752,6 +765,14 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
     <p id="studioScreenResult" role="status"></p>
    </section>
    <div id="studioLayerCut"></div>
+   <section id="studioProductionCatalog" hidden aria-labelledby="studioCatalogTitle">
+    <strong id="studioCatalogTitle"></strong>
+    <p id="studioCatalogSource"></p>
+    <label id="studioCatalogStockGroup">Tüm katalog profilleri için ortak stok boyu (mm)
+     <input id="studioCatalogStock" type="number" min="1" max="50000" step="0.1" inputmode="decimal" placeholder="Stok boyunu girin">
+    </label>
+    <p id="studioCatalogStatus" role="status"></p>
+   </section>
    <div id="studioProductionSystems" class="studio-scroll"></div>
    <div class="studio-scroll"><table><thead><tr><th>Kesit</th><th>Profil kodu</th><th>Profil</th><th>Kesim (mm)</th><th>Adet</th><th>Stok (mm)</th><th></th></tr></thead><tbody id="studioProfiles"></tbody></table></div>
    <div class="actions"><button id="studioAddProfile" type="button">Profil kesimi ekle</button></div>
@@ -1693,11 +1714,12 @@ const shopTools=ShopTools.mount($('shopToolsBody'),Workshop.catalogProfiles);
 ProfilXProjects.init();
 const workshopDrawingTypes={folding:'balcony',pvc:'pvc',thermal:'thermal',aldox:'aldox',c60:'c60'};
 function drawingSetupChoices(system){
- if(system==='composite')return brands.map((brand,index)=>({name:brand.name,value:String(index)}));
+ const catalogue=ProfilXSystemCatalog.choices(system);
+ if(system==='composite')return brands.map((brand,index)=>({name:brand.name,value:String(index)})).concat(catalogue);
  if(system==='zip'||system==='screenPleated'||system==='screenRoll'){
   const screenMatches={screenPleated:['fenestra','process','asistal'],screenRoll:['windhager']};
   const choices=ProfilXFabrication.manuals.filter(item=>system==='zip'?item.kind==='zip':screenMatches[system].includes(item.id));
-  const models=choices.map(item=>({name:item.brand+' · '+item.model,value:item.id}));
+  const models=choices.map(item=>({name:item.brand+' · '+item.model,value:item.id})).concat(catalogue);
   if(system!=='zip')models.push({name:'Diğer marka / seri',value:'custom'});
   return models;
  }
@@ -1706,7 +1728,7 @@ function drawingSetupChoices(system){
  const choices=nativeChoices?JSON.parse(nativeChoices):
   Workshop.drawingBrands(workshopDrawingTypes[system]).map(item=>({name:item.title,value:item.id}));
  if(['sliding','guillotine'].includes(system))choices.push({name:'Albert Genau',value:'albert-genau'});
- if(system)choices.push({name:'Diğer marka / seri',value:'custom'});
+ if(system)choices.push(...catalogue,{name:'Diğer marka / seri',value:'custom'});
  return choices;
 }
 function appendSystemOptions(select,forOptimization=false){
@@ -1743,7 +1765,8 @@ function connectDrawingSetup(prefix,form,open){
  form.onsubmit=async event=>{
   event.preventDefault();
   const system=systemSelect.value,brand=brandSelect.value;
-  const series=brand==='custom'?custom.value.trim():brandSelect.selectedOptions[0].text;
+  const entry=ProfilXSystemCatalog.get(brand,system);
+  const series=brand==='custom'?custom.value.trim():entry?ProfilXSystemCatalog.name(entry):brandSelect.selectedOptions[0].text;
   if(!series){custom.setCustomValidity('Marka / seri adını girin.');custom.reportValidity();return;}
   const submit=form.querySelector('[type=submit]');
   submit.disabled=true;
@@ -1755,7 +1778,10 @@ function connectDrawingSetup(prefix,form,open){
 }
 connectDrawingSetup('drawingSetup',$('drawingSetup'),(system,brand,series)=>{
  const type=workshopDrawingTypes[system];
- const spec=ProfilXFabrication.get(brand);
+ const spec=ProfilXFabrication.get(brand),entry=ProfilXSystemCatalog.get(brand,system);
+ if(entry)return ProfilXProjects.openConfigured({system,series,configuredDrawing:true,...ProfilXSystemCatalog.defaults(entry)},()=>{
+  activeWorkshop=null;showRoute('project');
+ });
  if(system==='composite'){
   $('drawBrand').value=brand;updateColors();tab(true);save();return;
  }
@@ -1773,7 +1799,7 @@ const drawingSceneDialog=$('drawingSceneSetup');
 $('drawingSceneCancel').onclick=()=>drawingSceneDialog.close();
 connectDrawingSetup('drawingScene',$('drawingSceneForm'),async(system,brand,series)=>{
  drawingSceneDialog.close();
- await ProfilXProjects.addConfiguredSystem(system,series,ProfilXFabrication.get(brand));
+ await ProfilXProjects.addConfiguredSystem(system,series,ProfilXFabrication.get(brand),ProfilXSystemCatalog.get(brand,system));
 });
 function openDrawingSetup(optimizationSystem=''){
  activeWorkshop=null;showRoute('drawingSetup');

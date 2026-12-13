@@ -3,7 +3,7 @@ const ProfilXMontage = (() => {
  const labels={
   fixed:'Sabit', slideL:'Sola sürülür', slideR:'Sağa sürülür', swingL:'Sol menteşe', swingR:'Sağ menteşe',
   foldL:'Sola katlanır', foldR:'Sağa katlanır', up:'Yukarı toplanır', down:'Aşağı toplanır',
-  tilt:'Döner lamel', retract:'Derinlikte toplanır'
+  tilt:'Döner lamel', retract:'Derinlikte toplanır', vent:'Vasistas'
  };
  const roofs=new Set(['pergola','glassRoof','bio']);
  const screens=new Set(['screenFixed','screenSlide','screenHinged','screenPleated','screenRoll']);
@@ -26,14 +26,19 @@ const ProfilXMontage = (() => {
  };
  const previewDepth=system=>sections[system]?.depth||.09;
  const linkedGiyotin=system=>system==='vertiflexTwin'||system==='tam';
- function options(system){
+ function options(system,project){
+  const mechanism=ProfilXSystemCatalog.model(project)?.mechanism;
+  if(system==='wind'&&mechanism==='liftWind')return ['fixed','up'];
   if(['glassRoof','wind','composite','screenFixed'].includes(system))return ['fixed'];
+  if(system==='screenHinged')return ['fixed','swingL','swingR'];
   if(system==='bio')return ['fixed','tilt','retract'];
   if(system==='pergola')return ['fixed','retract'];
   if(linkedGiyotin(system))return ['fixed','down'];
   if(['guillotine','screenRoll'].includes(system))return ['fixed','up','down'];
   if(['folding','screenPleated'].includes(system))return ['fixed','foldL','foldR','slideL','slideR'];
   if(['sliding','screenSlide'].includes(system))return ['fixed','slideL','slideR'];
+  if(mechanism==='stack')return ['fixed','slideL','slideR'];
+  if(['pvc','thermal'].includes(system))return ['fixed','swingL','swingR','vent','slideL','slideR'];
   return ['fixed','swingL','swingR','slideL','slideR'];
  }
  function glaze(system){return !screens.has(system)&&!['pergola','bio','composite'].includes(system);}
@@ -43,7 +48,8 @@ const ProfilXMontage = (() => {
   return project.glassUnit==='insulated'&&glaze(project.system)&&project.system!=='glassRoof'&&!linkedGiyotin(project.system);
  }
  function panels(project,d){
-  const system=project.system, modes=options(system);
+  const system=project.system, modes=options(system,project);
+  const model=ProfilXSystemCatalog.model(project);
   const vertical=['guillotine','tam','screenRoll','vertiflexTwin'].includes(system);
   const roof=roofs.has(system);
   const rows=roof?1:vertical?d.n:d.rows;
@@ -53,22 +59,23 @@ const ProfilXMontage = (() => {
    const id=row*columns+col+1, saved=project.panelSetup?.[id];
    const twinFollower=linkedGiyotin(system)&&row>0;
    const motion=twinFollower?(row===1?result[0].motion:'fixed'):
-    modes.includes(saved?.motion)?saved.motion:defaultMotion(system,row,col,rows);
+    modes.includes(saved?.motion)?saved.motion:defaultMotion(system,row,col,rows,columns,model);
    result.push({id,row,col,rows,columns,motion,blind:supportsBlind(project)&&Boolean(saved?.blind),
     label:roof?'Panel '+id:'Panel '+id+' · '+(row+1)+'. sıra, '+(col+1)+'. sütun'});
   }
   return result;
  }
- function defaultMotion(system,row,col,rows){
+ function defaultMotion(system,row,col,rows,columns,model){
   if(linkedGiyotin(system))return row===rows-1?'fixed':'down';
-  if(system==='guillotine')return row===rows-1?'fixed':'up';
+  if(system==='wind'&&model?.mechanism==='liftWind')return 'up';
+  if(system==='guillotine')return row===rows-1?'fixed':'down';
   if(system==='screenRoll')return 'up';
   if(system==='folding'||system==='screenPleated')return 'foldL';
-  if(system==='sliding'||system==='screenSlide')return col===0?'fixed':'slideL';
+  if(system==='sliding'||system==='screenSlide'||model?.mechanism==='stack')return col===0&&columns>1?'fixed':'slideL';
   if(system==='bio')return 'tilt';
   if(system==='pergola')return 'retract';
   if(system==='screenHinged')return 'swingL';
-  return options(system).includes('swingL')&&col>0?'swingL':'fixed';
+  return options(system).includes('swingL')&&(columns===1||col>0)?'swingL':'fixed';
  }
  function geometry(project,d,frame={}){
   if(linkedGiyotin(project.system))return ProfilXVertiflexTwin.geometry(d,panels(project,d),frame,project.system==='tam');
@@ -76,6 +83,7 @@ const ProfilXMontage = (() => {
   const roof=roofs.has(system), glass=glaze(system), screen=screens.has(system);
   const section=sections[system],t=Math.min(section?.jamb||.065,w/12,h/12,roof?depth/3:Infinity),result=[];
   const list=panels(project,d);
+  const model=ProfilXSystemCatalog.model(project);
   const add=(x,y,z,a,c,e,material=0,motion=null,panel=null,finishKey=null,color=null)=>{
    if(a>0&&c>0&&e>0)result.push({x,y,z,a,c,e,material,motion,panel,finishKey,color});
   };
@@ -88,17 +96,42 @@ const ProfilXMontage = (() => {
    const step=(depth-2*t)/list.length;
    for(const panel of list){
     const z=t+panel.col*step, open=progress(panel,frame);
-    const move=panel.motion==='tilt'?{xAngle:-1.23*open,pivotY:h,pivotZ:z+step/2}
-     :panel.motion==='retract'?{dz:(depth-t-step-z)*open,dy:(panel.col%3)*t*.22*open}:null;
+    if(system==='pergola'){
+     const pitch=step+(Math.min(step,.047)-step)*open;
+     const back=depth-t-(list.length-1-panel.col)*pitch;
+     const front=back-pitch, sag=Math.min(.16,step*.36)*open;
+     add(t,h-t*.57,back-.014,w-2*t,t*.20,.028,0,null,panel.id,'frame');
+     for(let j=0;j<8;j++){
+      const from=j/8,to=(j+1)/8;
+      const y1=h-t*.43-Math.sin(from*Math.PI)*sag,y2=h-t*.43-Math.sin(to*Math.PI)*sag;
+      const x1=t,x2=w-t,z1=front+from*pitch,z2=front+to*pitch;
+      const surface=[[x1,y1,z1],[x2,y1,z1],[x2,y2,z2],[x1,y2,z2]];
+      const mesh=surface.concat(surface.map(([x,y,z])=>[x,y-.004,z]));
+      result.push({mesh,material:0,panel:panel.id,color:'#c9bbaa'});
+     }
+     continue;
+    }
+    const angle=(model?.angle||90)*Math.PI/180;
+    const pitch=panel.motion==='retract'?step+(Math.min(step,.042)-step)*open:step;
+    const parked=depth-t-step/2-(list.length-1-panel.col)*pitch;
+    const move=panel.motion==='tilt'?{xAngle:-angle*open,pivotY:h-t*.6,pivotZ:z+step/2}
+     :panel.motion==='retract'?{xAngle:-Math.PI*.49*open,pivotY:h-t*.6,pivotZ:z+step/2,dz:parked-z-step/2}:null;
     add(t,h-t*.6,z,w-2*t,t*.27,Math.max(step*.88,step-.008),glass?1:0,move,panel.id);
    }
   }else{
-   const tracks=section?.tracks??1;
+   const vertical=system==='guillotine';
+   const usesHorizontalRails=list.some(panel=>panel.motion==='slideL'||panel.motion==='slideR');
+   const tracks=vertical?list[0].rows:usesHorizontalRails?list[0].columns:section?.tracks??1;
+   const trackPosition=index=>depth*(.14+(.72*(index+.5))/Math.max(1,tracks));
    for(const y of [0,h-t*.58])add(0,y,0,w,t*.58,depth,0,null,null,'frame');
    for(let i=0;i<tracks;i++){
-    const z=depth*(i+.35)/Math.max(1,tracks);
-    add(t,t*.58,z,w-2*t,t*.41,depth*.12,0,null,null,'frame');
-    add(t,h-t,z,w-2*t,t*.42,depth*.12,0,null,null,'frame');
+    const z=trackPosition(i),rail=Math.min(.012,depth*.35/Math.max(1,tracks));
+    if(vertical){
+     for(const x of [t,t+w-2*t])add(x-rail/2,t,z-rail/2,rail,h-2*t,rail,0,null,null,'frame');
+    }else{
+     add(t,t*.58,z-rail/2,w-2*t,t*.41,rail,0,null,null,'frame');
+     add(t,h-t,z-rail/2,w-2*t,t*.42,rail,0,null,null,'frame');
+    }
    }
    for(const x of [0,w-t]){
     add(x,0,0,t,h,depth,0,null,null,'frame');
@@ -110,9 +143,38 @@ const ProfilXMontage = (() => {
     const x=t+panel.col*stepX,y=t+(panel.rows-panel.row-1)*stepY;
     const edge=Math.min(section?.sash||t*.53,stepX*.2,stepY*.2);
     const open=progress(panel,frame), blind=Math.max(0,Math.min(1,frame.blind?.[panel.id]??1));
-    const move=transform(panel,open,x,y,w,h,stepX,stepY,t,depth);
-    const z=depth*(tracks>1?.16+.17*((system==='guillotine'?panel.row:panel.col)%tracks):.30);
-    const thickness=depth*(tracks>1?.18:.42);
+    const thickness=depth*(tracks>1?.52/tracks:.42);
+    const z=tracks>1?trackPosition((vertical?panel.row:panel.col)%tracks)-thickness/2:depth*.30;
+    const move=transform(panel,open,x,y,w,h,stepX,stepY,t,z+thickness/2,system);
+    if(system==='screenPleated'){
+     const right=panel.motion==='foldR'||panel.motion==='slideR';
+     const span=stepX+(Math.min(stepX,edge*2.2)-stepX)*open;
+     const left=right?x+stepX-span:x;
+     const folds=Math.min(36,Math.max(6,Math.round(stepX/.045)));
+     const pitch=span/folds, pleat=Math.min(thickness*.44,pitch*.8);
+     for(let i=0;i<folds;i++){
+      const x1=left+i*pitch,x2=x1+pitch,front=z+(i%2)*pleat,back=z+((i+1)%2)*pleat;
+      const surface=[[x1,y+edge,front],[x2,y+edge,back],[x2,y+stepY-edge,back],[x1,y+stepY-edge,front]];
+      result.push({mesh:surface.concat(surface.map(([x,y,z])=>[x,y,z+.001])),material:3,panel:panel.id});
+     }
+     add(right?left:left+span-edge,y,z,edge,stepY,thickness,0,null,panel.id,'handle');
+     continue;
+    }
+    if(system==='screenRoll'){
+     const visible=(stepY-edge)*(1-open), top=panel.motion==='down'?y+visible:y+stepY;
+     add(x,y+stepY-edge,z,stepX,edge,thickness*1.5,0,null,panel.id,'frame');
+     add(x,top-visible,z,stepX,visible,thickness*.28,3,null,panel.id);
+     add(x,top-visible,z,stepX,Math.min(edge,visible),thickness,0,null,panel.id,'handle');
+     continue;
+    }
+    if(system==='wind'&&model?.mechanism==='liftWind'){
+     const ph=stepY*.52;
+     add(x+edge,y+edge,z,stepX-2*edge,ph-edge,thickness*.54,1,null,panel.id);
+     const raised=y+edge+open*(stepY-ph);
+     add(x+edge,raised,z+thickness*.64,stepX-2*edge,ph-edge,thickness*.46,1,null,panel.id);
+     add(x+edge,raised+ph-edge,z+thickness*.64,stepX-2*edge,edge*.45,thickness*.56,0,null,panel.id,'frame');
+     continue;
+    }
     if(system==='composite'){
      const gap=Math.min(.004,stepX*.06,stepY*.06);
      add(x+gap,y+gap,z,stepX-2*gap,stepY-2*gap,thickness*.58,0,move,panel.id,null,project.claddingColor||project.color);
@@ -127,12 +189,6 @@ const ProfilXMontage = (() => {
      const lip=edge*section.step,front=z-thickness*.19;
      for(const yy of [y,y+stepY-lip])add(x,yy,front,stepX,lip,thickness*.22,0,move,panel.id,'frame');
      for(const xx of [x,x+stepX-lip])add(xx,y+lip,front,lip,stepY-2*lip,thickness*.22,0,move,panel.id,'frame');
-    }
-    if(screen&&system==='screenPleated'){
-     const folds=Math.min(42,Math.max(4,Math.round(stepX/.045)));
-     for(let i=1;i<folds;i++){
-      add(x+edge+(stepX-2*edge)*i/folds,y+edge,z+thickness*.13,.003,stepY-2*edge,thickness*.40,0,move,panel.id,null,'#586568');
-     }
     }
     if(glass){
      const gasket=Math.min(.006,edge*.28),front=z-gasket*.24;
@@ -176,18 +232,40 @@ const ProfilXMontage = (() => {
  function progress(panel,frame) {
   return panel.motion==='fixed'?0:Math.max(0,Math.min(1,frame.open?.[panel.id]??0));
  }
- function transform(p,amount,x,y,w,h,a,c,t,z){
+ const clamp01=value=>Math.min(1,Math.max(0,value));
+ function pickup(amount,index,count){
+  const delay=.34*index/Math.max(1,count-1);
+  return clamp01((amount-delay)/(1-delay));
+ }
+ function transform(p,amount,x,y,w,h,a,c,t,z,system){
   if(!amount)return null;
   const left=t,right=w-t-a,high=h-t-c,low=t;
+  const toRight=p.motion.endsWith('R');
+  const rank=toRight?p.columns-p.col-1:p.col;
   switch(p.motion){
-   case 'slideL': return {dx:(Math.max(left,x-a)-x)*amount,dz:z*.38*amount};
-   case 'slideR': return {dx:(Math.min(right,x+a)-x)*amount,dz:z*.38*amount};
-   case 'foldL': return {dx:(left+p.col*t*.8-x)*amount,yAngle:(p.col%2?-1:1)*1.34*amount,pivotX:x,pivotZ:z*.48};
-   case 'foldR': return {dx:(right-(p.columns-p.col-1)*t*.8-x)*amount,yAngle:(p.col%2?1:-1)*1.34*amount,pivotX:x+a,pivotZ:z*.48};
-   case 'swingL': return {yAngle:-1.40*amount,pivotX:x,pivotZ:z*.48};
-   case 'swingR': return {yAngle:1.40*amount,pivotX:x+a,pivotZ:z*.48};
-   case 'up': return {dy:(high-y)*amount,dz:(p.row+1)*z*.23*amount};
-   case 'down': return {dy:(low-y)*amount,dz:(p.row+1)*z*.23*amount};
+   case 'slideL':
+   case 'slideR': {
+    const open=pickup(amount,p.columns-1-rank,p.columns);
+    return {dx:((toRight?right:left)-x)*open};
+   }
+   case 'foldL':
+   case 'foldR': {
+    const open=pickup(amount,rank,p.columns);
+    const stack=Math.min(.027,t*.82,a/Math.max(2,p.columns));
+    const target=toRight?right-rank*stack:left+rank*stack;
+    const travel=clamp01(open/.72),pivot=clamp01((open-.61)/.39);
+    return {dx:(target-x)*travel,yAngle:(toRight?1:-1)*Math.PI*.49*pivot,
+     pivotX:toRight?x+a:x,pivotZ:z};
+   }
+   case 'swingL': return {yAngle:-Math.PI*.48*amount,pivotX:x,pivotZ:z};
+   case 'swingR': return {yAngle:Math.PI*.48*amount,pivotX:x+a,pivotZ:z};
+   case 'vent': return {xAngle:-.29*amount,pivotY:y,pivotZ:z};
+   case 'up':
+   case 'down': {
+    const index=p.motion==='up'?p.row:p.rows-1-p.row;
+    const open=system==='guillotine'?pickup(amount,p.rows-1-index,p.rows):amount;
+    return {dy:((p.motion==='up'?high:low)-y)*open};
+   }
    default: return null;
   }
  }
