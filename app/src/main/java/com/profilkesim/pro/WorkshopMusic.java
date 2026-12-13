@@ -11,13 +11,14 @@ import java.io.InputStream;
 
 final class WorkshopMusic {
  private static final String PREFERENCES = "workshop_music";
+ private static final int INTRO_CUE_MS = 48_150;
  private static final WorkshopMusic MUSIC = new WorkshopMusic();
 
  private MediaPlayer player;
  private byte[] energy;
  private boolean foreground;
  private boolean callAudioActive;
- private int resumeAt;
+ private int resumeAt = INTRO_CUE_MS;
  private long nextRead;
  private float strength;
 
@@ -85,9 +86,18 @@ final class WorkshopMusic {
     return true;
    });
    player.setLooping(true);
-   if (resumeAt > 0) player.seekTo(Math.min(resumeAt, Math.max(0, player.getDuration() - 1)));
-   player.start();
    energy = readEnergy(context);
+   int startAt = Math.min(resumeAt, Math.max(0, player.getDuration() - 1));
+   if (startAt == 0) player.start();
+   else {
+    player.setOnSeekCompleteListener(ready -> {
+     if (player != ready) return;
+     ready.setOnSeekCompleteListener(null);
+     ready.start();
+    });
+    if (android.os.Build.VERSION.SDK_INT >= 26) player.seekTo(startAt, MediaPlayer.SEEK_CLOSEST);
+    else player.seekTo(startAt);
+   }
   } catch (RuntimeException failed) {
    release(false);
    android.widget.Toast.makeText(context, "Açılış müziği açılamadı.",
@@ -112,11 +122,11 @@ final class WorkshopMusic {
  }
 
  private void release(boolean keepPosition) {
-  if (!keepPosition) resumeAt = 0;
+  if (!keepPosition) resumeAt = INTRO_CUE_MS;
   if (player != null) {
    if (keepPosition) {
-    try { resumeAt = player.getCurrentPosition(); }
-    catch (IllegalStateException ignored) { resumeAt = 0; }
+    try { if (player.isPlaying()) resumeAt = player.getCurrentPosition(); }
+    catch (IllegalStateException ignored) { resumeAt = INTRO_CUE_MS; }
    }
    player.release();
   }

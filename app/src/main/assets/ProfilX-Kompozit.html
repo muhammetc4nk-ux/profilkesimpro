@@ -321,6 +321,10 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
 .drawing-expanded .drawing-workbench{display:contents}
 .drawing-expanded #drawingQuickSettings{display:none}
 @media(max-width:760px){.drawing-workbench{grid-template-columns:1fr}.drawing-quick .grid{grid-template-columns:repeat(auto-fit,minmax(105px,1fr))}}
+#optimizationForm{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:10px;max-width:670px}
+#optimizationForm select{margin-top:5px}
+#optimizationForm :is(select,button){min-height:44px}
+@media(max-width:460px){#optimizationForm{grid-template-columns:minmax(0,1fr)}}
 </style>
 <script src="ProfilX-Sections.js"></script>
 <script src="ProfilX-ExtraSections.js"></script>
@@ -373,6 +377,13 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
   <button id="screenProjectTab" type="button">Sineklik çizimi</button>
   <button id="zipProjectTab" type="button">ZIP perde çizimi</button>
  </nav>
+ <section id="optimizationSetup" class="controls" hidden>
+  <form id="optimizationForm" class="workspace-optimization">
+   <label>Sistem veya malzeme<select id="optimizationSystem" required></select></label>
+   <button class="primary" type="submit">Devam et</button>
+  </form>
+  <p id="optimizationStatus" class="status" role="status"></p>
+ </section>
  <section id="drawingToProduction" class="controls" hidden>
   <h2>Sistem çizimi yap ve imalat raporu al</h2>
   <p id="drawingSetupOptimizationNote" hidden>Markayı seç, çizimin ölçülerini gir ve imalat raporundan kesim planını al.</p>
@@ -1246,7 +1257,7 @@ $('workspaceDirectoryNav').hidden=nativeWorkspace;
 for(const id of ['optFolderLabel','drawFolderLabel','saveDrawingHistory'])$(id).hidden=!nativeWorkspace;
 $('workshopHistoryActions').hidden=false;
 if(!nativeWorkspace)$('saveWorkshopHistory').textContent='Kayıtlı çizimlere ekle';
-const routeTitles={desktop:'OptiProfil',aldox:'Aldox imalat',c60:'C60 imalat',feedback:'Bildirimler',customers:'Müşterilerimiz',project:'Projeler ve Montaj 3B Çizim',tools:'Katalog ve Atölye Araçları',modules:'OptiProfil',drawingSetup:'Çizimden İmalata',opt:'Kompozit Fire Optimizasyonu',
+const routeTitles={desktop:'OptiProfil',aldox:'Aldox imalat',c60:'C60 imalat',feedback:'Bildirimler',customers:'Müşterilerimiz',project:'Projeler ve Montaj 3B Çizim',tools:'Katalog ve Atölye Araçları',modules:'OptiProfil',drawingSetup:'Çizimden İmalata',optimizationSetup:'Kesim Optimizasyonu Yap',opt:'Kompozit Fire Optimizasyonu',
  draw:'Kompozit Çizimi',balcony:'Cam Balkon Çizimi',pvc:'PVC Doğrama Çizimi',thermal:'Isı Yalıtımlı Doğrama'};
 let directoryReturn=null;
 const routeStack=[];
@@ -1276,7 +1287,8 @@ function showRoute(route,track=true) {
  $('customers').hidden=route!=='customers';
  $('project').hidden=route!=='project';
  $('drawingToProduction').hidden=route!=='drawingSetup';
- $('shopTools').hidden=['project','customers','feedback','desktop','drawingSetup'].includes(route);
+ $('optimizationSetup').hidden=route!=='optimizationSetup';
+ $('shopTools').hidden=['project','customers','feedback','desktop','drawingSetup','optimizationSetup'].includes(route);
  if(route==='tools')$('shopTools').open=true;
  $('optTab').setAttribute('aria-selected',String(route==='opt'));
  $('drawTab').setAttribute('aria-selected',String(route==='draw'));
@@ -1697,11 +1709,21 @@ function drawingSetupChoices(system){
  if(system)choices.push({name:'Diğer marka / seri',value:'custom'});
  return choices;
 }
+function appendSystemOptions(select,forOptimization=false){
+ for(const source of $('studioSystem').children){
+  const group=source.cloneNode(true);
+  if(forOptimization)for(const option of group.querySelectorAll('option')){
+   if(option.value==='composite')option.remove();
+   else option.value='system:'+option.value;
+  }
+  if(group.children.length)select.append(group);
+ }
+ select.add(new Option('ZIP perde',forOptimization?'system:zip':'zip'));
+}
 function connectDrawingSetup(prefix,form,open){
  const systemSelect=$(prefix+'System'),brandSelect=$(prefix+'Brand'),custom=$(prefix+'Custom');
  systemSelect.add(new Option('Sistem türü seçin',''));
- for(const group of $('studioSystem').children)systemSelect.append(group.cloneNode(true));
- systemSelect.add(new Option('ZIP perde','zip'));
+ appendSystemOptions(systemSelect);
  brandSelect.onchange=()=>{
   const visible=brandSelect.value==='custom';
   $(prefix+'CustomLabel').hidden=!visible;
@@ -1764,6 +1786,29 @@ function openDrawingSetup(optimizationSystem=''){
  }else system.focus();
 }
 $('drawingToProductionTab').onclick=()=>openDrawingSetup();
+function openOptimizationSetup(){
+ activeWorkshop=null;showRoute('optimizationSetup');
+ $('optimizationStatus').textContent='';
+ $('optimizationSystem').focus();
+}
+const optimizationSystem=$('optimizationSystem');
+optimizationSystem.add(new Option('Sistem veya malzeme seçin',''));
+const optimizationMethods=document.createElement('optgroup');
+optimizationMethods.label='Kesim planları';
+for(const [value,label] of [['profiles','Profil ve çubuk kesimi'],['photo','Fotoğraftan kesim listesi'],['composite','Kompozit levha kesimi']])
+ optimizationMethods.append(new Option(label,value));
+optimizationSystem.append(optimizationMethods);
+appendSystemOptions(optimizationSystem,true);
+$('optimizationForm').onsubmit=event=>{
+ event.preventDefault();
+ const choice=optimizationSystem.value;
+ if(choice==='composite'){tab(false);return;}
+ if(choice.startsWith('system:')){openDrawingSetup(choice.slice(7));return;}
+ if(!['profiles','photo'].includes(choice))return;
+ if(nativeWorkspace&&window.ProfilX.openCutOptimization){window.ProfilX.openCutOptimization(choice==='photo');return;}
+ if(typeof ProfilXDesktop!=='undefined'){ProfilXDesktop.openCutOptimization(choice==='photo');return;}
+ $('optimizationStatus').textContent='Bu kesim aracı bu çalışma alanında açılamadı.';
+};
 for(const id of ['balconyTab','pvcTab','thermalTab','slidingPleatedTab','pleatedScreenTab','guillotineTab','tambalkonDrawingTab','screenProjectTab','zipProjectTab'])
  $(id).hidden=true;
 window.setProfilXPresence=count=>{
@@ -1777,7 +1822,7 @@ if(!nativeWorkspace){
   ProfilXDesktop.init({
    openRoute(title){activeWorkshop=null;showRoute('desktop');desktopTitle=$('pageTitle').textContent=title;},
    openJoinery,openProject,openDrawing:window.openProfilXDrawing,restoreHistory:(mode,state)=>window.restoreProfilXHistory(mode,JSON.stringify(state)),
-   openSystemOptimization:openDrawingSetup,openCompositeOptimization:()=>tab(false),
+   openOptimizationSetup,
    tools:()=>showRoute('tools'),measure:()=>window.openProfilXWorkspace('measure')
   });
  }
@@ -1806,6 +1851,7 @@ window.openProfilXWorkspace = type=>{
  if(Object.hasOwn(drawingEntries,type))openSystemDrawing(type);
  else if(type==='project')openProject();
  else if(type==='drawing-setup')openDrawingSetup();
+ else if(type==='optimization-setup')openOptimizationSetup();
  else if(type==='feedback')openFeedback();
  else if(['customers','glass-firms','zip-firms','screen-firms','dealers','suppliers'].includes(type))openCustomers(type);
  else if(type==='screen-project'||type==='zip-project')openAccessoryProject(type==='screen-project'?'screen':'zip');

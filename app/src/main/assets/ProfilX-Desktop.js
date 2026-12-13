@@ -169,7 +169,7 @@ const ProfilXDesktop=(()=>{
  }
  function cuts(fromPhoto=false,saved={},fromFolder=false){
   show(fromPhoto?'Fotoğraftan kesim listesi oku':'Profil kesim optimizasyonu',parent=>{
-   if(fromFolder)button(parent,'← Kesim Optimizasyonu Yap',optimizationFolder);
+   if(fromFolder)button(parent,'← Kesim Optimizasyonu Yap',actions.openOptimizationSetup);
    const grid=box(parent);
    const stocks=field(grid,'Ham stok boyları (mm)',saved.stocks||'6000','text');
    const kerf=field(grid,'Testere payı (mm)',saved.kerf??5);
@@ -211,41 +211,6 @@ const ProfilXDesktop=(()=>{
      notice.textContent=plan.length+' stok çubuğu';
     }catch(error){notice.textContent=error.message;}
    });
-  });
- }
- function optimizationFolder(){
-  const starters=[
-   ['profiles','Profil ve çubuk kesimi',()=>cuts(false,{},true)],
-   ['photo','Fotoğraftan kesim listesi',()=>cuts(true,{},true)],
-   ['composite','Kompozit levha kesimi',actions.openCompositeOptimization],
-  ];
-  show('Kesim Optimizasyonu Yap',parent=>{
-   const form=el(parent,'form');
-   form.className='workspace-optimization';
-   const select=el(el(form,'label','Sistem veya malzeme'),'select');
-   select.required=true;
-   select.add(new Option('Sistem veya malzeme seçin',''));
-   const methods=el(select,'optgroup');methods.label='Kesim planları';
-   for(const [key,label] of starters)el(methods,'option',label).value=key;
-   for(const source of $('studioSystem').children){
-    const group=source.cloneNode(true);
-    for(const option of group.querySelectorAll('option')){
-     if(option.value==='composite')option.remove();
-     else option.value='system:'+option.value;
-    }
-    if(group.children.length)select.append(group);
-   }
-   const accessories=el(select,'optgroup');accessories.label='Gölgeleme';
-   el(accessories,'option','ZIP perde').value='system:zip';
-   const submit=el(form,'button','Devam et');
-   submit.className='primary';submit.type='submit';
-   form.onsubmit=event=>{
-    event.preventDefault();
-    const handler=starters.find(([key])=>key===select.value)?.[2];
-    if(handler)handler();
-    else if(select.value.startsWith('system:'))actions.openSystemOptimization(select.value.slice(7));
-   };
-   select.focus();
   });
  }
  function restore(record){
@@ -461,7 +426,7 @@ const ProfilXDesktop=(()=>{
   button($('drawingToProduction'),'Albert Genau İmalat Kesim Listesi',dealer);
   const folders=[
    ['production','Çizimden İmalata',[$('drawingToProductionTab')]],
-   ['optimization','Kesim Optimizasyonu Yap',[button(menu,'Sistem veya malzeme seç',optimizationFolder)]],
+   ['optimization','Kesim Optimizasyonu Yap',[button(menu,'Sistem veya malzeme seç',actions.openOptimizationSetup)]],
    ['projects','Projeler ve kayıtlar',[$('projectTab'),button(menu,'Geçmiş',recent)]],
    ['tools','Hesap ve atölye araçları',[
     button(menu,'Ölçü Al',actions.measure),button(menu,'Katalog ve Atölye Araçları',actions.tools),
@@ -493,5 +458,5 @@ const ProfilXDesktop=(()=>{
   directories.append(directory);
   menu.after(directories);
  }
- return {init};
+ return {init,openCutOptimization:fromPhoto=>cuts(fromPhoto,{},true)};
 })();

@@ -970,6 +970,12 @@ public class MainActivity extends Activity {
   body.addView(new InterfaceMotion.BeatStrip(this), new LinearLayout.LayoutParams(-1, dp(22)));
 
   homeSearch();
+  planLabel(body, "Çalışma alanları", 16, 0xffdff5ff);
+  homeButton("Sistem çizimi yap ve imalat raporu al", android.R.drawable.ic_menu_edit,
+   WorkshopActions.Tone.PRIMARY, 0xff70e7e0, this::openDrawingSetup);
+  homeButton("Kesim Optimizasyonu Yap", android.R.drawable.ic_menu_sort_by_size,
+   WorkshopActions.Tone.PRIMARY, 0xffffce8f, this::openOptimizationSetup);
+
   planLabel(body, "Projeler ve kayıtlar", 16, 0xffdff5ff);
   homeButton("Projeler ve Montaj 3B Çizim", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.PRIMARY,
    0xff70e7e0, () -> openProjectStudio(null, this::home));
@@ -978,9 +984,7 @@ public class MainActivity extends Activity {
   homeButton("Geçmiş", android.R.drawable.ic_menu_recent_history, WorkshopActions.Tone.NAVIGATION,
    0xffa9c4e1, this::history);
 
-  planLabel(body, "Çizimden İmalata", 16, 0xffdff5ff);
-  homeButton("Sistem çizimi yap ve imalat raporu al", android.R.drawable.ic_menu_edit,
-   WorkshopActions.Tone.PRIMARY, 0xff70e7e0, this::openDrawingSetup);
+  planLabel(body, "Sistem kısayolları", 16, 0xffdff5ff);
   homeButton("Cam Balkon İmalatları", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.DOCUMENT,
    0xff70e7e0, this::openBalconySystems);
   homeButton("PVC Doğrama İmalat", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.DOCUMENT,
@@ -1007,11 +1011,6 @@ public class MainActivity extends Activity {
   planLabel(body, "Hesap ve atölye araçları", 16, 0xffdff5ff);
   homeButton("Katalog ve Atölye Araçları", android.R.drawable.ic_menu_manage, WorkshopActions.Tone.NAVIGATION,
    0xff70eadd, () -> openDrawingWorkspace("Katalog ve Atölye Araçları", "tools", this::home));
-  homeButton("Fotoğraftan kesim listesi oku", android.R.drawable.ic_menu_camera, WorkshopActions.Tone.IMPORT, 0xff96c0ff,
-   () -> showPhotoActions(generalReview, this::home));
-  homeButton("Kompozit Fire Optimizasyonu", android.R.drawable.ic_menu_sort_by_size,
-   WorkshopActions.Tone.PRIMARY, 0xff70eadd, this::openCompositeWorkspace);
-  homeButton("Profil kesim optimizasyonu", android.R.drawable.ic_menu_sort_by_size, WorkshopActions.Tone.PRIMARY, 0xff6bedae, this::opt);
   homeButton("Cam m² hesaplama", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.EDIT, 0xffd7b7ff, this::glass);
   homeButton("Motor kumanda tanıtımları", android.R.drawable.ic_menu_agenda,
    WorkshopActions.Tone.DOCUMENT, 0xffffd192, this::openMotorGuides);
@@ -1246,6 +1245,20 @@ public class MainActivity extends Activity {
   openDrawingWorkspace("Projeler ve Montaj 3B Çizim", "project", back, project);
  }
 
+ private void openOptimizationSetup() {
+  openDrawingWorkspace("Kesim Optimizasyonu Yap", "optimization-setup", this::home);
+ }
+
+ void openCutOptimization(boolean fromPhoto) {
+  if (fromPhoto) {
+   PhotoReview review = new PhotoReview("Fotoğraftan kesim listesi", null, null, this::openOptimizationSetup);
+   showPhotoActions(review, this::openOptimizationSetup);
+  } else {
+   opt();
+   pageBack = this::openOptimizationSetup;
+  }
+ }
+
  private void openDrawingSetup() {
   openDrawingWorkspace("Çizimden İmalata", "drawing-setup", this::home);
  }
@@ -1300,17 +1313,17 @@ public class MainActivity extends Activity {
   results.setOrientation(LinearLayout.VERTICAL);
   body.addView(results);
   String[] labels = {"ALDOX · Kendin çiz", "C60 · Kendin çiz", "ALDOX · Çizim fotoğrafı tara",
-   "C60 · Çizim fotoğrafı tara", "Fotoğraftan kesim listesi oku", "Profil kesim optimizasyonu",
+   "C60 · Çizim fotoğrafı tara", "Kesim Optimizasyonu Yap",
    "Cam m² hesaplama", "Geçmiş", "Motor kumanda tanıtımları", "Albert Genau imalat"};
   String drawingKeywords = "kasa kanat profil açı derece 45 90 imalat pdf çizim tema asistal saray asaş etek";
   String scanKeywords = "fotoğrafla kağıt resim el yazısı eskiz ölçü al kamera tema asistal saray asaş";
   String[] keywords = {drawingKeywords + " aldoks al45", drawingKeywords + " rw60",
    scanKeywords + " aldoks al45", scanKeywords + " rw60",
-   "liste tarama kamera ocr", "fire stok testere hesap", "cam metrekare alan", "kayıt geçmiş işlem klasör arama",
+   "profil çubuk kompozit levha fotoğraf liste tarama kamera ocr fire stok testere hesap", "cam metrekare alan", "kayıt geçmiş işlem klasör arama",
    "motor kumanda somfy mosel limit ayarı", "albert albertgenau bayi kesim listesi motor kumanda limit ayarı ayarları eski yeni güncel"};
   Runnable[] routes = {() -> openSearchTema(TemaCatalog.Series.ALDOKS, false),
    () -> openSearchTema(TemaCatalog.Series.C60, false), () -> openSearchTema(TemaCatalog.Series.ALDOKS, true),
-   () -> openSearchTema(TemaCatalog.Series.C60, true), () -> showPhotoActions(generalReview, this::home), this::opt,
+   () -> openSearchTema(TemaCatalog.Series.C60, true), this::openOptimizationSetup,
    this::glass, this::history, this::openMotorGuides, this::openDealerGate};
   List<Runnable> matches = new ArrayList<>();
   search.addTextChangedListener(new android.text.TextWatcher() {

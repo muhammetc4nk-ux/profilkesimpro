@@ -63,7 +63,7 @@ final class CompositeWorkspace extends WebView {
     app.runOnUiThread(() -> {
      Uri origin = request.getOrigin();
      String video = android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE;
-     if (!mode.matches("project|screen-project|zip-project|drawing-setup") || !isAttachedToWindow() || !AccessGate.isUnlocked(app)
+     if (!mode.matches("project|screen-project|zip-project|drawing-setup|optimization-setup") || !isAttachedToWindow() || !AccessGate.isUnlocked(app)
       || !"https".equals(origin.getScheme()) || !"composite.profilx.invalid".equals(origin.getAuthority())
       || request.getResources().length != 1 || !video.equals(request.getResources()[0])
       || cameraRequest != null) {
@@ -275,6 +275,12 @@ final class CompositeWorkspace extends WebView {
   @JavascriptInterface public void openConfiguredJoineryDrawing(String system, String brand) {
    app.runOnUiThread(() -> {
     if (isAttachedToWindow() && AccessGate.isUnlocked(app)) app.openConfiguredJoineryDrawing(system, brand);
+   });
+  }
+
+  @JavascriptInterface public void openCutOptimization(boolean fromPhoto) {
+   app.runOnUiThread(() -> {
+    if (isAttachedToWindow() && AccessGate.isUnlocked(app)) app.openCutOptimization(fromPhoto);
    });
   }
 
