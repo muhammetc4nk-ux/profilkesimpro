@@ -569,3 +569,121 @@ body:has(.chat-shell)>main { max-width: 87rem; padding: clamp(.5rem, 1.6vw, 1.1r
   #chat-messages li[data-id].chat-message-new { animation: none; }
 }
 
+.chat-shell :is(#chat-profile,#chat-people,#chat-notices,.chat-panel) {
+  padding: clamp(.75rem,2.4vw,1.25rem);
+  border: 1px solid #435c7b;
+  border-radius: 1rem;
+  background: radial-gradient(ellipse at 100% 0,#2b2d53,transparent 33rem),#162337;
+  animation: chat-message-enter .23s ease-out both;
+}
+.chat-shell .chat-settings-card {
+  border-color: #4a6687;
+  border-radius: .85rem;
+  background: linear-gradient(145deg,#233955,#1a2941 78%);
+}
+.chat-shell :is(#chat-people,#chat-notices,#chat-call-history) .chat-list > li {
+  padding: .65rem;
+  border: 1px solid #3c526d;
+  border-radius: .7rem;
+  margin-bottom: .4rem;
+  background: #1a2c44;
+}
+.chat-thread-identity { min-width: 0; }
+.chat-shell .chat-activity {
+  display: block;
+  margin: .12rem 0 0;
+  color: #c3d3eb;
+  font-size: .73rem;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.chat-shell .chat-activity-online { color: #9ff5ce; }
+.chat-activity-online::before {
+  content: '';
+  display: inline-block;
+  width: .47em;
+  height: .47em;
+  margin-inline-end: .45em;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 .55em #78f6beaa;
+  vertical-align: .12em;
+}
+
+.chat-status-banner, .chat-status-list-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .75rem;
+}
+.chat-status-banner {
+  padding: clamp(.9rem,3vw,1.6rem);
+  border: 1px solid #647ca6;
+  border-radius: 1rem;
+  background: linear-gradient(125deg,#293761,#392c58 58%,#234857);
+  box-shadow: 0 .4rem 1.65rem #0a132455;
+}
+.chat-status-banner h2, .chat-status-list-heading h2 { margin: 0; }
+.chat-status-banner p { margin: .3rem 0 0; color: #d2def3; }
+.chat-status-banner .chat-status-tools { margin: 0; }
+#chat-status-new { color: #102330; background: linear-gradient(120deg,#a9ffdc,#8bdff9); border-color: #b1f6e8; }
+.chat-status-list-heading { margin-top: 1.1rem; }
+.chat-status-list-heading h2 { font-size: 1.05rem; }
+.chat-status-filter, .chat-status-types {
+  display: inline-flex;
+  gap: .35rem;
+  padding: .27rem;
+  border: 1px solid #526985;
+  border-radius: .85rem;
+  background: #16283f;
+}
+.chat-status-filter button { margin: 0; min-height: 37px; background: transparent; color: #d8e7fa; }
+.chat-status-filter button[aria-pressed="true"] { color: #122632; background: #a2eadf; }
+#chat-friend-statuses {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,16rem),1fr));
+  gap: .55rem;
+}
+:is(#chat-own-status,#chat-friend-statuses)>li { padding: 0; border: 0; }
+:is(#chat-own-status,#chat-friend-statuses)>li:not([data-status-card]) {
+  padding: .65rem .75rem; color: #c0cee8;
+}
+#chat-statuses .chat-status-entry {
+  width: 100%; min-height: 4.5rem;
+  padding: .7rem .85rem;
+  border: 1px solid #536c92;
+  border-radius: .9rem;
+  background: linear-gradient(135deg,#263a59,#1c2d46 75%);
+  transition: transform .18s ease, border-color .18s ease;
+}
+#chat-statuses .chat-status-entry:is(:hover,:focus-visible) { border-color: #94e8df; transform: translateY(-2px); }
+#chat-statuses .chat-status-unseen { border-color: #6ce4bb; }
+#chat-statuses .chat-status-unseen .chat-avatar { outline-color: #9bffc9; box-shadow: 0 0 .7rem #7fffc253; }
+
+#chat-status-composer,#chat-status-viewer {
+  width: min(38rem, calc(100% - 1.1rem));
+  border-color: #6484ae;
+  background: linear-gradient(145deg,#273957,#18283e 78%);
+}
+#chat-status-composer[open],#chat-status-viewer[open] { animation: chat-message-enter .22s ease-out both; }
+#chat-status-length { margin: .2rem 0 .5rem; text-align: right; }
+#chat-status-text-preview, #chat-status-viewer .chat-status-text {
+  display: grid; place-items: center;
+  min-height: 5rem;
+  padding: clamp(.75rem,6vw,1.8rem);
+  border-radius: .85rem;
+  background: linear-gradient(140deg,#39518c,#553469 64%,#2b785e);
+  color: #f9fbff;
+  text-align: center;
+  font-size: clamp(1rem,3vw,1.3rem);
+}
+#chat-status-viewer-navigation { display: flex; justify-content: space-between; align-items: center; gap: .4rem; margin-top: .7rem; }
+#chat-status-viewer-position { color: #d4e7ff; white-space: nowrap; }
+@media(prefers-reduced-motion:reduce) {
+  .chat-shell :is(#chat-profile,#chat-people,#chat-notices,.chat-panel),
+  #chat-status-composer[open],#chat-status-viewer[open] { animation: none; }
+  #chat-statuses .chat-status-entry { transition: none; }
+  #chat-statuses .chat-status-entry:is(:hover,:focus-visible) { transform: none; }
+}
+

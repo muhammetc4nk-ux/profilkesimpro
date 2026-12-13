@@ -305,6 +305,26 @@ def active_params(app):
     return app.owner, now, now
 
 
+ONLINE_SECONDS = 90
+
+
+def activity(seen, now):
+    if seen is None:
+        return None
+    return {'online': seen > now - ONLINE_SECONDS, 'last_seen': (seen // 60) * 60_000}
+
+
+def friend_activity(db, viewer, peer, now):
+    if viewer == peer or not interaction.valid_id(peer):
+        return None
+    relation = friendship(db, viewer, peer)
+    if not relation or not relation['accepted'] or interaction.blocked_pair(db, viewer, peer):
+        return None
+    row = db.execute('''SELECT live.seen FROM chat_profiles p JOIN live_accounts live ON live.email=p.email
+                        WHERE p.id=?''', (peer,)).fetchone()
+    return activity(row['seen'], now) if row else None
+
+
 def current(db, email):
     return db.execute(f'SELECT {PUBLIC_COLUMNS},p.last_name FROM chat_profiles p {LOCATION} WHERE p.email=?',
                       (email,)).fetchone()
@@ -553,6 +573,7 @@ def thread(request, db, member, query):
                              UNION SELECT owner AS id FROM chat_blocks WHERE peer=?''', (member, member)).fetchall()
     response = {'excluded': [row['id'] for row in excluded], 'cleared': cleared, 'messages': result, 'retracted': [row['message'] for row in retracted],
                 'older': len(rows) > 60}
+    response['peer_activity'] = friend_activity(db, member, peer, int(time.time()))
     watch = query.get('watch', [''])[0].split(',')
     if peer and len(watch) <= 60 and all(interaction.valid_id(item) for item in watch):
         placeholders = ','.join('?' for _ in watch)
@@ -573,9 +594,10 @@ def contacts(request, db, member, query, *, private_only=False):
     availability = active_params(request.app)
     mentions_only = query.get('mentions') == ['1']
     listing_condition = f'AND {CHAT_READY}' if mentions_only else ''
-    rows = [] if private_only else db.execute(f'''SELECT {PUBLIC_COLUMNS},f.requester,f.accepted,
+    rows = [] if private_only else db.execute(f'''SELECT {PUBLIC_COLUMNS},f.requester,f.accepted,live.seen AS last_active,
                           CASE WHEN {CHAT_READY} THEN 1 ELSE 0 END AS chat_available
                           FROM chat_profiles p {LOCATION} {DIRECTORY_ACCESS}
+                          LEFT JOIN live_accounts live ON live.email=p.email
                           LEFT JOIN chat_friends f ON (f.first_id=? AND f.second_id=p.id)
                                                    OR (f.second_id=? AND f.first_id=p.id)
                           WHERE p.id<>? AND p.search_name LIKE ? ESCAPE '!' {listing_condition}
@@ -583,9 +605,10 @@ def contacts(request, db, member, query, *, private_only=False):
                       (*availability, member, member, member, f'%{search}%',
                        *(availability if mentions_only else ()), offset)).fetchall()
     private_condition = f'WHERE f.accepted=1 AND {CHAT_READY}' if private_only else ''
-    friends = [] if mentions_only else db.execute(f'''SELECT {PUBLIC_COLUMNS},f.requester,f.accepted,
+    friends = [] if mentions_only else db.execute(f'''SELECT {PUBLIC_COLUMNS},f.requester,f.accepted,live.seen AS last_active,
                              CASE WHEN {CHAT_READY} THEN 1 ELSE 0 END AS chat_available
                              FROM chat_profiles p {LOCATION} {DIRECTORY_ACCESS}
+                             LEFT JOIN live_accounts live ON live.email=p.email
                              JOIN chat_friends f ON (f.first_id=? AND f.second_id=p.id)
                                                  OR (f.second_id=? AND f.first_id=p.id)
                              {private_condition}
@@ -597,7 +620,11 @@ def contacts(request, db, member, query, *, private_only=False):
     def item(row):
         status = ('friend' if row['accepted'] else 'sent' if row['requester'] == member
                   else 'received' if row['requester'] else 'none')
-        return {**public(row, request.app.owner, hidden), 'status': status}
+        item = {**public(row, request.app.owner, hidden), 'status': status}
+        if (not mentions_only and row['accepted'] and row['chat_available'] and row['last_active'] is not None
+                and not interaction.blocked_pair(db, member, row['id'])):
+            item['activity'] = activity(row['last_active'], availability[1])
+        return item
 
     return {'directory': list(map(item, rows[:50])),
             'friends': [item(row) for row in friends if not interaction.blocked_pair(db, member, row['id'])],
@@ -1256,6 +1283,8 @@ def read(request, email, query):
                                   'blocked': bool(db.execute('SELECT 1 FROM chat_blocks WHERE owner=? AND peer=?',
                                                              (own['id'], row['id'])).fetchone()),
                                   'unavailable': interaction.blocked_pair(db, own['id'], row['id'])}}
+            if row['chat_available'] and state == 'friend' and not result['profile']['unavailable']:
+                result['profile']['activity'] = friend_activity(db, own['id'], row['id'], int(time.time()))
             if email == request.app.owner:
                 result['editable_profile'] = {field: row[field] for field, *_ in PROFILE_FIELDS}
                 result['admin_email'] = row['email']

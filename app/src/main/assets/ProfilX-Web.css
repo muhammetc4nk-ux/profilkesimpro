@@ -301,3 +301,26 @@
     display: none !important;
   }
 }
+
+@media screen {
+  .profilx-web .module-group--optimization {
+    --folder-accent: #ffd396;
+    background: radial-gradient(ellipse at 0 0,#49344d,transparent 72%),#192437;
+  }
+  .module-group--optimization .web-folder-buttons { grid-template-columns: minmax(0,1fr); }
+  .profilx-web .workspace-optimization {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    align-items: end;
+    gap: .65rem;
+    max-width: 42rem;
+    margin-top: 1rem;
+  }
+  .workspace-optimization select { margin-top: .25rem; }
+  .workspace-optimization :is(select, button) { min-height: 44px; }
+  #drawingSetupOptimizationNote { color: #c1d3ec; margin: 0 0 1rem; }
+  @media(max-width:460px) {
+    .profilx-web .workspace-optimization { grid-template-columns: 1fr; }
+  }
+}
+

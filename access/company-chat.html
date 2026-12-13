@@ -94,15 +94,21 @@
     </div>
   </section>
   <section id="chat-statuses" class="chat-panel" hidden>
-    <h2>Durumum</h2>
-    <div class="chat-status-tools">
-      <button type="button" id="chat-status-photo">Fotoğraf ekle</button>
-      <button type="button" id="chat-status-video" class="access-secondary">Video ekle</button>
-      <button type="button" id="chat-status-text" class="access-secondary">Yazı paylaş</button>
-      <button type="button" id="chat-status-privacy" class="access-secondary">Durum gizliliği</button>
+    <div class="chat-status-banner">
+      <div><h2>Durumum</h2><p>Paylaşımlar 24 saat görünür.</p></div>
+      <div class="chat-status-tools">
+        <button type="button" id="chat-status-new">+ Durum paylaş</button>
+        <button type="button" id="chat-status-privacy" class="access-secondary">Gizlilik</button>
+      </div>
     </div>
     <ul id="chat-own-status" class="chat-list"></ul>
-    <h2>Arkadaşların durumları</h2>
+    <div class="chat-status-list-heading">
+      <h2>Arkadaşların durumları</h2>
+      <div class="chat-status-filter" aria-label="Durum filtresi">
+        <button type="button" id="chat-status-all" aria-pressed="true">Tümü</button>
+        <button type="button" id="chat-status-new-only" aria-pressed="false">Yeni</button>
+      </div>
+    </div>
     <ul id="chat-friend-statuses" class="chat-list"></ul>
   </section>
   <section id="chat-call-history" class="chat-panel" hidden>
@@ -153,7 +159,10 @@
     <div class="chat-room-header">
       <div class="chat-thread-heading">
         <button id="chat-thread-back" class="chat-icon" type="button" aria-label="Sohbetlere dön">←</button>
-        <h2 id="chat-thread-title" tabindex="-1">Özel sohbet</h2>
+        <div class="chat-thread-identity">
+          <h2 id="chat-thread-title" tabindex="-1">Özel sohbet</h2>
+          <p class="chat-activity" id="chat-thread-activity" hidden></p>
+        </div>
       </div>
       <div class="chat-room-actions">
         <button id="chat-mute-toggle" class="chat-icon" type="button" aria-label="Bildirim ayarları" title="Bildirim ayarları" aria-expanded="false" aria-controls="chat-mute-settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></svg></button>
@@ -230,6 +239,7 @@
   <form method="dialog"><button type="submit" class="chat-icon" aria-label="Profili kapat">×</button></form>
   <div id="chat-person-info"></div>
   <p id="chat-person-location"></p>
+  <p class="chat-activity" id="chat-person-activity" hidden></p>
   <div id="chat-person-links" class="chat-profile-actions"></div>
   <p id="chat-person-email" hidden></p>
   <p id="chat-person-hint" class="subtle" aria-live="polite"></p>
@@ -295,7 +305,8 @@
   <form id="chat-status-form">
     <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" hidden>
     <input type="file" name="video" accept="video/mp4,video/quicktime,video/webm" hidden>
-    <div class="chat-status-tools">
+    <div class="chat-status-tools chat-status-types">
+      <button type="button" id="chat-status-pick-text" class="access-secondary">Yazı</button>
       <button type="button" id="chat-status-pick-photo" class="access-secondary">Fotoğraf seç</button>
       <button type="button" id="chat-status-pick-video" class="access-secondary">Video seç</button>
     </div>
@@ -303,8 +314,10 @@
       <div id="chat-status-preview"></div>
       <button type="button" id="chat-status-clear-media" class="access-secondary">Dosyayı kaldır</button>
     </div>
-    <label>Durum metni<textarea name="text" rows="3" maxlength="280"></textarea></label>
-    <p class="chat-meta">Durumun 24 saat görünür. Yeni paylaşım önceki durumun yerini alır.</p>
+    <label>Durum metni<textarea name="text" rows="3" maxlength="280" aria-describedby="chat-status-length"></textarea></label>
+    <p id="chat-status-length" class="chat-meta">0 / 280</p>
+    <p class="chat-status-text" id="chat-status-text-preview" hidden></p>
+    <p class="chat-meta">Yeni paylaşım önceki durumun yerini alır.</p>
     <p id="chat-status-compose-error" role="status"></p>
     <button type="submit">Durumu paylaş</button>
   </form>
@@ -313,6 +326,11 @@
   <form method="dialog"><button type="submit" class="access-secondary">Kapat</button></form>
   <h2 id="chat-status-viewer-title"></h2>
   <div id="chat-status-viewer-content"></div>
+  <nav id="chat-status-viewer-navigation" aria-label="Durumlar arasında gezin" hidden>
+    <button id="chat-status-previous" class="access-secondary" type="button">← Önceki</button>
+    <output id="chat-status-viewer-position"></output>
+    <button id="chat-status-next" class="access-secondary" type="button">Sonraki →</button>
+  </nav>
 </dialog>
 <dialog id="chat-privacy-dialog" class="chat-dialog" aria-labelledby="chat-privacy-title">
   <form method="dialog"><button type="submit" class="access-secondary">Kapat</button></form>

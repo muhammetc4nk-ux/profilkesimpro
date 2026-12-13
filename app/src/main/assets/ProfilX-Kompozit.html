@@ -375,6 +375,7 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
  </nav>
  <section id="drawingToProduction" class="controls" hidden>
   <h2>Sistem çizimi yap ve imalat raporu al</h2>
+  <p id="drawingSetupOptimizationNote" hidden>Markayı seç, çizimin ölçülerini gir ve imalat raporundan kesim planını al.</p>
   <form id="drawingSetup">
    <div class="grid">
     <label>Sistem türü<select id="drawingSetupSystem" required></select></label>
@@ -1752,10 +1753,17 @@ connectDrawingSetup('drawingScene',$('drawingSceneForm'),async(system,brand,seri
  drawingSceneDialog.close();
  await ProfilXProjects.addConfiguredSystem(system,series,ProfilXFabrication.get(brand));
 });
-function openDrawingSetup(){
- activeWorkshop=null;showRoute('drawingSetup');$('drawingSetupSystem').focus();
+function openDrawingSetup(optimizationSystem=''){
+ activeWorkshop=null;showRoute('drawingSetup');
+ $('drawingSetupOptimizationNote').hidden=!optimizationSystem;
+ const system=$('drawingSetupSystem');
+ if(optimizationSystem){
+  system.value=optimizationSystem;
+  system.onchange();
+  $('drawingSetupBrand').focus();
+ }else system.focus();
 }
-$('drawingToProductionTab').onclick=openDrawingSetup;
+$('drawingToProductionTab').onclick=()=>openDrawingSetup();
 for(const id of ['balconyTab','pvcTab','thermalTab','slidingPleatedTab','pleatedScreenTab','guillotineTab','tambalkonDrawingTab','screenProjectTab','zipProjectTab'])
  $(id).hidden=true;
 window.setProfilXPresence=count=>{
@@ -1769,6 +1777,7 @@ if(!nativeWorkspace){
   ProfilXDesktop.init({
    openRoute(title){activeWorkshop=null;showRoute('desktop');desktopTitle=$('pageTitle').textContent=title;},
    openJoinery,openProject,openDrawing:window.openProfilXDrawing,restoreHistory:(mode,state)=>window.restoreProfilXHistory(mode,JSON.stringify(state)),
+   openSystemOptimization:openDrawingSetup,openCompositeOptimization:()=>tab(false),
    tools:()=>showRoute('tools'),measure:()=>window.openProfilXWorkspace('measure')
   });
  }

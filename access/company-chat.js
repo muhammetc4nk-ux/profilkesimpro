@@ -13,6 +13,25 @@
   const clock = new Intl.DateTimeFormat('tr-TR', {dateStyle: 'short', timeStyle: 'short'});
   const shortClock = new Intl.DateTimeFormat('tr-TR', {timeStyle: 'short'});
   const shortDate = new Intl.DateTimeFormat('tr-TR', {dateStyle: 'short'});
+  const activityClock = new Intl.DateTimeFormat('tr-TR', {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Istanbul',
+  });
+
+  function showActivity(target, activity) {
+    const label = activity?.online ? 'Çevrimiçi' :
+      Number.isFinite(activity?.last_seen) ? 'Son görülme · ' + activityClock.format(activity.last_seen) : '';
+    if (target.textContent !== label) target.textContent = label;
+    target.hidden = !label;
+    target.classList.toggle('chat-activity-online', Boolean(activity?.online));
+  }
+
+  function appendActivity(parent, activity) {
+    if (!activity) return;
+    const line = document.createElement('small');
+    line.className = 'chat-activity';
+    showActivity(line, activity);
+    parent.append(line);
+  }
   const backupClock = new Intl.DateTimeFormat('tr-TR', {
     dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Istanbul',
   });
@@ -179,6 +198,7 @@
     roleForm.hidden = true;
     get('person-info').textContent = user.first_name;
     get('person-location').textContent = '';
+    showActivity(get('person-activity'), null);
     get('person-links').replaceChildren();
     const email = get('person-email');
     email.hidden = true;
@@ -204,6 +224,7 @@
     identity.replaceWith(...identity.childNodes);
     get('person-info').replaceChildren(summary);
     get('person-location').textContent = [details.city, details.district].filter(Boolean).join(' / ');
+    showActivity(get('person-activity'), details.activity);
     const links = get('person-links');
     for (const [label, url] of [['Dükkân konumunu aç', details.map_url], ['Web sitesini aç', details.website]]) {
       if (!url?.startsWith('https://')) continue;
@@ -490,6 +511,7 @@
     status();
     get('thread-title').textContent = contact?.id === profile?.id && contact ? 'Kendime mesaj'
       : contact?.group ? contact.name : contact ? contact.company + ' · ' + contact.first_name : '';
+    showActivity(get('thread-activity'), contact?.activity);
     get('room-profile').hidden = !contact || contact.group === true;
     get('group-details').hidden = !contact?.group;
     get('voice-call').hidden = !inThread;
@@ -899,6 +921,7 @@
       throw error;
     });
     if (epoch !== generation || requestId !== threadRead) return;
+    if (Object.hasOwn(result, 'peer_activity')) showActivity(get('thread-activity'), result.peer_activity);
     const previous = JSON.stringify([...history.values()]);
     const oldHeight = messages.scrollHeight;
     const oldTop = messages.scrollTop;
@@ -997,6 +1020,7 @@
       const avatar = identity.firstElementChild;
       const details = identity.querySelector('.chat-person-button');
       if (own) details.textContent = title;
+      else appendActivity(details, user.activity);
       details.removeAttribute('aria-label');
       const preview = previews[user.id];
       if (preview) {
@@ -1210,7 +1234,9 @@
     }
     for (const user of users) {
       const item = document.createElement('li');
-      item.append(person(user));
+      const identity = person(user);
+      appendActivity(identity.querySelector('.chat-person-button'), user.activity);
+      item.append(identity);
       for (const [title, action] of relationLabels[user.status]) {
         if (action === 'chat' && user.chat_available === false) continue;
         item.append(button(title, async () => {
@@ -1398,6 +1424,41 @@
   let statusFile = null;
   let statusPreviewUrl = '';
   let publishingStatus = false;
+  let statusFilter = 'all';
+  let shownStatus = null;
+  let currentPlaylist = [];
+
+  function updateStatusText() {
+    const text = statusForm.elements.text.value;
+    get('status-length').textContent = text.length + ' / ' + statusForm.elements.text.maxLength;
+    const preview = get('status-text-preview');
+    preview.textContent = text.trim();
+    preview.hidden = !!statusFile || !preview.textContent;
+  }
+
+  function filterStatusCards() {
+    const list = get('friend-statuses');
+    for (const item of list.querySelectorAll('[data-status-card]')) {
+      item.hidden = statusFilter === 'new' && item.dataset.unseen !== 'true';
+    }
+    list.querySelector('.chat-status-filter-empty')?.remove();
+    if (statusFilter === 'new' && !list.querySelector('[data-status-card]:not([hidden])')) {
+      const placeholder = emptyList('Yeni durum yok.');
+      placeholder.className = 'chat-status-filter-empty';
+      list.append(placeholder);
+      const empty = list.querySelector('.chat-status-empty');
+      if (empty) empty.hidden = true;
+    } else {
+      const empty = list.querySelector('.chat-status-empty');
+      if (empty) empty.hidden = false;
+    }
+    get('status-all').setAttribute('aria-pressed', String(statusFilter === 'all'));
+    get('status-new-only').setAttribute('aria-pressed', String(statusFilter === 'new'));
+  }
+
+  get('status-all').onclick = () => { statusFilter = 'all'; filterStatusCards(); };
+  get('status-new-only').onclick = () => { statusFilter = 'new'; filterStatusCards(); };
+  statusForm.elements.text.addEventListener('input', updateStatusText);
 
   function displayStatusMedia(src, video, label) {
     const media = document.createElement(video ? 'video' : 'img');
@@ -1421,6 +1482,7 @@
     get('status-attachment').hidden = !file;
     if (file) preview.append(displayStatusMedia(statusPreviewUrl,
       file.type.startsWith('video/') || /\.(mp4|mov|webm)$/i.test(file.name), 'Durum önizlemesi'));
+    updateStatusText();
   }
 
   function composeStatus(kind) {
@@ -1429,8 +1491,7 @@
     else statusForm.elements[kind].click();
   }
   for (const kind of ['photo', 'video']) {
-    get('status-' + kind).addEventListener('click', () => composeStatus(kind));
-    get('status-pick-' + kind).addEventListener('click', () => composeStatus(kind));
+     get('status-pick-' + kind).addEventListener('click', () => composeStatus(kind));
     const field = statusForm.elements[kind];
     field.addEventListener('change', () => {
       if (field.files[0]) setStatusFile(field.files[0]);
@@ -1438,7 +1499,8 @@
       get('status-compose-error').textContent = '';
     });
   }
-  get('status-text').addEventListener('click', () => composeStatus('text'));
+  get('status-new').addEventListener('click', () => composeStatus('text'));
+  get('status-pick-text').addEventListener('click', () => composeStatus('text'));
   get('status-clear-media').addEventListener('click', () => setStatusFile(null));
   statusComposer.addEventListener('cancel', event => {
     if (publishingStatus) event.preventDefault();
@@ -1448,14 +1510,41 @@
     setStatusFile(null);
     get('status-compose-error').textContent = '';
   });
-  statusViewer.addEventListener('close', () => viewerContent.replaceChildren());
+  statusViewer.addEventListener('close', () => {
+    statusOpenRequest++;
+    shownStatus = null;
+    currentPlaylist = [];
+    viewerContent.replaceChildren();
+    get('status-viewer-navigation').hidden = true;
+  });
+
+  function moveStatus(delta) {
+    const next = currentPlaylist.indexOf(shownStatus) + delta;
+    if (currentPlaylist[next]) openStatus(currentPlaylist[next], currentPlaylist).catch(error => status(error.message));
+  }
+
+  get('status-previous').onclick = () => moveStatus(-1);
+  get('status-next').onclick = () => moveStatus(1);
 
   let statusOpenRequest = 0;
-  async function openStatus(entry) {
+  async function openStatus(entry, playlist=null) {
     const request = ++statusOpenRequest;
     const epoch = generation;
     const {status: content} = await api(null, {action: 'status_open', author: entry.author.id, created: entry.created});
     if (epoch !== generation || request !== statusOpenRequest) return;
+    currentPlaylist = playlist || (entry.author.id === profile.id ? [entry] :
+      [...activeStatuses.values()].filter(item => item.author.id !== profile.id &&
+        (statusFilter !== 'new' || !item.seen || item.author.id === entry.author.id)));
+    let index = currentPlaylist.findIndex(item => item.author.id === entry.author.id && item.created === entry.created);
+    if (index < 0) {
+      currentPlaylist = [entry, ...currentPlaylist.filter(item => item.author.id !== entry.author.id)];
+      index = 0;
+    }
+    shownStatus = currentPlaylist[index];
+    get('status-viewer-navigation').hidden = currentPlaylist.length<2;
+    get('status-previous').disabled = index===0;
+    get('status-next').disabled = index===currentPlaylist.length-1;
+    get('status-viewer-position').textContent = (index+1)+' / '+currentPlaylist.length;
     get('status-viewer-title').textContent = entry.author.id === profile.id ? 'Durumum' : entry.author.first_name;
     viewerContent.replaceChildren();
     if (content.media) viewerContent.append(displayStatusMedia(
@@ -1512,6 +1601,8 @@
     for (const entry of statuses) {
       const own = entry.author.id === profile.id;
       const item = document.createElement('li');
+      item.dataset.statusCard = '';
+      item.dataset.unseen = String(!own&&!entry.seen);
       const open = button('', () => openStatus(entry), true);
       open.className = 'chat-status-entry';
       open.setAttribute('aria-label', own ? 'Durumumu görüntüle' : entry.author.first_name + ' · Durumu görüntüle');
@@ -1539,9 +1630,15 @@
         ownItems.push(item);
       } else friendItems.push(item);
     }
+    if (!ownItems.length) ownItems.push(emptyList('Henüz durum paylaşmadın.'));
+    if (!friendItems.length) {
+      const empty = emptyList('Arkadaşların henüz durum paylaşmadı.');
+      empty.className = 'chat-status-empty';
+      friendItems.push(empty);
+    }
     get('own-status').replaceChildren(...ownItems);
-    get('friend-statuses').replaceChildren(...(friendItems.length ? friendItems :
-      [emptyList('Arkadaşların henüz durum paylaşmadı.')]));
+    get('friend-statuses').replaceChildren(...friendItems);
+    filterStatusCards();
   }
 
   statusForm.addEventListener('submit', async event => {
@@ -1556,6 +1653,7 @@
     }
     const controls = [...statusComposer.querySelectorAll('button,input,textarea')];
     publishingStatus = true;
+    error.textContent = 'Durum hazırlanıyor…';
     controls.forEach(control => { control.disabled = true; });
     try {
       const media = statusFile ? await encodeStatusMedia(statusFile) : null;
