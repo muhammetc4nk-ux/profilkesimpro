@@ -790,7 +790,10 @@ class Access:
                 '''CREATE INDEX IF NOT EXISTS project_feedback_recent ON project_feedback(email,created DESC,token)''',
                 '''CREATE TABLE IF NOT EXISTS live_accounts (
                    email TEXT PRIMARY KEY REFERENCES accounts(email) ON DELETE CASCADE, seen BIGINT NOT NULL)''',
-                'CREATE INDEX IF NOT EXISTS live_accounts_seen ON live_accounts(seen)',
+                '''CREATE TABLE IF NOT EXISTS account_activity (
+                   email TEXT PRIMARY KEY REFERENCES accounts(email) ON DELETE CASCADE, seen BIGINT NOT NULL)''',
+                '''INSERT INTO account_activity(email,seen) SELECT email,seen FROM live_accounts WHERE 1=1
+                   ON CONFLICT(email) DO UPDATE SET seen=excluded.seen WHERE excluded.seen>account_activity.seen''',
                 'CREATE TABLE IF NOT EXISTS limits (key TEXT PRIMARY KEY, time BIGINT NOT NULL, count INTEGER NOT NULL)',
             )
             for statement in schema + company_chat.SCHEMA + chat_interaction.SCHEMA + chat_push.SCHEMA + chat_backup.SCHEMA:
@@ -1018,16 +1021,18 @@ class Access:
 
     @staticmethod
     def record_activity(db, email, now):
-        db.execute("""INSERT INTO live_accounts(email,seen) VALUES(?,?)
+        db.execute("""INSERT INTO account_activity(email,seen) VALUES(?,?)
                       ON CONFLICT(email) DO UPDATE SET seen=excluded.seen
-                      WHERE excluded.seen>live_accounts.seen""", (email,now))
+                      WHERE excluded.seen>account_activity.seen""", (email,now))
 
     def active_count(self, email):
         now = timestamp()
         with self.db(serialize=True) as db:
+            db.execute('DELETE FROM live_accounts WHERE seen<=?', (now - company_chat.ONLINE_SECONDS,))
+            db.execute("""INSERT INTO live_accounts(email,seen) VALUES(?,?)
+                          ON CONFLICT(email) DO UPDATE SET seen=excluded.seen""", (email,now))
             self.record_activity(db, email, now)
-            return db.execute('SELECT COUNT(*) AS total FROM live_accounts WHERE seen>?',
-                              (now - company_chat.ONLINE_SECONDS,)).fetchone()['total']
+            return db.execute('SELECT COUNT(*) AS total FROM live_accounts').fetchone()['total']
 
     def session(self, token, device):
         email, renew, _ = self.session_details(token, device)
@@ -1140,6 +1145,7 @@ class Access:
                 if action == 'revoke':
                     db.execute('DELETE FROM approvals WHERE email=?',(email,))
                     db.execute('DELETE FROM live_accounts WHERE email=?',(email,))
+                    db.execute('DELETE FROM account_activity WHERE email=?',(email,))
                 for table in ('member_sessions', 'member_devices', 'sessions', 'owner_sessions'):
                     db.execute(f'DELETE FROM {table} WHERE email=?',(email,))
                 db.execute('UPDATE accounts SET device=NULL WHERE email=?',(email,))

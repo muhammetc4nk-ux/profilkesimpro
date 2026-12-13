@@ -320,7 +320,7 @@ def friend_activity(db, viewer, peer, now):
     relation = friendship(db, viewer, peer)
     if not relation or not relation['accepted'] or interaction.blocked_pair(db, viewer, peer):
         return None
-    row = db.execute('''SELECT live.seen FROM chat_profiles p JOIN live_accounts live ON live.email=p.email
+    row = db.execute('''SELECT live.seen FROM chat_profiles p JOIN account_activity live ON live.email=p.email
                         WHERE p.id=?''', (peer,)).fetchone()
     return activity(row['seen'], now) if row else None
 
@@ -597,7 +597,7 @@ def contacts(request, db, member, query, *, private_only=False):
     rows = [] if private_only else db.execute(f'''SELECT {PUBLIC_COLUMNS},f.requester,f.accepted,live.seen AS last_active,
                           CASE WHEN {CHAT_READY} THEN 1 ELSE 0 END AS chat_available
                           FROM chat_profiles p {LOCATION} {DIRECTORY_ACCESS}
-                          LEFT JOIN live_accounts live ON live.email=p.email
+                          LEFT JOIN account_activity live ON live.email=p.email
                           LEFT JOIN chat_friends f ON (f.first_id=? AND f.second_id=p.id)
                                                    OR (f.second_id=? AND f.first_id=p.id)
                           WHERE p.id<>? AND p.search_name LIKE ? ESCAPE '!' {listing_condition}
@@ -608,7 +608,7 @@ def contacts(request, db, member, query, *, private_only=False):
     friends = [] if mentions_only else db.execute(f'''SELECT {PUBLIC_COLUMNS},f.requester,f.accepted,live.seen AS last_active,
                              CASE WHEN {CHAT_READY} THEN 1 ELSE 0 END AS chat_available
                              FROM chat_profiles p {LOCATION} {DIRECTORY_ACCESS}
-                             LEFT JOIN live_accounts live ON live.email=p.email
+                             LEFT JOIN account_activity live ON live.email=p.email
                              JOIN chat_friends f ON (f.first_id=? AND f.second_id=p.id)
                                                  OR (f.second_id=? AND f.first_id=p.id)
                              {private_condition}
