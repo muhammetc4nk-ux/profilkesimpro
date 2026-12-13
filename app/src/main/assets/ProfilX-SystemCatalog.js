@@ -7,7 +7,36 @@ const ProfilXSystemCatalog = (() => {
  const isotra='https://www.isotra.com/d-doc/2/3131/639063993774666667/sesit_Site_proti_hmyzu_EN_11_2_2026.pdf';
  const akpa='https://akpaas.com.tr/aluminyum-profil/';
  const ab100='https://asistal.com/storage/products/media/2454/ab100-m-2025-v1.pdf';
+ const tema='https://temaaluminyum.com.tr/wp-content/uploads/2022/03/Tema-Web.pdf';
+ const temaCatalogues='https://temaaluminyum.com.tr/kataloglar/';
+ const asa='https://www.rescara.com.tr/medya/bilgi-merkezi/kataloglar/';
+ const asaSystems='https://www.rescara.com.tr/sites/1/upload/files/ASAS_Mimariurunkatalogu24-336.pdf';
+ const temaSlide='https://temaaluminyum.com.tr/wp-content/uploads/2016/10/cam-balkon-sistemleri-katalogu.pdf#page=11';
  const entries=[
+  ['tema-folding','folding','Tema','Tek camlı katlanır balkon',tema+'#page=28','park',{panels:4}],
+  ['tema-folding-igu','folding','Tema','T.2151 · Isıcamlı katlanır balkon',tema+'#page=39','park',
+   {panels:4,glassUnit:'insulated',profile:{depth:.046,sill:.0638,bottom:.0427,top:.0427},codes:['T.2151','T.2152','T.2153']}],
+  ['tema-slide-flat','sliding','Tema','Tek cam · Eşiksiz sürme',temaSlide,'stack',
+   {panels:5,codes:['T688','T686','T684','T685']}],
+  ['tema-slide-threshold','sliding','Tema','Tek cam · Eşikli sürme',temaSlide,'stack',
+   {panels:5,codes:['T688','T687','T684','T685']}],
+  ['tema-slide-igu','sliding','Tema','Isıcamlı sürme balkon','https://temaaluminyum.com.tr/sistemler/mimari-sistemler/tema-isicamli-surme-cam-balkon-sistemi/','stack',{panels:4,glassUnit:'insulated'}],
+  ['tema-lift-single','guillotine','Tema','Tek camlı giyotin',tema+'#page=71','lift',{panels:3}],
+  ['tema-lift-igu','guillotine','Tema','Isıcamlı giyotin',tema+'#page=76','lift',{panels:3,glassUnit:'insulated'}],
+  ['tema-lift-manual','guillotine','Tema','Manuel giyotin',tema+'#page=88','lift',{panels:2}],
+  ['tema-canvas','pergola','Tema','Kumaş pergola',temaCatalogues,'canvas',{panels:8}],
+  ['tema-glass-roof','glassRoof','Tema','Kış bahçesi · Sabit cam tavan',tema+'#page=95','fixed',{panels:4}],
+  ['tema-wind','wind','Tema','Otomatik rüzgâr kırıcı',temaCatalogues,'liftWind',{panels:2,height:1700}],
+  ['tema-screen','screenFixed','Tema','Sabit sineklik profilleri',tema+'#page=145','fixed',{panels:1}],
+  ['asas-folding-rfg46','folding','ASAŞ / Rescara','RFG46',asa,'park',{panels:4}],
+  ['asas-rst83','thermal','ASAŞ / Rescara','RST83 · Yalıtımlı sürme','https://www.rescara.com.tr/Sites/1/upload/files/04_RST83_KATALOG-434.pdf','stack',
+   {panels:2,glassUnit:'insulated',profile:{depth:.0834,tracks:2,rollers:true}}],
+  ['asas-rst58','thermal','ASAŞ / Rescara','RST58 · Yalıtımlı sürme',asaSystems+'#page=15','stack',{panels:2,glassUnit:'insulated'}],
+  ['asas-rst102plus','thermal','ASAŞ / Rescara','RST102 Plus · Yalıtımlı sürme',asa,'stack',{panels:2,glassUnit:'insulated'}],
+  ['asas-rst162','thermal','ASAŞ / Rescara','RST162 · Yalıtımlı sürme',asa,'stack',{panels:2,glassUnit:'insulated'}],
+  ['asas-rwt75f','thermal','ASAŞ / Rescara','RWT75F · Yalıtımlı doğrama',asa,'hinge',{panels:2,glassUnit:'insulated'}],
+  ['asas-rwt95','thermal','ASAŞ / Rescara','RWT95 · Yalıtımlı doğrama',asa,'hinge',{panels:2,glassUnit:'insulated'}],
+  ['asas-sky65','glassRoof','ASAŞ / Rescara','SKY65 · Işıklık',asa,'fixed',{panels:4}],
   ['akpa-icb40','folding','AKPA','ICB40','https://akpaas.com.tr/wp-content/uploads/2020/08/Is%D0%9Dcaml%D0%9D-Cam-Balkon.pdf','park',{panels:3,glassUnit:'insulated'}],
   ['albert-tiara','folding','Albert Genau','Tiara',albert,'park',{panels:6}],
   ['sistem-fold','folding','Sistem Alüminyum','Isıcamlı cam balkon',sistem+'#page=26','park',{glassUnit:'insulated',panels:5}],
@@ -102,6 +131,7 @@ const ProfilXSystemCatalog = (() => {
  }
  function previewProfile(project){
   const entry=model(project);
+  if(entry?.profile)return entry.profile;
   if(entry?.cut&&entry.system==='sliding'){
    const flat=entry.cut.startsWith('flat');
    return {depth:.10,sill:flat?.014:.040,bottom:.094,top:.0164,rollers:true,tracks:entry.split?entry.panels/2:entry.panels};
@@ -124,7 +154,7 @@ const ProfilXSystemCatalog = (() => {
  function hasCutStock(project,entry=model(project)){
   return Boolean(entry?.cut&&(project.catalogStock||Object.values(project.catalogStockByCode||{}).some(Boolean)));
  }
- function calculate(project,panels,glassOnly=false){
+ function calculate(project,panels,glassOnly=false,forReport=false){
   const entry=model(project);
   if(!entry?.cut)throw Error('Bu seri için üretici föyündeki kesimleri elle girin.');
   const n=entry.panels,flat=entry.cut.startsWith('flat');
@@ -148,9 +178,11 @@ const ProfilXSystemCatalog = (() => {
   ];
   const parts=rows.map(([code,partName,length,qty])=>{
    const stock=Number(project.catalogStockByCode?.[code]||project.catalogStock);
-   if(!Number.isFinite(stock)||stock<=0||stock>50000)throw Error(code+' için geçerli stok boyu girin.');
-   if(length<=0||length+Number(project.kerf)>stock)throw Error(code+' kesimi ve testere payı stok boyuna sığmalı.');
-   return {code,name:partName,length,qty,stock,color:project.color,source:name(entry)};
+   const validStock=Number.isFinite(stock)&&stock>0&&stock<=50000;
+   if(!validStock&&!forReport)throw Error(code+' için geçerli stok boyu girin.');
+   if(length<=0)throw Error(code+' için pozitif kesim ölçüsü bulunamadı.');
+   if(!forReport&&length+Number(project.kerf)>stock)throw Error(code+' kesimi ve testere payı stok boyuna sığmalı.');
+   return {code,name:partName,length,qty,stock:validStock?stock:null,color:project.color,source:name(entry)};
   });
   return {parts,glass};
  }

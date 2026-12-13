@@ -49,6 +49,11 @@ const ProfilXFabrication = (() => {
     rail('','29 × 49 mm alt ağırlık','grip','w',null),rail('','Sarım borusu','round','w',null)]},
   {id:'customScreen',kind:'screen',brand:'Özel',model:'Sineklik',reference:'Dış ölçü. Kullandığınız sistemin profil kodlarını ve toplam paylarını girin.',
    modes:['left','right','up','down','fixed'],parts:[rail('','Yatay kasa','guide','w',null,2),rail('','Dikey kasa','guide','h',null,2),rail('','Kanat / tutamak','grip','h',null)]},
+  {id:'temaZip',kind:'zip',brand:'Tema',model:'ZIP perde profilleri',
+   source:'https://temaaluminyum.com.tr/wp-content/uploads/2022/03/Tema-Web.pdf#page=93',
+   reference:'Dış kasa ölçüsü. Profil kodunu ve kesim payını seçtiğiniz Tema montaj setinin föyünden girin.',
+   modes:['up'],parts:[rail('','Üst kasa','cassette','w',null),rail('','Yan kılavuz','track','h',null,2),
+    rail('','Sarım borusu','round','w',null),rail('','Alt ağırlık','grip','w',null)]},
   {id:'customZip',kind:'zip',brand:'Özel',model:'ZIP perde',reference:'Dış ölçü. Kullandığınız sistemin profil kodlarını ve toplam paylarını girin.',
    modes:['up','down','left','right','fixed'],parts:[rail('','Kasa','cassette','w',null),rail('','Kılavuz ray','guide','h',null,2),rail('','Hareket profili','grip','w',null),rail('','Sarım borusu','round','w',null)]}
  ];

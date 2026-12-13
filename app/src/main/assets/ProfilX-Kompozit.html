@@ -208,7 +208,9 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
 .studio-scroll table{min-width:590px}
 .studio-scroll input{min-width:73px;width:100%}
 #studioPrint{display:none}
-#studioPrint img{display:block;max-width:100%;max-height:150mm;margin:5mm auto}
+#studioPrint img{display:block;max-width:100%;max-height:112mm;margin:4mm auto}
+#studioPrint p{overflow-wrap:anywhere}#studioCutPaste{display:block;width:100%;box-sizing:border-box;margin:.3rem 0 .6rem}
+#studioProductionNotice{margin:.3rem 0 .7rem}
 @media print{
  body.studio-print main>:not(#studioPrint){display:none!important}
  body.studio-print #studioPrint{display:block!important;margin:10mm auto;color:#122534}
@@ -760,6 +762,10 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
   </section>
   <section class="controls studio-section" data-studio-page="4" hidden>
    <h2>İmalat ve cam siparişi</h2>
+   <div class="actions">
+    <button id="studioProductionPdf" class="primary" type="button">İmalat raporu PDF al</button>
+   </div>
+   <p id="studioProductionNotice" role="status"></p>
    <div class="grid"><label>Testere payı (mm / kesim)<input id="studioKerf" type="number" min="0" step="0.1"></label></div>
    <p id="studioMaterialHint"></p>
    <p class="studio-print-note">Katalogda kesiti bulunan profiller için çizim gösterilir. Ek sistemlerin kesit simgeleri şematiktir.</p>
@@ -796,6 +802,7 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
    <details class="studio-edit-box" id="studioImportCuts">
     <summary>Üretici kesim listesini yapıştır</summary>
     <p>Tablodan şu sırayla beş sütun kopyala. Profil kodu, parça adı, kesim boyu (mm), adet, stok boyu (mm).</p>
+    <label id="studioCutTargetGroup" hidden>Kesimlerin ait olduğu sistem<select id="studioCutTarget"></select></label>
     <label>Kesim satırları<textarea id="studioCutPaste" rows="5" maxlength="40000"></textarea></label>
     <div class="actions"><button id="studioLoadCuts" type="button">Profil listesine ekle</button></div>
     <p id="studioCutPasteStatus" role="status"></p>
@@ -807,7 +814,6 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
     <button id="studioAddGlass" type="button">Cam satırı ekle</button>
     <button id="studioGlassPdf" type="button">Cam siparişi PDF</button>
     <button id="studioDrawingPdf" type="button">Çizim PDF al</button>
-    <button id="studioProductionPdf" class="primary" type="button">İmalat raporu PDF al</button>
    </div>
   </section>
   <div class="controls actions studio-step-navigation">
