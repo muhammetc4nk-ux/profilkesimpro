@@ -24,7 +24,7 @@ const ProfilXMontage = (() => {
   screenRoll:{jamb:.028,sash:.021,depth:.046,tracks:1,step:.18},
   composite:{jamb:.027,sash:.010,depth:.059,tracks:0,step:.08}
  };
- const previewDepth=system=>sections[system]?.depth||.09;
+ const previewDepth=(system,project)=>ProfilXSystemCatalog.previewProfile(project)?.depth||sections[system]?.depth||.09;
  const linkedGiyotin=system=>system==='vertiflexTwin'||system==='tam';
  function options(system,project){
   const mechanism=ProfilXSystemCatalog.model(project)?.mechanism;
@@ -44,6 +44,24 @@ const ProfilXMontage = (() => {
  function glaze(system){return !screens.has(system)&&!['pergola','bio','composite'].includes(system);}
  const handledSystems=new Set(['folding','sliding','aldox','c60','pvc','thermal','screenSlide','screenHinged']);
  const hasHandle=system=>handledSystems.has(system);
+ const handleLabels={auto:'Seri varsayılanı',none:'Kolsuz',left:'Sol kenar',right:'Sağ kenar'};
+ const validHandle=value=>Object.hasOwn(handleLabels,value)?value:'auto';
+ function handles(project,list){
+  const folds=project.system==='folding'?foldingSteps(list):new Map();
+  const series=ProfilXSystemCatalog.model(project);
+  return new Map(list.map(panel=>{
+   let side=panel.handle;
+   if(!hasHandle(project.system))side='none';
+   if(side==='auto'){
+    const fold=folds.get(panel.id);
+    const follower=series?.cut&&series.system==='sliding'&&list.some(other=>other.row===panel.row&&other.motion===panel.motion&&
+     (panel.motion==='slideL'?other.col>panel.col:panel.motion==='slideR'&&other.col<panel.col));
+    side=fold?.rank>0||follower||panel.motion==='fixed'&&list.length>1?'none'
+     :['swingR','slideR','foldR'].includes(panel.motion)?'left':'right';
+   }
+   return [panel.id,side];
+  }));
+ }
  function supportsBlind(project){
   return project.glassUnit==='insulated'&&glaze(project.system)&&project.system!=='glassRoof'&&!linkedGiyotin(project.system);
  }
@@ -60,7 +78,7 @@ const ProfilXMontage = (() => {
    const twinFollower=linkedGiyotin(system)&&row>0;
    const motion=twinFollower?(row===1?result[0].motion:'fixed'):
     modes.includes(saved?.motion)?saved.motion:defaultMotion(system,row,col,rows,columns,model);
-   result.push({id,row,col,rows,columns,motion,blind:supportsBlind(project)&&Boolean(saved?.blind),
+   result.push({id,row,col,rows,columns,motion,handle:validHandle(saved?.handle),blind:supportsBlind(project)&&Boolean(saved?.blind),
     label:roof?'Panel '+id:'Panel '+id+' · '+(row+1)+'. sıra, '+(col+1)+'. sütun'});
   }
   return result;
@@ -119,8 +137,8 @@ const ProfilXMontage = (() => {
   const section=sections[system],t=Math.min(section?.jamb||.065,w/12,h/12,roof?depth/3:Infinity),result=[];
   const list=panels(project,d);
   const folds=system==='folding'?foldingSteps(list):new Map();
-  const drivers=driverRanks(list);
-  const model=ProfilXSystemCatalog.model(project);
+  const drivers=driverRanks(list), hardwareSides=handles(project,list);
+  const model=ProfilXSystemCatalog.model(project), profile=ProfilXSystemCatalog.previewProfile(project);
   const add=(x,y,z,a,c,e,material=0,motion=null,panel=null,finishKey=null,color=null)=>{
    if(a>0&&c>0&&e>0)result.push({x,y,z,a,c,e,material,motion,panel,finishKey,color});
   };
@@ -162,15 +180,23 @@ const ProfilXMontage = (() => {
   }else{
    const vertical=system==='guillotine';
    const usesHorizontalRails=list.some(panel=>panel.motion==='slideL'||panel.motion==='slideR');
-   const tracks=vertical?list[0].rows:usesHorizontalRails?list[0].columns:section?.tracks??1;
+   const tracks=vertical?list[0].rows:usesHorizontalRails?profile?.tracks??list[0].columns:section?.tracks??1;
    const trackPosition=index=>depth*(.14+(.72*(index+.5))/Math.max(1,tracks));
-   for(const y of [0,h-t*.58])add(0,y,0,w,t*.58,depth,0,null,null,'frame');
+   const sill=Math.min(h*.17,profile?.sill??t*.58);
+   add(0,0,0,w,sill,depth,0,null,null,'frame');
+   add(0,h-t*.58,0,w,t*.58,depth,0,null,null,'frame');
+   if(profile){
+    const rib=Math.min(depth*.13,.008);
+    add(t,sill,0,w-2*t,rib,rib,0,null,null,'frame');
+    add(t,sill,depth-rib,w-2*t,rib,rib,0,null,null,'frame');
+    add(t,h-t*.74,depth*.10,w-2*t,rib,depth*.80,0,null,null,'seal','#273237');
+   }
    for(let i=0;i<tracks;i++){
     const z=trackPosition(i),rail=Math.min(.012,depth*.35/Math.max(1,tracks));
     if(vertical){
      for(const x of [t,t+w-2*t])add(x-rail/2,t,z-rail/2,rail,h-2*t,rail,0,null,null,'frame');
     }else{
-     add(t,t*.58,z-rail/2,w-2*t,t*.41,rail,0,null,null,'frame');
+     add(t,sill,z-rail/2,w-2*t,Math.min(t*.28,.012),rail,0,null,null,'frame');
      add(t,h-t,z-rail/2,w-2*t,t*.42,rail,0,null,null,'frame');
     }
    }
@@ -181,17 +207,19 @@ const ProfilXMontage = (() => {
    }
    for(const panel of list){
     const stepX=(w-2*t)/panel.columns,stepY=(h-2*t)/panel.rows;
-    const x=t+panel.col*stepX,y=t+(panel.rows-panel.row-1)*stepY;
-    const edge=Math.min(section?.sash||t*.53,stepX*.2,stepY*.2);
+    const x=t+panel.col*stepX, lift=profile?Math.max(0,sill-t):0;
+    const y=t+lift+(panel.rows-panel.row-1)*stepY, paneH=stepY-lift;
+    const edge=Math.min(section?.sash||t*.53,stepX*.2,paneH*.2);
     const open=progress(panel,frame), blind=Math.max(0,Math.min(1,frame.blind?.[panel.id]??1));
     const fold=folds.get(panel.id);
     const thickness=fold?Math.min(depth*.32,project.glassUnit==='insulated'?.023:.017):depth*(tracks>1?.52/tracks:.42);
-    const z=tracks>1?trackPosition((vertical?panel.row:panel.col)%tracks)-thickness/2:depth*.30;
+    const track=vertical?panel.row:profile?.tracks&&panel.columns>tracks&&panel.col>=tracks?panel.columns-1-panel.col:panel.col;
+    const z=tracks>1||fold?trackPosition(track%Math.max(1,tracks))-thickness/2:depth*.30;
     const move=transform(panel,open,x,y,w,h,stepX,stepY,t,z+thickness/2,system,fold,drivers);
     if(fold){
      const left=panel.motion==='foldL', hinge=left?x+edge*.16:x+stepX-edge*.48;
      const runner=Math.min(.026,stepX*.14), runnerDepth=Math.min(.022,depth*.31);
-     for(const yy of [y-edge*.31,y+stepY-edge*.37]){
+     for(const yy of [y-edge*.31,y+paneH-edge*.37]){
       add(hinge,yy,z-(runnerDepth-thickness)/2,edge*.37,edge*.67,runnerDepth,0,move,panel.id,'hinge','#63787f');
       add(left?x+stepX-runner:x,yy,z-(runnerDepth-thickness)/2,runner,edge*.42,runnerDepth,0,move,panel.id,'runner','#81949b');
      }
@@ -231,17 +259,29 @@ const ProfilXMontage = (() => {
      add(x+gap,y+gap,z,stepX-2*gap,stepY-2*gap,thickness*.58,0,move,panel.id,null,project.claddingColor||project.color);
      continue;
     }
-    add(x,y,z,stepX,edge,thickness,0,move);
-    add(x,y+stepY-edge,z,stepX,edge,thickness,0,move);
-    add(x,y,z,edge,stepY,thickness,0,move);
-    add(x+stepX-edge,y,z,edge,stepY,thickness,0,move);
-    add(x+edge,y+edge,z+thickness*.25,stepX-2*edge,stepY-2*edge,thickness*.45,glass?1:screen?3:0,move,panel.id);
-    if(section?.step){
+    const bottom=Math.min(paneH*.22,profile?.bottom??edge);
+    const top=Math.min(paneH*.18,profile?.top??edge);
+    const railWidth=profile?Math.min(edge,.012):edge;
+    add(x,y,z,stepX,bottom,thickness,0,move,panel.id);
+    add(x,y+paneH-top,z,stepX,top,thickness,0,move,panel.id);
+    for(const xx of [x,x+stepX-railWidth])add(xx,y+bottom,z,railWidth,paneH-top-bottom,thickness,0,move,panel.id);
+    const glassHeight=paneH-top-bottom, glassWidth=stepX-2*railWidth;
+    if(glass&&project.glassUnit==='insulated'){
+     for(const plane of [.19,.70])add(x+railWidth,y+bottom,z+thickness*plane,glassWidth,glassHeight,thickness*.12,1,move,panel.id);
+     for(const yy of [y+bottom,y+paneH-top-.006])add(x+railWidth,yy,z+thickness*.27,glassWidth,.006,thickness*.45,0,move,panel.id,'seal','#63717a');
+    }else add(x+railWidth,y+bottom,z+thickness*.25,glassWidth,glassHeight,thickness*.45,glass?1:screen?3:0,move,panel.id);
+    if(profile?.rollers){
+     const block=Math.min(.025,stepX*.12);
+     for(const offset of [.12,.88]){
+      add(x+stepX*offset-block/2,y-.007,z+thickness*.09,block,.014,thickness*.8,0,move,panel.id,'runner','#758b97');
+     }
+    }
+    if(section?.step&&!profile){
      const lip=edge*section.step,front=z-thickness*.19;
      for(const yy of [y,y+stepY-lip])add(x,yy,front,stepX,lip,thickness*.22,0,move,panel.id,'frame');
      for(const xx of [x,x+stepX-lip])add(xx,y+lip,front,lip,stepY-2*lip,thickness*.22,0,move,panel.id,'frame');
     }
-    if(glass){
+    if(glass&&!profile){
      const gasket=Math.min(.006,edge*.28),front=z-gasket*.24;
      for(const yy of [y+edge-gasket,y+stepY-edge]){
       add(x+edge-gasket,yy,front,stepX-2*(edge-gasket),gasket,thickness*.52,0,move,panel.id,'seal','#252d30');
@@ -250,11 +290,12 @@ const ProfilXMontage = (() => {
       add(xx,y+edge,front,gasket,stepY-2*edge,thickness*.52,0,move,panel.id,'seal','#252d30');
      }
     }
-    if(hasHandle(system)&&(panel.motion!=='fixed'||list.length===1)){
+    const side=hardwareSides.get(panel.id);
+    if(side!=='none'){
      const lever=section?.handle==='lever',pull=section?.handle==='pull';
      const handleHeight=Math.min(lever?.110:pull?.145:.205,stepY*.38),plateWidth=Math.min(.041,edge*1.55);
-     const hx=['swingR','slideR','foldR'].includes(panel.motion)?x:x+stepX-plateWidth;
-     const hy=y+(stepY-handleHeight)*.48, projection=Math.min(.039,stepX*.18);
+     const hx=side==='left'?x:x+stepX-plateWidth;
+     const hy=y+(paneH-handleHeight)*.48, projection=Math.min(.039,stepX*.18);
      const hardware=(xx,yy,zz,a,c,e,color)=>add(xx,yy,zz,a,c,e,0,move,panel.id,'handle',color);
      hardware(hx,hy,z-.008,plateWidth,handleHeight,.009,'#333c40');
      if(lever){
@@ -381,6 +422,6 @@ const ProfilXMontage = (() => {
   return [base,wall(0,h-t,w,t),wall(0,t,t,h-2*t),wall(w-t,t,t,h-2*t)];
  }
  return {labels,options,glaze,hasHandle,supportsBlind,panels,geometry,vertices,motionSequence,sequenceProgress,profileGeometry,linkedGiyotin,previewDepth,
-  foldingSteps,foldingProgress,foldingPhase};
+  foldingSteps,foldingProgress,foldingPhase,handleLabels,handles};
 })();
 

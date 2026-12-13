@@ -558,6 +558,7 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
      <label>Boy (mm)<input id="studioSceneHeight" type="number" step="1"></label>
      <label id="studioSceneDepthGroup" hidden>Açılım (mm)<input id="studioSceneDepth" type="number" step="1"></label>
      <label id="studioScenePanelsGroup">Panel / kanat<input id="studioScenePanels" type="number" step="1"></label>
+     <label id="studioSceneStockGroup" hidden>Katalog profil stok boyu (mm)<input id="studioSceneStock" type="number" min="1" max="50000" step="0.01"></label>
      <label>Profil rengi<input id="studioSceneColor" type="color"></label>
      <label id="studioSceneGlassGroup">Cam rengi<select id="studioSceneGlass"></select></label>
     </div>
@@ -785,9 +786,20 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
     <label id="studioCatalogStockGroup">Tüm katalog profilleri için ortak stok boyu (mm)
      <input id="studioCatalogStock" type="number" min="1" max="50000" step="0.1" inputmode="decimal" placeholder="Stok boyunu girin">
     </label>
+    <details id="studioCatalogStocks" hidden>
+     <summary>Profil koduna göre farklı stok boyu</summary>
+     <div id="studioCatalogCodeStocks" class="grid"></div>
+    </details>
     <p id="studioCatalogStatus" role="status"></p>
    </section>
    <div id="studioProductionSystems" class="studio-scroll"></div>
+   <details class="studio-edit-box" id="studioImportCuts">
+    <summary>Üretici kesim listesini yapıştır</summary>
+    <p>Tablodan şu sırayla beş sütun kopyala. Profil kodu, parça adı, kesim boyu (mm), adet, stok boyu (mm).</p>
+    <label>Kesim satırları<textarea id="studioCutPaste" rows="5" maxlength="40000"></textarea></label>
+    <div class="actions"><button id="studioLoadCuts" type="button">Profil listesine ekle</button></div>
+    <p id="studioCutPasteStatus" role="status"></p>
+   </details>
    <div class="studio-scroll"><table><thead><tr><th>Kesit</th><th>Profil kodu</th><th>Profil</th><th>Kesim (mm)</th><th>Adet</th><th>Stok (mm)</th><th></th></tr></thead><tbody id="studioProfiles"></tbody></table></div>
    <div class="actions"><button id="studioAddProfile" type="button">Profil kesimi ekle</button></div>
    <div class="studio-scroll"><table><thead><tr><th>Cam tipi / işaret</th><th>Net en (mm)</th><th>Net boy (mm)</th><th>Adet</th><th>Cam rengi</th><th>Yapı</th><th>Kombinasyon</th><th>Jaluzi</th><th></th></tr></thead><tbody id="studioGlass"></tbody></table></div>

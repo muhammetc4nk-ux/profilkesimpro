@@ -8,16 +8,23 @@ const ProfilXSystemCatalog = (() => {
  const akpa='https://akpaas.com.tr/aluminyum-profil/';
  const ab100='https://asistal.com/storage/products/media/2454/ab100-m-2025-v1.pdf';
  const entries=[
+  ['akpa-icb40','folding','AKPA','ICB40','https://akpaas.com.tr/wp-content/uploads/2020/08/Is%D0%9Dcaml%D0%9D-Cam-Balkon.pdf','park',{panels:3,glassUnit:'insulated'}],
   ['albert-tiara','folding','Albert Genau','Tiara',albert,'park',{panels:6}],
   ['sistem-fold','folding','Sistem Alüminyum','Isıcamlı cam balkon',sistem+'#page=26','park',{glassUnit:'insulated',panels:5}],
-  ['asistal-ab100-flat','sliding','Asistal','AB100 · Eşiksiz 8 mm · 3 kanat sağa',ab100+'#page=8','stack',{panels:3,cut:'flat3',right:true}],
+  ['asistal-ab100-flat','sliding','Asistal','AB100 · Eşiksiz 8 mm · 3 kanat sağa',ab100+'#page=7','stack',{panels:3,cut:'flat3',right:true}],
   ['asistal-ab100-step','sliding','Asistal','AB100 · Eşikli 8 mm · 5 kanat sağa',ab100+'#page=14','stack',{panels:5,cut:'step5',right:true}],
+  ['asistal-ab100-flat-left','sliding','Asistal','AB100 · Eşiksiz 8 mm · 3 kanat sola',ab100+'#page=8','stack',{panels:3,cut:'flat3',left:true}],
+  ['asistal-ab100-step-left','sliding','Asistal','AB100 · Eşikli 8 mm · 5 kanat sola',ab100+'#page=15','stack',{panels:5,cut:'step5',left:true}],
+  ['asistal-ab100-flat-center','sliding','Asistal','AB100 · Eşiksiz 8 mm · 6 kanat iki yana',ab100+'#page=9','stack',{panels:6,cut:'flat6',split:true}],
+  ['asistal-ab100-step-center','sliding','Asistal','AB100 · Eşikli 8 mm · 10 kanat iki yana',ab100+'#page=16','stack',{panels:10,cut:'step10',split:true}],
   ['asistal-ab101','sliding','Asistal','AB101','https://asistal.com/storage/products/media/2461/ab101-2025-v1.pdf','stack',{panels:3}],
   ['asistal-ab160','sliding','Asistal','AB160','https://asistal.com/sistemler/teknik-katalog/asistal-ab160-teknik-katalog.pdf','stack',{panels:3}],
-  ['akpa-scb10','sliding','AKPA','SCB10','https://akpaas.com.tr/wp-content/uploads/2022/06/SCB10-SURME-CAM-BALKON-SISTEMI.pdf#page=17','stack',{panels:3}],
-  ['akpa-scb100','sliding','AKPA','SCB100','https://akpaas.com.tr/scb100-surme-cam-balkon-sistemi/','stack',{panels:3}],
+  ['akpa-scb10','sliding','AKPA','SCB10',akpa,'stack',{panels:3,legacy:true}],
+  ['akpa-scb100','sliding','AKPA','SCB100','https://akpaas.com.tr/wp-content/uploads/2022/06/SCB10-SURME-CAM-BALKON-SISTEMI.pdf#page=17','stack',{panels:3}],
+  ['akpa-iscb140','sliding','AKPA','ISCB140','https://akpaas.com.tr/iscb140-isicamli-surme-cam-balkon-sistemi/','stack',{panels:4,glassUnit:'insulated'}],
   ['albert-slide08','sliding','Albert Genau','SlideMaster 08','https://www.albertgenau.com/upload/Node/27104/files/Esikli_Surme_Cambalkon_pdf.pdf','stack',{panels:4}],
   ['albert-slide-twin','sliding','Albert Genau','SlideMaster Twin',albert,'stack',{panels:4,glassUnit:'insulated'}],
+  ['akpa-sh110','guillotine','AKPA','SH110','https://akpaas.com.tr/sh110-motorlu-giyotin-sistem/','lift',{panels:3}],
   ['sistem-guillotine','guillotine','Sistem Alüminyum','Giyotin · 15451 kasa',sistem+'#page=45','lift',{panels:3}],
   ['albert-vertimono','guillotine','Albert Genau','Vertiflex Mono',albert,'lift',{panels:3}],
   ['giyotinyum-classic','guillotine','Giyotinyum','Giyotin',giyotinyum,'lift',{panels:3}],
@@ -47,16 +54,20 @@ const ProfilXSystemCatalog = (() => {
  const get=(id,system)=>{const item=indexed.get(id);return item?.system===system?item:null;};
  const model=project=>project?get(project.catalogId,project.system):null;
  const name=entry=>entry.brand+' · '+entry.series;
- const choices=system=>entries.filter(item=>item.system===system).map(item=>({
+ const choices=system=>entries.filter(item=>item.system===system&&!item.legacy).map(item=>({
   value:item.id,series:name(item),name:name(item)+(item.cut?' · Otomatik kesim':' · Teknik katalog')
  }));
+ function cutMotion(entry,index){
+  if(index===0&&(entry.left||entry.split)||index===entry.panels-1&&(entry.right||entry.split))return 'fixed';
+  return entry.left||entry.split&&index<entry.panels/2?'slideL':'slideR';
+ }
  const defaults=entry=>{
   if(!entry)return {};
   const result={catalogId:entry.id,panels:entry.panels};
   if(entry.glassUnit)result.glassUnit=entry.glassUnit;
   if(entry.height)result.height=entry.height;
-  if(entry.right)result.panelSetup=Object.fromEntries(Array.from({length:entry.panels},
-   (_,i)=>[i+1,{motion:i===entry.panels-1?'fixed':'slideR'}]));
+  if(entry.cut)result.panelSetup=Object.fromEntries(Array.from({length:entry.panels},
+   (_,i)=>[i+1,{motion:cutMotion(entry,i)}]));
   if(entry.mechanism==='retractLouvre')result.panelSetup=Object.fromEntries(Array.from({length:entry.panels},(_,i)=>[i+1,{motion:'retract'}]));
   return result;
  };
@@ -89,33 +100,59 @@ const ProfilXSystemCatalog = (() => {
   if(entry?.mechanism==='stack'&&['pvc','thermal'].includes(project.system))return mechanisms.sliding;
   return mechanisms[project.system]||'';
  }
- function calculate(project,panels){
+ function previewProfile(project){
+  const entry=model(project);
+  if(entry?.cut&&entry.system==='sliding'){
+   const flat=entry.cut.startsWith('flat');
+   return {depth:.10,sill:flat?.014:.040,bottom:.094,top:.0164,rollers:true,tracks:entry.split?entry.panels/2:entry.panels};
+  }
+  if(entry?.id==='catalog:asistal-ab101')return {depth:.101,bottom:.069,tracks:4,rollers:true};
+  if(entry?.id==='catalog:akpa-iscb140')return {depth:.140,tracks:4,rollers:true};
+  if(project?.system==='folding'){
+   if(/\bCB40\b/i.test(project.series||''))return {depth:.040,sill:.060,bottom:.044,top:.044};
+   if(/\bAB40T\b/i.test(project.series||''))return {depth:.04,sill:.0593,bottom:.053,top:.053};
+   if(/\bAB40\b/i.test(project.series||''))return {depth:.04,sill:.0623,bottom:.042,top:.042};
+   if(/\bRFG46\b/i.test(project.series||''))return {depth:.04594,sill:.05862,bottom:.0384,top:.0384};
+  }
+  return null;
+ }
+ function cutCodes(entry){
+  if(!entry?.cut)return [];
+  const flat=entry.cut.startsWith('flat');
+  return [flat?'AB100-301':'AB100-3457',flat?'AB100-302':'AB100-3458','AB100-3460','AB100-3464','AB100-3463'];
+ }
+ function hasCutStock(project,entry=model(project)){
+  return Boolean(entry?.cut&&(project.catalogStock||Object.values(project.catalogStockByCode||{}).some(Boolean)));
+ }
+ function calculate(project,panels,glassOnly=false){
   const entry=model(project);
   if(!entry?.cut)throw Error('Bu seri için üretici föyündeki kesimleri elle girin.');
-  const n=entry.panels, flat=entry.cut==='flat3';
-  const w=Number(project.width),h=Number(project.height),stock=Number(project.catalogStock);
-  if(panels.length!==n||panels.some((panel,i)=>panel.motion!==(i===n-1?'fixed':'slideR'))||
+  const n=entry.panels,flat=entry.cut.startsWith('flat');
+  const w=Number(project.width),h=Number(project.height);
+  if(panels.length!==n||panels.some((panel,i)=>panel.motion!==cutMotion(entry,i))||
      project.glassUnit!=='single'||project.frames?.length||project.drawingName)
-   throw Error('Katalog hesabı 8 mm tek camlı, tek dikdörtgen kasada ve sağa toplanan '+n+' kanatta kullanılabilir.');
-  const gw=(w-60)/n+20,gh=h-(flat?135:139.3);
+   throw Error('Katalog hesabı 8 mm tek cam, '+n+' kanat ve seçili kasa ile açılım düzeninde kullanılabilir.');
+  const gw=(w-60)/n+(entry.split?(flat?11.5:12):20),gh=h-(flat?135:139.3);
   if(!Number.isFinite(gw)||!Number.isFinite(gh)||gw<=0||gh<=0||gw>1800||h>2500||gw*gh>4000000)
    throw Error('Ölçüler 8 mm dış mekân katalog hesabının sınırları dışında.');
-  if(!Number.isFinite(stock)||stock<=0||stock>50000)throw Error('Bu profiller için ortak stok boyunu girin.');
-  const frame=flat?'AB100-301':'AB100-3457';
+  const glass={name:'Kanat camı · 8 mm tek cam',width:gw,height:gh,qty:n,unit:'single',combo:'8 mm',blind:'no'};
+  if(glassOnly)return glass;
+  const [frame,lower,lowerSash,upperSash,edge]=cutCodes(entry);
   const rows=[
    [frame,'Yan kasa',h-(flat?7.6:28),2],
    [frame,'Üst kasa',w-(flat?0:106),1],
-   [flat?'AB100-302':'AB100-3458','Alt kasa',w-(flat?0:106),1],
-   ['AB100-3460','Alt kanat profili',gw,n],
-   ['AB100-3464','Üst kanat profili',gw,n],
-   ['AB100-3463','Kanat birleşim profili',h-(flat?160:164),n-1]
+   [lower,'Alt kasa',w-(flat?0:106),1],
+   [lowerSash,'Alt kanat profili',gw,n],
+   [upperSash,'Üst kanat profili',gw,n],
+   [edge,'Kanat birleşim profili',h-(flat&&!entry.left?160:164),n-(entry.split?2:1)]
   ];
-  if(rows.some(([, ,length])=>length<=0||length+Number(project.kerf)>stock))
-   throw Error('Profil boylarını ve testere payını kontrol edin. Her kesim stok boyuna sığmalı.');
-  return {
-   parts:rows.map(([code,name,length,qty])=>({code,name,length,qty,stock,color:project.color,source:entry.brand+' '+entry.series})),
-   glass:{name:'Kanat camı · 8 mm tek cam',width:gw,height:gh,qty:n,unit:'single',combo:'8 mm',blind:'no'}
-  };
+  const parts=rows.map(([code,partName,length,qty])=>{
+   const stock=Number(project.catalogStockByCode?.[code]||project.catalogStock);
+   if(!Number.isFinite(stock)||stock<=0||stock>50000)throw Error(code+' için geçerli stok boyu girin.');
+   if(length<=0||length+Number(project.kerf)>stock)throw Error(code+' kesimi ve testere payı stok boyuna sığmalı.');
+   return {code,name:partName,length,qty,stock,color:project.color,source:name(entry)};
+  });
+  return {parts,glass};
  }
- return {get,model,name,choices,defaults,description,calculate};
+ return {get,model,name,choices,defaults,description,calculate,previewProfile,cutCodes,hasCutStock};
 })();
