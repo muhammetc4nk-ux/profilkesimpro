@@ -1,0 +1,303 @@
+@media screen {
+  body:has(.profilx-web) {
+    background: radial-gradient(ellipse at 84% 2%, #271542 0, transparent 34rem),
+      radial-gradient(ellipse at 0 40%, #092e37 0, transparent 36rem), #080e1b;
+  }
+
+  .profilx-web {
+    --accent-mint: #6fffd1;
+    --accent-blue: #65deff;
+    --accent-violet: #c4a6ff;
+    --accent-pink: #ff9dcf;
+  }
+
+  body[data-route="modules"] .profilx-web {
+    max-width: 1260px;
+    padding: clamp(12px, 3vw, 36px);
+  }
+
+  .profilx-web .profilx-account-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 15px;
+    padding: 7px;
+    border: 1px solid #7ba5ce35;
+    border-radius: 16px;
+    background: #111b2de8;
+  }
+
+  .profilx-account-bar :is(a, button), .web-directories summary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 42px;
+    padding: .4rem .8rem;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: transparent;
+    color: #d6e4fb;
+    font-size: .85rem;
+    font-weight: 650;
+    text-decoration: none;
+  }
+
+  .profilx-account-bar :is(a, button):hover, .web-directories summary:hover {
+    border-color: #88bdf256;
+    background: #243552;
+  }
+
+  .workspace-sound { margin-inline-start: auto; }
+  .workspace-sound button { border-color: #8e6af061; background: #211945; }
+  .workspace-sound button::before { content: '♫'; color: var(--accent-violet); margin-inline-end: .5rem; }
+  .workspace-sound button[aria-pressed="true"] { border-color: #7de0cb8c; background: #163a39; }
+  .workspace-sound button[aria-pressed="true"]::before { color: var(--accent-mint); }
+  .workspace-sound audio { display: none; }
+
+  .profilx-web .header { padding: 0 0 8px; }
+  .profilx-web .workspace-title { justify-content: flex-start; flex-wrap: wrap; gap: 7px; }
+  .profilx-web .workspace-title h1 { margin-inline-end: auto; }
+  .profilx-web .profilx-presence { color: #aef8e1; }
+
+  .profilx-web .rail, .workspace-intro-rail {
+    height: 3px;
+    border-radius: 10px;
+    background: linear-gradient(90deg,#fb68ba,#ae81ff,#5ce5ff,#64ffc0,#f9c060,#fb68ba);
+    background-size: 200% 100%;
+    animation: flow 6s linear infinite;
+    filter: brightness(calc(1 + var(--bass, 0) * .3));
+    transform: scaleY(calc(1 + var(--bass, 0) * 1.2));
+    box-shadow: 0 0 calc(8px + var(--bass, 0) * 19px) #6bcfffaa;
+  }
+
+  .profilx-web #modulePicker {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
+    gap: clamp(12px, 2vw, 20px);
+  }
+
+  .profilx-web .module-group, .profilx-web #drawingToProduction {
+    margin: 0;
+    padding: clamp(16px, 2.7vw, 26px);
+    border: 1px solid color-mix(in srgb, var(--folder-accent, #8ad5e6) 30%, #172136);
+    border-radius: 22px;
+    background: linear-gradient(145deg,#17263c,#101726 80%);
+    box-shadow: 0 12px 28px #02061140;
+  }
+
+  .profilx-web .module-group h2 {
+    display: flex;
+    align-items: center;
+    gap: .7em;
+    margin: 0 0 14px;
+    font-size: clamp(1rem, 2.5vw, 1.22rem);
+    letter-spacing: -.018em;
+  }
+
+  .profilx-web .module-group h2::before {
+    content: '';
+    width: 1em;
+    height: .75em;
+    flex: none;
+    border-radius: 2px;
+    background: var(--folder-accent);
+    clip-path: polygon(0 0,41% 0,55% 27%,100% 27%,100% 100%,0 100%);
+  }
+
+  .profilx-web .module-group--production {
+    --folder-accent: var(--accent-mint);
+    position: relative;
+    isolation: isolate;
+    grid-column: 1 / -1;
+    display: grid;
+    align-content: center;
+    min-height: clamp(240px, 32vw, 342px);
+    overflow: hidden;
+    padding: clamp(24px, 5vw, 64px);
+    background: linear-gradient(90deg,#101a2c 6%,#101a2cf5 24%,#101a2c98 65%,#15143068),
+      url('/login-assets/intro-terrace.webp') 70% 53% / cover;
+  }
+
+  .module-group--production::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    opacity: calc(.27 + var(--bass, 0) * .30);
+    background: linear-gradient(112deg,transparent 42%,#6646db40 62%,#21e5da70 86%);
+    background-size: 150% 100%;
+    animation: web-gloss 8s ease-in-out infinite alternate;
+    pointer-events: none;
+  }
+
+  .profilx-web .module-group--production h2 {
+    margin-bottom: 18px;
+    font-size: clamp(2rem, 5.6vw, 4.6rem);
+    line-height: 1.03;
+    letter-spacing: -.055em;
+    text-wrap: balance;
+    text-shadow: 0 3px 30px #080d1c;
+  }
+
+  .profilx-web .module-group--production h2::before { display: none; }
+  .module-group--projects { --folder-accent: var(--accent-violet); }
+  .module-group--tools { --folder-accent: var(--accent-blue); }
+  .module-group--directories { --folder-accent: var(--accent-pink); }
+  .profilx-web .module-group--projects, .profilx-web .module-group--tools { grid-column: auto; }
+  .profilx-web .module-group--projects { background: radial-gradient(ellipse at 10% 0,#34234f,transparent 78%),#101827; }
+  .profilx-web .module-group--tools { background: radial-gradient(ellipse at 10% 0,#143b50,transparent 81%),#101827; }
+  .profilx-web .module-group--directories { background: linear-gradient(110deg,#251c38,#121b2c 50%); }
+  body[data-route="modules"] .profilx-web #modulePicker > .module-group {
+    animation: web-folder-in .38s ease-out both;
+  }
+  body[data-route="modules"] .profilx-web #modulePicker > :is(.module-group--projects,.module-group--tools) { animation-delay: .07s; }
+
+  .profilx-web .web-folder-buttons { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 155px),1fr)); gap: 9px; }
+  .module-group--projects .web-folder-buttons { grid-template-columns: 1fr; }
+  .module-group--production .web-folder-buttons { display: block; }
+
+  .profilx-web .web-folder-buttons button {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    min-height: 57px;
+    border: 1px solid color-mix(in srgb, var(--folder-accent) 27%, #25314b);
+    border-radius: 13px;
+    padding: 10px 13px;
+    color: #f0f6ff;
+    background: linear-gradient(115deg,color-mix(in srgb, var(--folder-accent) 10%, #172137),#111b2e 72%);
+    font-size: .9rem;
+    font-weight: 650;
+    line-height: 1.3;
+    text-align: left;
+    transition: transform .22s ease, border-color .22s ease, box-shadow .22s ease;
+  }
+
+  .web-folder-buttons button i { flex: none; color: var(--folder-accent); font: normal 1.18em/1 system-ui; }
+  .profilx-web .web-folder-buttons button:hover {
+    transform: translateY(-2px);
+    border-color: var(--folder-accent);
+    box-shadow: 0 5px 19px color-mix(in srgb,var(--folder-accent) 21%,transparent);
+  }
+
+  .profilx-web #drawingToProductionTab, .profilx-web #drawingSetup button[type="submit"] {
+    min-height: 53px;
+    border: 1px solid #bfffe6;
+    border-radius: 13px;
+    background: linear-gradient(110deg,#a4ffdc,#70eadc 55%,#91d6ff);
+    color: #0a292a;
+    font-weight: 750;
+    box-shadow: 0 4px calc(22px + var(--bass, 0) * 19px) #6effc75c;
+  }
+
+  .profilx-web #drawingToProductionTab i { color: inherit; }
+  .profilx-web #drawingToProduction h2 { margin-bottom: 20px; }
+  .profilx-web #drawingSetup input, .profilx-web #drawingSetup select { margin-top: 5px; min-height: 45px; }
+  .profilx-web #drawingSetup .grid { grid-template-columns: repeat(auto-fit,minmax(min(100%, 200px),1fr)); }
+  .profilx-web #drawingToProduction > button { color: #d9e3fc; font-size: .88rem; }
+
+  .web-folder-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; justify-content: space-between; margin-bottom: 12px; }
+  .profilx-web .web-folder-heading h2 { margin: 0; }
+  .profilx-web .web-guide { font-size: .8rem; padding: 7px 10px; }
+  .profilx-web #workspaceDirectoryNav {
+    position: static;
+    grid-template-columns: repeat(auto-fit,minmax(min(100%, 140px),1fr));
+    margin: 0;
+    padding: 8px 0 0;
+    border: 0;
+    background: transparent;
+  }
+  .profilx-web .web-directories { margin: 16px 0; padding: 8px 14px; }
+  .web-directories summary { cursor: pointer; }
+  .web-directories summary::after { content: '+'; margin-inline-start: .55em; font-weight: 400; }
+  .web-directories[open] summary::after { content: '−'; }
+  body[data-route="modules"] .profilx-web > #shopTools { display: none; }
+
+  .profilx-web :is(button, a, select, input, summary):focus-visible,
+  .profilx-web-intro button:focus-visible { outline: 2px solid #82e7ff; outline-offset: 3px; }
+
+  .workspace-spectrum {
+    display: flex;
+    align-items: end;
+    justify-content: flex-end;
+    gap: clamp(3px, .62vw, 9px);
+    height: clamp(34px, 9vw, 100px);
+    pointer-events: none;
+  }
+
+  .workspace-spectrum i {
+    width: clamp(4px, .7vw, 9px);
+    height: var(--band-height);
+    border-radius: 4px;
+    background: linear-gradient(0deg,#42ffc7,#4cceff 43%,#b987ff 74%,#ff8ac7);
+    transform-origin: bottom;
+    transform: scaleY(calc(.2 + var(--bass, 0) * .8));
+    opacity: calc(.42 + var(--bass, 0) * .52);
+    box-shadow: 0 0 calc(6px + var(--bass, 0) * 14px) #86a3ff92;
+  }
+
+  .module-group--production .workspace-spectrum { position: absolute; right: 5%; bottom: 8%; z-index: -1; }
+
+  .profilx-web-intro::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border: solid transparent;
+    border-width: calc(3px + var(--bass, 0) * 3px);
+    background: linear-gradient(130deg,#ff65b9,#8b71ff,#67e8ff,#52ffba,#f9c060,#ff65b9) border-box;
+    background-size: 190% 190%;
+    mask: linear-gradient(#fff 0 0) padding-box,linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+    animation: flow 6s linear infinite;
+    pointer-events: none;
+  }
+
+  .profilx-web-intro .workspace-spectrum { position: absolute; right: 8%; bottom: 9%; }
+  .profilx-web-intro .workspace-intro-rail { position: absolute; bottom: 5.25%; inset-inline: 8%; opacity: .78; }
+  .profilx-web-intro .intro-progress { z-index: 1; }
+  .profilx-web-intro .intro-progress i { background: #d0ffed; }
+  .profilx-web-intro .intro-sound {
+    position: absolute;
+    top: max(16px,4.4%,env(safe-area-inset-top));
+    right: calc(max(16px,5.4%,env(safe-area-inset-right)) + 65px);
+    min-height: 44px;
+    border: 1px solid #abbeff9c;
+    border-radius: 24px;
+    padding: 0 14px;
+    background: #101a36e8;
+    color: #f1f6ff;
+    font: inherit;
+  }
+
+  .workspace-track-credit { display: block; color: #a2b3cb; font-size: .72rem; margin: 18px 0 4px; }
+  .workspace-track-credit a { color: #b7e7ff; }
+
+  @keyframes web-gloss { to { background-position: 100% 0; } }
+  @keyframes web-folder-in { from { opacity: .4; transform: translateY(7px); } }
+
+  @media (max-width: 700px) {
+    .profilx-web #modulePicker { grid-template-columns: minmax(0, 1fr); }
+    .workspace-sound { margin-inline-start: 0; }
+    .profilx-web .module-group--production {
+      background-image: linear-gradient(95deg,#101a2cec,#121c30a6),url('/login-assets/intro-terrace.webp');
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .profilx-web .rail, .workspace-intro-rail, .module-group--production::after,
+    .profilx-web-intro::after, body[data-route="modules"] .profilx-web #modulePicker > .module-group {
+      animation: none; filter: none; transform: none;
+    }
+    .workspace-spectrum i, .profilx-web .web-folder-buttons button:hover { transform: none; }
+    .profilx-web .web-folder-buttons button { transition: none; }
+  }
+}
+
+@media print {
+  .profilx-account-bar, .web-directories, .workspace-track-credit, .profilx-web-intro, .profilx-web #modulePicker {
+    display: none !important;
+  }
+}

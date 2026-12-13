@@ -424,19 +424,38 @@ const ProfilXDesktop=(()=>{
   $('compositeTab').textContent='Kompozit Fire Optimizasyonu';
   button($('drawingToProduction'),'Albert Genau İmalat Kesim Listesi',dealer);
   const folders=[
-   ['Projeler ve kayıtlar',[$('projectTab'),button(menu,'Geçmiş',recent)]],
-   ['Çizimden İmalata',[$('drawingToProductionTab')]],
-   ['Hesap ve atölye araçları',[$('compositeTab'),button(menu,'Katalog ve Atölye Araçları',actions.tools),button(menu,'Ölçü Al',actions.measure),
-    button(menu,'Fotoğraftan kesim listesi oku',()=>cuts(true)),button(menu,'Profil kesim optimizasyonu',()=>cuts()),
-    button(menu,'Cam m² hesaplama',()=>glass()),button(menu,'Motor kumanda tanıtımları',()=>motorGuides())]]
+   ['production','Çizimden İmalata',[$('drawingToProductionTab')]],
+   ['projects','Projeler ve kayıtlar',[$('projectTab'),button(menu,'Geçmiş',recent)]],
+   ['tools','Hesap ve atölye araçları',[
+    button(menu,'Ölçü Al',actions.measure),button(menu,'Katalog ve Atölye Araçları',actions.tools),
+    $('compositeTab'),button(menu,'Profil kesim optimizasyonu',()=>cuts()),
+    button(menu,'Fotoğraftan kesim listesi oku',()=>cuts(true)),button(menu,'Cam m² hesaplama',()=>glass()),
+    button(menu,'Motor kumanda tanıtımları',()=>motorGuides())]]
   ];
-  const guideButton=button(menu,'Uygulama kullanım kılavuzu',guide);
-  for(const [title,items] of folders){
-   const section=el(menu,'section');section.className='module-group';
-   el(section,'h2',title);
-   const group=el(section,'div');group.className='module-picker';group.append(...items);
+  for(const [kind,title,items] of folders){
+   const section=el(menu,'section');section.className='module-group module-group--'+kind;
+   const heading=el(section,'div');heading.className='web-folder-heading';
+   el(heading,'h2',title);
+   if(kind==='tools')button(heading,'Kullanım kılavuzu',guide).className='web-guide';
+   const group=el(section,'div');group.className='module-picker web-folder-buttons';group.append(...items);
+   for(const item of items){
+    const arrow=el(item,'i','↗');
+    arrow.setAttribute('aria-hidden','true');
+   }
+   if(kind==='production'){
+    const spectrum=el(section,'div');spectrum.className='workspace-spectrum';
+    spectrum.setAttribute('aria-hidden','true');
+    for(const height of [24,42,60,32,73,91,50,67,100,44,74,54,33,59,41,22]){
+     el(spectrum,'i').style.setProperty('--band-height',height+'%');
+    }
+   }
   }
-  menu.prepend(guideButton);
+  const directory=$('workspaceDirectoryNav');
+  const directories=el(main,'details');directories.className='web-directories module-group module-group--directories';
+  el(directories,'summary','Müşteri ve firma rehberleri');
+  directory.classList.add('web-folder-buttons');
+  directories.append(directory);
+  menu.after(directories);
  }
  return {init};
 })();

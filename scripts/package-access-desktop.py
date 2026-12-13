@@ -18,16 +18,29 @@ def package(destination):
     subprocess.run([sys.executable, str(ROOT / 'scripts/desktop-catalog.py'),
                     str(destination / 'ProfilX-DesktopCatalog.js')], check=True)
     account = '''
-  <style>
-    .profilx-account-bar{position:sticky;top:8px;z-index:10;display:flex;justify-content:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:8px;pointer-events:none}
-    .profilx-account-bar a{pointer-events:auto;min-height:44px;display:inline-flex;align-items:center;padding:0 14px;border:1px solid #65f0d7;border-radius:8px;background:#143a47;color:#edfaff;font-weight:650;text-decoration:none}
-    @media print{.profilx-account-bar{display:none}}
-  </style>
-  <nav class="profilx-account-bar" aria-label="OptiProfil hesabı"><a href="/chat?view=notices">Bildirimler</a><a href="/chat?view=people">Kişiler</a><a href="/chat">Canlı Sohbet</a><a href="/account">Hesabım</a><a href="/logout">Hesaptan çık</a></nav>
-  <script src="/app/ProfilX-Access.js" defer></script>'''
-    (destination / 'ProfilX-PC.html').write_text(editor.replace(header, account + '\\n' + header, 1), encoding='utf-8')
+  <nav class="profilx-account-bar" aria-label="OptiProfil hesabı">
+    <a href="/chat?view=notices">Bildirimler</a>
+    <a href="/chat?view=people">Kişiler</a>
+    <a href="/chat">Canlı Sohbet</a>
+    <a href="/account">Hesabım</a>
+    <a href="/logout">Hesaptan çık</a>
+    <div class="workspace-sound" data-opening-music>
+      <audio src="/login-assets/track.mp3" preload="auto" loop></audio>
+      <button type="button" data-music-toggle aria-pressed="false">Müziği aç</button>
+    </div>
+  </nav>
+  <script src="/app/ProfilX-Access.js" defer></script>
+  <script src="/login-assets/player.js" defer></script>'''
+    credit = '''
+  <small class="workspace-track-credit">
+    <a href="https://ccmixter.org/files/Robbero/48909">This Beat</a> · Robbero ft. Donnie Ozone ·
+    <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · Bas düzenlemesi
+  </small>'''
+    editor = editor.replace('<title>', '<link rel="stylesheet" href="/app/ProfilX-Web.css">\n<title>', 1)
+    editor = editor.replace(header, account + '\n' + header, 1).replace('</main>', credit + '\n</main>', 1)
+    (destination / 'ProfilX-PC.html').write_text(editor, encoding='utf-8')
     for asset in sorted(assets.iterdir()):
-        if asset.is_file() and asset.suffix in ('.js', '.webp'):
+        if asset.is_file() and asset.suffix in ('.js', '.webp', '.css'):
             shutil.copyfile(asset, destination / asset.name)
     shutil.copyfile(ROOT / 'access/ProfilX-Access.js', destination / 'ProfilX-Access.js')
     resources = ROOT / 'app/src/main/res'

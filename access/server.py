@@ -1312,6 +1312,19 @@ def registration_notice(version):
     </label>'''
 
 
+
+WORKSPACE_INTRO = LOGIN_INTRO.replace(
+    'class="balcony-login-intro"', 'class="balcony-login-intro profilx-web-intro"', 1
+).replace(
+    '<button class="intro-skip"',
+    '<div class="workspace-intro-rail" aria-hidden="true"></div>'
+    '<div class="workspace-spectrum" aria-hidden="true">'
+    + ''.join(f'<i style="--band-height:{height}%"></i>' for height in
+              (21, 43, 32, 67, 51, 77, 100, 63, 82, 37, 72, 51, 27, 42, 23))
+    + '</div><button class="intro-sound" type="button" data-music-toggle aria-pressed="false">'
+      'Müziği aç</button><button class="intro-skip"', 1
+)
+
 REGISTRATION_SCRIPT = r'''<script>
 (() => {
   const form = document.querySelector('form[action="/register"]');
@@ -2500,16 +2513,9 @@ class Request(BaseHTTPRequestHandler):
             kind = mimetypes.guess_type(target.name)[0] or 'application/octet-stream'
             content = target.read_bytes()
             if target.name == 'ProfilX-PC.html':
-                opening = f'<div data-workspace-opening>{LOGIN_INTRO}</div>'
-                music = ('<div data-opening-music>'
-                         '<audio src="/login-assets/track.mp3" preload="none" loop></audio>'
-                         '<button type="button">Müziği aç</button></div>')
-                player = '<script src="/login-assets/player.js" defer></script>'
                 draft_scope = hashlib.sha256(email.encode('utf-8')).hexdigest()[:32]
-                content = content.replace(
-                    b'<main>', f'<main data-measure-draft-scope="{draft_scope}">{opening}{music}{player}'.encode('utf-8'), 1
-                )
-            if target.name == 'ProfilX-PC.html':
+                opening = f'<main class="profilx-web" data-measure-draft-scope="{draft_scope}">{WORKSPACE_INTRO}'
+                content = content.replace(b'<main>', opening.encode('utf-8'), 1)
                 content = content.replace(b'<title>', b'<link rel="stylesheet" href="/support-assets/support.css"><title>', 1)
                 content = content.replace(b'</html>', self.support_link().encode() + b'</html>', 1)
             self.reply(200,content,kind,cookies=cookies)
