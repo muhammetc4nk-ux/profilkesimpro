@@ -61,9 +61,9 @@ const ProfilXSystemCatalog = (() => {
   return result;
  };
  const mechanisms={
-  folding:'Camlar aynı rayda park yönüne ilerler, ardından park noktasındaki düşey eksen etrafında döner.',
-  sliding:'Kanatlar ayrı raylarda ilerler ve park tarafında kademeli olarak üst üste gelir.',
-  guillotine:'Hareketli camlar dikey kılavuzlarda kayar ve sabit cam hizasında toplanır.',
+  folding:'İlk cam içeri döner. Diğer camlar sırayla rayda park noktasına gelir ve tek tek içeri katlanır. Gölgeli zemin balkonun iç tarafını gösterir.',
+  sliding:'Öndeki kanat hareket eder, yanındaki kanadı yakalar ve kanatlar ayrı raylarda aynı park noktasında üst üste gelir.',
+  guillotine:'İlk hareketli cam dikey kılavuzunda ilerler. Diğer hareketli camı yakalayarak sabit cam hizasında toplar.',
   vertiflexTwin:'İki hareketli cam bağlantılı olarak aşağı iner ve sabit alt camın arkasında toplanır.',
   tam:'Camlar önce aşağıda toplanır. Ardından temizlik düğmesiyle içeri yatırılabilir.',
   pergola:'Motorlu taşıyıcılar geriye ilerler. Ara profiller birbirine yaklaşırken kumaş kıvrılarak toplanır.',

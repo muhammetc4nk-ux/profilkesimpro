@@ -320,6 +320,7 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
 #studioDrawingSettings{margin:.7rem 0}
 .studio-mechanism{display:grid;gap:.55rem;margin:.75rem 0;padding:.9rem 1rem;border:1px solid #34c9d374;border-radius:1rem;background:linear-gradient(120deg,#092b3a,#182540);color:#e6faff}
 .studio-mechanism p{margin:0;line-height:1.42}.studio-mechanism strong{color:#88f3ed}.studio-mechanism a,#studioCatalogSource a{color:inherit;text-decoration:underline}
+.studio-motion-controls{display:flex;flex-wrap:wrap;gap:.5rem .75rem;align-items:end}.studio-motion-controls label{display:grid;gap:.24rem;flex:1 1 11rem}.studio-motion-controls select{width:100%;min-width:0}.studio-motion-controls button{min-height:40px}.studio-motion-phase{color:#a7f4eb;font-variant-numeric:tabular-nums}
 .studio-motion-track{display:grid;grid-template-columns:auto minmax(50px,1fr) auto;gap:.7rem;align-items:center}.studio-motion-track input{width:100%;min-width:0;padding:0;accent-color:#26cec7}.studio-motion-track input:disabled{opacity:.4}
 #studioProductionCatalog{margin:.65rem 0;padding:.85rem 1rem;border:1px solid #34c9d374;border-radius:.85rem}#studioProductionCatalog p{margin:.4rem 0}
 .drawing-expanded .drawing-workbench{display:contents}
@@ -596,9 +597,22 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
     <strong id="studioMechanismName"></strong>
     <p id="studioMechanismHelp"></p>
     <div id="studioMechanismSource"></div>
+    <div class="studio-motion-controls">
+     <label>3B animasyon hızı
+      <select id="studioMotionSpeed">
+       <option value="0.25">0,25× · Çok yavaş</option>
+       <option value="0.5" selected>0,50× · Yavaş</option>
+       <option value="0.75">0,75× · Orta</option>
+       <option value="1">1× · Tam hız</option>
+      </select>
+     </label>
+     <button id="studioMotionPause" type="button" disabled>Duraklat</button>
+     <button id="studioMotionInterior" type="button" hidden>İçeriden bak</button>
+    </div>
     <div class="studio-motion-track">
      <span>Kapalı</span><input id="studioMotionPosition" type="range" min="0" max="100" value="0" aria-label="Seçili sistemin açılma konumu"><span>Açık</span>
     </div>
+    <p class="studio-motion-phase" id="studioMotionPhase" hidden></p>
    </div>
    <figure id="studioDetail" hidden>
     <figcaption id="studioDetailLabel"></figcaption>

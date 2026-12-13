@@ -84,10 +84,11 @@ const ProfilXProjects = (() => {
  const sceneOrigin={x:0,y:0,z:0,angle:0};
  const sceneLimit=100000;
  const sceneMaxSystems=8;
- const sceneFinishNames={frame:'Kasa ve raylar',seal:'Cam contası',handle:'Açma kolu'};
+ const sceneFinishNames={frame:'Kasa ve raylar',seal:'Cam contası',handle:'Açma kolu',hinge:'Dönme menteşesi',runner:'Ray taşıyıcısı'};
  let selectedSystem='main', moveSystem=false, detailKey='', detailAngle=-.8;
  let selectedProfile='', profileSource='';
  let studioStep=0, motion={open:{},blind:{},tilt:{},layers:{}}, motionFrame=0, selectedPane=0, hitPolygons=[];
+ let playbackRate=.5,playbackPaused=false,playbackLocked=false;
  let liveStream=null, liveTicket=0, cameraOffset=[0,0], cameraDrag=null, clipUrl='', clipBlob=null, clipJob=null;
  const overlayBuffer=document.createElement('canvas');
  overlayBuffer.width=760;overlayBuffer.height=460;
@@ -238,6 +239,10 @@ const ProfilXProjects = (() => {
    const transform=options.front?sceneTransform({...assembly,pose:sceneOrigin}):sceneTransform(assembly);
    const bounds=assembly.bounds,{x,y,w,h,d}=bounds;
    outline.push(...vertices({x,y,z:0,a:w,c:h,e:d}).map(transform).map(projectPoint));
+   if(assembly.model.system==='folding'&&!assembly.model.accessoryOnly&&!options.front&&!options.transparent){
+    const reach=w/Math.max(1,Number(assembly.model.panels));
+    for(const xx of [x,x+w])for(const yy of [y,y+h])outline.push(projectPoint(transform([xx,yy,-reach])));
+   }
    if(assembly.model.system==='tam'&&!options.front&&!options.transparent){
     // Reserve enough space for the tilted panes while the motor is moving.
     for(const xx of [x,x+w])for(const yy of [y,y+h/3])outline.push(projectPoint(transform([xx,yy,d+h/3+.10])));
@@ -263,6 +268,15 @@ const ProfilXProjects = (() => {
   if(!detail&&!options.transparent&&!options.front&&options.backdrop!==false&&assemblies.length===1&&!hasSceneLayout()&&isTambalkon()&&!project.accessoryOnly){
    const bounds=assemblies[0].bounds,transform=sceneTransform(assemblies[0]);
    tambalkonBackdrop(ctx,W,H,bounds,bounds.d,point=>screenPoint(projectPoint(transform(point))));
+  }
+  if(capture&&!detail&&!options.transparent){
+   const assembly=assemblies.find(item=>item.id===selectedSystem);
+   if(assembly?.model.system==='folding'&&!assembly.model.accessoryOnly){
+    const {x,y,w,d}=assembly.bounds, transform=sceneTransform(assembly);
+    const floor=Math.max(.2,w/Math.max(1,Number(assembly.model.panels)));
+    const points=[[x,y,0],[x+w,y,0],[x+w,y,-floor],[x,y,-floor]].map(transform).map(projectPoint).map(screenPoint);
+    canvasPath(ctx,points);ctx.fillStyle='#2d67784f';ctx.fill();ctx.strokeStyle='#75bcc376';ctx.lineWidth=1;ctx.stroke();
+   }
   }
   const selectedCad=capture?detailKey||$('studioTwinProfile').value:'';
   const model=all.flatMap(({box,assembly,projected})=>{
@@ -1452,8 +1466,8 @@ const ProfilXProjects = (() => {
  }
  function panels(){return project.accessoryOnly?[]:ProfilXMontage.panels(project,dims());}
  function resetMotion(){
-  if(motionFrame)cancelAnimationFrame(motionFrame);
-  motionFrame=0;motion={open:{},blind:{},tilt:{},layers:{}};
+  cancelPlayback();
+  motion={open:{},blind:{},tilt:{},layers:{}};
  }
  function renderDrawingSettings(step){
   const fieldsBox=$('studioDrawingFields');
@@ -1566,10 +1580,12 @@ const ProfilXProjects = (() => {
   try{items=panels();}catch(error){return;}
   $('studioCleanOpen').disabled=items[0]?.motion==='fixed'||(motion.cleaning??0)>=1;
   $('studioCleanClose').disabled=!(motion.cleaning>0);
+  const folding=project.system==='folding'?ProfilXMontage.foldingSteps(items):new Map();
   for(const panel of items){
    if(panel.motion!=='fixed'&&(!isLinked()||panel.id===1)){
-    const button=el('button',(isLinked()?'Üst ve orta camı':'P'+panel.id)+' '+((motion.open[panel.id]??0)>.5?'kapat':'aç'),target);
-    button.type='button';button.title=panel.label;
+    const value=folding.has(panel.id)?ProfilXMontage.foldingProgress(motion.open[panel.id]||0,folding.get(panel.id)):motion.open[panel.id]||0;
+    const button=el('button',(isLinked()?'Üst ve orta camı':'P'+panel.id)+' '+(value>.5?'kapat':'aç'),target);
+    button.type='button';button.title=folding.has(panel.id)?'Kendi sırası ile P'+panel.id:panel.label;
     button.onclick=()=>perform(()=>togglePanel(panel.id));
    }
    if(panel.blind){
@@ -1594,26 +1610,47 @@ const ProfilXProjects = (() => {
  function renderMechanism(){
   const {model,layers,panels}=activeMechanism();
   const entry=ProfilXSystemCatalog.model(model);
-  const system=layers.length&&layers[0].kind==='zip'?'zip':model.system;
+  const layer=layers[0];
+  const system=!layer?model.system:layer.kind==='zip'?'zip':['up','down'].includes(layer.direction)?'screenRoll':'screenPleated';
   $('studioMechanismName').textContent=entry?ProfilXSystemCatalog.name(entry):layers.length?accessoryName(layers[0]):systems[system];
   $('studioMechanismHelp').textContent=ProfilXSystemCatalog.description(system===model.system?model:{system});
   const source=$('studioMechanismSource');
   source.replaceChildren();
-  appendCatalogSource(source,entry);
+  const manual=layer&&ProfilXFabrication.get(layer.catalog);
+  appendCatalogSource(source,entry||(manual?.source?manual:null));
   $('studioMotionPosition').disabled=!panels.some(panel=>panel.motion!=='fixed')&&!layers.some(layer=>layer.direction!=='fixed');
-  syncMechanismPosition();
+  const foldSteps=model.system==='folding'?ProfilXMontage.foldingSteps(panels):new Map();
+  $('studioMotionInterior').hidden=!foldSteps.size;
+  $('studioMotionPhase').hidden=!foldSteps.size;
+  syncMechanismPosition(foldSteps);
  }
- function syncMechanismPosition(){
+ function syncMechanismPosition(foldSteps){
+  const phase=$('studioMotionPhase');
   const range=$('studioMotionPosition');
   const item=sceneItem(selectedSystem);
   const values=item?[motion.systems?.[item.id]||0]:project.accessoryOnly?Object.values(motion.layers):Object.values(motion.open);
   range.value=range.disabled?0:Math.round(100*Math.max(0,...values));
   range.setAttribute('aria-valuetext',range.value+' yüzde açık');
+  if(!phase.hidden){
+   if(!foldSteps)foldSteps=ProfilXMontage.foldingSteps(activeMechanism().panels);
+   const text=foldingStatus(foldSteps,item?motion.systems?.[item.id]||0:foldingAmount(foldSteps));
+   if(phase.textContent!==text)phase.textContent=text;
+  }
+ }
+ function foldingStatus(steps,progress){
+  for(const [id,step] of steps){
+   if(progress>step.start&&progress<step.end)return 'P'+id+' · '+ProfilXMontage.foldingPhase(progress,step);
+  }
+  const parked=[...steps.values()].filter(step=>progress>=step.end).length;
+  return parked?parked+' / '+steps.size+' cam parkta':'Tüm camlar kapalı';
+ }
+ function foldingAmount(steps){
+  return motion.open[steps.keys().next().value]||0;
  }
  function seekMechanism(value){
   checkClip();
   const {model,layers,panels}=activeMechanism();
-  if(motionFrame){cancelAnimationFrame(motionFrame);motionFrame=0;}
+  cancelPlayback();
   if(model!==project)(motion.systems??={})[model.id]=value;
   else if(isLinked()){
    motion.cleaning=0;
@@ -1640,18 +1677,33 @@ const ProfilXProjects = (() => {
   });
  }
  const ease=value=>value*value*(3-2*value);
- function animate(duration,next,done){
+ function updatePlaybackControl(){
+  const button=$('studioMotionPause');
+  button.disabled=!motionFrame||playbackLocked;
+  button.textContent=playbackPaused?'Devam et':'Duraklat';
+ }
+ function cancelPlayback(){
   if(motionFrame)cancelAnimationFrame(motionFrame);
-  let start;
+  motionFrame=0;playbackPaused=false;playbackLocked=false;
+  updatePlaybackControl();
+ }
+ function animate(duration,next,done,recording=false){
+  cancelPlayback();
+  playbackLocked=recording;
+  let previous,elapsed=0;
   const tick=now=>{
-   if(start===undefined)start=now;
-   const amount=Math.min(1,(now-start)/duration);
+   const delta=previous===undefined?0:now-previous;
+   previous=now;
+   if(playbackPaused){motionFrame=requestAnimationFrame(tick);return;}
+   elapsed+=delta*(recording?1:playbackRate);
+   const amount=Math.min(1,elapsed/Math.max(1,duration));
    next(amount);
    renderPreviews();
    if(amount<1)motionFrame=requestAnimationFrame(tick);
-   else{motionFrame=0;renderPanelControls();renderLayerMotion();if(done)done();}
+   else{cancelPlayback();renderPanelControls();renderLayerMotion();if(done)done();}
   };
   motionFrame=requestAnimationFrame(tick);
+  updatePlaybackControl();
  }
  function checkClip(){
   if(clipJob)throw Error('Video oluşturulurken panel ayarı değiştirilemez.');
@@ -1692,8 +1744,22 @@ const ProfilXProjects = (() => {
  function movePanels(ids,to){
   checkClip();
   if(isLinked()){moveTwinPanels(ids,to);return;}
-  const start=ids.map(id=>motion.open[id]||0);
   if(!ids.length)return;
+  if(project.system==='folding'){
+   const steps=ProfilXMontage.foldingSteps(panels());
+   const selected=ids.filter(id=>steps.has(id));
+   if(selected.length){
+    const from=foldingAmount(steps);
+    const target=to?Math.max(...selected.map(id=>steps.get(id).end)):Math.min(...selected.map(id=>steps.get(id).start));
+    const remaining=ids.filter(id=>!steps.has(id)).map(id=>[id,motion.open[id]||0]);
+    animate(Math.max(remaining.length?2000:0,foldingTime(steps.size)*Math.abs(target-from)),t=>{
+     for(const id of steps.keys())motion.open[id]=from+(target-from)*t;
+     for(const [id,value] of remaining)motion.open[id]=value+(to-value)*ease(t);
+    });
+    return;
+   }
+  }
+  const start=ids.map(id=>motion.open[id]||0);
   if(project.motionOrder==='custom'&&ids.length>1){
    const items=panels().filter(panel=>ids.includes(panel.id)).map(panel=>({id:panel.id,key:'panel:'+panel.id}));
    const order=ProfilXMontage.motionSequence(items,project.motionSequence).map(item=>item.id);
@@ -1714,7 +1780,9 @@ const ProfilXProjects = (() => {
    $('studioMeasureStatus').textContent='P'+id+' sabit panel.';
    return;
   }
-  movePanels([id],(motion.open[isLinked()?1:id]||0)>.5?0:1);
+  const steps=project.system==='folding'?ProfilXMontage.foldingSteps(panels()):new Map();
+  const value=steps.has(id)?ProfilXMontage.foldingProgress(foldingAmount(steps),steps.get(id)):motion.open[isLinked()?1:id]||0;
+  movePanels([id],value>.5?0:1);
  }
  function setBlind(ids,tilt=false){
   checkClip();
@@ -1726,19 +1794,24 @@ const ProfilXProjects = (() => {
  }
  function orderedMotion(){
   const scope=project.motionScope;
-  const items=(scope==='layers'?[]:panels().filter(item=>(item.motion!=='fixed'||item.blind)&&(!isLinked()||item.id===1))
-   .map(item=>({key:'panel:'+item.id,label:isLinked()?'Üst ve orta cam':item.label+(item.motion==='fixed'?' · Jaluzi':'')})))
-   .concat(scope==='base'?[]:[
-    ...visibleLayers().filter(layer=>layer.direction!=='fixed').map(layer=>({key:'layer:'+layer.id,label:accessoryName(layer)})),
-    ...sceneSystems().filter(hasOpening).map(item=>({key:'system:'+item.id,label:item.name}))
-   ]);
+  const base=scope==='layers'?[]:panels();
+  const foldSteps=project.system==='folding'?ProfilXMontage.foldingSteps(base):new Map();
+  const items=base.filter(item=>!foldSteps.has(item.id)&&(item.motion!=='fixed'||item.blind)&&(!isLinked()||item.id===1))
+   .map(item=>({key:'panel:'+item.id,label:isLinked()?'Üst ve orta cam':item.label+(item.motion==='fixed'?' · Jaluzi':'')}));
+  if(foldSteps.size)items.unshift({key:'panel:folding',label:'Cam balkon · Kanatlar sırayla'});
+  if(scope!=='base')items.push(
+   ...visibleLayers().filter(layer=>layer.direction!=='fixed').map(layer=>({key:'layer:'+layer.id,label:accessoryName(layer)})),
+   ...sceneSystems().filter(hasOpening).map(item=>({key:'system:'+item.id,label:item.name}))
+  );
   return ProfilXMontage.motionSequence(items,project.motionSequence);
  }
- function sequenceDuration(plan,together,grouped){
+ function sequenceDuration(plan,together,grouped,preview=false){
   if(plan.twinTiming)return plan.twinTiming.open*2+plan.twinTiming.hold;
-  if(plan.sceneDuration)return Math.max(together,grouped,plan.sceneDuration*2.7);
-  if(plan.order==='custom')return Math.min(18000,Math.max(5600,3600+plan.sequence.size*1050));
-  return plan.order==='together'?together:grouped;
+  const common=plan.sceneDuration?Math.max(together,grouped,plan.sceneDuration*2.7)
+   :plan.order==='custom'?Math.min(18000,Math.max(5600,3600+plan.sequence.size*1050))
+   :plan.order==='together'?together:grouped;
+  const foldMinimum=plan.foldDuration*(plan.order==='custom'?2.5*plan.sequence.size:plan.order==='together'?2.7:5.4);
+  return Math.max(common,preview?foldMinimum:Math.min(18000,foldMinimum));
  }
  function motionSettingsChanged(){
   if(clipJob)throw Error('Video kaydı bitince hareket sırasını düzenleyebilirsiniz.');
@@ -1777,7 +1850,7 @@ const ProfilXProjects = (() => {
  const sceneName=id=>id==='main'?(project.accessoryOnly?'Ana aksesuar grubu':'Ana sistem · '+systems[project.system]):sceneItem(id).name;
  const hasSceneLayout=()=>sceneSystems().length>0||Boolean(project.scenePose);
  const sceneMessage=message=>{$('studioSceneStatus').textContent=message;};
- const hasOpening=model=>ProfilXMontage.options(model.system,model).some(mode=>mode!=='fixed');
+ const hasOpening=model=>ProfilXMontage.panels(model,sceneDimensions(model)).some(panel=>panel.motion!=='fixed');
  function validScenePose(pose){
   return pose&&['x','y','z'].every(axis=>within(pose[axis],-sceneLimit,sceneLimit))&&within(pose.angle,-360,360);
  }
@@ -1919,7 +1992,9 @@ const ProfilXProjects = (() => {
    return model.system==='tam'?[...ProfilXVertiflexTwin.profileSections,'seal','handle','hinge']:
     [...ProfilXVertiflexTwin.profileSections.filter(key=>!['37x127','motorSeal'].includes(key)),'seal','handle'];
   }
-  return ['frame',...(ProfilXMontage.glaze(model.system)?['seal']:[]),...(ProfilXMontage.hasHandle(model.system)?['handle']:[])];
+  const foldHardware=model.system==='folding'?['hinge','runner']:[];
+  return ['frame',...(ProfilXMontage.glaze(model.system)?['seal']:[]),...foldHardware,
+   ...(ProfilXMontage.hasHandle(model.system)?['handle']:[])];
  }
  function renderSceneProfiles(){
   const keys=sceneProfileChoices(),list=$('studioTamProfileList');
@@ -1931,7 +2006,12 @@ const ProfilXProjects = (() => {
    for(const key of keys){
     const button=el('button',null,list);button.type='button';button.value=key;
     const thumbnail=el('canvas',null,button);thumbnail.width=120;thumbnail.height=80;thumbnail.setAttribute('aria-hidden','true');
-    ProfilXVertiflexTwin.drawSection(thumbnail,key);
+    if(key==='runner'){
+     const ctx=thumbnail.getContext('2d');
+     ctx.fillStyle='#8ba6b0';ctx.fillRect(28,25,64,22);
+     ctx.fillStyle='#20363d';
+     for(const x of [40,80]){ctx.beginPath();ctx.arc(x,49,9,0,Math.PI*2);ctx.fill();}
+    }else ProfilXVertiflexTwin.drawSection(thumbnail,key);
     const label=el('span',names[key],button);
     if(/^\d+x\d+$/.test(key)){
      const size=key.replace('x','×');
@@ -2120,7 +2200,7 @@ const ProfilXProjects = (() => {
   const linked=ProfilXMontage.linkedGiyotin(item.system);
   const duration=sceneMotionDuration(item,Math.abs(end-start));
   animate(Math.max(1,duration),t=>{
-   const amount=linked?ProfilXVertiflexTwin.motorProgress(t*duration,duration):ease(t);
+   const amount=linked?ProfilXVertiflexTwin.motorProgress(t*duration,duration):item.system==='folding'?t:ease(t);
    states[item.id]=start+(end-start)*amount;
   });
  }
@@ -2230,6 +2310,7 @@ const ProfilXProjects = (() => {
   Object.assign(item,next);
   renderPlacement();renderPreviews();
  }
+ const foldingTime=count=>count*1450;
  function animationSpeed(system){
   if(system==='folding'||system==='screenPleated')return 3000;
   if(system==='sliding'||system==='screenSlide')return 3400;
@@ -2237,6 +2318,7 @@ const ProfilXProjects = (() => {
   return 2500;
  }
  function sceneMotionDuration(item,fraction=1){
+  if(item.system==='folding')return Math.max(1,foldingTime(ProfilXMontage.foldingSteps(ProfilXMontage.panels(item,sceneDimensions(item))).size)*fraction);
   if(!ProfilXMontage.linkedGiyotin(item.system))return animationSpeed(item.system);
   return ProfilXVertiflexTwin.motorDuration(fraction*ProfilXVertiflexTwin.travel(item.height/1000,0),item.system==='tam');
  }
@@ -2250,7 +2332,9 @@ const ProfilXProjects = (() => {
   if(!baseActive&&!layersActive&&!allowStill)throw Error('Seçilen video kapsamında hareketli sistem bulunmuyor.');
   const sequence=project.motionOrder==='custom'?orderedMotion():[];
   const order=sequence.length>1?'custom':baseActive&&layersActive&&project.motionOrder!=='custom'?project.motionOrder:'together';
-  const plan={panelIds:new Set(panelsForVideo.map(item=>item.id)),layerIds:new Set(layersForVideo.map(item=>item.id)),
+  const foldSteps=project.system==='folding'?ProfilXMontage.foldingSteps(panelsForVideo):new Map();
+  const foldDuration=Math.max(foldingTime(foldSteps.size),...systemsForVideo.filter(item=>item.system==='folding').map(item=>sceneMotionDuration(item)));
+  const plan={foldSteps,foldDuration,panelIds:new Set(panelsForVideo.map(item=>item.id)),layerIds:new Set(layersForVideo.map(item=>item.id)),
    systemsForVideo,sceneDuration:Math.max(0,...systemsForVideo.filter(item=>ProfilXMontage.linkedGiyotin(item.system)).map(item=>sceneMotionDuration(item))),
    sequence:new Map(sequence.map((item,index)=>[item.key,index])),order,hasMotion:baseActive||layersActive};
   if(isLinked()&&baseActive)plan.twinTiming=twinCycleTiming(panelsForVideo,layersForVideo,plan);
@@ -2278,10 +2362,11 @@ const ProfilXProjects = (() => {
   return {open,hold:clean?2*cleaningDuration+cleaningHold:1400,clean,height:dims().h,items:new Map([...panels,...layers].map(item=>[item.key,item]))};
  }
  function cycleState(t,plan,frame=motion){
-  const loop=value=>{
+  const loop=(value,curve=ease)=>{
    const v=Math.max(0,Math.min(1,value));
-   return v<.37?ease(v/.37):v<.57?1:1-ease((v-.57)/.43);
+   return v<.37?curve(v/.37):v<.57?1:1-curve((v-.57)/.43);
   };
+  const linear=value=>value;
   const base=loop(plan.order==='baseFirst'?t*2:plan.order==='layersFirst'?t*2-1:t);
   const layers=loop(plan.order==='layersFirst'?t*2:plan.order==='baseFirst'?t*2-1:t);
   const fractionFor=(key,fallback)=>{
@@ -2297,7 +2382,8 @@ const ProfilXProjects = (() => {
    return index===undefined?0:ProfilXMontage.sequenceProgress(t,index,plan.sequence.size);
   };
   for(const layer of visibleLayers())frame.layers[layer.id]=layer.direction==='fixed'||!plan.layerIds.has(layer.id)?0:fractionFor('layer:'+layer.id,layers);
-  frame.systems=Object.fromEntries(plan.systemsForVideo.map(item=>[item.id,fractionFor('system:'+item.id,layers)]));
+  const foldLayer=loop(plan.order==='layersFirst'?t*2:plan.order==='baseFirst'?t*2-1:t,linear);
+  frame.systems=Object.fromEntries(plan.systemsForVideo.map(item=>[item.id,fractionFor('system:'+item.id,item.system==='folding'?foldLayer:layers)]));
   if(plan.twinTiming){
    const {open,hold,clean,height}=plan.twinTiming;
    setTwinOpening(frame,fractionFor('panel:1',0),height);
@@ -2307,8 +2393,10 @@ const ProfilXProjects = (() => {
    return;
   }
   frame.cleaning=0;
+  const foldBase=loop(plan.order==='baseFirst'?t*2:plan.order==='layersFirst'?t*2-1:t,linear);
   for(const panel of panels()){
-   const fraction=plan.panelIds.has(panel.id)?fractionFor('panel:'+panel.id,base):0;
+   const fraction=plan.foldSteps.has(panel.id)?fractionFor('panel:folding',foldBase)
+    :plan.panelIds.has(panel.id)?fractionFor('panel:'+panel.id,base):0;
    frame.open[panel.id]=panel.motion==='fixed'?0:fraction;
    if(panel.blind){frame.blind[panel.id]=1-.84*fraction;frame.tilt[panel.id]=fraction;}
   }
@@ -2316,7 +2404,7 @@ const ProfilXProjects = (() => {
  function playCycle(){
   checkClip();
   const plan=videoMotion();
-  animate(sequenceDuration(plan,8500,11600),t=>cycleState(t,plan));
+  animate(sequenceDuration(plan,8500,11600,true),t=>cycleState(t,plan));
  }
  function perform(fn){
   try{fn();}catch(error){status(error.message);}
@@ -2371,8 +2459,7 @@ const ProfilXProjects = (() => {
   flushDraft();
   dragging=null;
   readyClip();
-  if(motionFrame)cancelAnimationFrame(motionFrame);
-  motionFrame=0;
+  cancelPlayback();
   stopLiveCamera();
  }
  function clearClip(){
@@ -2445,7 +2532,7 @@ const ProfilXProjects = (() => {
   recorder.onstop=()=>finish(false);
   try{recorder.start();}catch(error){finish(true);return;}
   button.disabled=true;
-  animate(duration,t=>{cycleState(t,plan);draw();},readyClip);
+  animate(duration,t=>{cycleState(t,plan);draw();},readyClip,true);
  }
  async function saveClipFile(){
   if(!clipBlob||!window.ProfilX?.saveStudioClip)throw Error('Önce videoyu oluşturun.');
@@ -2949,6 +3036,17 @@ const ProfilXProjects = (() => {
  }
  let syncStudioColor,syncLiveColor,syncSceneColor,syncCladdingColor;
  function init(){
+  const speed=$('studioMotionSpeed');
+  try{
+   const saved=localStorage.getItem('profilx-motion-speed');
+   if([...speed.options].some(option=>option.value===saved))playbackRate=Number(saved);
+  }catch{}
+  speed.value=String(playbackRate);
+  speed.onchange=()=>{
+   playbackRate=Number(speed.value);
+   try{localStorage.setItem('profilx-motion-speed',speed.value);}catch{}
+  };
+  $('studioMotionPause').onclick=()=>{playbackPaused=!playbackPaused;updatePlaybackControl();};
   $('studioMotionPosition').oninput=event=>perform(()=>seekMechanism(Number(event.target.value)/100));
   $('studioCatalogStock').oninput=event=>{project.catalogStock=event.target.value;updateCatalogStatus();scheduleDraft();};
   syncCladdingColor=attachColorCode($('studioCladding'),'Özel kompozit rengi');
@@ -3287,6 +3385,10 @@ const ProfilXProjects = (() => {
   function orient(yaw,pitch){
    drawAngle=yaw;drawPitch=pitch;modelZoom=1;renderPreviews();
   }
+  action('studioMotionInterior',()=>{
+   const angle=scenePose(selectedSystem).angle*Math.PI/180;
+   orient(angle-.58,defaultPitch);
+  });
   action('studioFront',()=>orient(0,0));
   action('studioRear',()=>orient(Math.PI,0));
   action('studioTop',()=>orient(0,-pitchLimit));

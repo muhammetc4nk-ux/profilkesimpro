@@ -31,7 +31,7 @@ const ProfilXMontage = (() => {
   if(system==='wind'&&mechanism==='liftWind')return ['fixed','up'];
   if(['glassRoof','wind','composite','screenFixed'].includes(system))return ['fixed'];
   if(system==='screenHinged')return ['fixed','swingL','swingR'];
-  if(system==='bio')return ['fixed','tilt','retract'];
+  if(system==='bio')return ['fixed',...(mechanism==='louvre'?['tilt']:mechanism==='retractLouvre'?['retract']:['tilt','retract'])];
   if(system==='pergola')return ['fixed','retract'];
   if(linkedGiyotin(system))return ['fixed','down'];
   if(['guillotine','screenRoll'].includes(system))return ['fixed','up','down'];
@@ -72,10 +72,45 @@ const ProfilXMontage = (() => {
   if(system==='screenRoll')return 'up';
   if(system==='folding'||system==='screenPleated')return 'foldL';
   if(system==='sliding'||system==='screenSlide'||model?.mechanism==='stack')return col===0&&columns>1?'fixed':'slideL';
-  if(system==='bio')return 'tilt';
+  if(system==='bio')return model?.mechanism==='retractLouvre'?'retract':'tilt';
   if(system==='pergola')return 'retract';
   if(system==='screenHinged')return 'swingL';
   return options(system).includes('swingL')&&(columns===1||col>0)?'swingL':'fixed';
+ }
+ function foldingSteps(list){
+  const groups=new Map();
+  for(const panel of list){
+   if(panel.motion!=='foldL'&&panel.motion!=='foldR')continue;
+   const key=panel.row*2+Number(panel.motion==='foldR');
+   if(!groups.has(key))groups.set(key,[]);
+   groups.get(key).push(panel);
+  }
+  const ordered=[...groups].sort(([a],[b])=>a-b).flatMap(([side,group])=>
+   group.sort((a,b)=>side%2?b.col-a.col:a.col-b.col).map((panel,rank)=>({panel,rank})));
+  const total=ordered.length;
+  return new Map(ordered.map(({panel,rank},i)=>[panel.id,{rank,start:i/total,end:(i+1)/total}]));
+ }
+ function foldingProgress(amount,step){
+  return clamp01((amount-step.start)/(step.end-step.start));
+ }
+ function foldingPhase(amount,step){
+  const local=foldingProgress(amount,step);
+  return !local?'':local>=1?'Parkta':!step.rank||local>=.60?'Dönme noktasında':'Rayda ilerliyor';
+ }
+ function driverRanks(list){
+  const ranks=new Map();
+  for(const panel of list){
+   let rank=0,key;
+   if(panel.motion==='slideL'||panel.motion==='slideR'){
+    rank=panel.motion==='slideL'?panel.col:panel.columns-1-panel.col;
+    key=panel.row+'-'+panel.motion;
+   }else if(panel.motion==='up'||panel.motion==='down'){
+    rank=panel.motion==='down'?panel.rows-1-panel.row:panel.row;
+    key=panel.col+'-'+panel.motion;
+   }else continue;
+   ranks.set(key,Math.max(rank,ranks.get(key)||0));
+  }
+  return ranks;
  }
  function geometry(project,d,frame={}){
   if(linkedGiyotin(project.system))return ProfilXVertiflexTwin.geometry(d,panels(project,d),frame,project.system==='tam');
@@ -83,6 +118,8 @@ const ProfilXMontage = (() => {
   const roof=roofs.has(system), glass=glaze(system), screen=screens.has(system);
   const section=sections[system],t=Math.min(section?.jamb||.065,w/12,h/12,roof?depth/3:Infinity),result=[];
   const list=panels(project,d);
+  const folds=system==='folding'?foldingSteps(list):new Map();
+  const drivers=driverRanks(list);
   const model=ProfilXSystemCatalog.model(project);
   const add=(x,y,z,a,c,e,material=0,motion=null,panel=null,finishKey=null,color=null)=>{
    if(a>0&&c>0&&e>0)result.push({x,y,z,a,c,e,material,motion,panel,finishKey,color});
@@ -94,12 +131,15 @@ const ProfilXMontage = (() => {
    }
    add(0,h-t,0,w,t,t,0,null,null,'frame');add(0,h-t,depth-t,w,t,t,0,null,null,'frame');
    const step=(depth-2*t)/list.length;
+   const fabricOpen=system==='pergola'?Math.max(0,...list.map(panel=>progress(panel,frame))):0;
+   const fabricPitch=Math.min(step,.047);
+   const fabricLead=t+(step-fabricPitch)*list.length*fabricOpen;
+   const carrier=index=>Math.max(t+index*step,fabricLead+index*fabricPitch);
    for(const panel of list){
     const z=t+panel.col*step, open=progress(panel,frame);
     if(system==='pergola'){
-     const pitch=step+(Math.min(step,.047)-step)*open;
-     const back=depth-t-(list.length-1-panel.col)*pitch;
-     const front=back-pitch, sag=Math.min(.16,step*.36)*open;
+     const front=carrier(panel.col),back=carrier(panel.col+1),pitch=back-front;
+     const sag=Math.min(.22,Math.sqrt(Math.max(0,step*step-pitch*pitch))*.40);
      add(t,h-t*.57,back-.014,w-2*t,t*.20,.028,0,null,panel.id,'frame');
      for(let j=0;j<8;j++){
       const from=j/8,to=(j+1)/8;
@@ -112,10 +152,11 @@ const ProfilXMontage = (() => {
      continue;
     }
     const angle=(model?.angle||90)*Math.PI/180;
-    const pitch=panel.motion==='retract'?step+(Math.min(step,.042)-step)*open:step;
+    const retract=panel.motion==='retract'?soft(clamp01((open-.24)/.76)):0;
+    const pitch=step+(Math.min(step,.042)-step)*retract;
     const parked=depth-t-step/2-(list.length-1-panel.col)*pitch;
     const move=panel.motion==='tilt'?{xAngle:-angle*open,pivotY:h-t*.6,pivotZ:z+step/2}
-     :panel.motion==='retract'?{xAngle:-Math.PI*.49*open,pivotY:h-t*.6,pivotZ:z+step/2,dz:parked-z-step/2}:null;
+     :panel.motion==='retract'?{xAngle:-Math.PI*.49*soft(clamp01(open/.30)),pivotY:h-t*.6,pivotZ:z+step/2,dz:parked-z-step/2}:null;
     add(t,h-t*.6,z,w-2*t,t*.27,Math.max(step*.88,step-.008),glass?1:0,move,panel.id);
    }
   }else{
@@ -143,9 +184,18 @@ const ProfilXMontage = (() => {
     const x=t+panel.col*stepX,y=t+(panel.rows-panel.row-1)*stepY;
     const edge=Math.min(section?.sash||t*.53,stepX*.2,stepY*.2);
     const open=progress(panel,frame), blind=Math.max(0,Math.min(1,frame.blind?.[panel.id]??1));
-    const thickness=depth*(tracks>1?.52/tracks:.42);
+    const fold=folds.get(panel.id);
+    const thickness=fold?Math.min(depth*.32,project.glassUnit==='insulated'?.023:.017):depth*(tracks>1?.52/tracks:.42);
     const z=tracks>1?trackPosition((vertical?panel.row:panel.col)%tracks)-thickness/2:depth*.30;
-    const move=transform(panel,open,x,y,w,h,stepX,stepY,t,z+thickness/2,system);
+    const move=transform(panel,open,x,y,w,h,stepX,stepY,t,z+thickness/2,system,fold,drivers);
+    if(fold){
+     const left=panel.motion==='foldL', hinge=left?x+edge*.16:x+stepX-edge*.48;
+     const runner=Math.min(.026,stepX*.14), runnerDepth=Math.min(.022,depth*.31);
+     for(const yy of [y-edge*.31,y+stepY-edge*.37]){
+      add(hinge,yy,z-(runnerDepth-thickness)/2,edge*.37,edge*.67,runnerDepth,0,move,panel.id,'hinge','#63787f');
+      add(left?x+stepX-runner:x,yy,z-(runnerDepth-thickness)/2,runner,edge*.42,runnerDepth,0,move,panel.id,'runner','#81949b');
+     }
+    }
     if(system==='screenPleated'){
      const right=panel.motion==='foldR'||panel.motion==='slideR';
      const span=stepX+(Math.min(stepX,edge*2.2)-stepX)*open;
@@ -161,10 +211,11 @@ const ProfilXMontage = (() => {
      continue;
     }
     if(system==='screenRoll'){
-     const visible=(stepY-edge)*(1-open), top=panel.motion==='down'?y+visible:y+stepY;
-     add(x,y+stepY-edge,z,stepX,edge,thickness*1.5,0,null,panel.id,'frame');
+     const visible=(stepY-edge)*(1-open), downward=panel.motion==='down';
+     const top=downward?y+visible:y+stepY;
+     add(x,downward?y:y+stepY-edge,z,stepX,edge,thickness*1.5,0,null,panel.id,'frame');
      add(x,top-visible,z,stepX,visible,thickness*.28,3,null,panel.id);
-     add(x,top-visible,z,stepX,Math.min(edge,visible),thickness,0,null,panel.id,'handle');
+     add(x,downward?top-Math.min(edge,visible):top-visible,z,stepX,Math.min(edge,visible),thickness,0,null,panel.id,'handle');
      continue;
     }
     if(system==='wind'&&model?.mechanism==='liftWind'){
@@ -233,11 +284,11 @@ const ProfilXMontage = (() => {
   return panel.motion==='fixed'?0:Math.max(0,Math.min(1,frame.open?.[panel.id]??0));
  }
  const clamp01=value=>Math.min(1,Math.max(0,value));
- function pickup(amount,index,count){
-  const delay=.34*index/Math.max(1,count-1);
-  return clamp01((amount-delay)/(1-delay));
+ const soft=value=>value*value*(3-2*value);
+ function coupledTravel(amount,rank,driver){
+  return rank?clamp01((driver*amount-(driver-rank))/rank):0;
  }
- function transform(p,amount,x,y,w,h,a,c,t,z,system){
+ function transform(p,amount,x,y,w,h,a,c,t,z,system,fold,drivers){
   if(!amount)return null;
   const left=t,right=w-t-a,high=h-t-c,low=t;
   const toRight=p.motion.endsWith('R');
@@ -245,16 +296,19 @@ const ProfilXMontage = (() => {
   switch(p.motion){
    case 'slideL':
    case 'slideR': {
-    const open=pickup(amount,p.columns-1-rank,p.columns);
+    const open=coupledTravel(amount,rank,drivers.get(p.row+'-'+p.motion));
     return {dx:((toRight?right:left)-x)*open};
    }
    case 'foldL':
    case 'foldR': {
-    const open=pickup(amount,rank,p.columns);
-    const stack=Math.min(.027,t*.82,a/Math.max(2,p.columns));
-    const target=toRight?right-rank*stack:left+rank*stack;
-    const travel=clamp01(open/.72),pivot=clamp01((open-.61)/.39);
-    return {dx:(target-x)*travel,yAngle:(toRight?1:-1)*Math.PI*.49*pivot,
+    if(!fold)return null;
+    const open=foldingProgress(amount,fold);
+    if(!open)return null;
+    const stack=Math.min(.034,a/Math.max(2,p.columns));
+    const target=toRight?right-fold.rank*stack:left+fold.rank*stack;
+    const travel=fold.rank?soft(clamp01(open/.59)):1;
+    const pivot=soft(clamp01(fold.rank?(open-.60)/.40:open/.94));
+    return {dx:(target-x)*travel,yAngle:(toRight?-1:1)*Math.PI*.497*pivot,
      pivotX:toRight?x+a:x,pivotZ:z};
    }
    case 'swingL': return {yAngle:-Math.PI*.48*amount,pivotX:x,pivotZ:z};
@@ -262,8 +316,8 @@ const ProfilXMontage = (() => {
    case 'vent': return {xAngle:-.29*amount,pivotY:y,pivotZ:z};
    case 'up':
    case 'down': {
-    const index=p.motion==='up'?p.row:p.rows-1-p.row;
-    const open=system==='guillotine'?pickup(amount,p.rows-1-index,p.rows):amount;
+    const rankY=p.motion==='up'?p.row:p.rows-1-p.row;
+    const open=system==='guillotine'?coupledTravel(amount,rankY,drivers.get(p.col+'-'+p.motion)):amount;
     return {dy:((p.motion==='up'?high:low)-y)*open};
    }
    default: return null;
@@ -326,6 +380,7 @@ const ProfilXMontage = (() => {
   if(shape==='channel')return [base,left,right];
   return [base,wall(0,h-t,w,t),wall(0,t,t,h-2*t),wall(w-t,t,t,h-2*t)];
  }
- return {labels,options,glaze,hasHandle,supportsBlind,panels,geometry,vertices,motionSequence,sequenceProgress,profileGeometry,linkedGiyotin,previewDepth};
+ return {labels,options,glaze,hasHandle,supportsBlind,panels,geometry,vertices,motionSequence,sequenceProgress,profileGeometry,linkedGiyotin,previewDepth,
+  foldingSteps,foldingProgress,foldingPhase};
 })();
 
