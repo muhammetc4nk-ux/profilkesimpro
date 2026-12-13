@@ -7,6 +7,9 @@
   const searchForm = get('search');
   const photoForm = get('photo-form');
   const messages = get('messages');
+  const latest = get('latest');
+  const shell = document.querySelector('.chat-shell');
+  const wideChat = matchMedia('(min-width: 980px)');
   const clock = new Intl.DateTimeFormat('tr-TR', {dateStyle: 'short', timeStyle: 'short'});
   const shortClock = new Intl.DateTimeFormat('tr-TR', {timeStyle: 'short'});
   const shortDate = new Intl.DateTimeFormat('tr-TR', {dateStyle: 'short'});
@@ -408,6 +411,31 @@
     return control;
   }
 
+  function updateContactSelection() {
+    for (const entry of get('private-list').querySelectorAll('button[data-peer]')) {
+      if (view === 'private' && entry.dataset.peer === peer?.id) entry.setAttribute('aria-current', 'true');
+      else entry.removeAttribute('aria-current');
+    }
+  }
+
+  function syncChatPanes() {
+    const inThread = view === 'private';
+    const inList = view === 'private-list';
+    const split = wideChat.matches && (inThread || inList);
+    shell.classList.toggle('chat-thread-active', inThread);
+    shell.classList.toggle('chat-split-view', split);
+    get('private-list').hidden = !inList && !(split && inThread);
+    get('select-thread').hidden = !(split && inList);
+    get('thread').hidden = !inThread;
+    updateContactSelection();
+    updateLatestControl();
+  }
+
+  wideChat.addEventListener('change', () => {
+    syncChatPanes();
+    if (profile && view === 'private' && wideChat.matches) refreshPrivateContacts().catch(error => status(error.message));
+  });
+
   function setView(next, contact = null) {
     const changed = next !== view || contact?.id !== peer?.id;
     if (changed && view === 'private') {
@@ -453,14 +481,12 @@
     get('workspace').hidden = !profile;
     get('profile').hidden = view !== 'profile';
     get('people').hidden = view !== 'people';
-    get('private-list').hidden = view !== 'private-list';
     get('notices').hidden = view !== 'notices';
     get('statuses').hidden = view !== 'statuses';
     get('call-history').hidden = view !== 'call-history';
     get('settings').hidden = view !== 'settings';
     const inThread = view === 'private';
-    get('thread').hidden = !inThread;
-    document.querySelector('.chat-shell').classList.toggle('chat-thread-active', inThread);
+    syncChatPanes();
     status();
     get('thread-title').textContent = contact?.id === profile?.id && contact ? 'Kendime mesaj'
       : contact?.group ? contact.name : contact ? contact.company + ' · ' + contact.first_name : '';
@@ -478,7 +504,7 @@
     document.querySelectorAll('.chat-tabs button').forEach(control => {
       control.setAttribute('aria-pressed', String(control.dataset.view === (view === 'private' ? 'private-list' : view)));
     });
-    if (view === 'private-list') refreshPrivateContacts().catch(error => status(error.message));
+    if (view === 'private-list' || (inThread && wideChat.matches)) refreshPrivateContacts().catch(error => status(error.message));
     if (view === 'people') refreshPeople().catch(error => status(error.message));
     if (view === 'notices') refreshNotices().catch(error => status(error.message));
     if (view === 'statuses') refreshStatuses().catch(error => status(error.message));
@@ -726,7 +752,21 @@
     return ids;
   }
 
-  messages.addEventListener('scroll', checkVisibleReads, {passive: true});
+  function updateLatestControl() {
+    latest.hidden = view !== 'private' || !!messageQuery ||
+      messages.scrollHeight - messages.scrollTop - messages.clientHeight < 100;
+  }
+
+  latest.addEventListener('click', () => {
+    messages.focus({preventScroll: true});
+    messages.scrollTop = messages.scrollHeight;
+    updateLatestControl();
+  });
+
+  messages.addEventListener('scroll', () => {
+    updateLatestControl();
+    checkVisibleReads();
+  }, {passive: true});
   document.addEventListener('visibilitychange', checkVisibleReads);
 
   function renderMessages() {
@@ -748,6 +788,7 @@
         if (item?.dataset.state !== fingerprint) {
           const replacement = document.createElement('li');
           replacement.dataset.id = message.id;
+          if (!item && bottom) replacement.classList.add('chat-message-new');
           replacement.dataset.state = fingerprint;
           replacement.classList.toggle('chat-own', message.author.id === profile?.id);
           replacement.classList.toggle('chat-erased', !!message.retracted);
@@ -820,6 +861,7 @@
       }
     }
     messages.scrollTop = bottom ? messages.scrollHeight : oldTop;
+    updateLatestControl();
     get('older').hidden = !older;
     checkVisibleReads();
   }
@@ -888,10 +930,17 @@
     }));
     if (previous !== JSON.stringify([...history.values()]) || !messages.childElementCount || oldOlder !== older) renderMessages();
     if (before) messages.scrollTop = oldTop + messages.scrollHeight - oldHeight;
+    updateLatestControl();
     checkVisibleReads();
   }
 
   get('private-people').addEventListener('click', () => setView('people'));
+  get('empty-people').addEventListener('click', () => setView('people'));
+
+  function openThreadFromList(contact) {
+    setView('private', contact);
+    if (!wideChat.matches) get('thread-title').focus({preventScroll: true});
+  }
   let privateRead = 0;
   let privateSnapshot = '';
 
@@ -906,8 +955,9 @@
     get('groups').replaceChildren(...groups.map(group => {
       const item = document.createElement('li');
       item.dataset.filterName = group.name;
-      const open = button('', () => setView('private', group));
+      const open = button('', () => openThreadFromList(group));
       open.className = 'chat-private-entry chat-group-entry';
+      open.dataset.peer = group.id;
       open.classList.toggle('chat-community-entry', group.community === true);
       const icon = document.createElement(group.has_avatar ? 'img' : 'span');
       icon.className = 'chat-avatar chat-group-avatar';
@@ -940,8 +990,9 @@
       const own = user.id === profile.id;
       const title = own ? 'Kendime mesaj' : user.company + ' · ' + user.first_name;
       item.dataset.filterName = title;
-      const open = button(title, () => setView('private', user));
+      const open = button(title, () => openThreadFromList(user));
       open.className = 'chat-private-entry';
+      open.dataset.peer = user.id;
       const identity = person(user, false, true);
       const avatar = identity.firstElementChild;
       const details = identity.querySelector('.chat-person-button');
@@ -971,6 +1022,7 @@
       list.append(item);
     }
     filterContacts();
+    updateContactSelection();
   }
 
   function filterContacts() {
@@ -983,7 +1035,10 @@
   }
 
   get('contact-filter').addEventListener('input', filterContacts);
-  get('thread-back').addEventListener('click', () => setView('private-list'));
+  get('thread-back').addEventListener('click', () => {
+    setView('private-list');
+    get('contact-filter').focus({preventScroll: true});
+  });
 
   const groupDialog = get('group-dialog');
   const groupForm = get('group-form');

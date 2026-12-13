@@ -3,7 +3,7 @@
 <header class="chat-app-header">
   <a class="chat-icon" href="{{back}}" aria-label="Uygulamaya dön">←</a>
   <img class="chat-header-logo" src="/login-assets/profilx-launcher.png" alt="" width="32" height="32">
-  <h1>ProfilX Sohbet</h1>
+  <h1>OptiProfil Sohbet</h1>
   <button type="button" id="chat-pending-link" class="chat-pending-link" hidden>
     <span class="chat-pending-dot" aria-hidden="true"></span>
   </button>
@@ -120,7 +120,7 @@
       <h2>Sohbetler</h2>
       <button type="button" id="chat-group-create">Grup kur</button>
     </div>
-    <label>Sohbetlerde ara<input type="search" id="chat-contact-filter" maxlength="100"></label>
+    <label class="chat-contact-search">Sohbetlerde ara<input type="search" id="chat-contact-filter" maxlength="100" placeholder="Kişi veya grup adı" autocomplete="off"></label>
     <p id="chat-filter-empty" hidden>Eşleşen sohbet yok.</p>
     <ul id="chat-groups" class="chat-list" aria-label="Sohbet grupları"></ul>
     <ul id="chat-private-contacts" class="chat-list" aria-label="Özel sohbet açılabilecek kişiler"></ul>
@@ -141,11 +141,19 @@
     <ul id="chat-directory" class="chat-list"></ul>
     <button type="button" id="chat-directory-more" class="access-secondary" hidden>Daha fazla kullanıcı</button>
   </section>
+  <section id="chat-select-thread" hidden>
+    <div>
+      <span class="chat-empty-icon" aria-hidden="true">···</span>
+      <h2>Sohbet seç</h2>
+      <p>Mesajları açmak için bir kişiye veya gruba tıkla.</p>
+      <button type="button" class="access-secondary" id="chat-empty-people">Kişilere git</button>
+    </div>
+  </section>
   <section id="chat-thread" hidden>
     <div class="chat-room-header">
       <div class="chat-thread-heading">
         <button id="chat-thread-back" class="chat-icon" type="button" aria-label="Sohbetlere dön">←</button>
-        <h2 id="chat-thread-title">Özel sohbet</h2>
+        <h2 id="chat-thread-title" tabindex="-1">Özel sohbet</h2>
       </div>
       <div class="chat-room-actions">
         <button id="chat-mute-toggle" class="chat-icon" type="button" aria-label="Bildirim ayarları" title="Bildirim ayarları" aria-expanded="false" aria-controls="chat-mute-settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></svg></button>
@@ -172,6 +180,7 @@
     </form>
     <button type="button" class="access-secondary" id="chat-older" hidden>Daha eski mesajlar</button>
     <ol id="chat-messages" class="chat-list" aria-label="Mesajlar" tabindex="0"></ol>
+    <button type="button" class="access-secondary" id="chat-latest" aria-controls="chat-messages" hidden>↓ Son mesajlara dön</button>
     <form id="chat-send">
       <div id="chat-reply-draft" class="chat-reply-preview" hidden>
         <span id="chat-reply-text"></span>
