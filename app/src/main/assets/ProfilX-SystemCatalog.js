@@ -134,7 +134,7 @@ const ProfilXSystemCatalog = (() => {
  const get=(id,system)=>{const item=indexed.get(id);return item?.system===system?item:null;};
  const model=project=>project?get(project.catalogId,project.system):null;
  const name=entry=>entry.brand+' · '+entry.series;
- const choices=system=>entries.filter(item=>item.system===system&&!item.legacy).map(item=>({
+ const choices=(system,automaticOnly=false)=>entries.filter(item=>item.system===system&&!item.legacy&&(!automaticOnly||item.cut)).map(item=>({
   value:item.id,series:name(item),group:item.brand,name:name(item)+(item.cut?' · Otomatik kesim':' · Teknik katalog')
  }));
  function cutMotion(entry,index){
@@ -156,7 +156,7 @@ const ProfilXSystemCatalog = (() => {
  };
  const mechanisms={
   folding:'İlk cam içeri döner. Diğer camlar sırayla rayda park noktasına gelir ve tek tek içeri katlanır. Gölgeli zemin balkonun iç tarafını gösterir.',
-  sliding:'Öndeki kanat hareket eder, yanındaki kanadı yakalar ve kanatlar ayrı raylarda aynı park noktasında üst üste gelir.',
+  sliding:'Tutamaklı kanat kendi rayında ilerler. Birleşim noktasında sonraki kanadı yakalar. Kanatlar sabit uç camının yanında ayrı raylarda kademeli olarak toplanır.',
   guillotine:'İlk hareketli cam dikey kılavuzunda ilerler. Diğer hareketli camı yakalayarak sabit cam hizasında toplar.',
   vertiflexTwin:'İki hareketli cam bağlantılı olarak aşağı iner ve sabit alt camın arkasında toplanır.',
   tam:'Camlar önce aşağıda toplanır. Ardından temizlik düğmesiyle içeri yatırılabilir.',
@@ -188,7 +188,8 @@ const ProfilXSystemCatalog = (() => {
   if(entry?.profile)return entry.profile;
   if(entry?.cut&&entry.system==='sliding'){
    const flat=entry.cut.startsWith('flat');
-   return {depth:.10,sill:flat?.014:.040,bottom:.094,top:.0164,rollers:true,tracks:entry.split?entry.panels/2:entry.panels};
+   const tracks=entry.split?entry.panels/2:entry.panels;
+   return {depth:tracks===3?.065:.100,sill:flat?.014:.040,bottom:.094,top:.0164,rollers:true,tracks};
   }
   if(entry?.id==='catalog:asistal-ab101')return {depth:.101,bottom:.069,tracks:4,rollers:true};
   if(entry?.id==='catalog:akpa-iscb140')return {depth:.140,tracks:4,rollers:true};
@@ -266,5 +267,5 @@ const ProfilXSystemCatalog = (() => {
   });
   return {parts,glass};
  }
- return {get,model,name,choices,defaults,description,calculate,previewProfile,cutCodes,hasCutStock};
+ return {get,model,name,choices,defaults,description,calculate,previewProfile,cutCodes,hasCutStock,cutMotion};
 })();

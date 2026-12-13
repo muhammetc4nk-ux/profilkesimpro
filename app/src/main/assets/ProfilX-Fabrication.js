@@ -89,6 +89,7 @@ const ProfilXFabrication = (() => {
  }
  const get=id=>manuals.find(item=>item.id===id);
  const complete=spec=>spec.kind!=='zip'||(spec.fabricWidth!=null&&spec.fabricHeight!=null&&spec.parts.every(part=>part.code&&part.allowance!=null));
+ const hasAutomaticCuts=spec=>Boolean(spec&&complete(spec)&&spec.parts.every(part=>part.code&&part.allowance!=null));
  function verifiedCuts(layer){
   const spec=get(layer.catalog),w=Number(layer.width),h=Number(layer.height),qty=Number(layer.qty);
   if(!(w>0&&h>0&&qty>0))return [];
@@ -260,5 +261,5 @@ const ProfilXFabrication = (() => {
   const vat=included?sub-Math.round(sub*10000/(10000+rate)):Math.round(sub*rate/10000);
   return {net:included?sub-vat:sub,vat,total:included?sub:sub+vat};
  }
- return {manuals,get,motionLabels,screenFabrics,zipFabrics,shapes,calculate,complete,verifiedCuts,geometry,projection,inverseProjection,warp,currencies,totals};
+ return {manuals,get,hasAutomaticCuts,motionLabels,screenFabrics,zipFabrics,shapes,calculate,complete,verifiedCuts,geometry,projection,inverseProjection,warp,currencies,totals};
 })();

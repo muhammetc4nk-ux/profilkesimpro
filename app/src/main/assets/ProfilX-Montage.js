@@ -38,7 +38,7 @@ const ProfilXMontage = (() => {
   if(['folding','screenPleated'].includes(system))return ['fixed','foldL','foldR','slideL','slideR'];
   if(['sliding','screenSlide'].includes(system))return ['fixed','slideL','slideR'];
   if(mechanism==='stack')return ['fixed','slideL','slideR'];
-  if(ProfilXSystemCatalog.model(project)?.thermal)return ['fixed','swingL','swingR','vent'];
+  if(ProfilXSystemCatalog.model(project)?.thermal)return ['swingL','swingR','vent'];
   if(['pvc','thermal'].includes(system))return ['fixed','swingL','swingR','vent','slideL','slideR'];
   return ['fixed','swingL','swingR','slideL','slideR'];
  }
@@ -131,15 +131,39 @@ const ProfilXMontage = (() => {
   }
   return ranks;
  }
+ function catalogueSlide(model,list,frame,width,jamb){
+  if(!model?.cut||model.system!=='sliding'||list.length!==model.panels||list[0].rows!==1)return null;
+  if(list.some(panel=>panel.motion!==ProfilXSystemCatalog.cutMotion(model,panel.col)))return null;
+  const count=list.length,clear=width-2*jamb;
+  const overlap=Math.min(model.split?.014:.020,clear/(count*4));
+  const sashWidth=(clear+(count-1)*overlap)/count,pitch=sashWidth-overlap;
+  const travelPerSash=pitch-Math.min(.008,pitch/10);
+  const lastRank=(model.split?count/2:count)-1;
+  const groupProgress=new Map(['slideL','slideR'].map(motion=>[
+   motion,Math.max(0,...list.filter(panel=>panel.motion===motion).map(panel=>progress(panel,frame)))
+  ]));
+  return new Map(list.map(panel=>{
+   const x=jamb+panel.col*pitch;
+   const left=panel.motion==='slideL'||(panel.motion==='fixed'&&panel.col===0);
+   const rank=left?panel.col:count-1-panel.col;
+   const travel=rank*travelPerSash;
+   const pickup=(lastRank-rank)*travelPerSash;
+   const driven=lastRank*travelPerSash*(groupProgress.get(panel.motion)||0);
+   const dx=(left?-1:1)*Math.max(0,Math.min(travel,driven-pickup));
+   return [panel.id,{x,width:sashWidth,track:rank,move:dx?{dx}:null}];
+  }));
+ }
  function geometry(project,d,frame={}){
   if(linkedGiyotin(project.system))return ProfilXVertiflexTwin.geometry(d,panels(project,d),frame,project.system==='tam');
   const {w,h,d:depth,b}=d, system=project.system;
   const roof=roofs.has(system), glass=glaze(system), screen=screens.has(system);
-  const section=sections[system],t=Math.min(section?.jamb||.065,w/12,h/12,roof?depth/3:Infinity),result=[];
+  const model=ProfilXSystemCatalog.model(project), sizing=ProfilXSystemCatalog.previewProfile(project);
+  const railSashes=model?.cut&&system==='sliding';
+  const section=sections[system],t=Math.min(railSashes?.030:section?.jamb||.065,w/12,h/12,roof?depth/3:Infinity),result=[];
   const list=panels(project,d);
+  const slide=catalogueSlide(model,list,frame,w,t);
   const folds=system==='folding'?foldingSteps(list):new Map();
   const drivers=driverRanks(list), hardwareSides=handles(project,list);
-  const model=ProfilXSystemCatalog.model(project), sizing=ProfilXSystemCatalog.previewProfile(project);
   const profile=sizing&&(sizing.sill||sizing.bottom||sizing.rollers)?sizing:null;
   const add=(x,y,z,a,c,e,material=0,motion=null,panel=null,finishKey=null,color=null)=>{
    if(a>0&&c>0&&e>0)result.push({x,y,z,a,c,e,material,motion,panel,finishKey,color});
@@ -208,16 +232,17 @@ const ProfilXMontage = (() => {
     if(section?.thermal)add(x+t*.1,t*.65,depth*.43,t*.8,h-t*1.3,depth*.14,0,null,null,'seal','#253036');
    }
    for(const panel of list){
-    const stepX=(w-2*t)/panel.columns,stepY=(h-2*t)/panel.rows;
-    const x=t+panel.col*stepX, lift=profile?Math.max(0,sill-t):0;
+    const slidingPart=slide?.get(panel.id);
+    const stepX=slidingPart?.width??(w-2*t)/panel.columns,stepY=(h-2*t)/panel.rows;
+    const x=slidingPart?.x??t+panel.col*stepX, lift=profile?Math.max(0,sill-t):0;
     const y=t+lift+(panel.rows-panel.row-1)*stepY, paneH=stepY-lift;
     const edge=Math.min(section?.sash||t*.53,stepX*.2,paneH*.2);
     const open=progress(panel,frame), blind=Math.max(0,Math.min(1,frame.blind?.[panel.id]??1));
     const fold=folds.get(panel.id);
     const thickness=fold?Math.min(depth*.32,project.glassUnit==='insulated'?.023:.017):depth*(tracks>1?.52/tracks:.42);
-    const track=vertical?panel.row:profile?.tracks&&panel.columns>tracks&&panel.col>=tracks?panel.columns-1-panel.col:panel.col;
+    const track=slidingPart?.track??(vertical?panel.row:profile?.tracks&&panel.columns>tracks&&panel.col>=tracks?panel.columns-1-panel.col:panel.col);
     const z=tracks>1||fold?trackPosition(track%Math.max(1,tracks))-thickness/2:depth*.30;
-    const move=transform(panel,open,x,y,w,h,stepX,stepY,t,z+thickness/2,system,fold,drivers,Boolean(model?.thermal));
+    const move=slidingPart?slidingPart.move:transform(panel,open,x,y,w,h,stepX,stepY,t,z+thickness/2,system,fold,drivers,Boolean(model?.thermal));
     if(fold){
      const left=panel.motion==='foldL', hinge=left?x+edge*.16:x+stepX-edge*.48;
      const runner=Math.min(.026,stepX*.14), runnerDepth=Math.min(.022,depth*.31);
@@ -275,7 +300,10 @@ const ProfilXMontage = (() => {
     if(profile?.rollers){
      const block=Math.min(.025,stepX*.12);
      for(const offset of [.12,.88]){
-      add(x+stepX*offset-block/2,y-.007,z+thickness*.09,block,.014,thickness*.8,0,move,panel.id,'runner','#758b97');
+      const center=x+stepX*offset;
+      add(center-block/2,y-.004,z+thickness*.09,block,.014,thickness*.8,0,move,panel.id,'runner','#758b97');
+      if(slidingPart&&panel.motion!=='fixed')
+       add(center-block*.26,y-.011,z+thickness*.26,block*.52,.013,thickness*.48,0,move,panel.id,'runner','#28333b');
      }
     }
     if(section?.step&&!profile){

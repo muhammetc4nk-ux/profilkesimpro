@@ -404,8 +404,6 @@ const ProfilXDesktop=(()=>{
       button(p,'Tam Balkon · Çizim ve imalat',()=>tambalkon(privateCatalog.tam));
       button(p,'Albert Genau Motor Kumanda Limit Ayarları',()=>motorGuides(privateCatalog));
       button(p,'Fotoğraftan kesim listesi oku',()=>cuts(true));
-      button(p,'Sürme cam balkon · 3B proje',()=>actions.openProject({system:'sliding',series:'Albert Genau'}));
-      button(p,'Giyotin sistemi · 3B proje',()=>actions.openProject({system:'guillotine',series:'Albert Genau'}));
      });
     }catch(error){notice.textContent=error.message;}
     finally{submit.disabled=false;}
@@ -422,7 +420,7 @@ const ProfilXDesktop=(()=>{
   menu.after(root);
   const print=el(main,'section');print.id='desktopReport';print.hidden=true;
   window.addEventListener('afterprint',()=>{print.hidden=true;document.body.classList.remove('desktop-print');});
-  button($('drawingToProduction'),'Albert Genau İmalat Kesim Listesi',dealer);
+  button($('drawingToProduction'),'Albert Genau · Tam Balkon imalat',dealer);
   const folders=[
    ['production','Çizimden İmalata',[$('drawingToProductionTab')]],
    ['optimization','Kesim Optimizasyonu Yap',[button(menu,'Sistem veya malzeme seç',actions.openOptimizationSetup)]],

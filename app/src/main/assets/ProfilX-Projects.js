@@ -476,7 +476,6 @@ const ProfilXProjects = (() => {
   for(const [key,id] of Object.entries(fields))$(id).value=project[key]??'';
   renderExampleChoices();syncStudioColor();
   $('studioCladding').value=project.claddingColor||project.color;syncCladdingColor();
-  $('studioPanels').readOnly=isLinked();
   $('studioTwinProfileGroup').hidden=!isLinked()||isTambalkon();
   $('studioTambalkonControls').hidden=!isTambalkon();
   const profileSelect=$('studioTwinProfile');
@@ -1267,11 +1266,11 @@ const ProfilXProjects = (() => {
    project.frames.map(frame=>[frame.name,frame.width,frame.height,frame.rightHeight,frame.turn]));
  }
  function renderDrawingSource(){
-  const linked=Boolean(project.drawingName);
+  const linked=Boolean(project.drawingName),recipe=ProfilXSystemCatalog.model(project);
   for(const key of ['system','series','width','height','depth','panels','supports','layoutRows']){
    const field=$(fields[key]);
    if(field.tagName==='SELECT')field.disabled=linked;
-   else field.readOnly=linked;
+   else field.readOnly=linked||(key==='panels'&&(isLinked()||Boolean(recipe?.cut)))||(key==='layoutRows'&&Boolean(recipe?.cut));
   }
   $('studioUnlinkDrawing').hidden=!linked;
   $('studioDrawingStatus').textContent=linked
@@ -1441,7 +1440,7 @@ const ProfilXProjects = (() => {
   if(!available||inAccessory)return;
   const dimensions=[['width','Dış en (mm)'],['height','Dış boy (mm)']];
   if(roofs.has(project.system))dimensions.push(['depth','Açılım (mm)'],['supports','Modül sayısı']);
-  if(!isLinked()&&!ProfilXSystemCatalog.model(project)?.thermal)dimensions.push(['panels',roofs.has(project.system)?'Panel / lamel sayısı':isScreen(project.system)?'Kanat / bölüm sayısı':'Panel sayısı']);
+  if(!isLinked()&&!ProfilXSystemCatalog.model(project)?.cut)dimensions.push(['panels',roofs.has(project.system)?'Panel / lamel sayısı':isScreen(project.system)?'Kanat / bölüm sayısı':'Panel sayısı']);
   function apply(key,value){
    const field=$(fields[key]);field.value=value;field.dispatchEvent(new Event('input'));
   }
@@ -1497,8 +1496,10 @@ const ProfilXProjects = (() => {
  function renderPanelSetup(){
   const layout=$('studioPanelLayout'),editor=$('studioPanelEditors');
   layout.replaceChildren();editor.replaceChildren();
-  $('studioRowsGroup').hidden=isVertical()||roofs.has(project.system);
-  $('studioGlassUnit').disabled=isLinked()||isScreen(project.system)||['pergola','bio','composite'].includes(project.system);
+  const recipe=ProfilXSystemCatalog.model(project);
+  $('studioRowsGroup').hidden=isVertical()||roofs.has(project.system)||Boolean(recipe?.cut);
+  $('studioGlassUnit').disabled=isLinked()||isScreen(project.system)||Boolean(recipe?.cut)||['pergola','bio','composite'].includes(project.system);
+  $('studioAllFixed').hidden=Boolean(recipe?.cut);
   $('studioAllBlinds').disabled=!ProfilXMontage.supportsBlind(project);
   let items;
   try{items=panels();}catch(error){$('studioPanelSummary').textContent=error.message;return;}
@@ -1517,7 +1518,7 @@ const ProfilXProjects = (() => {
    const select=el('select',null,el('label','Hareket biçimi ',card));
    for(const key of ProfilXMontage.options(project.system,project))el('option',ProfilXMontage.labels[key],select).value=key;
    select.value=panel.motion;
-   select.disabled=isLinked()&&panel.row>0;
+   select.disabled=(isLinked()&&panel.row>0)||Boolean(recipe?.cut&&!recipe.thermal);
    if(isLinked()&&panel.row===1)el('p',isTambalkon()
     ?'Kalkışta üst camın alt profili orta camın üst profilini yakalayınca orta cam da kalkar. İnişte camlar birlikte iner.'
     :'Orta cam üst panelin kenetine bağlı hareket eder.',card);
@@ -1942,6 +1943,7 @@ const ProfilXProjects = (() => {
   const model=sceneItem(selectedSystem)||project;
   if(project.accessoryOnly&&selectedSystem==='main')return;
   const dimensions=model===project?dims():sceneDimensions(model);
+  const recipe=ProfilXSystemCatalog.model(model);
   const choices=ProfilXMontage.options(model.system,model);
   if(choices.length<2&&!ProfilXMontage.hasHandle(model.system)){el('p','Bu sistem sabit.',target);return;}
   for(const pane of ProfilXMontage.panels(model,dimensions)){
@@ -1949,6 +1951,7 @@ const ProfilXProjects = (() => {
    const input=el('select',null,el('label','Panel '+pane.id,target));
    for(const key of choices)el('option',ProfilXMontage.labels[key],input).value=key;
    input.value=pane.motion;
+   input.disabled=Boolean(recipe?.cut&&!recipe.thermal);
    input.onchange=()=>perform(()=>{
     motionSettingsChanged();
     model.panelSetup={...model.panelSetup,[pane.id]:{...model.panelSetup?.[pane.id],motion:input.value}};
@@ -2038,8 +2041,9 @@ const ProfilXProjects = (() => {
    $('studioJoinTurn').value=connection.turn;
   }
   $('studioSceneDepthGroup').hidden=!item||!roofs.has(item.system);
-  $('studioScenePanelsGroup').hidden=!item||ProfilXMontage.linkedGiyotin(item.system);
-  $('studioSceneGlassGroup').hidden=!item||!ProfilXMontage.glaze(item.system);
+  const recipe=ProfilXSystemCatalog.model(item);
+  $('studioScenePanelsGroup').hidden=!item||Boolean(recipe?.cut)||ProfilXMontage.linkedGiyotin(item.system);
+  $('studioSceneGlassGroup').hidden=!item||Boolean(recipe?.cut)||!ProfilXMontage.glaze(item.system);
   $('studioSceneToggle').hidden=!item||!hasOpening(item);
   $('studioMoveSystem').setAttribute('aria-pressed',String(moveSystem));
   $('studioModel').classList.toggle('studio-place-active',moveSystem);
@@ -2584,7 +2588,7 @@ const ProfilXProjects = (() => {
   const spec=ProfilXFabrication.get(copy?.catalog||catalog)||ProfilXFabrication.manuals.find(item=>item.kind===kind);
   const layer=copy?JSON.parse(JSON.stringify(copy)):{
    name:accessoryLabel({kind})+' '+(project.layers.filter(item=>item.kind===kind).length+1),kind,catalog:spec.id,
-   width:Math.min(900,project.width),height:Math.min(kind==='screen'?2000:2400,project.height),
+   width:Math.min(900,project.width),height:Math.min(spec.id==='windhager'?1100:kind==='screen'?2000:2400,project.height),
    profileColor:project.color,fabricColor:kind==='zip'?'#716658':'#42494e',fabric:kind==='zip'?'Screen %5':'Plise polyester',
    direction:spec.modes[0],stock:6000,qty:1,x:0,y:0,kit:'1300',side:'0',top:'0',parts:{},fabricW:'',fabricH:''
   };
@@ -2632,7 +2636,9 @@ const ProfilXProjects = (() => {
   const target=$('studioLayerEditor');target.replaceChildren();
   const layer=selectedLayer();if(!layer)return;
   const group=el('fieldset',null,target);group.className='studio-accessory';el('legend',accessoryName(layer),group);
-  const options=ProfilXFabrication.manuals.filter(item=>item.kind===layer.kind);
+  const selected=ProfilXFabrication.get(layer.catalog);
+  const options=ProfilXFabrication.manuals.filter(item=>item.kind===layer.kind&&
+   (!ProfilXFabrication.hasAutomaticCuts(selected)||ProfilXFabrication.hasAutomaticCuts(item)));
   const spec=ProfilXFabrication.get(layer.catalog);
   const grid=el('div',null,group);grid.className='grid';
   const summary=el('div',null,group);
@@ -2842,8 +2848,8 @@ const ProfilXProjects = (() => {
   catch(error){if(strict)throw error;return null;}
  }
  function catalogCuts(model=project,forReport=false){
-  const exactThermal=Boolean(ProfilXSystemCatalog.model(model)?.thermal);
-  if(model.accessoryOnly||(!(forReport&&exactThermal)&&!ProfilXSystemCatalog.hasCutStock(model)))return null;
+  const entry=ProfilXSystemCatalog.model(model);
+  if(model.accessoryOnly||!entry?.cut||(!forReport&&!ProfilXSystemCatalog.hasCutStock(model,entry)))return null;
   if(model===project){
    if(project.parts.length&&project.glass.length)return null;
    return ProfilXSystemCatalog.calculate(project,panels(),false,forReport);
@@ -2876,7 +2882,8 @@ const ProfilXProjects = (() => {
  function updateCatalogStatus(){
   const entry=ProfilXSystemCatalog.model(project);
   if(!entry)return;
-  const status=$('studioCatalogStatus');
+  const status=$('studioCatalogStatus'),preview=$('studioCatalogPreview');
+  preview.replaceChildren();preview.hidden=true;
   if(!entry.cut){
    status.textContent='Profil ve cam kesim satırlarını üretici föyüne göre aşağıya girin.';
    return;
@@ -2886,12 +2893,13 @@ const ProfilXProjects = (() => {
    return;
   }
   try{
+   const draft=catalogCuts(project,true);
+   if(draft?.parts.length){preview.hidden=false;profileTable(preview,draft.parts);}
    const data=catalogCuts();
    if(data){
     const glass=data.glass?data.glass.qty+' adet '+data.glass.name:'net ısıcam ölçüsü üretici föyünden girilir';
     status.textContent=data.parts.length+' profil kalemi · '+glass+'. Elle girilen satırlar ilgili listede önceliklidir.';
    }else{
-    const draft=entry.thermal?catalogCuts(project,true):null;
     status.textContent=(draft?draft.parts.length+' profil kalemi hazır. ':'')+'Çubuk optimizasyonu için stok boyunu girin.';
    }
   }catch(error){status.textContent=error.message;}

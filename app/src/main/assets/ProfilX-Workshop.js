@@ -28,6 +28,7 @@ const Workshop = (() => {
  };
  systems.aldox=[];systems.c60=[];
  if(typeof ProfilXDesktopCatalog!=='undefined')Object.assign(systems,ProfilXDesktopCatalog.joinery);
+ const supportsAutomatic=(type,item)=>['balcony','pvc'].includes(type)&&!item.manual;
  const findSystem=(type,state)=>systems[type]?.find(item=>item.id===state.brand)||
   (state.brand==='custom'&&state.customSeries?{id:'custom',title:state.customSeries,manual:true}:null);
  const labels = {aldox:'Aldox imalat',c60:'C60 imalat',pvc:'PVC Doğrama',balcony:'Cam Balkon',thermal:'Isı Yalıtımlı Doğrama'};
@@ -496,6 +497,7 @@ const Workshop = (() => {
   named(select,'option','Marka ve seri seçin').value='';
   const groups=new Map();
   for(const item of systems[module]) {
+   if(state.automaticOnly&&!supportsAutomatic(module,item))continue;
    const [brand,title]=item.title.split(' · ');
    if(!groups.has(brand)){
     const group=named(select,'optgroup');group.label=brand;groups.set(brand,group);
@@ -544,8 +546,10 @@ const Workshop = (() => {
   $('caseAfter').disabled=state.selected===state.frames.length-1;
   field(editor,'Dış en (mm)',frame.w,v=>update('w',v,true),{min:1});
   field(editor,'Sol dış boy (mm)',frame.h,v=>update('h',v,true),{min:1});
-  field(editor,'Üst çizgi eğimi (°)',frame.head??0,v=>update('head',v,true),{min:-75,max:75});
-  field(editor,'Alt çizgi eğimi (°)',frame.sill??0,v=>update('sill',v,true),{min:-75,max:75});
+  if(!state.automaticOnly){
+   field(editor,'Üst çizgi eğimi (°)',frame.head??0,v=>update('head',v,true),{min:-75,max:75});
+   field(editor,'Alt çizgi eğimi (°)',frame.sill??0,v=>update('sill',v,true),{min:-75,max:75});
+  }
   const count=field(editor,module==='balcony'?'Kanat adedi':'Sütun adedi',frame.c,
    v=>mutate(()=>{frame.c=v;frame.columns=[];frame.open=[];frame.panelMotions={};frame.panelHandles={};}),{step:1,min:module==='balcony'?2:1,max:module==='balcony'?24:12});
   count.disabled=Boolean(system?.fixedPanels);
@@ -914,16 +918,17 @@ const Workshop = (() => {
    kerf:state.kerf??3,frames,parts,glass,panelSetup:first.panelSetup,productionSource:system?.url,
    ...(/^#[0-9a-f]{6}$/i.test(state.color)?{color:state.color}:{}),drawingWarning:warnings.join(' ')};
  }
- function newDrawing(type,brand,series){
+ function newDrawing(type,brand,series,automaticOnly=false){
   const state=initial(type);
   state.brand=brand;
   if(brand==='custom')state.customSeries=series;
   const system=findSystem(type,state);
-  if(!system)throw Error('Bu marka / seri seçilen sisteme ait değil.');
+  if(!system||(automaticOnly&&!supportsAutomatic(type,system)))throw Error('Bu marka / seri için otomatik profil kesimi yok.');
+  state.automaticOnly=automaticOnly;
   state.stock=system.stock||state.stock;
   if(system.fixedPanels)state.frames[0].c=system.fixedPanels;
   return state;
  }
  return {open,init,importSize,catalogProfiles,projectDrawing,pack,newDrawing,
-  drawingBrands:type=>systems[type]||[],projectContext:()=>active?{title:current.title}:null};
+  drawingBrands:(type,automaticOnly=false)=>(systems[type]||[]).filter(item=>!automaticOnly||supportsAutomatic(type,item)),projectContext:()=>active?{title:current.title}:null};
 })();

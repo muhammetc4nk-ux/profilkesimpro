@@ -383,13 +383,13 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
  </section>
  <section id="drawingToProduction" class="controls" hidden>
   <h2>Sistem çizimi yap ve imalat raporu al</h2>
-  <div id="drawingDealerTools" class="actions" hidden><button id="drawingDealerReport" type="button">Albert Genau bayi imalat raporları</button></div>
+  <div id="drawingDealerTools" class="actions" hidden><button id="drawingDealerReport" type="button">Albert Genau · Tam Balkon imalat</button></div>
   <p id="drawingSetupOptimizationNote" hidden>Markayı seç, çizimin ölçülerini gir ve imalat raporundan kesim planını al.</p>
   <form id="drawingSetup">
    <div class="grid">
     <label>Sistem türü<select id="drawingSetupSystem" required></select></label>
     <label>Marka / seri<select id="drawingSetupBrand" required disabled></select></label>
-    <label id="drawingSetupCustomLabel" hidden>Marka / seri adı<input id="drawingSetupCustom" maxlength="120" disabled></label>
+
    </div>
    <div class="actions"><button class="primary" type="submit">Çizim yap</button></div>
    <p class="status" role="status"></p>
@@ -786,6 +786,7 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
      <summary>Profil koduna göre farklı stok boyu</summary>
      <div id="studioCatalogCodeStocks" class="grid"></div>
     </details>
+    <div class="studio-scroll" id="studioCatalogPreview" hidden></div>
     <p id="studioCatalogStatus" role="status"></p>
    </section>
    <div id="studioProductionSystems" class="studio-scroll"></div>
@@ -830,7 +831,7 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
    <div class="grid">
     <label>Sistem türü<select id="drawingSceneSystem" required></select></label>
     <label>Marka / seri<select id="drawingSceneBrand" required disabled></select></label>
-    <label id="drawingSceneCustomLabel" hidden>Marka / seri adı<input id="drawingSceneCustom" maxlength="120" disabled></label>
+
    </div>
    <div class="actions"><button type="button" id="drawingSceneCancel">Vazgeç</button><button class="primary" type="submit">Sistemi ekle</button></div>
    <p class="status" role="status"></p>
@@ -1735,52 +1736,40 @@ Workshop.init((type,models,choose)=>showModels(
 const shopTools=ShopTools.mount($('shopToolsBody'),Workshop.catalogProfiles);
 ProfilXProjects.init();
 const workshopDrawingTypes={folding:'balcony',pvc:'pvc',thermal:'thermal',aldox:'aldox',c60:'c60'};
-function drawingSetupChoices(system){
- const catalogue=ProfilXSystemCatalog.choices(system);
- if(system==='composite')return brands.map((brand,index)=>({name:brand.name,value:String(index)})).concat(catalogue);
- if(system==='zip'||system==='screenPleated'||system==='screenRoll'){
-  const screenMatches={screenPleated:['fenestra','process','asistal'],screenRoll:['windhager']};
-  const choices=ProfilXFabrication.manuals.filter(item=>system==='zip'?item.kind==='zip':screenMatches[system].includes(item.id));
-  const models=choices.map(item=>({name:item.brand+' · '+item.model,value:item.id})).concat(catalogue);
-  if(system!=='zip')models.push({name:'Diğer marka / seri',value:'custom'});
-  return models;
- }
- if(['vertiflexTwin','tam'].includes(system))return [{name:'Albert Genau',value:'Albert Genau'}];
- const nativeChoices=window.ProfilX?.joineryDrawingBrands?.(system);
- const workshop=Workshop.drawingBrands(workshopDrawingTypes[system]).map(item=>({name:item.title,value:item.id}));
- const native=nativeChoices?JSON.parse(nativeChoices):[];
- const choices=native.concat(workshop.filter(item=>!native.some(option=>option.value===item.value)));
- if(['sliding','guillotine'].includes(system))choices.push({name:'Albert Genau',value:'albert-genau'});
- if(system)choices.push(...catalogue,{name:'Diğer marka / seri',value:'custom'});
+const accessoryDrawingTypes={zip:{kind:'zip'},screenPleated:{kind:'screen',id:'fenestra'},screenRoll:{kind:'screen',id:'windhager'}};
+function drawingSetupChoices(system,includeWorkshop){
+ const choices=ProfilXSystemCatalog.choices(system,true);
+ const accessory=accessoryDrawingTypes[system];
+ if(accessory)choices.push(...ProfilXFabrication.manuals.filter(item=>item.kind===accessory.kind&&
+  (!accessory.id||item.id===accessory.id)&&ProfilXFabrication.hasAutomaticCuts(item))
+  .map(item=>({name:item.brand+' · '+item.model,value:item.id,group:item.brand})));
+ const type=workshopDrawingTypes[system];
+ if(includeWorkshop&&type)choices.push(...Workshop.drawingBrands(type,true).map(item=>({
+  name:item.title,value:item.id,group:item.title.split(' · ')[0]
+ })));
  return choices;
 }
-function appendSystemOptions(select,forOptimization=false){
+function appendSystemOptions(select,forOptimization=false,includeWorkshop=true){
  for(const source of $('studioSystem').children){
   const group=source.cloneNode(true);
-  if(forOptimization)for(const option of group.querySelectorAll('option')){
-   if(option.value==='composite')option.remove();
-   else option.value='system:'+option.value;
+  for(const option of group.querySelectorAll('option')){
+   if(!drawingSetupChoices(option.value,includeWorkshop).length)option.remove();
+   else if(forOptimization)option.value='system:'+option.value;
   }
   if(group.children.length)select.append(group);
  }
- select.add(new Option('ZIP perde',forOptimization?'system:zip':'zip'));
+ if(drawingSetupChoices('zip',includeWorkshop).length)select.add(new Option('ZIP perde',forOptimization?'system:zip':'zip'));
 }
-function connectDrawingSetup(prefix,form,open){
- const systemSelect=$(prefix+'System'),brandSelect=$(prefix+'Brand'),custom=$(prefix+'Custom');
+function connectDrawingSetup(prefix,form,open,includeWorkshop){
+ const systemSelect=$(prefix+'System'),brandSelect=$(prefix+'Brand');
  systemSelect.add(new Option('Sistem türü seçin',''));
- appendSystemOptions(systemSelect);
- brandSelect.onchange=()=>{
-  const visible=brandSelect.value==='custom';
-  $(prefix+'CustomLabel').hidden=!visible;
-  custom.disabled=!visible;
-  custom.required=visible;
- };
+ appendSystemOptions(systemSelect,false,includeWorkshop);
  systemSelect.onchange=()=>{
   const system=systemSelect.value;
   form.querySelector('[role=status]').textContent='';
   brandSelect.replaceChildren(new Option('Marka / seri seçin',''));
   const groups=new Map();
-  for(const {name,value,group} of drawingSetupChoices(system)){
+  for(const {name,value,group} of drawingSetupChoices(system,includeWorkshop)){
    const option=new Option(name,value);
    if(system!=='thermal'||!group){brandSelect.add(option);continue;}
    if(!groups.has(group)){
@@ -1790,16 +1779,14 @@ function connectDrawingSetup(prefix,form,open){
    groups.get(group).append(option);
   }
   brandSelect.disabled=!system;
-  custom.value='';custom.setCustomValidity('');
-  brandSelect.onchange();
  };
- custom.oninput=()=>custom.setCustomValidity('');
  form.onsubmit=async event=>{
   event.preventDefault();
   const system=systemSelect.value,brand=brandSelect.value;
+  const choice=drawingSetupChoices(system,includeWorkshop).find(item=>item.value===brand);
+  if(!choice)return;
   const entry=ProfilXSystemCatalog.get(brand,system);
-  const series=brand==='custom'?custom.value.trim():entry?ProfilXSystemCatalog.name(entry):brandSelect.selectedOptions[0].text;
-  if(!series){custom.setCustomValidity('Marka / seri adını girin.');custom.reportValidity();return;}
+  const series=entry?ProfilXSystemCatalog.name(entry):choice.name;
   const submit=form.querySelector('[type=submit]');
   submit.disabled=true;
   try{await open(system,brand,series);}
@@ -1814,35 +1801,24 @@ connectDrawingSetup('drawingSetup',$('drawingSetup'),(system,brand,series)=>{
  if(entry)return ProfilXProjects.openConfigured({system,series,configuredDrawing:true,...ProfilXSystemCatalog.defaults(entry)},()=>{
   activeWorkshop=null;showRoute('project');
  });
- if(system==='composite'){
-  $('drawBrand').value=brand;updateColors();tab(true);save();return;
- }
  if(spec){openAccessoryProject(spec.kind,spec.id,true);return;}
- const nativeChoices=window.ProfilX?.joineryDrawingBrands?.(system);
- if(nativeChoices&&JSON.parse(nativeChoices).some(option=>option.value===brand)&&window.ProfilX?.openConfiguredJoineryDrawing){
-  window.ProfilX.openConfiguredJoineryDrawing(system,brand);
-  return;
- }
- if(type){openJoinery(type,Workshop.newDrawing(type,brand,series));return;}
- return ProfilXProjects.openConfigured({system,series,configuredDrawing:true,...(system.startsWith('screen')?{panels:1}:{})},()=>{
-  activeWorkshop=null;showRoute('project');
- });
-});
+ if(type)openJoinery(type,Workshop.newDrawing(type,brand,series,true));
+},true);
 const drawingSceneDialog=$('drawingSceneSetup');
 $('drawingSceneCancel').onclick=()=>drawingSceneDialog.close();
 connectDrawingSetup('drawingScene',$('drawingSceneForm'),async(system,brand,series)=>{
  drawingSceneDialog.close();
  await ProfilXProjects.addConfiguredSystem(system,series,ProfilXFabrication.get(brand),ProfilXSystemCatalog.get(brand,system));
-});
+},false);
 function openDrawingSetup(systemType='',forOptimization=false){
  activeWorkshop=null;showRoute('drawingSetup');
  $('drawingSetupOptimizationNote').hidden=!forOptimization;
  const system=$('drawingSetupSystem');
  if(systemType){
-  system.value=systemType;
+  system.value=Array.from(system.options).some(option=>option.value===systemType)?systemType:'';
   system.onchange();
-  $('drawingSetupBrand').focus();
- }else system.focus();
+ }
+ (system.value?$('drawingSetupBrand'):system).focus();
 }
 $('drawingToProductionTab').onclick=()=>openDrawingSetup();
 if(window.ProfilX?.openDealerManufacturing){
