@@ -66,6 +66,7 @@
   if (!brand) return;
 
   const track = brand.querySelector('audio');
+  const cue = Number(track.dataset.startAt);
   const controls = new Set([brand.querySelector('button'), ...document.querySelectorAll('[data-music-toggle]')]);
   controls.delete(null);
   let bundledBass;
@@ -74,6 +75,7 @@
   let stoppedForPage = false;
   let wanted = true;
   try { wanted = localStorage.getItem('profilx.music.enabled') !== '0'; } catch (_) {}
+  if (cue > 0) track.currentTime = cue;
 
   function syncControls(playing, caption=playing ? 'Müziği kapat' : 'Müziği aç') {
     for (const control of controls) {
@@ -111,10 +113,14 @@
     window.setBass?.(value);
   }
 
-  function updateBeat() {
+  function sampleBeat() {
     const position = Math.floor(track.currentTime * 20);
     const bass = (bundledBass?.[position] ?? 0) / 255;
     setBeat(Math.pow(bass, 0.73));
+  }
+
+  function updateBeat() {
+    sampleBeat();
     frame = requestAnimationFrame(updateBeat);
   }
 
@@ -131,13 +137,20 @@
     if (!bundledBass && !bassLoad) {
       bassLoad = fetch('/login-assets/energy.bin')
         .then(response => response.ok ? response.arrayBuffer() : null)
-        .then(buffer => { if (buffer) bundledBass = new Uint8Array(buffer); })
+        .then(buffer => {
+          if (!buffer) return;
+          bundledBass = new Uint8Array(buffer);
+          if (!track.paused && !track.seeking && !document.hidden) sampleBeat();
+        })
         .catch(() => {})
         .finally(() => { bassLoad = null; });
     }
     if (!frame) updateBeat();
   });
 
+  track.addEventListener('timeupdate', () => {
+    if (!track.paused && !track.seeking && !document.hidden) sampleBeat();
+  });
   track.addEventListener('waiting', stopBeat);
   track.addEventListener('pause', () => { stopBeat(); syncControls(false); });
   track.addEventListener('error', () => { stopBeat(); syncControls(false, 'Müziği tekrar dene'); });
@@ -165,7 +178,10 @@
     wanted = track.paused;
     try { localStorage.setItem('profilx.music.enabled', wanted ? '1' : '0'); } catch (_) {}
     if (wanted) {
-      if (track.error) track.load();
+      if (track.error) {
+        track.load();
+        if (cue > 0) track.currentTime = cue;
+      }
       playTrack();
     } else pauseTrack();
   });

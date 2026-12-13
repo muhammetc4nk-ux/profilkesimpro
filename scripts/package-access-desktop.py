@@ -25,7 +25,7 @@ def package(destination):
     <a href="/account">Hesabım</a>
     <a href="/logout">Hesaptan çık</a>
     <div class="workspace-sound" data-opening-music>
-      <audio src="/login-assets/track.mp3" preload="auto" loop></audio>
+      <audio src="/login-assets/track.mp3" preload="auto" data-start-at="48.15" loop></audio>
       <button type="button" data-music-toggle aria-pressed="false">Müziği aç</button>
     </div>
   </nav>
