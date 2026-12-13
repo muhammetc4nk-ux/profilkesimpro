@@ -278,6 +278,12 @@ final class CompositeWorkspace extends WebView {
    });
   }
 
+  @JavascriptInterface public void openDealerManufacturing() {
+   app.runOnUiThread(() -> {
+    if (isAttachedToWindow() && AccessGate.isUnlocked(app)) app.openDealerManufacturingFromDrawing();
+   });
+  }
+
   @JavascriptInterface public void openCutOptimization(boolean fromPhoto) {
    app.runOnUiThread(() -> {
     if (isAttachedToWindow() && AccessGate.isUnlocked(app)) app.openCutOptimization(fromPhoto);

@@ -1441,7 +1441,7 @@ const ProfilXProjects = (() => {
   if(!available||inAccessory)return;
   const dimensions=[['width','Dış en (mm)'],['height','Dış boy (mm)']];
   if(roofs.has(project.system))dimensions.push(['depth','Açılım (mm)'],['supports','Modül sayısı']);
-  if(!isLinked())dimensions.push(['panels',roofs.has(project.system)?'Panel / lamel sayısı':isScreen(project.system)?'Kanat / bölüm sayısı':'Panel sayısı']);
+  if(!isLinked()&&!ProfilXSystemCatalog.model(project)?.thermal)dimensions.push(['panels',roofs.has(project.system)?'Panel / lamel sayısı':isScreen(project.system)?'Kanat / bölüm sayısı':'Panel sayısı']);
   function apply(key,value){
    const field=$(fields[key]);field.value=value;field.dispatchEvent(new Event('input'));
   }
@@ -2749,6 +2749,23 @@ const ProfilXProjects = (() => {
   if([...select.options].some(option=>option.value===selected))select.value=selected;
   $('studioCutTargetGroup').hidden=select.options.length<2;
  }
+ function addThermalFormulaCut(){
+  const status=$('studioThermalFormulaStatus');
+  try{
+   const code=$('studioThermalCode').value.trim(),name=$('studioThermalPart').value.trim();
+   if(!code||!name)throw Error('Föydeki profil kodunu ve parça adını girin.');
+   const basis=$('studioThermalAxis').value==='width'?Number(project.width):Number(project.height);
+   const offset=number($('studioThermalOffset').value,'Kesim farkı',-10000,10000);
+   const qty=number($('studioThermalQty').value,'Adet',1,1000,true);
+   const stock=number($('studioThermalStock').value,'Stok boyu',.1,50000);
+   const length=Math.round((basis+offset)*100)/100;
+   if(!Number.isFinite(length)||length<=0)throw Error('Föydeki fark uygulanınca kesim boyu pozitif olmalı.');
+   if(length+Number(project.kerf)>stock)throw Error('Kesim boyu ve testere payı stok boyuna sığmıyor.');
+   project.parts.push({code,name,length,qty,stock});
+   rows('parts');refresh();
+   status.textContent=code+' · '+fmt(length)+' mm × '+qty+' profil listesine eklendi.';
+  }catch(error){status.textContent=error.message;}
+ }
  function importCutRows(){
   const input=$('studioCutPaste'),status=$('studioCutPasteStatus');
   const target=sceneItem($('studioCutTarget').value);
@@ -2793,14 +2810,18 @@ const ProfilXProjects = (() => {
  }
  function appendProductionSource(parent,model){
   const entry=ProfilXSystemCatalog.model(model);
-  if(entry)el('p','Kesim föyü · '+ProfilXSystemCatalog.name(entry)+' · '+entry.source,parent);
+  if(entry){
+   el('p','Kesim föyü · '+ProfilXSystemCatalog.name(entry)+' · '+entry.source,parent);
+   if(entry.thermal)el('p','Kasa ve kanat boyları dıştan dışa verilir. Çıta ve donanımlar seçilen montaj detayına göre tamamlanır.'+
+    (entry.thermal.glassOffset===null?' Bu kurulumda cam boyu üretici föyünden girilir.':''),parent);
+  }
   else if(model.productionSource)el('p','Kesim föyü · '+model.productionSource,parent);
  }
- function sceneProductionRows(item,kind){
+ function sceneProductionRows(item,kind,forReport=false){
   const rows=item.production?.[kind];
   if(Array.isArray(rows)&&rows.length)return rows.filter(row=>row&&typeof row==='object');
-  const result=catalogCuts(item);
-  return result?(kind==='parts'?result.parts:[result.glass]):[];
+  const result=catalogCuts(item,forReport);
+  return result?(kind==='parts'?result.parts:[result.glass].filter(Boolean)):[];
  }
  function renderProductionSystems(parent){
   if(!sceneSystems().length)return;
@@ -2820,18 +2841,20 @@ const ProfilXProjects = (() => {
   try{return ProfilXSystemCatalog.calculate(project,panels(),true);}
   catch(error){if(strict)throw error;return null;}
  }
- function catalogCuts(model=project){
-  if(model.accessoryOnly||!ProfilXSystemCatalog.hasCutStock(model))return null;
+ function catalogCuts(model=project,forReport=false){
+  const exactThermal=Boolean(ProfilXSystemCatalog.model(model)?.thermal);
+  if(model.accessoryOnly||(!(forReport&&exactThermal)&&!ProfilXSystemCatalog.hasCutStock(model)))return null;
   if(model===project){
    if(project.parts.length&&project.glass.length)return null;
-   return ProfilXSystemCatalog.calculate(project,panels());
+   return ProfilXSystemCatalog.calculate(project,panels(),false,forReport);
   }
   return ProfilXSystemCatalog.calculate({...model,kerf:project.kerf,glassUnit:model.glassUnit||'single'},
-   ProfilXMontage.panels(model,sceneDimensions(model)));
+   ProfilXMontage.panels(model,sceneDimensions(model)),false,forReport);
  }
  function renderCatalogProduction(){
   const entry=ProfilXSystemCatalog.model(project),box=$('studioProductionCatalog'),link=$('studioCatalogSource');
   box.hidden=!entry||project.accessoryOnly;
+  $('studioThermalFormula').hidden=box.hidden||project.system!=='thermal'||Boolean(entry.cut);
   if(box.hidden)return;
   $('studioCatalogTitle').textContent=ProfilXSystemCatalog.name(entry);
   $('studioCatalogStockGroup').hidden=!entry.cut;
@@ -2847,6 +2870,7 @@ const ProfilXProjects = (() => {
   link.replaceChildren();
   appendCatalogSource(link,entry);
   if(entry.codes?.length)el('p','Föydeki profil kodları · '+entry.codes.join(', '),link);
+  if(entry.thermal)el('p','Kasa ve kanat profilleri dıştan dışa ölçülendirilir. Çıta ve donanım için üretici föyüne bakın.',link);
   updateCatalogStatus();
  }
  function updateCatalogStatus(){
@@ -2863,8 +2887,13 @@ const ProfilXProjects = (() => {
   }
   try{
    const data=catalogCuts();
-   status.textContent=data?data.parts.length+' profil kalemi · '+data.glass.qty+' adet 8 mm kanat camı. Elle girilen satırlar ilgili listede önceliklidir.'
-    :'Ortak stok boyunu girin. Boyu farklı olan profilleri kod bazında düzenleyin.';
+   if(data){
+    const glass=data.glass?data.glass.qty+' adet '+data.glass.name:'net ısıcam ölçüsü üretici föyünden girilir';
+    status.textContent=data.parts.length+' profil kalemi · '+glass+'. Elle girilen satırlar ilgili listede önceliklidir.';
+   }else{
+    const draft=entry.thermal?catalogCuts(project,true):null;
+    status.textContent=(draft?draft.parts.length+' profil kalemi hazır. ':'')+'Çubuk optimizasyonu için stok boyunu girin.';
+   }
   }catch(error){status.textContent=error.message;}
  }
  function allParts(){
@@ -2890,11 +2919,11 @@ const ProfilXProjects = (() => {
    catch(error){notes.push(label+' · '+error.message);return [];}
   };
   if(item.accessoryOnly)return {item,parts:[],glass:[],notes};
-  const input=capture('Profil',()=>main?(project.parts.length?project.parts:catalogCuts()?.parts||[]):sceneProductionRows(item,'parts'));
-  const parts=input.flatMap((row,i)=>capture('Profil '+(i+1),()=>[productionPart(row,origin,item.series,item.color)]));
+  const input=capture('Profil',()=>main?(project.parts.length?project.parts:catalogCuts(project,true)?.parts||[]):sceneProductionRows(item,'parts',true));
+  const parts=input.flatMap((row,i)=>capture('Profil '+(i+1),()=>[productionPart(row,origin,item.series,item.color,true)]));
   const glassInput=capture('Cam',()=>main?(project.glass.length?project.glass:[catalogGlass(false)].filter(Boolean))
    :item.production?.glass?.length?item.production.glass:ProfilXSystemCatalog.model(item)?.cut
-    ?[ProfilXSystemCatalog.calculate({...item,glassUnit:item.glassUnit||'single'},ProfilXMontage.panels(item,sceneDimensions(item)),true)]:[]);
+    ?[ProfilXSystemCatalog.calculate({...item,glassUnit:item.glassUnit||'single'},ProfilXMontage.panels(item,sceneDimensions(item)),true)].filter(Boolean):[]);
   const glass=glassInput.flatMap((row,i)=>capture('Cam '+(i+1),()=>{
    const qty=number(row.qty,'Cam adedi',1,1000,true);
    if(Array.isArray(row.outline))return [[row.name,'Şekilli','Şekilli',qty]];
@@ -3209,6 +3238,7 @@ const ProfilXProjects = (() => {
   $('studioMotionPosition').oninput=event=>perform(()=>seekMechanism(Number(event.target.value)/100));
   $('studioCatalogStock').oninput=event=>{project.catalogStock=event.target.value;updateCatalogStatus();scheduleDraft();};
   $('studioLoadCuts').onclick=importCutRows;
+  $('studioThermalFormulaAdd').onclick=addThermalFormulaCut;
   $('studioSceneStock').oninput=event=>{
    const item=sceneItem(selectedSystem);
    if(item){item.catalogStock=event.target.value;scheduleDraft();}

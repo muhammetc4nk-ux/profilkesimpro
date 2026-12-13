@@ -12,7 +12,58 @@ const ProfilXSystemCatalog = (() => {
  const asa='https://www.rescara.com.tr/medya/bilgi-merkezi/kataloglar/';
  const asaSystems='https://www.rescara.com.tr/sites/1/upload/files/ASAS_Mimariurunkatalogu24-336.pdf';
  const temaSlide='https://temaaluminyum.com.tr/wp-content/uploads/2016/10/cam-balkon-sistemleri-katalogu.pdf#page=11';
+ const tm55='https://asistal.com/storage/products/media/4398/tm55-2026-v1.pdf';
+ const th55='https://asistal.com/sistemler/teknik-katalog/asistal-th55-teknik-katalog.pdf';
+ const etem='https://dnstil.bg/wp-content/uploads/2021/10/ETEM-E45_technical-catalogue.pdf';
+ const interal='https://www.interal.com.tr/kapi-ve-pencere-sistemleri';
+ const alumil='https://www.alumil.com/turkey/aluminium-systems/windows-doors-frames/all-products/';
+ const akpaWindows='https://akpaas.com.tr/en/windowanddoorsystem/';
+ const glazingSystems=[
+  ['saray-ewt60','Saray','EWT 60','https://saray.com/urunler/ewt-60/','hinge',.060],
+  ['saray-ewt70','Saray','EWT 70','https://saray.com/en/urunler/ewt-70-2/','hinge',.070],
+  ['asas-rwt67','ASAŞ / Rescara','RWT67',asa,'hinge',.067],
+  ['asas-rwt75','ASAŞ / Rescara','RWT75',asa,'hinge',.075],
+  ['asas-rwt64f','ASAŞ / Rescara','RWT64F',asa,'hinge',.064],
+  ['asas-repf160','ASAŞ / Rescara','REPF160 Powerfeel',asa,'stack',.160],
+  ['asas-resf32','ASAŞ / Rescara','RESF32 Skyfeel',asa,'stack'],
+  ['interal-st60','Çuhadaroğlu / İnteral','ST 60',interal,'hinge',.060],
+  ['interal-st70','Çuhadaroğlu / İnteral','ST 70','https://www.interal.com.tr/st-70','hinge',.070],
+  ['interal-st80s','Çuhadaroğlu / İnteral','ST 80 S','https://www.interal.com.tr/st-80-s','hinge',.080],
+  ['interal-ds70','Çuhadaroğlu / İnteral','DS 70',interal,'hinge',.070],
+  ['interal-ds90','Çuhadaroğlu / İnteral','DS 90',interal,'hinge',.090],
+  ['akpa-wd50t','AKPA','WD50T','https://akpaas.com.tr/wd50t-yalitimli-kapi-ve-pencere-sistemi/','hinge'],
+  ['akpa-wd55t','AKPA','WD55T',akpaWindows,'hinge'],
+  ['akpa-wd59t','AKPA','WD59T','https://akpaas.com.tr/en/wd59t-thermo-door-window-system/','hinge'],
+  ['akpa-wd70t','AKPA','WD70T',akpaWindows,'hinge'],
+  ['alumil-m9660','Alumil','SMARTIA M9660',alumil,'hinge'],
+  ['alumil-s67','Alumil','SMARTIA S67','https://www.alumil.com/turkey/aluminium-systems/all-architectural-aluminium-systems/hinged-insulated-system-smartia-s67','hinge',.067],
+  ['alumil-s77','Alumil','SMARTIA S77','https://www.alumil.com/turkey/aluminium-systems/curtain-walls/hinged-insulated-system-smartia-s77','hinge',.077],
+  ['alumil-s350','Alumil','SMARTIA S350',alumil,'stack'],
+  ['aluprof-mb79n','Aluprof','MB-79N','https://aluprof.com/files/product_documents/MB-79N_A4_EN.pdf','hinge',.070],
+  ['aluprof-mb86n','Aluprof','MB-86N','https://aluprof.com/files/downloads/architectural_product_guide.pdf','hinge'],
+  ['cortizo-cor70','Cortizo','COR 70 Industrial','https://www.cortizo.com/tr/sistemas/ver/70/cor-70-industrial-warmebruckenunterbrechung.html','hinge',.070],
+  ['cortizo-cor80','Cortizo','COR 80 Industrial','https://www.cortizo.com/en/sistemas/ver/153/cor-80-industrial-tb.html','hinge',.080],
+  ['schueco-aws75','Schüco','AWS 75 SI+','https://www.schueco.com/uk/specifiers/reference-projects/bricks-3861','hinge',.075]
+ ].map(([id,brand,series,source,mechanism,depth])=>[id,'thermal',brand,series,source,mechanism,
+  {panels:2,glassUnit:'insulated',...(depth?{profile:{depth}}:{})}]);
+ const thermalWindows=[
+  ['tm55-01-11','Asistal','TM55','TM55 01','TM55 11',62.8,120.4,tm55+'#page=45',.055],
+  ['tm55-01-12','Asistal','TM55','TM55 01','TM55 12',62.8,160.6,tm55+'#page=45',.055],
+  ['tm55-02-11','Asistal','TM55','TM55 02','TM55 11',103,120.4,tm55+'#page=45',.055],
+  ['tm55-02-14','Asistal','TM55','TM55 02','TM55 14',103,160.6,tm55+'#page=45',.055],
+  ['tm55-201-211','Asistal','TM55','TM55 201','TM55 211',64.8,122.8,tm55+'#page=45',.055],
+  ['tm55-201-212','Asistal','TM55','TM55 201','TM55 212',64.8,163,tm55+'#page=45',.055],
+  ['th55-01-11','Asistal','TH55','TH55 01','TH55 11',64,96.4,th55+'#page=42',.055],
+  ['th55-02-12','Asistal','TH55','TH55 02','TH55 12',104.2,120.4,th55+'#page=42',.055],
+  ['etem-e45-100-200','ETEM','E45','E45100','E45200',35,null,etem+'#page=126',.060,6010],
+  ['etem-e45-101-200','ETEM','E45','E45101','E45200',61,null,etem+'#page=126',.060,6010]
+ ].map(([id,brand,series,frame,sash,offset,glassOffset,source,depth,stock])=>[id,'thermal',brand,
+  series+' · Tek kanat · '+frame+' / '+sash,source,'hinge',{
+   panels:1,width:1100,height:1300,glassUnit:'insulated',cut:'thermalWindow',thermal:{frame,sash,offset,glassOffset},
+   profile:{depth},stock
+  }]);
  const entries=[
+  ...thermalWindows,...glazingSystems,
   ['tema-folding','folding','Tema','Tek camlı katlanır balkon',tema+'#page=28','park',{panels:4}],
   ['tema-folding-igu','folding','Tema','T.2151 · Isıcamlı katlanır balkon',tema+'#page=39','park',
    {panels:4,glassUnit:'insulated',profile:{depth:.046,sill:.0638,bottom:.0427,top:.0427},codes:['T.2151','T.2152','T.2153']}],
@@ -84,7 +135,7 @@ const ProfilXSystemCatalog = (() => {
  const model=project=>project?get(project.catalogId,project.system):null;
  const name=entry=>entry.brand+' · '+entry.series;
  const choices=system=>entries.filter(item=>item.system===system&&!item.legacy).map(item=>({
-  value:item.id,series:name(item),name:name(item)+(item.cut?' · Otomatik kesim':' · Teknik katalog')
+  value:item.id,series:name(item),group:item.brand,name:name(item)+(item.cut?' · Otomatik kesim':' · Teknik katalog')
  }));
  function cutMotion(entry,index){
   if(index===0&&(entry.left||entry.split)||index===entry.panels-1&&(entry.right||entry.split))return 'fixed';
@@ -94,8 +145,11 @@ const ProfilXSystemCatalog = (() => {
   if(!entry)return {};
   const result={catalogId:entry.id,panels:entry.panels};
   if(entry.glassUnit)result.glassUnit=entry.glassUnit;
+  if(entry.width)result.width=entry.width;
   if(entry.height)result.height=entry.height;
-  if(entry.cut)result.panelSetup=Object.fromEntries(Array.from({length:entry.panels},
+  if(entry.stock)result.catalogStock=String(entry.stock);
+  if(entry.thermal)result.panelSetup={1:{motion:'swingL'}};
+  else if(entry.cut)result.panelSetup=Object.fromEntries(Array.from({length:entry.panels},
    (_,i)=>[i+1,{motion:cutMotion(entry,i)}]));
   if(entry.mechanism==='retractLouvre')result.panelSetup=Object.fromEntries(Array.from({length:entry.panels},(_,i)=>[i+1,{motion:'retract'}]));
   return result;
@@ -148,15 +202,41 @@ const ProfilXSystemCatalog = (() => {
  }
  function cutCodes(entry){
   if(!entry?.cut)return [];
+  if(entry.thermal)return [entry.thermal.frame,entry.thermal.sash];
   const flat=entry.cut.startsWith('flat');
   return [flat?'AB100-301':'AB100-3457',flat?'AB100-302':'AB100-3458','AB100-3460','AB100-3464','AB100-3463'];
  }
  function hasCutStock(project,entry=model(project)){
   return Boolean(entry?.cut&&(project.catalogStock||Object.values(project.catalogStockByCode||{}).some(Boolean)));
  }
+ function thermalWindow(entry,project,panels,glassOnly,forReport){
+  const {frame,sash,offset,glassOffset}=entry.thermal;
+  const w=Number(project.width),h=Number(project.height);
+  if(panels.length!==1||!['swingL','swingR','vent'].includes(panels[0].motion)||project.glassUnit!=='insulated'||
+     project.frames?.length||project.drawingName)
+   throw Error('Bu kesim föyü tek dikdörtgen kasa ve tek açılır ısıcamlı kanat içindir.');
+  const mm=value=>Math.round(value*100)/100;
+  const sw=mm(w-offset),sh=mm(h-offset);
+  const gw=glassOffset===null?0:mm(sw-glassOffset),gh=glassOffset===null?0:mm(sh-glassOffset);
+  if(!Number.isFinite(w)||!Number.isFinite(h)||sw<=0||sh<=0||(glassOffset!==null&&(gw<=0||gh<=0)))
+   throw Error('Dış ölçüler, seçilen kasa ve kanat kesimleri için yetersiz.');
+  const glass=glassOffset===null?null:{name:'Tek kanat ısıcamı',width:gw,height:gh,qty:1,unit:'insulated',combo:'Cam birleşimi seçilen çıta ve contaya göre',blind:'no'};
+  if(glassOnly)return glass;
+  const parts=[
+   [frame,'Kasa yatay',w],[frame,'Kasa dikey',h],[sash,'Kanat yatay',sw],[sash,'Kanat dikey',sh]
+  ].map(([code,label,length])=>{
+   const stock=Number(project.catalogStockByCode?.[code]||project.catalogStock);
+   const valid=Number.isFinite(stock)&&stock>=.1&&stock<=50000;
+   if(!forReport&&!valid)throw Error(code+' için stok boyunu girin.');
+   if(!forReport&&length+Number(project.kerf)>stock)throw Error(code+' kesimi ve testere payı stok boyuna sığmalı.');
+   return {code,name:label+' · Dıştan dışa',length,qty:2,stock:valid?stock:null,color:project.color,source:name(entry)};
+  });
+  return {parts,glass};
+ }
  function calculate(project,panels,glassOnly=false,forReport=false){
   const entry=model(project);
   if(!entry?.cut)throw Error('Bu seri için üretici föyündeki kesimleri elle girin.');
+  if(entry.thermal)return thermalWindow(entry,project,panels,glassOnly,forReport);
   const n=entry.panels,flat=entry.cut.startsWith('flat');
   const w=Number(project.width),h=Number(project.height);
   if(panels.length!==n||panels.some((panel,i)=>panel.motion!==cutMotion(entry,i))||

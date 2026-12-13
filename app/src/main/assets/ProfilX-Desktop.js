@@ -422,12 +422,11 @@ const ProfilXDesktop=(()=>{
   menu.after(root);
   const print=el(main,'section');print.id='desktopReport';print.hidden=true;
   window.addEventListener('afterprint',()=>{print.hidden=true;document.body.classList.remove('desktop-print');});
-  $('compositeTab').hidden=true;
   button($('drawingToProduction'),'Albert Genau İmalat Kesim Listesi',dealer);
   const folders=[
    ['production','Çizimden İmalata',[$('drawingToProductionTab')]],
    ['optimization','Kesim Optimizasyonu Yap',[button(menu,'Sistem veya malzeme seç',actions.openOptimizationSetup)]],
-   ['projects','Projeler ve kayıtlar',[$('projectTab'),button(menu,'Geçmiş',recent)]],
+   ['projects','Projeler ve kayıtlar',[button(menu,'Geçmiş',recent)]],
    ['tools','Hesap ve atölye araçları',[
     button(menu,'Ölçü Al',actions.measure),button(menu,'Katalog ve Atölye Araçları',actions.tools),
     button(menu,'Cam m² hesaplama',()=>glass()),

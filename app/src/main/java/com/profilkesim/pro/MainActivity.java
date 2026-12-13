@@ -977,36 +977,10 @@ public class MainActivity extends Activity {
    WorkshopActions.Tone.PRIMARY, 0xffffce8f, this::openOptimizationSetup);
 
   planLabel(body, "Projeler ve kayıtlar", 16, 0xffdff5ff);
-  homeButton("Projeler ve Montaj 3B Çizim", android.R.drawable.ic_menu_agenda, WorkshopActions.Tone.PRIMARY,
-   0xff70e7e0, () -> openProjectStudio(null, this::home));
   homeButton("Ölçü Al", android.R.drawable.ic_menu_edit, WorkshopActions.Tone.DOCUMENT,
    0xff78ddae, () -> openDrawingWorkspace("Ölçü Al", "measure", this::home));
   homeButton("Geçmiş", android.R.drawable.ic_menu_recent_history, WorkshopActions.Tone.NAVIGATION,
    0xffa9c4e1, this::history);
-
-  planLabel(body, "Sistem kısayolları", 16, 0xffdff5ff);
-  homeButton("Cam Balkon İmalatları", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.DOCUMENT,
-   0xff70e7e0, this::openBalconySystems);
-  homeButton("PVC Doğrama İmalat", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.DOCUMENT,
-   0xff74d7ff, this::openPvcSystems);
-  homeButton("Isı Yalıtım Sistemleri İmalat", android.R.drawable.ic_menu_agenda,
-   WorkshopActions.Tone.DOCUMENT, 0xff70e7e0, this::openInsulatedSystems);
-  temaMenu(TemaCatalog.Series.ALDOKS);
-  temaMenu(TemaCatalog.Series.C60);
-  homeButton("Sürme Sistemleri", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.DOCUMENT,
-   0xff8fddd0, () -> openDrawingWorkspace("Sürme Sistemleri", "sliding-pleated", this::home));
-  homeButton("Plise Sineklik Çizimi", android.R.drawable.ic_menu_edit, WorkshopActions.Tone.DOCUMENT,
-   0xff8fddd0, () -> openDrawingWorkspace("Plise Sineklik Çizimi", "pleated-screen", this::home));
-  homeButton("Giyotin Çizimi", android.R.drawable.ic_menu_edit, WorkshopActions.Tone.DOCUMENT,
-   0xff8fddd0, () -> openDrawingWorkspace("Giyotin Çizimi", "guillotine-drawing", this::home));
-  homeButton("Tambalkon Çizimi", android.R.drawable.ic_menu_edit, WorkshopActions.Tone.DOCUMENT,
-   0xff8fddd0, () -> openDrawingWorkspace("Tambalkon Çizimi", "tambalkon-drawing", this::home));
-  homeButton("Sineklik çizimi", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.DOCUMENT,
-   0xff8fddd0, () -> openDrawingWorkspace("Sineklik çizimi", "screen-project", this::home));
-  homeButton("ZIP perde çizimi", android.R.drawable.ic_menu_gallery, WorkshopActions.Tone.DOCUMENT,
-   0xffb9a7f1, () -> openDrawingWorkspace("ZIP perde çizimi", "zip-project", this::home));
-  homeButton("Albert Genau İmalat Kesim Listesi", android.R.drawable.ic_lock_lock,
-   WorkshopActions.Tone.DOCUMENT, 0xffffd192, this::openDealerGate);
 
   planLabel(body, "Hesap ve atölye araçları", 16, 0xffdff5ff);
   homeButton("Katalog ve Atölye Araçları", android.R.drawable.ic_menu_manage, WorkshopActions.Tone.NAVIGATION,
@@ -1312,17 +1286,16 @@ public class MainActivity extends Activity {
   LinearLayout results = new LinearLayout(this);
   results.setOrientation(LinearLayout.VERTICAL);
   body.addView(results);
-  String[] labels = {"ALDOX · Kendin çiz", "C60 · Kendin çiz", "ALDOX · Çizim fotoğrafı tara",
+  String[] labels = {"Sistem çizimi yap ve imalat raporu al", "ALDOX · Çizim fotoğrafı tara",
    "C60 · Çizim fotoğrafı tara", "Kesim Optimizasyonu Yap",
    "Cam m² hesaplama", "Geçmiş", "Motor kumanda tanıtımları", "Albert Genau imalat"};
   String drawingKeywords = "kasa kanat profil açı derece 45 90 imalat pdf çizim tema asistal saray asaş etek";
   String scanKeywords = "fotoğrafla kağıt resim el yazısı eskiz ölçü al kamera tema asistal saray asaş";
-  String[] keywords = {drawingKeywords + " aldoks al45", drawingKeywords + " rw60",
+  String[] keywords = {drawingKeywords + " aldoks al45 c60 rw60 ısı yalıtımlı doğrama pvc cam balkon sürme sineklik zip giyotin pergola tambalkon",
    scanKeywords + " aldoks al45", scanKeywords + " rw60",
    "profil çubuk kompozit levha fotoğraf liste tarama kamera ocr fire stok testere hesap", "cam metrekare alan", "kayıt geçmiş işlem klasör arama",
    "motor kumanda somfy mosel limit ayarı", "albert albertgenau bayi kesim listesi motor kumanda limit ayarı ayarları eski yeni güncel"};
-  Runnable[] routes = {() -> openSearchTema(TemaCatalog.Series.ALDOKS, false),
-   () -> openSearchTema(TemaCatalog.Series.C60, false), () -> openSearchTema(TemaCatalog.Series.ALDOKS, true),
+  Runnable[] routes = {this::openDrawingSetup, () -> openSearchTema(TemaCatalog.Series.ALDOKS, true),
    () -> openSearchTema(TemaCatalog.Series.C60, true), this::openOptimizationSetup,
    this::glass, this::history, this::openMotorGuides, this::openDealerGate};
   List<Runnable> matches = new ArrayList<>();
@@ -1625,6 +1598,11 @@ public class MainActivity extends Activity {
    temaWorkshop = temaWorkshops.get(series);
    temaWorkshop.open();
   });
+ }
+
+ void openDealerManufacturingFromDrawing() {
+  openDealerGate(this::openAlbertReports);
+  pageBack = this::openDrawingSetup;
  }
 
  private void openDealerGate() { openDealerGate(this::openAlbertReports); }

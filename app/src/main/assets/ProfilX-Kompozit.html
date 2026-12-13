@@ -372,18 +372,7 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
  </header>
  <details id="shopTools" class="sheet controls"><summary>Katalog ve atölye araçları</summary><div id="shopToolsBody"></div></details>
  <nav id="modulePicker" class="module-picker" aria-label="Modüller" hidden>
-  <button id="compositeTab" type="button">Kompozit</button>
-  <button id="balconyTab" type="button">Cam Balkon</button>
-  <button id="pvcTab" type="button">PVC Doğrama</button>
-  <button id="thermalTab" type="button">Isı Yalıtımlı Doğrama</button>
-  <button id="projectTab" type="button">Projeler ve Montaj 3B Çizim</button>
   <button id="drawingToProductionTab" class="primary" type="button">Sistem çizimi yap ve imalat raporu al</button>
-  <button id="slidingPleatedTab" type="button">Sürme Sistemleri</button>
-  <button id="pleatedScreenTab" type="button">Plise Sineklik Çizimi</button>
-  <button id="guillotineTab" type="button">Giyotin Çizimi</button>
-  <button id="tambalkonDrawingTab" type="button">Tambalkon Çizimi</button>
-  <button id="screenProjectTab" type="button">Sineklik çizimi</button>
-  <button id="zipProjectTab" type="button">ZIP perde çizimi</button>
  </nav>
  <section id="optimizationSetup" class="controls" hidden>
   <form id="optimizationForm" class="workspace-optimization">
@@ -394,6 +383,7 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
  </section>
  <section id="drawingToProduction" class="controls" hidden>
   <h2>Sistem çizimi yap ve imalat raporu al</h2>
+  <div id="drawingDealerTools" class="actions" hidden><button id="drawingDealerReport" type="button">Albert Genau bayi imalat raporları</button></div>
   <p id="drawingSetupOptimizationNote" hidden>Markayı seç, çizimin ölçülerini gir ve imalat raporundan kesim planını al.</p>
   <form id="drawingSetup">
    <div class="grid">
@@ -799,6 +789,19 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
     <p id="studioCatalogStatus" role="status"></p>
    </section>
    <div id="studioProductionSystems" class="studio-scroll"></div>
+   <details class="studio-edit-box" id="studioThermalFormula" hidden>
+    <summary>Üretici föyündeki farkla profil kesimi hesapla</summary>
+    <div class="grid">
+     <label>Profil kodu<input id="studioThermalCode" maxlength="42"></label>
+     <label>Parça adı<input id="studioThermalPart" maxlength="100"></label>
+     <label>Ölçü temeli<select id="studioThermalAxis"><option value="width">Kasa dış eni</option><option value="height">Kasa dış boyu</option></select></label>
+     <label>Föydeki ekleme veya düşüm (mm)<input id="studioThermalOffset" type="number" step="0.01" placeholder="Ör. -45"></label>
+     <label>Adet<input id="studioThermalQty" type="number" min="1" step="1" value="2"></label>
+     <label>Stok boyu (mm)<input id="studioThermalStock" type="number" min="1" step="0.01"></label>
+    </div>
+    <button type="button" id="studioThermalFormulaAdd">Kesimi listeye ekle</button>
+    <p id="studioThermalFormulaStatus" role="status"></p>
+   </details>
    <details class="studio-edit-box" id="studioImportCuts">
     <summary>Üretici kesim listesini yapıştır</summary>
     <p>Tablodan şu sırayla beş sütun kopyala. Profil kodu, parça adı, kesim boyu (mm), adet, stok boyu (mm).</p>
@@ -1353,8 +1356,6 @@ function tab(toDraw){
  if(toDraw)renderDrawing();
 }
 $('optTab').onclick=()=>tab(false);$('drawTab').onclick=()=>tab(true);
-$('compositeTab').onclick=()=>tab(false);
-$('projectTab').onclick=()=>openProject();
 function openFeedback(){activeWorkshop=null;showRoute('feedback');ProfilXProjects.openFeedback();}
 $('feedbackNav').onclick=openFeedback;
 ProfilXCustomers.init();
@@ -1380,8 +1381,6 @@ $('screenFirmsTab').onclick=()=>openCustomers('screen-firms');
 $('dealersTab').onclick=()=>openCustomers('dealers');
 $('suppliersTab').onclick=()=>openCustomers('suppliers');
 function openAccessoryProject(kind,catalog,drawNow=false){activeWorkshop=null;showRoute('project');ProfilXProjects.startAccessory(kind,catalog,drawNow);}
-$('screenProjectTab').onclick=()=>openAccessoryProject('screen');
-$('zipProjectTab').onclick=()=>openAccessoryProject('zip');
 function openProject(state,step=0){activeWorkshop=null;showRoute('project');ProfilXProjects.open(state,step);}
 $('moduleHome').onclick=()=>{activeWorkshop=null;showRoute('modules');};
 $('nativeBack').onclick=()=>{
@@ -1395,17 +1394,11 @@ $('nativeBack').onclick=()=>{
  if(route==='feedback')ProfilXProjects.openFeedback();
  if(route==='desktop')$('pageTitle').textContent=desktopTitle;
 };
-const drawingEntries={
- 'sliding-pleated':['slidingPleatedTab','sliding',3],
- 'pleated-screen':['pleatedScreenTab','screenPleated',1],
- 'guillotine-drawing':['guillotineTab','guillotine',3],
- 'tambalkon-drawing':['tambalkonDrawingTab','tam',3]
+const formerDrawingRoutes={
+ 'sliding-pleated':'sliding','pleated-screen':'screenPleated','guillotine-drawing':'guillotine',
+ 'tambalkon-drawing':'tam','screen-project':'screenFixed','zip-project':'zip',
+ balcony:'folding',pvc:'pvc',thermal:'thermal'
 };
-function openSystemDrawing(type){
- const [,system,panels]=drawingEntries[type];
- openProject({system,panels});
-}
-for(const [type,[id]] of Object.entries(drawingEntries))$(id).onclick=()=>openSystemDrawing(type);
 function openWorkshopPreview(state){activeWorkshop=null;showRoute('project');ProfilXProjects.startWorkshopPreview(state);}
 window.openProfilXDrawing=(system,snapshot)=>{
  if(window.ProfilX?.openDrawingEditor&&['aldox','c60','tam'].includes(system)){
@@ -1734,9 +1727,6 @@ if(!window.ProfilX&&location.protocol==='https:'&&location.pathname.startsWith('
   redraw();dialog.showModal();
  };
 }
-$('pvcTab').onclick=()=>openJoinery('pvc');
-$('balconyTab').onclick=()=>openJoinery('balcony');
-$('thermalTab').onclick=()=>openJoinery('thermal');
 
 $('compositeModels').onclick=showCompositeModels;
 Workshop.init((type,models,choose)=>showModels(
@@ -1757,8 +1747,9 @@ function drawingSetupChoices(system){
  }
  if(['vertiflexTwin','tam'].includes(system))return [{name:'Albert Genau',value:'Albert Genau'}];
  const nativeChoices=window.ProfilX?.joineryDrawingBrands?.(system);
- const choices=nativeChoices?JSON.parse(nativeChoices):
-  Workshop.drawingBrands(workshopDrawingTypes[system]).map(item=>({name:item.title,value:item.id}));
+ const workshop=Workshop.drawingBrands(workshopDrawingTypes[system]).map(item=>({name:item.title,value:item.id}));
+ const native=nativeChoices?JSON.parse(nativeChoices):[];
+ const choices=native.concat(workshop.filter(item=>!native.some(option=>option.value===item.value)));
  if(['sliding','guillotine'].includes(system))choices.push({name:'Albert Genau',value:'albert-genau'});
  if(system)choices.push(...catalogue,{name:'Diğer marka / seri',value:'custom'});
  return choices;
@@ -1788,7 +1779,16 @@ function connectDrawingSetup(prefix,form,open){
   const system=systemSelect.value;
   form.querySelector('[role=status]').textContent='';
   brandSelect.replaceChildren(new Option('Marka / seri seçin',''));
-  for(const {name,value} of drawingSetupChoices(system))brandSelect.add(new Option(name,value));
+  const groups=new Map();
+  for(const {name,value,group} of drawingSetupChoices(system)){
+   const option=new Option(name,value);
+   if(system!=='thermal'||!group){brandSelect.add(option);continue;}
+   if(!groups.has(group)){
+    const section=document.createElement('optgroup');section.label=group;
+    groups.set(group,section);brandSelect.append(section);
+   }
+   groups.get(group).append(option);
+  }
   brandSelect.disabled=!system;
   custom.value='';custom.setCustomValidity('');
   brandSelect.onchange();
@@ -1818,7 +1818,8 @@ connectDrawingSetup('drawingSetup',$('drawingSetup'),(system,brand,series)=>{
   $('drawBrand').value=brand;updateColors();tab(true);save();return;
  }
  if(spec){openAccessoryProject(spec.kind,spec.id,true);return;}
- if(['aldox','c60'].includes(system)&&brand!=='custom'&&window.ProfilX?.openConfiguredJoineryDrawing){
+ const nativeChoices=window.ProfilX?.joineryDrawingBrands?.(system);
+ if(nativeChoices&&JSON.parse(nativeChoices).some(option=>option.value===brand)&&window.ProfilX?.openConfiguredJoineryDrawing){
   window.ProfilX.openConfiguredJoineryDrawing(system,brand);
   return;
  }
@@ -1833,17 +1834,21 @@ connectDrawingSetup('drawingScene',$('drawingSceneForm'),async(system,brand,seri
  drawingSceneDialog.close();
  await ProfilXProjects.addConfiguredSystem(system,series,ProfilXFabrication.get(brand),ProfilXSystemCatalog.get(brand,system));
 });
-function openDrawingSetup(optimizationSystem=''){
+function openDrawingSetup(systemType='',forOptimization=false){
  activeWorkshop=null;showRoute('drawingSetup');
- $('drawingSetupOptimizationNote').hidden=!optimizationSystem;
+ $('drawingSetupOptimizationNote').hidden=!forOptimization;
  const system=$('drawingSetupSystem');
- if(optimizationSystem){
-  system.value=optimizationSystem;
+ if(systemType){
+  system.value=systemType;
   system.onchange();
   $('drawingSetupBrand').focus();
  }else system.focus();
 }
 $('drawingToProductionTab').onclick=()=>openDrawingSetup();
+if(window.ProfilX?.openDealerManufacturing){
+ $('drawingDealerTools').hidden=false;
+ $('drawingDealerReport').onclick=()=>window.ProfilX.openDealerManufacturing();
+}
 function openOptimizationSetup(){
  activeWorkshop=null;showRoute('optimizationSetup');
  $('optimizationStatus').textContent='';
@@ -1861,14 +1866,12 @@ $('optimizationForm').onsubmit=event=>{
  event.preventDefault();
  const choice=optimizationSystem.value;
  if(choice==='composite'){tab(false);return;}
- if(choice.startsWith('system:')){openDrawingSetup(choice.slice(7));return;}
+ if(choice.startsWith('system:')){openDrawingSetup(choice.slice(7),true);return;}
  if(!['profiles','photo'].includes(choice))return;
  if(nativeWorkspace&&window.ProfilX.openCutOptimization){window.ProfilX.openCutOptimization(choice==='photo');return;}
  if(typeof ProfilXDesktop!=='undefined'){ProfilXDesktop.openCutOptimization(choice==='photo');return;}
  $('optimizationStatus').textContent='Bu kesim aracı bu çalışma alanında açılamadı.';
 };
-for(const id of ['balconyTab','pvcTab','thermalTab','slidingPleatedTab','pleatedScreenTab','guillotineTab','tambalkonDrawingTab','screenProjectTab','zipProjectTab'])
- $(id).hidden=true;
 window.setProfilXPresence=count=>{
  const text=String(count);
  const label=/^\d+$/.test(text)?text+' çevrimiçi':'Çevrimiçi sayısı bekleniyor';
@@ -1906,17 +1909,15 @@ window.restoreProfilXHistory = (mode,json)=>{
  }
 };
 window.openProfilXWorkspace = type=>{
- if(Object.hasOwn(drawingEntries,type))openSystemDrawing(type);
+ if(Object.hasOwn(formerDrawingRoutes,type))openDrawingSetup(formerDrawingRoutes[type]);
  else if(type==='project')openProject();
  else if(type==='drawing-setup')openDrawingSetup();
  else if(type==='optimization-setup')openOptimizationSetup();
  else if(type==='feedback')openFeedback();
  else if(['customers','glass-firms','zip-firms','screen-firms','dealers','suppliers'].includes(type))openCustomers(type);
- else if(type==='screen-project'||type==='zip-project')openAccessoryProject(type==='screen-project'?'screen':'zip');
  else if(type==='measure'){showRoute('tools');shopTools.measure();}
  else if(type==='tools')showRoute('tools');
  else if(type==='opt'||type==='draw')tab(type==='draw');
- else if(type==='balcony'||type==='pvc'||type==='thermal')openJoinery(type);
 };
 </script>
 </html>

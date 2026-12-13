@@ -38,6 +38,7 @@ const ProfilXMontage = (() => {
   if(['folding','screenPleated'].includes(system))return ['fixed','foldL','foldR','slideL','slideR'];
   if(['sliding','screenSlide'].includes(system))return ['fixed','slideL','slideR'];
   if(mechanism==='stack')return ['fixed','slideL','slideR'];
+  if(ProfilXSystemCatalog.model(project)?.thermal)return ['fixed','swingL','swingR','vent'];
   if(['pvc','thermal'].includes(system))return ['fixed','swingL','swingR','vent','slideL','slideR'];
   return ['fixed','swingL','swingR','slideL','slideR'];
  }
@@ -138,7 +139,8 @@ const ProfilXMontage = (() => {
   const list=panels(project,d);
   const folds=system==='folding'?foldingSteps(list):new Map();
   const drivers=driverRanks(list), hardwareSides=handles(project,list);
-  const model=ProfilXSystemCatalog.model(project), profile=ProfilXSystemCatalog.previewProfile(project);
+  const model=ProfilXSystemCatalog.model(project), sizing=ProfilXSystemCatalog.previewProfile(project);
+  const profile=sizing&&(sizing.sill||sizing.bottom||sizing.rollers)?sizing:null;
   const add=(x,y,z,a,c,e,material=0,motion=null,panel=null,finishKey=null,color=null)=>{
    if(a>0&&c>0&&e>0)result.push({x,y,z,a,c,e,material,motion,panel,finishKey,color});
   };
@@ -215,7 +217,7 @@ const ProfilXMontage = (() => {
     const thickness=fold?Math.min(depth*.32,project.glassUnit==='insulated'?.023:.017):depth*(tracks>1?.52/tracks:.42);
     const track=vertical?panel.row:profile?.tracks&&panel.columns>tracks&&panel.col>=tracks?panel.columns-1-panel.col:panel.col;
     const z=tracks>1||fold?trackPosition(track%Math.max(1,tracks))-thickness/2:depth*.30;
-    const move=transform(panel,open,x,y,w,h,stepX,stepY,t,z+thickness/2,system,fold,drivers);
+    const move=transform(panel,open,x,y,w,h,stepX,stepY,t,z+thickness/2,system,fold,drivers,Boolean(model?.thermal));
     if(fold){
      const left=panel.motion==='foldL', hinge=left?x+edge*.16:x+stepX-edge*.48;
      const runner=Math.min(.026,stepX*.14), runnerDepth=Math.min(.022,depth*.31);
@@ -329,7 +331,7 @@ const ProfilXMontage = (() => {
  function coupledTravel(amount,rank,driver){
   return rank?clamp01((driver*amount-(driver-rank))/rank):0;
  }
- function transform(p,amount,x,y,w,h,a,c,t,z,system,fold,drivers){
+ function transform(p,amount,x,y,w,h,a,c,t,z,system,fold,drivers,inward){
   if(!amount)return null;
   const left=t,right=w-t-a,high=h-t-c,low=t;
   const toRight=p.motion.endsWith('R');
@@ -352,8 +354,8 @@ const ProfilXMontage = (() => {
     return {dx:(target-x)*travel,yAngle:(toRight?-1:1)*Math.PI*.497*pivot,
      pivotX:toRight?x+a:x,pivotZ:z};
    }
-   case 'swingL': return {yAngle:-Math.PI*.48*amount,pivotX:x,pivotZ:z};
-   case 'swingR': return {yAngle:Math.PI*.48*amount,pivotX:x+a,pivotZ:z};
+   case 'swingL': return {yAngle:(inward?1:-1)*Math.PI*.48*amount,pivotX:x,pivotZ:z};
+   case 'swingR': return {yAngle:(inward?-1:1)*Math.PI*.48*amount,pivotX:x+a,pivotZ:z};
    case 'vent': return {xAngle:-.29*amount,pivotY:y,pivotZ:z};
    case 'up':
    case 'down': {
