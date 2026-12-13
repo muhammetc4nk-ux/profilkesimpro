@@ -354,6 +354,7 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
   <button id="pvcTab" type="button">PVC Doğrama</button>
   <button id="thermalTab" type="button">Isı Yalıtımlı Doğrama</button>
   <button id="projectTab" type="button">Projeler ve Montaj 3B Çizim</button>
+  <button id="drawingToProductionTab" class="primary" type="button">Sistem çizimi yap ve imalat raporu al</button>
   <button id="slidingPleatedTab" type="button">Sürme Sistemleri</button>
   <button id="pleatedScreenTab" type="button">Plise Sineklik Çizimi</button>
   <button id="guillotineTab" type="button">Giyotin Çizimi</button>
@@ -361,6 +362,17 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
   <button id="screenProjectTab" type="button">Sineklik çizimi</button>
   <button id="zipProjectTab" type="button">ZIP perde çizimi</button>
  </nav>
+ <section id="drawingToProduction" class="controls" hidden>
+  <h2>Sistem çizimi yap ve imalat raporu al</h2>
+  <form id="drawingSetup">
+   <div class="grid">
+    <label>Sistem türü<select id="drawingSetupSystem" required></select></label>
+    <label>Marka / seri<select id="drawingSetupBrand" required disabled></select></label>
+    <label id="drawingSetupCustomLabel" hidden>Marka / seri adı<input id="drawingSetupCustom" maxlength="120" disabled></label>
+   </div>
+   <div class="actions"><button class="primary" type="submit">Çizime geç</button></div>
+  </form>
+ </section>
  <section id="profileFeedback" class="controls" hidden>
   <h2>Müşteri geri bildirimleri</h2>
   <div class="actions"><button type="button" id="feedbackReload">Yenile</button><button type="button" id="feedbackRead">Görünenleri okundu işaretle</button></div>
@@ -428,7 +440,7 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
     <label>Cam rengi<select id="studioGlassColor"></select></label>
     <label id="studioInitialCustomGlassGroup" hidden>Özel cam rengi<input id="studioInitialCustomGlass" type="color"></label>
    </div>
-   <div class="actions"><button id="studioSave" class="primary" type="button">Projeyi kaydet</button><button id="studioNew" type="button">Yeni proje</button></div>
+   <div class="actions"><button id="studioSave" class="primary" type="button">Projeyi kaydet</button><button id="studioNew" type="button">Yeni proje</button><button type="button" data-studio-jump="2">Çizim alanını aç</button><button type="button" data-studio-jump="4">İmalat raporu al</button></div>
    <label id="studioSavedLabel" hidden>Kayıtlı proje<select id="studioSaved"></select></label>
    <div id="studioBaseDrawing">
    <div class="grid studio-section">
@@ -479,6 +491,7 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
    <h2>3B montaj sahnesi</h2>
    <div class="actions">
     <button id="studioAddSystem" class="primary" type="button">+ Sistem ekle</button>
+     <button type="button" data-studio-jump="4">İmalat raporu al</button>
     <button id="studioMoveSystem" type="button" aria-pressed="false">Sistem taşı</button>
     <button id="studioCloneSystem" type="button">Seçili sistemi çoğalt</button>
     <button id="studioFitScene" type="button">Tüm sahneyi sığdır</button>
@@ -495,6 +508,7 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
     <div class="grid">
      <label>Sahnedeki sistem<select id="studioSceneSelected"></select></label>
      <label id="studioSceneTypeGroup" hidden>Sistem türü<select id="studioSceneType"></select></label>
+     <label id="studioSceneSeriesGroup" hidden>Marka / seri<input id="studioSceneSeries" maxlength="120"></label>
      <label id="studioSceneNameGroup" hidden>Sistem adı<input id="studioSceneName" maxlength="70"></label>
      <label>Sağ / sol X (mm)<input id="studioSceneX" type="number" step="1"></label>
      <label>Yukarı / aşağı Y (mm)<input id="studioSceneY" type="number" step="1"></label>
@@ -705,13 +719,15 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
     <p id="studioScreenResult" role="status"></p>
    </section>
    <div id="studioLayerCut"></div>
+   <div id="studioProductionSystems" class="studio-scroll"></div>
    <div class="studio-scroll"><table><thead><tr><th>Kesit</th><th>Profil kodu</th><th>Profil</th><th>Kesim (mm)</th><th>Adet</th><th>Stok (mm)</th><th></th></tr></thead><tbody id="studioProfiles"></tbody></table></div>
    <div class="actions"><button id="studioAddProfile" type="button">Profil kesimi ekle</button></div>
    <div class="studio-scroll"><table><thead><tr><th>Cam tipi / işaret</th><th>Net en (mm)</th><th>Net boy (mm)</th><th>Adet</th><th>Cam rengi</th><th>Yapı</th><th>Kombinasyon</th><th>Jaluzi</th><th></th></tr></thead><tbody id="studioGlass"></tbody></table></div>
    <div class="actions">
     <button id="studioAddGlass" type="button">Cam satırı ekle</button>
     <button id="studioGlassPdf" type="button">Cam siparişi PDF</button>
-    <button id="studioProductionPdf" class="primary" type="button">İmalat ve kesim planı PDF</button>
+    <button id="studioDrawingPdf" type="button">Çizim PDF al</button>
+    <button id="studioProductionPdf" class="primary" type="button">İmalat raporu PDF al</button>
    </div>
   </section>
   <div class="controls actions studio-step-navigation">
@@ -719,6 +735,17 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
    <button id="studioNext" class="primary" type="button">Sonraki adım</button>
   </div>
  </div>
+ <dialog id="drawingSceneSetup">
+  <h2>Sahneye sistem ekle</h2>
+  <form id="drawingSceneForm">
+   <div class="grid">
+    <label>Sistem türü<select id="drawingSceneSystem" required></select></label>
+    <label>Marka / seri<select id="drawingSceneBrand" required disabled></select></label>
+    <label id="drawingSceneCustomLabel" hidden>Marka / seri adı<input id="drawingSceneCustom" maxlength="120" disabled></label>
+   </div>
+   <div class="actions"><button type="button" id="drawingSceneCancel">Vazgeç</button><button class="primary" type="submit">Sistemi ekle</button></div>
+  </form>
+ </dialog>
  <div id="pdfStatus" role="status" aria-live="polite" hidden></div>
  <section id="studioPrint" aria-label="Proje çıktısı"></section>
  <div id="opt" hidden>
@@ -783,6 +810,7 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
     <button id="projectionElevation" type="button" aria-pressed="true">Ön görünüş</button>
     <button id="drawingTemplates" type="button">Örnek çizimler</button>
     <button id="workshopPreview" type="button">3B önizleme</button>
+    <button id="drawingProductionReport" type="button">İmalat raporu al</button>
     <button id="projectionPlan" type="button" aria-pressed="false">Üstten plan</button>
     <button id="expandDrawing" type="button" aria-pressed="false">Tam ekran</button>
    </div>
@@ -833,7 +861,7 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
   </section>
   <div id="manufacturingPane" hidden>
    <div class="actions controls">
-    <button id="workshopPdf" class="primary" type="button">Çizim ve kesim PDF’i</button>
+    <button id="workshopPdf" class="primary" type="button">İmalat raporu PDF al</button>
    </div>
    <div id="workshopResult"></div>
   </div>
@@ -1192,7 +1220,7 @@ $('workspaceDirectoryNav').hidden=nativeWorkspace;
 for(const id of ['optFolderLabel','drawFolderLabel','saveDrawingHistory'])$(id).hidden=!nativeWorkspace;
 $('workshopHistoryActions').hidden=false;
 if(!nativeWorkspace)$('saveWorkshopHistory').textContent='Kayıtlı çizimlere ekle';
-const routeTitles={desktop:'OptiProfil',aldox:'Aldox imalat',c60:'C60 imalat',feedback:'Bildirimler',customers:'Müşterilerimiz',project:'Projeler ve Montaj 3B Çizim',tools:'Katalog ve Atölye Araçları',modules:'OptiProfil · Çizim ve İmalat',opt:'Kompozit Fire Optimizasyonu',
+const routeTitles={desktop:'OptiProfil',aldox:'Aldox imalat',c60:'C60 imalat',feedback:'Bildirimler',customers:'Müşterilerimiz',project:'Projeler ve Montaj 3B Çizim',tools:'Katalog ve Atölye Araçları',modules:'OptiProfil',drawingSetup:'Çizimden İmalata',opt:'Kompozit Fire Optimizasyonu',
  draw:'Kompozit Çizimi',balcony:'Cam Balkon Çizimi',pvc:'PVC Doğrama Çizimi',thermal:'Isı Yalıtımlı Doğrama'};
 let directoryReturn=null;
 const routeStack=[];
@@ -1221,7 +1249,8 @@ function showRoute(route,track=true) {
  $('profileFeedback').hidden=route!=='feedback';
  $('customers').hidden=route!=='customers';
  $('project').hidden=route!=='project';
- $('shopTools').hidden=['project','customers','feedback','desktop'].includes(route);
+ $('drawingToProduction').hidden=route!=='drawingSetup';
+ $('shopTools').hidden=['project','customers','feedback','desktop','drawingSetup'].includes(route);
  if(route==='tools')$('shopTools').open=true;
  $('optTab').setAttribute('aria-selected',String(route==='opt'));
  $('drawTab').setAttribute('aria-selected',String(route==='draw'));
@@ -1259,7 +1288,7 @@ $('zipFirmsTab').onclick=()=>openCustomers('zip-firms');
 $('screenFirmsTab').onclick=()=>openCustomers('screen-firms');
 $('dealersTab').onclick=()=>openCustomers('dealers');
 $('suppliersTab').onclick=()=>openCustomers('suppliers');
-function openAccessoryProject(kind){activeWorkshop=null;showRoute('project');ProfilXProjects.startAccessory(kind);}
+function openAccessoryProject(kind,catalog){activeWorkshop=null;showRoute('project');ProfilXProjects.startAccessory(kind,catalog);}
 $('screenProjectTab').onclick=()=>openAccessoryProject('screen');
 $('zipProjectTab').onclick=()=>openAccessoryProject('zip');
 function openProject(state,step=0){activeWorkshop=null;showRoute('project');ProfilXProjects.open(state,step);}
@@ -1624,6 +1653,73 @@ Workshop.init((type,models,choose)=>showModels(
  models.map(model=>({...model,parts:panelGrid(model.w,model.h,model.c,model.r,model.mask)})),choose,()=>{}));
 const shopTools=ShopTools.mount($('shopToolsBody'),Workshop.catalogProfiles);
 ProfilXProjects.init();
+const workshopDrawingTypes={folding:'balcony',pvc:'pvc',thermal:'thermal',aldox:'aldox',c60:'c60'};
+function drawingSetupChoices(system){
+ if(system==='composite')return brands.map((brand,index)=>({name:brand.name,value:String(index)}));
+ if(system==='zip'||system==='screenPleated'||system==='screenRoll'){
+  const kind=system==='zip'?'zip':'screen';
+  const choices=ProfilXFabrication.manuals.filter(item=>item.kind===kind&&
+   (kind==='zip'||(system==='screenRoll'?item.modes.includes('up'):item.modes.some(mode=>mode==='left'||mode==='right'))));
+  return choices.map(item=>({name:item.brand+' · '+item.model,value:item.id}));
+ }
+ if(['vertiflexTwin','tam'].includes(system))return [{name:'Albert Genau',value:'Albert Genau'}];
+ const choices=Workshop.drawingBrands(workshopDrawingTypes[system]).map(item=>({name:item.title,value:item.id}));
+ if(['sliding','guillotine'].includes(system))choices.push({name:'Albert Genau',value:'albert-genau'});
+ if(system)choices.push({name:'Diğer marka / seri',value:'custom'});
+ return choices;
+}
+function connectDrawingSetup(prefix,form,open){
+ const systemSelect=$(prefix+'System'),brandSelect=$(prefix+'Brand'),custom=$(prefix+'Custom');
+ systemSelect.add(new Option('Sistem türü seçin',''));
+ for(const group of $('studioSystem').children)systemSelect.append(group.cloneNode(true));
+ systemSelect.add(new Option('ZIP perde','zip'));
+ brandSelect.onchange=()=>{
+  const visible=brandSelect.value==='custom';
+  $(prefix+'CustomLabel').hidden=!visible;
+  custom.disabled=!visible;
+  custom.required=visible;
+ };
+ systemSelect.onchange=()=>{
+  const system=systemSelect.value;
+  brandSelect.replaceChildren(new Option('Marka / seri seçin',''));
+  for(const {name,value} of drawingSetupChoices(system))brandSelect.add(new Option(name,value));
+  brandSelect.disabled=!system;
+  custom.value='';custom.setCustomValidity('');
+  brandSelect.onchange();
+ };
+ custom.oninput=()=>custom.setCustomValidity('');
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const system=systemSelect.value,brand=brandSelect.value;
+  const series=brand==='custom'?custom.value.trim():brandSelect.selectedOptions[0].text;
+  if(!series){custom.setCustomValidity('Marka / seri adını girin.');custom.reportValidity();return;}
+  const submit=form.querySelector('[type=submit]');
+  submit.disabled=true;
+  try{await open(system,brand,series);}finally{submit.disabled=false;}
+ };
+ systemSelect.onchange();
+}
+connectDrawingSetup('drawingSetup',$('drawingSetup'),(system,brand,series)=>{
+ const type=workshopDrawingTypes[system];
+ const spec=ProfilXFabrication.get(brand);
+ if(system==='composite'){
+  $('drawBrand').value=brand;updateColors();tab(true);save();return;
+ }
+ if(spec){openAccessoryProject(spec.kind,spec.id);return;}
+ if(type&&brand!=='custom'){openJoinery(type,Workshop.newDrawing(type,brand));return;}
+ openProject({system,series});
+});
+const drawingSceneDialog=$('drawingSceneSetup');
+$('drawingSceneCancel').onclick=()=>drawingSceneDialog.close();
+connectDrawingSetup('drawingScene',$('drawingSceneForm'),async(system,brand,series)=>{
+ drawingSceneDialog.close();
+ await ProfilXProjects.addConfiguredSystem(system,series,ProfilXFabrication.get(brand));
+});
+$('drawingToProductionTab').onclick=()=>{
+ activeWorkshop=null;showRoute('drawingSetup');drawingSetupSystem.focus();
+};
+for(const id of ['balconyTab','pvcTab','thermalTab','slidingPleatedTab','pleatedScreenTab','guillotineTab','tambalkonDrawingTab','screenProjectTab','zipProjectTab'])
+ $(id).hidden=true;
 window.setProfilXPresence=count=>{
  const text=String(count);
  const label=/^\d+$/.test(text)?text+' çevrimiçi':'Çevrimiçi sayısı bekleniyor';

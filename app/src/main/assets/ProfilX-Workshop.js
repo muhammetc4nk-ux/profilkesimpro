@@ -775,6 +775,7 @@ const Workshop = (() => {
     for(let i=0;i<model.c*model.r;i++)if(model.mask&(1n<<BigInt(i)))frame.open.push(i+1);
    }));
   };
+  $('drawingProductionReport').onclick=()=>view('manufacturing');
   $('workshopPreview').onclick=()=>{
    try{openWorkshopPreview(projectDrawing(module,current));}
    catch(error){const status=$('workshopStatus');status.hidden=false;status.textContent=error.message;}
@@ -862,5 +863,14 @@ const Workshop = (() => {
    kerf:state.kerf??3,frames,parts,glass,panelSetup:first.panelSetup,
    ...(/^#[0-9a-f]{6}$/i.test(state.color)?{color:state.color}:{}),drawingWarning:warnings.join(' ')};
  }
- return {open,init,importSize,catalogProfiles,projectDrawing,pack,projectContext:()=>active?{title:current.title}:null};
+ function newDrawing(type,brand){
+  const system=systems[type].find(item=>item.id===brand);
+  const state=initial(type);
+  state.brand=brand;
+  state.stock=system.stock||state.stock;
+  if(system.fixedPanels)state.frames[0].c=system.fixedPanels;
+  return state;
+ }
+ return {open,init,importSize,catalogProfiles,projectDrawing,pack,newDrawing,
+  drawingBrands:type=>systems[type]||[],projectContext:()=>active?{title:current.title}:null};
 })();

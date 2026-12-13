@@ -68,7 +68,7 @@ const ProfilXDesktop=(()=>{
   window.print();
  }
  function generalGuide(article,filter=''){
-  const folderLabels={DRAWING:'Çizim ve imalat',PHOTO:'Fotoğraftan okuma ve PDF',TOOLS:'Hesap ve atölye araçları',ACCOUNT:'Hesap, geçmiş ve ayarlar'};
+  const folderLabels={DRAWING:'Çizimden İmalata',PHOTO:'Fotoğraftan okuma ve PDF',TOOLS:'Hesap ve atölye araçları',ACCOUNT:'Hesap, geçmiş ve ayarlar'};
   const normalize=s=>s.toLocaleLowerCase('tr-TR').normalize('NFD').replace(/\p{M}/gu,'').replace(/ı/g,'i');
   const words=normalize(filter).split(/\s+/).filter(word=>word.length>2||word==='m²');
   let found=0;
@@ -422,16 +422,10 @@ const ProfilXDesktop=(()=>{
   const print=el(main,'section');print.id='desktopReport';print.hidden=true;
   window.addEventListener('afterprint',()=>{print.hidden=true;document.body.classList.remove('desktop-print');});
   $('compositeTab').textContent='Kompozit Fire Optimizasyonu';
-  $('pvcTab').textContent='PVC Doğrama İmalat';
-  $('balconyTab').textContent='Cam Balkon İmalatları';
-  $('thermalTab').textContent='Isı Yalıtım Sistemleri İmalat';
+  button($('drawingToProduction'),'Albert Genau İmalat Kesim Listesi',dealer);
   const folders=[
    ['Projeler ve kayıtlar',[$('projectTab'),button(menu,'Geçmiş',recent)]],
-   ['Çizim ve imalat',[$('balconyTab'),$('pvcTab'),$('thermalTab'),$('screenProjectTab'),$('zipProjectTab'),$('slidingPleatedTab'),
-    $('pleatedScreenTab'),$('guillotineTab'),$('tambalkonDrawingTab'),
-    button(menu,'Aldox imalat',()=>actions.openJoinery('aldox')),
-    button(menu,'C60 imalat',()=>actions.openJoinery('c60')),
-    button(menu,'Albert Genau İmalat Kesim Listesi',dealer)]],
+   ['Çizimden İmalata',[$('drawingToProductionTab')]],
    ['Hesap ve atölye araçları',[$('compositeTab'),button(menu,'Katalog ve Atölye Araçları',actions.tools),button(menu,'Ölçü Al',actions.measure),
     button(menu,'Fotoğraftan kesim listesi oku',()=>cuts(true)),button(menu,'Profil kesim optimizasyonu',()=>cuts()),
     button(menu,'Cam m² hesaplama',()=>glass()),button(menu,'Motor kumanda tanıtımları',()=>motorGuides())]]
