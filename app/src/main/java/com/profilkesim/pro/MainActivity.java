@@ -5,6 +5,8 @@ import android.app.AlertDialog;
 import android.os.Bundle;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.provider.MediaStore;
@@ -3001,13 +3003,13 @@ public class MainActivity extends Activity {
   try {
    decoded = decodeGeminiBatchPhoto(source);
    if (decoded == null) throw new java.io.IOException("Fotoğraf açılamadı.");
-   original = CutPhotoReader.thumbnail(decoded, 1200);
+   original = CutPhotoReader.thumbnail(decoded, 2000);
    preview = CutPhotoReader.thumbnail(decoded, 640);
    oriented = optimizationOnly ? CutPhotoReader.orientProfilePage(decoded, model) : decoded;
    if (oriented != decoded) {
     if (original != decoded && original != preview) original.recycle();
     if (preview != decoded) preview.recycle();
-    original = CutPhotoReader.thumbnail(oriented, 1500);
+    original = CutPhotoReader.thumbnail(oriented, 2000);
     preview = CutPhotoReader.thumbnail(oriented, 640);
    }
    if (!cloudAllowed) throw new CutVisionClient.Unavailable("Gemini kota sınırı doldu.", true);
@@ -3276,6 +3278,7 @@ public class MainActivity extends Activity {
   cutVisionRunning = true;
   pdfMessage("Yapay zekâ fotoğrafı inceliyor…");
   new Thread(() -> {
+   Bitmap normalizedPreview = null;
    try {
     CutVisionClient.Report cloud = null;
     String cloudFailure = "Gemini kesim satırı bulamadı.";
@@ -3286,6 +3289,10 @@ public class MainActivity extends Activity {
        try {
         cloud = CutVisionClient.scanCutList(oriented, cookies);
         CutPhotoReader.enrichProfileRows(oriented, cloud.rows, model);
+        // Coordinates always belong to the image sent to OCR, not an earlier preview.
+        normalizedPreview = CutPhotoReader.thumbnail(oriented, 2000);
+        if (normalizedPreview == oriented)
+         normalizedPreview = oriented.copy(Bitmap.Config.ARGB_8888, false);
        } finally { if (oriented != image) oriented.recycle(); }
       }
      } else cloud = CutVisionClient.scan(image, cookies);
@@ -3313,10 +3320,13 @@ public class MainActivity extends Activity {
     }
     if (cloud != null && !cloud.rows.isEmpty()) {
      CutVisionClient.Report result = cloud;
+     Bitmap source = normalizedPreview;
+     CutPhotoReader.Result scan = source == null ? null : new CutPhotoReader.Result(
+      result.rows, source, CutPhotoReader.thumbnail(source,640), Collections.emptyList());
      runOnUiThread(() -> {
       cutVisionRunning = false;
       if (!isDestroyed() && !isFinishing() && target == body && review == photoReview)
-       showCutVision(number, result, "Gemini");
+       showCutVision(number, result, "Gemini", scan);
      });
      return;
     }
@@ -3342,7 +3352,7 @@ public class MainActivity extends Activity {
        chooseDrawingDestination(result.drawing, result.preview);
       } else if (!result.rows.isEmpty()) {
        showCutVision(number, new CutVisionClient.Report(result.rows,
-        reason + " Cihazdan kısmi okuma: bütün satırları belgeyle karşılaştırın."), "Cihaz taraması");
+        reason + " Cihazdan kısmi okuma: bütün satırları belgeyle karşılaştırın."), "Cihaz taraması", result);
       } else {
        if (!review.detected.containsKey(number)) {
         acceptScan(number, result);
@@ -3361,7 +3371,7 @@ public class MainActivity extends Activity {
   }, "cut-vision").start();
  }
 
- private void showCutVision(int number, CutVisionClient.Report report, String sourceLabel) {
+ private void showCutVision(int number, CutVisionClient.Report report, String sourceLabel, CutPhotoReader.Result scan) {
   List<CutRow> previous = photoReview.detected.get(number);
   if (photoReview.optimizationOnly) {
    new AlertDialog.Builder(this).setTitle("Tarama tamamlandı")
@@ -3371,6 +3381,7 @@ public class MainActivity extends Activity {
     .setPositiveButton("Yeni okumayı kontrol et", (dialog, which) -> {
      photoReview.confirmedSources.remove(number);
      photoReview.detected.put(number, report.rows);
+     if (scan != null) photoReview.scans.put(number,scan);
      resolveOptimizationCatalogs();
      photoReview.failedPhotos.remove(number);
      photoReview.visionSummaries.put(number, report.summary);
@@ -4018,13 +4029,22 @@ public class MainActivity extends Activity {
   if (box.length!=4 || box[0]<0 || box[2]>1000 || box[2]<=box[0]) return;
   Bitmap source=scan.original;
   int h=source.getHeight(),w=source.getWidth();
+  if (box[1]<0 || box[3]>1000 || box[3]<=box[1]) return;
   int charHeight=Math.max(4,h*(box[2]-box[0])/1000);
-  int top=Math.max(0,h*box[0]/1000-charHeight*2);
-  int bottom=Math.min(h,h*box[2]/1000+charHeight*5);
+  int top=Math.max(0,h*box[0]/1000-charHeight);
+  int bottom=Math.min(h,h*box[2]/1000+charHeight*4);
   if (bottom<=top || w<1) return;
-  Bitmap strip=Bitmap.createBitmap(source,0,top,w,bottom-top);
-  planLabel(card,"Belgedeki kesim satırı · büyütmek için dokun",12,0xffc9e6f3);
-  addProfilePreview(card,strip,76);
+  Bitmap cropped=Bitmap.createBitmap(source,0,top,w,bottom-top);
+  Bitmap strip=cropped.copy(Bitmap.Config.ARGB_8888,true);
+  if (cropped!=source) cropped.recycle();
+  if (strip==null) return;
+  Canvas canvas=new Canvas(strip);
+  Paint marker=new Paint(Paint.ANTI_ALIAS_FLAG);
+  marker.setColor(0xff008cce);marker.setStyle(Paint.Style.STROKE);marker.setStrokeWidth(Math.max(2,w/650f));
+  canvas.drawRect(Math.max(0,w*box[1]/1000f-2),Math.max(0,h*box[0]/1000f-top-2),
+   Math.min(w,w*box[3]/1000f+2),Math.min(bottom-top,h*box[2]/1000f-top+2),marker);
+  planLabel(card,"Belgedeki poz konumu · büyütmek için dokun",12,0xffc9e6f3);
+  addProfilePreview(card,strip,100);
  }
  private LinearLayout compactCutPair(LinearLayout card) {
   LinearLayout row=new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
