@@ -132,4 +132,9 @@ public class LogikalLocalReaderTest {
   assertNull(LogikalLocalReader.matchingPiece(p,22770,"","25G12",null));
   assertEquals("002",LogikalLocalReader.matchingPiece(p,22770,"","25G12",a).position);
  }
+ @Test public void newPiecesAreDeduplicatedByLocationNotLength() {
+  assertTrue(LogikalLocalReader.sameLocation(new int[]{80,100,90,120},new int[]{81,101,91,121}));
+  assertEquals(false,LogikalLocalReader.sameLocation(new int[]{80,100,90,120},new int[]{80,300,90,320}));
+  assertEquals(false,LogikalLocalReader.sameLocation(new int[]{80,100,90,120},new int[]{150,100,160,120}));
+ }
 }

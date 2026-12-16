@@ -115,7 +115,7 @@ public class MainActivity extends Activity {
   int qty;
   Bitmap icon;
   int[] sectionBox, positionBox;
-  String manufacturer = "", system = "", reportRef = "", catalogCode = "";
+  String manufacturer = "", system = "", reportRef = "", catalogCode = "", reportLastCode = "";
   int reportPage = -1, reportPages = -1, groupTop = -1, groupBottom = -1;
   boolean logikal, continuation, iconFromCatalog, localPartial;
   boolean leftAngleFromOutline, rightAngleFromOutline;
@@ -3004,6 +3004,12 @@ public class MainActivity extends Activity {
    original = CutPhotoReader.thumbnail(decoded, 1200);
    preview = CutPhotoReader.thumbnail(decoded, 640);
    oriented = optimizationOnly ? CutPhotoReader.orientProfilePage(decoded, model) : decoded;
+   if (oriented != decoded) {
+    if (original != decoded && original != preview) original.recycle();
+    if (preview != decoded) preview.recycle();
+    original = CutPhotoReader.thumbnail(oriented, 1500);
+    preview = CutPhotoReader.thumbnail(oriented, 640);
+   }
    if (!cloudAllowed) throw new CutVisionClient.Unavailable("Gemini kota sınırı doldu.", true);
    CutVisionClient.Report report = optimizationOnly ? CutVisionClient.scanCutList(oriented, cookies) : CutVisionClient.scan(oriented, cookies);
    rows = report.rows;
@@ -3103,7 +3109,8 @@ public class MainActivity extends Activity {
      });
      if (read.rateLimited) {
       remainingReason = "Gemini kota sınırı veya servis yoğunluğu nedeniyle henüz taranmadı. Daha sonra yeniden deneyin.";
-      cloudAllowed = false;
+      // Each page may have a reusable server-cache hit even when another page hit quota.
+      cloudAllowed = true;
      }
     }
    } catch (RuntimeException error) {
@@ -3499,7 +3506,8 @@ public class MainActivity extends Activity {
    }
    for (CutRow row : rows) {
     if (row.continuation && row.code.isEmpty() && row.name.isEmpty() && matches == 1
-      && prior != null && !prior.localPartial && !prior.code.isEmpty()) {
+      && prior != null && !prior.code.isEmpty()
+      && (!prior.localPartial || !prior.reportLastCode.isEmpty() && LogikalHeaders.sameCode(prior.reportLastCode,prior.code))) {
      photoReview.confirmedSources.clear();
      row.code = prior.code; row.name = prior.name; row.manufacturer = prior.manufacturer; row.system = prior.system;
      row.readNote = "Önceki belge sayfasındaki profil grubuyla eşleşti; poz ve ölçüleri kontrol edin.";
@@ -3511,7 +3519,8 @@ public class MainActivity extends Activity {
   }
  }
 
- private void addProfilePreview(LinearLayout card, Bitmap icon) {
+ private void addProfilePreview(LinearLayout card, Bitmap icon) { addProfilePreview(card,icon,180); }
+ private void addProfilePreview(LinearLayout card, Bitmap icon,int height) {
   if (icon == null || icon.isRecycled()) return;
   ImageView preview = new ImageView(this);
   preview.setImageBitmap(icon);
@@ -3519,7 +3528,7 @@ public class MainActivity extends Activity {
   preview.setBackgroundColor(Color.WHITE);
   preview.setPadding(dp(8), dp(8), dp(8), dp(8));
   preview.setContentDescription("Profil kesiti · büyütmek için dokun");
-  card.addView(preview, new LinearLayout.LayoutParams(-1, dp(180)));
+  card.addView(preview, new LinearLayout.LayoutParams(-1, dp(height)));
   preview.setOnClickListener(v -> {
    ImageView large = new ImageView(this);
    large.setImageBitmap(icon);
@@ -3754,14 +3763,20 @@ public class MainActivity extends Activity {
     LinearLayout profile = planCard(body, 0xff121f38, 0xff244361, 0xff5685a4);
     LinearLayout profileHeader = profileHeading(profile, photoReview.profileTitle(row), photoReview.optimizationOnly ? null : row.icon);
     if (photoReview.optimizationOnly) {
-     addProfilePreview(profile, row.icon);
+     addProfilePreview(profile, row.icon,120);
+     addSourceBarPreview(profile,number,row);
      if (!row.system.isEmpty()) planLabel(profile, (row.manufacturer + " · " + row.system).trim(), 13, 0xffd2e8f4);
      if (row.iconFromCatalog) planLabel(profile, "Katalog kesiti · " + row.catalogCode, 13, 0xff69e7cb);
      else if (row.logikal) planLabel(profile, "Katalogda kesin kod eşleşmesi yok. Görseli doğrulayın.", 13, 0xffffcc8b);
      if (photoReview.photoSources.containsKey(number))
       photoSelectionButton(profile, row.icon == null ? "Belgeden profil görseli seç" : "Profil görselini düzelt", () -> chooseProfileImage(number, row));
     }
-    if (!row.readNote.isEmpty()) planLabel(profile, row.readNote, 13, 0xffffcc8b);
+    if (!row.readNote.isEmpty()) {
+     String note=row.readNote;
+     if (photoReview.optimizationOnly && row.localPartial && note.contains("Cihazdan kısmi LogiKal okuması"))
+      note=note.replace("Cihazdan kısmi LogiKal okuması; eksik kesimleri, adetleri ve açıları belgeyle karşılaştırın.","Cihaz taraması · belgeyi doğrulayın.");
+     planLabel(profile,note,12,0xffffcc8b);
+    }
     TextView edit = text("Düzelt", 13);
     edit.setTextColor(0xff9deef1);
     edit.setMinHeight(dp(48));
@@ -3769,12 +3784,21 @@ public class MainActivity extends Activity {
     edit.setContentDescription("Profil adını ve kodunu düzelt");
     edit.setOnClickListener(v -> editPhotoProfile(row));
     profileHeader.addView(edit, new LinearLayout.LayoutParams(-2, -2));
-    if (!tema) addProfileStockInput(profile, profileStockKey(row), stocks);
     String[] values = row.draft != null ? row.draft : new String[]{
      row.length < 0 ? "" : ShopDimensions.mm(row.length),
      row.qty < 0 ? (!photoReview.optimizationOnly && row.code.isEmpty() && row.name.isEmpty() ? "1" : "") : String.valueOf(row.qty)};
-    EditText measure = input(profile, "KESİM ÖLÇÜSÜ (mm)", values[0]);
-    EditText quantity = input(profile, "KESİM ADEDİ", values[1]);
+    EditText measure, quantity;
+    if (photoReview.optimizationOnly) {
+     LinearLayout metrics = compactCutPair(profile);
+     measure = compactCutInput(metrics, "Kesim (mm)", values[0]);
+     quantity = compactCutInput(metrics, "Adet", values[1]);
+     LinearLayout stockRow = compactCutPair(profile);
+     addProfileStockInput(stockRow, profileStockKey(row), stocks);
+    } else {
+     if (!tema) addProfileStockInput(profile, profileStockKey(row), stocks);
+     measure = input(profile, "KESİM ÖLÇÜSÜ (mm)", values[0]);
+     quantity = input(profile, "KESİM ADEDİ", values[1]);
+    }
     measure.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
     quantity.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
     if (values[0].trim().isEmpty()) measure.setError("Kesim ölçüsü okunamadı");
@@ -3790,22 +3814,23 @@ public class MainActivity extends Activity {
     measure.addTextChangedListener(invalidateConfirmation);
     quantity.addTextChangedListener(invalidateConfirmation);
     if (photoReview.optimizationOnly) {
-     buttonOnProfileRemove(profile, number, row);
-     EditText position = input(profile, "Poz", row.position);
+     LinearLayout angleRow=compactCutPair(profile);
+     EditText position = compactCutInput(angleRow, "Poz", row.position);
      if (row.logikal && row.position.isEmpty()) position.setError("Belgedeki poz numarasını yazın");
-     EditText left = input(profile, "Sol kesim açısı (°)", row.leftAngle);
-     EditText right = input(profile, "Sağ kesim açısı (°)", row.rightAngle);
+     EditText left = compactCutInput(angleRow, "Sol açı (°)", row.leftAngle);
+     EditText right = compactCutInput(angleRow, "Sağ açı (°)", row.rightAngle);
      if (row.leftAngleFromOutline || row.rightAngleFromOutline)
       planLabel(profile, "Düz uç çiziminden 90° önerildi (" +
        (row.leftAngleFromOutline && row.rightAngleFromOutline ? "iki uç" : row.leftAngleFromOutline ? "sol" : "sağ") +
        "). Föy ve testere açı ayarını doğrulayın.", 13, 0xffffcc8b);
      for (EditText angle : new EditText[]{left, right}) {
       angle.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
-      angle.setHint(row.logikal ? "Okunamadı / derece girin" : "Derece girin");
+      angle.setHint(row.logikal ? "Eksik" : "Derece");
       if (row.logikal && angle.getText().toString().trim().isEmpty()) angle.setError("Belgedeki kesim açısını kontrol edin");
      }
      for (EditText field : new EditText[]{position, left, right}) field.addTextChangedListener(invalidateConfirmation);
      fields.put(row, new EditText[]{measure, quantity, position, left, right});
+     buttonOnProfileRemove(profile, number, row);
     } else fields.put(row, new EditText[]{measure, quantity});
    }
    if (!visible) {
@@ -3984,6 +4009,41 @@ public class MainActivity extends Activity {
   });
  }
 
+ /** Show the actual source bar beside catalogue information instead of
+  * forcing the operator to hunt for the corresponding piece on the page. */
+ private void addSourceBarPreview(LinearLayout card,int number,CutRow row) {
+  CutPhotoReader.Result scan=photoReview.scans.get(number);
+  if (!row.logikal || scan==null || scan.original==null || scan.original.isRecycled() || row.positionBox==null) return;
+  int[] box=row.positionBox;
+  if (box.length!=4 || box[0]<0 || box[2]>1000 || box[2]<=box[0]) return;
+  Bitmap source=scan.original;
+  int h=source.getHeight(),w=source.getWidth();
+  int charHeight=Math.max(4,h*(box[2]-box[0])/1000);
+  int top=Math.max(0,h*box[0]/1000-charHeight*2);
+  int bottom=Math.min(h,h*box[2]/1000+charHeight*5);
+  if (bottom<=top || w<1) return;
+  Bitmap strip=Bitmap.createBitmap(source,0,top,w,bottom-top);
+  planLabel(card,"Belgedeki kesim satırı · büyütmek için dokun",12,0xffc9e6f3);
+  addProfilePreview(card,strip,76);
+ }
+ private LinearLayout compactCutPair(LinearLayout card) {
+  LinearLayout row=new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
+  card.addView(row,new LinearLayout.LayoutParams(-1,-2));
+  return row;
+ }
+ private EditText compactCutInput(LinearLayout row,String label,String value) {
+  LinearLayout column=new LinearLayout(this); column.setOrientation(LinearLayout.VERTICAL);
+  LinearLayout.LayoutParams col=new LinearLayout.LayoutParams(0,-2,1f);
+  col.setMargins(dp(3),dp(3),dp(3),dp(3));row.addView(column,col);
+  TextView title=text(label,12);title.setTextColor(0xffc9e6f3);title.setTypeface(null,Typeface.BOLD);
+  column.addView(title,new LinearLayout.LayoutParams(-1,-2));
+  EditText field=new EditText(this);field.setSingleLine(true);field.setText(value);field.setHint("Eksik");
+  field.setTextSize(16);field.setTextColor(0xffeffaff);field.setHintTextColor(0xffb8cde1);
+  field.setPadding(dp(8),0,dp(8),0);field.setContentDescription(label);
+  field.setBackground(rgbPanel(0xff162440,0xff223c59,0xff5684a4));
+  column.addView(field,new LinearLayout.LayoutParams(-1,dp(48)));
+  return field;
+ }
  private void buttonOnProfileRemove(LinearLayout card, int number, CutRow row) {
   photoSelectionButton(card, "Satırı kaldır", () -> {
    savePhotoReview.run();
@@ -4082,7 +4142,7 @@ public class MainActivity extends Activity {
   int saved = photoReview.optimizationOnly ? DEFAULT_PROFILE_STOCK : getPreferences(MODE_PRIVATE).getInt("stock_" + code, DEFAULT_PROFILE_STOCK);
   String length = photoReview.stockDrafts.get(code);
   if (length == null) length = String.valueOf(saved);
-  EditText stock = input(card, "PROFİL STOK BOYU (mm)", length);
+  EditText stock = card.getOrientation() == LinearLayout.HORIZONTAL ? compactCutInput(card, "Stok boyu (mm)", length) : input(card, "PROFİL STOK BOYU (mm)", length);
   stock.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
   List<EditText> peers = stocks.get(code);
   if (peers == null) {

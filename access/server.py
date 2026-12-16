@@ -300,6 +300,42 @@ def digest_password(value, salt):
 
 CUT_VISION_MODEL = 'gemini-3.1-flash-lite'
 CUT_VISION_PROVIDER_HEADER = 'X-ProfilX-Cut-Vision-Provider'
+# Bounded, ephemeral cache of successful transcriptions only. No source images
+# are stored, and entries are scoped to the authenticated account and scan mode.
+CUT_SCAN_CACHE = {}
+CUT_SCAN_CACHE_LOCK = threading.Lock()
+CUT_SCAN_CACHE_TTL = 900
+CUT_SCAN_CACHE_MAX = 32
+
+def cut_cache_key(email, mode, photo):
+    return (email, mode, hashlib.sha256(photo).digest())
+
+def cut_cache_get(key):
+    with CUT_SCAN_CACHE_LOCK:
+        item = CUT_SCAN_CACHE.get(key)
+        if item and item[0] > time.monotonic():
+            return item[1]
+        CUT_SCAN_CACHE.pop(key, None)
+        return None
+
+def cut_cache_put(key, result, payload):
+    # Don't cache an incomplete list: a retry should get a fresh reading.
+    rows = result.get('rows') or []
+    if not rows or any(not r.get('code') or not r.get('name') or not r.get('length_tenths_mm')
+                       or not r.get('quantity') or not r.get('position')
+                       or r.get('left_angle') is None or r.get('right_angle') is None
+                       or r.get('left_end_evidence') == 'square_outline' or r.get('right_end_evidence') == 'square_outline'
+                       for r in rows):
+        return
+    with CUT_SCAN_CACHE_LOCK:
+        now = time.monotonic()
+        for old in list(CUT_SCAN_CACHE):
+            if CUT_SCAN_CACHE[old][0] <= now:
+                CUT_SCAN_CACHE.pop(old, None)
+        while len(CUT_SCAN_CACHE) >= CUT_SCAN_CACHE_MAX:
+            CUT_SCAN_CACHE.pop(next(iter(CUT_SCAN_CACHE)))
+        CUT_SCAN_CACHE[key] = (now + CUT_SCAN_CACHE_TTL, payload)
+
 CUT_IMAGE_LIMIT = 4 * 1024 * 1024
 CUT_VISION_SLOTS = threading.BoundedSemaphore(2)
 CUT_IMAGE_SLOTS = threading.BoundedSemaphore(2)
@@ -2996,7 +3032,7 @@ class Request(BaseHTTPRequestHandler):
             self.reply(413)
             return
         if not CUT_IMAGE_SLOTS.acquire(blocking=False):
-            self.reply(429)
+            self.reply(429, b'{"reason":"busy"}', 'application/json')
             return
         try:
             photo = self.rfile.read(size)
@@ -3010,21 +3046,35 @@ class Request(BaseHTTPRequestHandler):
                     return
         finally:
             CUT_IMAGE_SLOTS.release()
+        key = cut_cache_key(email, mode, photo)
+        cached = cut_cache_get(key)
+        if cached is not None:
+            self.reply(200, cached, 'application/json; charset=utf-8')
+            return
         if not api_key:
             self.reply(503)
             return
         if not CUT_VISION_SLOTS.acquire(blocking=False):
-            self.reply(429)
+            self.reply(429, b'{"reason":"busy"}', 'application/json')
             return
         try:
-            if not self.app.rate('cut-vision:' + email, 5, 3600) or not self.app.rate('cut-vision:global', 40, 86400):
-                self.reply(429)
+            if not self.app.rate('cut-vision:' + email, 5, 3600):
+                self.reply(429, b'{"reason":"account_limit"}', 'application/json')
+                return
+            if not self.app.rate('cut-vision:global', 40, 86400):
+                self.reply(429, b'{"reason":"daily_limit"}', 'application/json')
                 return
             result = scans[mode](photo, api_key)
-            self.reply(200, json.dumps(result, ensure_ascii=False).encode(), 'application/json; charset=utf-8')
+            payload = json.dumps(result, ensure_ascii=False).encode()
+            if mode == 'cut':
+                cut_cache_put(key, result, payload)
+            self.reply(200, payload, 'application/json; charset=utf-8')
         except HTTPError as error:
             logging.warning("Gemini vision upstream HTTP %d", error.code)
-            self.reply(429 if error.code == 429 else 502)
+            if error.code == 429:
+                self.reply(429, b'{"reason":"provider_quota"}', 'application/json')
+            else:
+                self.reply(502)
             error.close()
         except (OSError, TypeError, ValueError, KeyError, AttributeError) as error:
             logging.warning("Gemini vision response failed: %s", type(error).__name__)

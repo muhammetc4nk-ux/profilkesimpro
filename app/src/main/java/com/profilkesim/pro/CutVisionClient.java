@@ -160,7 +160,21 @@ final class CutVisionClient {
    connection.setDoOutput(true);
    connection.setFixedLengthStreamingMode(image.length);
    try (OutputStream body = connection.getOutputStream()) { body.write(image); }
-   expect(connection.getResponseCode(), 200);
+   int status=connection.getResponseCode();
+   if (status==429) {
+    String reason="";
+    try (InputStream error=connection.getErrorStream()) {
+     if (error!=null) {
+      byte[] bytes=new byte[512]; int count=error.read(bytes);
+      if (count>0) reason=new JSONObject(new String(bytes,0,count,java.nio.charset.StandardCharsets.UTF_8)).optString("reason","");
+     }
+    } catch (IOException | JSONException ignored) { }
+    if ("busy".equals(reason)) throw new Unavailable("Gemini servisi şu anda meşgul; tekrar deneyin.", false);
+    if ("account_limit".equals(reason)) throw new Unavailable("Gemini uygulama içi saatlik tarama sınırına ulaşıldı.", true);
+    if ("daily_limit".equals(reason)) throw new Unavailable("Gemini uygulama içi günlük tarama sınırına ulaşıldı.", true);
+    if ("provider_quota".equals(reason)) throw new Unavailable("Gemini sağlayıcısının kotası doldu; Google kotası yenilenince yeniden deneyin.", true);
+   }
+   expect(status, 200);
    ByteArrayOutputStream json = new ByteArrayOutputStream();
    try (InputStream result = connection.getInputStream()) {
     byte[] buffer = new byte[4096];
