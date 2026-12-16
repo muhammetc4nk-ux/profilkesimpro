@@ -478,7 +478,43 @@ final class CutPhotoReader {
    throws InterruptedException {
   if (rows.isEmpty()) return;
   Words raw = words(InputImage.fromBitmap(image, 0), 0, 0, 1, recognizer);
-  List<CutSheet.Row> local = candidate(raw, image).rows;
+  boolean logikal = rows.stream().anyMatch(row -> row.logikal);
+  List<CutSheet.Row> local = logikal ? Collections.emptyList() : candidate(raw, image).rows;
+  if (logikal) {
+   java.util.Map<String,Integer> seen = new java.util.HashMap<>();
+   java.util.Set<String> reported = new java.util.HashSet<>();
+   for (CutSheet.Word word : raw.elements) if (word.text.matches("00[1-9]"))
+    seen.merge(word.text, 1, Integer::sum);
+   for (MainActivity.CutRow row : rows) {
+    if (row.positionBox != null) {
+     int[] box = row.positionBox;
+     int x1 = box[1] * image.getWidth() / 1000, x2 = box[3] * image.getWidth() / 1000;
+     int y1 = box[0] * image.getHeight() / 1000, y2 = box[2] * image.getHeight() / 1000;
+     java.util.Set<String> labels = new java.util.HashSet<>();
+     for (CutSheet.Word word : raw.elements) {
+      if (word.box.x() >= x1 && word.box.x() <= x2 && word.box.y() >= y1 && word.box.y() <= y2
+        && word.text.matches("00[1-9]")) labels.add(word.text);
+     }
+     if (labels.size() == 1) {
+      String label = labels.iterator().next();
+      // Independent OCR can safely fill a missing position. Conflicts need user review.
+      if (row.position.isEmpty()) row.position = label;
+      else if (!row.position.equals(label)) {
+       row.position = "";
+       row.readNote = (row.readNote + " Poz okuması uyuşmadı; etiketi kontrol edin.").trim();
+      }
+     }
+    }
+    if (!row.position.isEmpty()) reported.add(row.position);
+   }
+   // If the OCR independently sees multiple repeated position labels, do not accept a
+   // model response assigning the entire page to a single position.
+   long repeated = seen.values().stream().filter(n -> n >= 2).count();
+   if (reported.size() <= 1 && repeated >= 2 && rows.size() > 2) for (MainActivity.CutRow row : rows) {
+    row.position = "";
+    row.readNote = (row.readNote + " Belgede birden fazla poz var; pozları belgeden doğrulayın.").trim();
+   }
+  }
   for (MainActivity.CutRow row : rows) {
    String code = ProfileScanDetails.key(row.code);
    String name = ProfileScanDetails.name(row.code, row.name);

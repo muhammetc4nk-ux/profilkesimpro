@@ -127,9 +127,41 @@ const ProfilXDesktop=(()=>{
    });
   });
  }
+ const catalogSections={
+  AT64F07:['Kasa Profili','RWT64'],AT116F03:['Kasa Profili','RST116'],
+  AT116F16:['Tek raylı kasa profili','RST116'],AT116V02:['Kanat Profili','RST116'],
+  T116A06:['Adaptör Profili','RST116'],T116A09:['Kenet profili','RST116'],
+  '25G12':['Cam Çıtası','RST116 / RWT64'],'25G37':['Cam Çıtası','RST116 / RWT64'],'25G14':['Cam Çıtası','RST116 / RWT64']
+ };
+ const catalogKey=value=>String(value||'').toLocaleUpperCase('tr').normalize('NFD').replace(/\p{M}/gu,'').replace(/[^A-Z0-9]/g,'');
+ function catalogEntry(row){
+  let code=catalogKey(row.code),maker=catalogKey(row.manufacturer),system=catalogKey(row.system);
+  if(code.startsWith('ASAS')){code=code.slice(4);maker='ASAS';}
+  if(maker&&!['ASAS','RESCARA','ASASRESCARA'].includes(maker))return null;
+  if(/^T(?:64|116)[FV]\d{2}$/.test(code))code='A'+code;
+  if(/^256(?:12|14|37)$/.test(code)&&(maker==='ASAS'||/RST116|RWT64/.test(system))&&catalogKey(row.name).includes('CAMCIT'))code='25G'+code.slice(3);
+  if(!Object.hasOwn(catalogSections,code))return null;
+  return {code,name:catalogSections[code][0],system:catalogSections[code][1],icon:'profile_section_'+code.toLowerCase()+'.webp'};
+ }
+ function reconcileCatalogReports(reports){
+  reports.sort((a,b)=>(a.document?.page||0)-(b.document?.page||0));
+  for(const data of reports){
+   const d=data.document||{};
+   const prior=reports.filter(r=>r!==data&&d.format==='logikal'&&r.document?.format==='logikal'&&d.reference&&r.document.reference===d.reference&&d.pages&&r.document.pages===d.pages&&r.document.page===d.page-1);
+   for(const row of data.rows||[]){
+    if(row.continuation&&!row.code&&!row.name&&prior.length===1){
+     const previous=prior[0].rows?.at(-1);
+     if(previous?.code){for(const k of ['code','name','manufacturer','system'])row[k]=previous[k]||'';}
+    }
+    row.logikal=d.format==='logikal';
+    const entry=catalogEntry(row);
+    if(entry){row.icon=entry.icon;row.catalogCode=entry.code;row.name=row.name||entry.name;row.system=entry.system;}
+   }
+  }
+ }
  function packing(rows,stocks,kerf){
   const groups=new Map();
-  for(const row of rows){if(!groups.has(row.code))groups.set(row.code,[]);groups.get(row.code).push(row);}
+  for(const row of rows){const key=row.catalogCode?'ASAŞ:'+row.catalogCode:row.code;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);}
   return [...groups.values()].flatMap(group=>{
    const candidates=stocks.map(stock=>({stock,...Workshop.pack(group,stock,kerf)[0]}))
     .filter(item=>!item.tooLong.length)
@@ -193,27 +225,28 @@ const ProfilXDesktop=(()=>{
    const grid=box(parent);
    const stocks=field(grid,'Ham stok boyları (mm)',saved.stocks||'6000','text');
    const kerf=field(grid,'Testere payı (mm)',saved.kerf??5);
-   const photo=field(parent,'Kesim listesi fotoğrafı','','file');photo.accept='image/*';
+   const photo=field(parent,'Kesim listesi fotoğrafı','','file');photo.accept='image/*';photo.multiple=true;
    const rows=el(parent,'div'),fields=[],out=el(parent,'div'),notice=status(parent);
    let nextPosition=1;
-   const add=(code='',length='',quantity=1,position='',left='',right='',name='',icon='')=>{
+   const add=(code='',length='',quantity=1,position=null,left='',right='',name='',icon='',meta={})=>{
     const row=box(rows);
     if(icon){const preview=el(row,'img');preview.src=icon;preview.alt='Profil kesiti';preview.style.cssText='display:block;max-width:100%;height:160px;object-fit:contain;background:white';}
-    const inputs=[field(row,'Profil kodu veya adı',code,'text'),field(row,'Kesim boyu (mm)',length),field(row,'Adet',quantity),field(row,'Poz',position||'Poz '+nextPosition++,'text'),field(row,'Sol kesim açısı (°)',left),field(row,'Sağ kesim açısı (°)',right),field(row,'Profil adı',name,'text')];
-    inputs.icon=icon;fields.push(inputs);
+    const inputs=[field(row,'Profil kodu veya adı',code,'text'),field(row,'Kesim boyu (mm)',length),field(row,'Adet',quantity),field(row,'Poz',position===null?'Poz '+nextPosition++:position,'text'),field(row,'Sol kesim açısı (°)',left),field(row,'Sağ kesim açısı (°)',right),field(row,'Profil adı',name,'text')];
+    inputs.icon=icon;inputs.meta=meta;fields.push(inputs);
     button(row,'Kaldır',()=>{row.remove();fields.splice(fields.indexOf(inputs),1);});
    };
    (saved.rows?.length?saved.rows:[[]]).forEach(row=>add(...row));
    const read=button(parent,'Yapay zekâ ile fotoğrafı tara',async()=>{
-    const file=photo.files[0];
-    if(!file){notice.textContent='Fotoğraf seçin.';return;}
+    const files=[...photo.files];
+    if(!files.length){notice.textContent='Fotoğraf seçin.';return;}
     read.disabled=true;notice.textContent='Yapay zekâ belgeyi tarıyor…';
     try{
-     const data=await scanPhoto(file,'auto');
-     const lines=(data.rows||[]).filter(row=>row.code||row.name||row.length_tenths_mm);
+     const reports=[];for(const file of files)reports.push(await scanPhoto(file,'auto'));
+     reconcileCatalogReports(reports);
+     const lines=reports.flatMap(data=>data.rows||[]).filter(row=>row.code||row.name||row.length_tenths_mm);
      if(!lines.length)throw Error('Kesim satırı bulunamadı. Ölçüleri elle girebilirsin.');
-     lines.forEach(row=>add(row.code||row.name||'',row.length_tenths_mm==null?'':row.length_tenths_mm/10,row.quantity??'',row.position||'',row.left_angle??'',row.right_angle??'',row.name||'',row.icon||''));
-     notice.textContent='Bulunan satırları ve adetleri kontrol edin. '+(data.summary||'');
+     lines.forEach(row=>add(row.code||row.name||'',row.length_tenths_mm==null?'':row.length_tenths_mm/10,row.quantity??'',row.position||'',row.left_angle??'',row.right_angle??'',row.name||'',row.icon||'',row));
+     notice.textContent='Bulunan satırları ve adetleri kontrol edin. '+(reports.map(data=>data.summary||'').join(' '));
     }catch(error){notice.textContent=error.message;}
     finally{read.disabled=false;}
    });
@@ -226,7 +259,12 @@ const ProfilXDesktop=(()=>{
      const material=fields.filter(([code,length,,,,,name])=>code.value.trim()||length.value.trim()||name.value.trim()).map(inputs=>{
       const [code,length,quantity,position,left,right,name]=inputs;
       if(!code.value.trim()&&!name.value.trim())throw Error('Her kesim için profil kodu veya adı girin.');
-      return {code:code.value.trim()||name.value.trim(),name:name.value.trim(),icon:inputs.icon,l:number(length.value,.1,30000,'Kesim boyu'),qty:number(quantity.value,1,1000,'Adet',true),position:position.value.trim(),left:angle(left),right:angle(right)};
+      if(inputs.meta?.logikal&&(!code.value.trim()||/^\d{3}$/.test(code.value.trim())))throw Error('LogiKal satırlarında gerçek profil kodu girin, 003 gibi değerler poz numarasıdır.');
+      const raw=position.value.trim(),match=raw.match(/^(?:poz\s*[:.-]?\s*)?(\d{1,3})$/i);
+      if(inputs.meta?.logikal&&!match)throw Error('Belgedeki poz numarasını girin (001, 002, 003…).');
+      const entry=catalogEntry({...inputs.meta,code:code.value,name:name.value});
+      const pos=inputs.meta?.logikal?match[1].padStart(3,'0'):raw;
+      return {code:code.value.trim()||name.value.trim(),name:[name.value.trim(),entry?.system].filter(Boolean).join(' · '),catalogCode:entry?.code,icon:entry?.icon||(!inputs.meta?.catalogCode?inputs.icon:''),l:number(length.value,.1,30000,'Kesim boyu'),qty:number(quantity.value,1,1000,'Adet',true),position:pos,left:angle(left),right:angle(right)};
      });
      if(!material.length)throw Error('En az bir kesim satırı girin.');
      if(material.reduce((sum,part)=>sum+part.qty,0)>3000)throw Error('Bir planda en fazla 3000 parça kullanılabilir.');
