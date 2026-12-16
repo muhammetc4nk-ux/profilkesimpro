@@ -38,6 +38,12 @@ final class OptimizationCatalog {
   for (Entry entry : ENTRIES) if (entry.code.equals(key)) return entry;
   return null;
  }
+ static boolean sameProfileKind(String printed, String catalog) {
+  String a = ProfileScanDetails.key(printed), b = ProfileScanDetails.key(catalog);
+  for (String kind : new String[]{"CAMCIT", "KASA", "KANAT", "ADAPTOR", "KENET"})
+   if (b.contains(kind)) return a.contains(kind);
+  return a.equals(b);
+ }
  static String position(String value, boolean logikal) {
   String v = value == null ? "" : value.trim();
   if (!logikal) return v;
