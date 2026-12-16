@@ -816,9 +816,9 @@ def angle_review_targets(result):
     return [{'index': i, 'position': row['position'], 'code': row['code'],
              'length_tenths_mm': row['length_tenths_mm'], 'position_box': row['position_box']}
             for i, row in enumerate(result['rows'])
-            if row['position'] and row['length_tenths_mm']
-            and any(row[s + '_angle'] is None or row[s + '_end_evidence'] == 'square_outline'
-                    for s in ('left','right'))][:100]
+            if row['length_tenths_mm'] and (row['position_box'] or row['code'])
+            and (not row['position'] or any(row[s + '_angle'] is None or row[s + '_end_evidence'] == 'square_outline'
+                    for s in ('left','right')))][:100]
 
 
 def apply_angle_review(result, response, targets):
@@ -840,7 +840,12 @@ def apply_angle_review(result, response, targets):
         target = allowed.get(index)
         if target is None or index in duplicate:
             continue
-        if any(item.get(key) != target[key] for key in ('position','code','length_tenths_mm')):
+        if any(item.get(key) != target[key] for key in ('code','length_tenths_mm')):
+            continue
+        position = item.get('position')
+        if not isinstance(position, str) or not re.fullmatch(r'[0-9]{3}', position) or position == '000':
+            continue
+        if target['position'] and position != target['position']:
             continue
         box = item.get('position_box')
         if not (isinstance(box,list) and len(box)==4 and all(type(v) is int and 0 <= v <= 1000 for v in box)
@@ -852,9 +857,20 @@ def apply_angle_review(result, response, targets):
                 continue
         else:
             # Repeated lengths/positions need a first-pass location to distinguish them.
-            if sum(1 for row in result['rows'] if all(row[k]==target[k] for k in ('position','code','length_tenths_mm'))) != 1:
+            if not target['code'] or sum(1 for row in result['rows']
+                    if row['code'] == target['code'] and row['length_tenths_mm'] == target['length_tenths_mm']
+                    and (not target['position'] or not row['position'] or row['position'] == target['position'])) != 1:
                 continue
         row = result['rows'][index]
+        top, bottom = row.get('group_top'), row.get('group_bottom')
+        if isinstance(top, int) and isinstance(bottom, int) and top >= 0 and bottom > top:
+            if not top <= (box[0]+box[2])/2 <= bottom:
+                continue
+        if not row['position']:
+            row['position'] = position
+            row['note'] = ('Poz etiketi ikinci okumada doğrulandı. ' + row['note'])[:240]
+        if not row['position_box']:
+            row['position_box'] = box
         for side, label in (('left','Sol'),('right','Sağ')):
             key = side + '_angle'
             evidence = item.get(side + '_end_evidence')
@@ -890,8 +906,10 @@ def scan_cut_photo(photo, api_key):
     remaining = min(24, 56 - (time.monotonic() - started))
     if targets and remaining >= 8:
         review_prompt = (
-            'Read ONLY the left and right cut-end angle labels for the exact requested segments. '
-            'Do not create new cuts. Match the index, exact position, code, length and original position_box. '
+            'Read the printed position label ABOVE the requested segment and left and right cut-end angles BELOW it. '
+            'Do not create new cuts. Match index, code, length and original position_box. '
+            'If position is empty, recover the actual three printed digits only when located unambiguously; '
+            'preserve any nonempty position. Never infer a position from another identical length or adjacent segment. '
             'The first image is the full page; following images are overlapping enlarged bands of it. '
             'Return coordinates relative to the full original. Read 0, 19, 20, 45 and other printed values '
             'independently; never use the reference in parentheses after the length. Return printed evidence '

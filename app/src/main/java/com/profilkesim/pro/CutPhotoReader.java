@@ -567,82 +567,70 @@ final class CutPhotoReader {
   return result;
  }
 
- /** Read only the bands containing unresolved pieces at a much higher character
-  * resolution than the full-page OCR. Bounded overlapping bands followed by targeted strips. */
+ /** Read dense labels in overlapping tiles, not only whole-width strips.
+  * Missing positions no longer prevent reading the angles or locating a cut. */
+ private static boolean needsLogikalDetail(MainActivity.CutRow row) {
+  return row.logikal && row.length>0 && (row.position.isEmpty() || row.positionBox==null
+   || row.qty<=0 || row.leftAngle.isEmpty() || row.rightAngle.isEmpty()
+   || row.leftAngleFromOutline || row.rightAngleFromOutline);
+ }
+
  private static void focusLogikalAngles(Bitmap image, List<MainActivity.CutRow> rows, TextRecognizer model)
    throws InterruptedException {
-  if (rows.stream().noneMatch(row -> row.logikal && row.positionBox != null
-    && row.length > 0 && !row.position.isEmpty() && (row.qty <= 0 || row.leftAngle.isEmpty() || row.rightAngle.isEmpty() || row.leftAngleFromOutline || row.rightAngleFromOutline))) return;
+  if (rows.stream().noneMatch(CutPhotoReader::needsLogikalDetail)) return;
   int w=image.getWidth(),h=image.getHeight();
-  int[][] bands={{0,310},{230,560},{480,810},{730,1000}};
-  // Retain disagreement across overlapping crops instead of accepting the first value.
-  java.util.Map<MainActivity.CutRow,java.util.Set<String>> left = new java.util.HashMap<>(), right = new java.util.HashMap<>();
-  java.util.Map<MainActivity.CutRow,java.util.Set<Integer>> quantities = new java.util.HashMap<>();
+  List<CutSheet.Word> base=words(InputImage.fromBitmap(image,0),0,0,1,model).elements;
+  List<CutSheet.Word> tiled=new ArrayList<>();
+  // Zoom both halves of each horizontal band. The 20% overlap preserves
+  // labels split at tile boundaries, then coordinates are stitched together.
+  int[][] bands={{0,280},{210,490},{420,700},{630,910},{820,1000}};
+  int[][] columns={{0,610},{390,1000}};
+  long deadline=android.os.SystemClock.elapsedRealtime()+42000;
   Bitmap enhanced=contrast(image);
   try {
-   for (int[] band:bands) {
-    List<MainActivity.CutRow> targets=new ArrayList<>();
-    for (MainActivity.CutRow row:rows) if (row.logikal && row.positionBox != null && row.length>0
-      && !row.position.isEmpty() && (row.qty <= 0 || row.leftAngle.isEmpty() || row.rightAngle.isEmpty() || row.leftAngleFromOutline || row.rightAngleFromOutline)
-      && row.positionBox[0] >= band[0] && row.positionBox[2]+15 <= band[1]) targets.add(row);
-    if (targets.isEmpty()) continue;
-    int top=h, bottom=0;
-    for (MainActivity.CutRow row:targets) {
-     top=Math.min(top,h*row.positionBox[0]/1000);
-     bottom=Math.max(bottom,h*row.positionBox[2]/1000);
+   for (int pass=0;pass<2;pass++) for (int[] band:bands) {
+    if (android.os.SystemClock.elapsedRealtime()>=deadline) break;
+    boolean relevant=false;
+    for (MainActivity.CutRow row:rows) if (needsLogikalDetail(row)) {
+     if (row.positionBox!=null) {
+      if (row.positionBox[0]<band[1] && row.positionBox[2]+35>band[0]) relevant=true;
+     } else if (row.groupTop<0 || row.groupBottom<0 || row.groupTop<band[1] && row.groupBottom>band[0]) relevant=true;
     }
-    // Sparse continuation pages often have only two bars on a whole sheet.
-    // Crop to those exact bars instead of spending recognition on blank paper.
-    int padding=Math.max(22,w/22);
-    CutSheet.Bounds region=new CutSheet.Bounds(0,Math.max(0,top-padding/2),w,Math.min(h,bottom+padding));
-    float zoom=Math.max(1f,Math.min(5f,3500f/Math.max(w,region.height())));
-    List<CutSheet.Word> words=extract(enhanced,pixels(enhanced),null,region,zoom,model);
-    for (MainActivity.CutRow row:targets) {
-     LogikalLocalReader.Piece p=LogikalLocalReader.focusedPiece(words,w,h,row.length,row.position,row.code,row.positionBox);
-     if (p==null) continue;
-     if (p.quantity > 0) quantities.computeIfAbsent(row,k->new java.util.HashSet<>()).add(p.quantity);
-     if (!p.leftAngle.isEmpty()) left.computeIfAbsent(row,k->new java.util.HashSet<>()).add(p.leftAngle);
-     if (!p.rightAngle.isEmpty()) right.computeIfAbsent(row,k->new java.util.HashSet<>()).add(p.rightAngle);
-    }
-   }
-   // The unmodified luminance can preserve faint degree marks that the
-   // contrast filter removes. Coalesce nearby targets to limit OCR work.
-   java.util.Set<MainActivity.CutRow> attempted = new java.util.HashSet<>();
-   int passes=0;
-   long deadline=android.os.SystemClock.elapsedRealtime()+18000;
-   for (MainActivity.CutRow target:rows) {
-    if (passes>=6 || android.os.SystemClock.elapsedRealtime()>=deadline) break;
-    if (attempted.contains(target) || !target.logikal || target.positionBox==null
-      || target.position.isEmpty() || target.length<=0) continue;
-    if ((target.qty>0 || quantities.containsKey(target)) &&
-      (!target.leftAngle.isEmpty() || left.containsKey(target)) &&
-      (!target.rightAngle.isEmpty() || right.containsKey(target))) continue;
-    int center = h*(target.positionBox[0]+target.positionBox[2])/2000;
-    int charHeight=Math.max(4,h*(target.positionBox[2]-target.positionBox[0])/1000);
-    int margin=Math.max(charHeight*3,w/40);
-    CutSheet.Bounds strip=new CutSheet.Bounds(0,Math.max(0,center-margin),w,Math.min(h,center+margin*3));
-    float zoom=Math.max(1f,Math.min(6f,4000f/w));
-    List<CutSheet.Word> stripWords=extract(image,pixels(image),null,strip,zoom,model);
-    passes++;
-    for (MainActivity.CutRow row:rows) {
-     if (!row.logikal || row.positionBox==null || row.length<=0 || row.position.isEmpty()) continue;
-     int y=h*row.positionBox[0]/1000;
-     if (Math.abs(y-center)>margin/2) continue;
-     attempted.add(row);
-     LogikalLocalReader.Piece p=LogikalLocalReader.focusedPiece(stripWords,w,h,row.length,row.position,row.code,row.positionBox);
-     if (p==null) continue;
-     if (p.quantity>0) quantities.computeIfAbsent(row,k->new java.util.HashSet<>()).add(p.quantity);
-     if (!p.leftAngle.isEmpty()) left.computeIfAbsent(row,k->new java.util.HashSet<>()).add(p.leftAngle);
-     if (!p.rightAngle.isEmpty()) right.computeIfAbsent(row,k->new java.util.HashSet<>()).add(p.rightAngle);
+    if (!relevant) continue;
+    for (int[] col:columns) {
+     if (android.os.SystemClock.elapsedRealtime()>=deadline) break;
+     CutSheet.Bounds region=new CutSheet.Bounds(w*col[0]/1000,h*band[0]/1000,w*col[1]/1000,h*band[1]/1000);
+     float zoom=Math.max(1f,Math.min(7f,2800f/Math.max(region.right-region.left,region.height())));
+     // Preserve faint small characters, using a second contrast view where time allows.
+     Bitmap source=pass==0?image:enhanced;
+     tiled=LogikalLocalReader.stitch(tiled,extract(source,pixels(source),null,region,zoom,model));
     }
    }
   } finally { enhanced.recycle(); }
+  // Keep the original report and headings for exact profile identity.
+  List<CutSheet.Word> merged=LogikalLocalReader.stitch(tiled,base);
+  LogikalLocalReader.Report report=LogikalLocalReader.read(merged,w,h);
+  List<LogikalLocalReader.Piece> local=report.pieces;
   for (MainActivity.CutRow row:rows) {
-   java.util.Set<String> a=left.get(row),b=right.get(row);
-   java.util.Set<Integer> q=quantities.get(row);
-   if (row.qty<=0 && q!=null && q.size()==1) row.qty=q.iterator().next();
-   if ((row.leftAngle.isEmpty() || row.leftAngleFromOutline) && a!=null && a.size()==1) applyPrintedEnd(row,true,a.iterator().next());
-   if ((row.rightAngle.isEmpty() || row.rightAngleFromOutline) && b!=null && b.size()==1) applyPrintedEnd(row,false,b.iterator().next());
+   if (!needsLogikalDetail(row)) continue;
+   LogikalLocalReader.Piece match=row.positionBox==null?null:LogikalLocalReader.matchingPiece(local,row.length,row.position,row.code,row.positionBox);
+   if (match==null && row.positionBox!=null)
+    match=LogikalLocalReader.focusedPiece(merged,w,h,row.length,row.position,row.code,row.positionBox);
+   // When the model supplied no usable box, recover only from a single
+   // independently located piece with the same verified profile and measure.
+   if (match==null && row.positionBox==null) {
+    int duplicates=0;
+    for (MainActivity.CutRow other:rows) if (other.length==row.length
+      && LogikalHeaders.sameCode(other.code,row.code)
+      && (other.position.isEmpty() || row.position.isEmpty() || other.position.equals(row.position))) duplicates++;
+    if (duplicates==1) match=LogikalLocalReader.matchingPiece(local,row.length,row.position,row.code,null);
+   }
+   if (match==null) continue;
+   if (row.position.isEmpty()) row.position=match.position;
+   if (row.positionBox==null) row.positionBox=match.positionBox;
+   if (row.qty<=0 && match.quantity>0) row.qty=match.quantity;
+   if (row.leftAngle.isEmpty() || row.leftAngleFromOutline) applyPrintedEnd(row,true,match.leftAngle);
+   if (row.rightAngle.isEmpty() || row.rightAngleFromOutline) applyPrintedEnd(row,false,match.rightAngle);
   }
  }
 
@@ -696,9 +684,14 @@ final class CutPhotoReader {
     } finally { enhanced.recycle(); if (enlarged != image) enlarged.recycle(); }
    }
    for (MainActivity.CutRow row : rows) {
-    if (!row.position.isEmpty() && row.length > 0 && (row.qty <= 0 || row.leftAngle.isEmpty() || row.rightAngle.isEmpty() || row.leftAngleFromOutline || row.rightAngleFromOutline)) {
+    if (row.length > 0 && row.positionBox != null && (row.position.isEmpty() || row.qty <= 0 || row.leftAngle.isEmpty() || row.rightAngle.isEmpty() || row.leftAngleFromOutline || row.rightAngleFromOutline)) {
      LogikalLocalReader.Piece original = LogikalLocalReader.matchingPiece(localReport.pieces,row.length,row.position,row.code,row.positionBox);
      LogikalLocalReader.Piece enhanced = LogikalLocalReader.matchingPiece(anglePieces,row.length,row.position,row.code,row.positionBox);
+     if (row.position.isEmpty()) {
+      String a=original==null?"":original.position,b=enhanced==null?"":enhanced.position;
+      row.position=recoveredAngle(a,b);
+      if (row.position.isEmpty()) continue;
+     }
      if (row.qty <= 0) {
       int a=original==null?-1:original.quantity,b=enhanced==null?-1:enhanced.quantity;
       if (a>0 && (b<=0 || a==b)) row.qty=a; else if (a<=0 && b>0) row.qty=b;
@@ -765,8 +758,11 @@ final class CutPhotoReader {
    // model response assigning the entire page to a single position.
    long repeated = seen.values().stream().filter(n -> n >= 2).count();
    if (reported.size() <= 1 && repeated >= 2 && rows.size() > 2) for (MainActivity.CutRow row : rows) {
-    row.position = "";
-    row.readNote = (row.readNote + " Belgede birden fazla poz var; pozları belgeden doğrulayın.").trim();
+    LogikalLocalReader.Piece verified=row.positionBox==null?null:LogikalLocalReader.matchingPiece(localReport.pieces,row.length,row.position,row.code,row.positionBox);
+    if (verified==null) {
+     row.position = "";
+     row.readNote = (row.readNote + " Belgede birden fazla poz var; pozları belgeden doğrulayın.").trim();
+    }
    }
   }
   if (logikal) focusLogikalAngles(image,rows,recognizer);

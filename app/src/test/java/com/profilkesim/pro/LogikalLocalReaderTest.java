@@ -112,4 +112,24 @@ public class LogikalLocalReaderTest {
   assertEquals(1,recovered.pieces.get(0).quantity);
   assertEquals("45",recovered.pieces.get(0).leftAngle);
  }
+ @Test public void missingPositionRecoveredFromLocatedPieceAndEnds() {
+  List<CutSheet.Word> words=Arrays.asList(w("OO2",100,80,20),w("1x",25,100,20),
+   w("2277",180,100,70),w("(O°)",100,120,20),w("(0°)",350,120,20));
+  LogikalLocalReader.Piece p=LogikalLocalReader.focusedPiece(words,1000,1000,22770,"","25G12",new int[]{80,100,90,120});
+  assertEquals("002",p.position); assertEquals("0",p.leftAngle); assertEquals("0",p.rightAngle);
+ }
+ @Test public void overlappingTilesDoNotDuplicatePrintedLabels() {
+  List<CutSheet.Word> a=Arrays.asList(w("004",100,80,20),w("45",100,120,20));
+  List<CutSheet.Word> b=Arrays.asList(w("004",101,81,20),w("45",101,121,20),w("45",350,120,20));
+  List<CutSheet.Word> stitched=LogikalLocalReader.stitch(a,b);
+  assertEquals(3,stitched.size());
+ }
+ @Test public void missingPositionDoesNotGuessRepeatedLength() {
+  int[] a={80,100,90,120}, b={150,100,160,120};
+  List<LogikalLocalReader.Piece> p=Arrays.asList(
+   new LogikalLocalReader.Piece(22770,1,"002","25G12",false,a,"0","0"),
+   new LogikalLocalReader.Piece(22770,1,"003","25G12",false,b,"45","45"));
+  assertNull(LogikalLocalReader.matchingPiece(p,22770,"","25G12",null));
+  assertEquals("002",LogikalLocalReader.matchingPiece(p,22770,"","25G12",a).position);
+ }
 }
