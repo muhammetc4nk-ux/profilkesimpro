@@ -31,7 +31,10 @@ jobs:
         working-directory: app/src/main/res/raw
         run: sha256sum --check ../../../../../scripts/workshop-music.sha256
       - name: Check timed access and device limits
-        run: python3 -m unittest discover -s access -p 'test_access*.py'
+        run: |
+          python3 -m venv /tmp/profilx-test-venv
+          /tmp/profilx-test-venv/bin/python -m pip install 'Pillow==13.0.0'
+          /tmp/profilx-test-venv/bin/python -m unittest discover -s access -p 'test_access*.py'
       - name: Build server and desktop workspace
         run: docker build -t profilx-access .
       - name: Check the registration page and protected routes

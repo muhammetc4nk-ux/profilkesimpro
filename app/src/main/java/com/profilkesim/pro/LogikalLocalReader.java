@@ -91,7 +91,7 @@ final class LogikalLocalReader {
   int nextStart = width, nextBar = Integer.MAX_VALUE;
   for (CutSheet.Word other : words) {
    if (!POSITION.matcher(clean(other.text)).matches() || other.confidence < .65f || other == position) continue;
-   if (sameLine(position,other) && other.box.left > position.box.left + h)
+   if (Math.abs(position.box.y()-other.box.y()) <= Math.max(h, Math.abs(other.box.x()-position.box.x())*.025) && other.box.left > position.box.left + h)
     nextStart = Math.min(nextStart,other.box.left);
    if (other.box.y() > length.box.y() + h * .7)
     nextBar = Math.min(nextBar,other.box.top);
@@ -100,7 +100,8 @@ final class LogikalLocalReader {
   for (CutSheet.Word candidate : words) {
    if (candidate.confidence < .65f) continue;
    int dy = candidate.box.y()-length.box.y();
-   if (dy < h*.7 || dy > h*3 || candidate.box.y() >= nextBar) continue;
+   double perspective = Math.min(h, Math.abs(candidate.box.x()-length.box.x())*.025);
+   if (dy < Math.max(h*.35,h*.7-perspective) || dy > h*3+perspective || candidate.box.y() >= nextBar) continue;
    String angle = angleToken(candidate.text);
    if (angle.isEmpty()) continue;
    // The position label starts near the left edge of its own segment. The
@@ -131,6 +132,46 @@ final class LogikalLocalReader {
    match = piece;
   }
   return match;
+ }
+
+ /** Focused strip: separately verify the printed poz and length in the same segment,
+  * even when OCR lost the piece-reference suffix. Never infer a new cut from this. */
+ static Piece focusedPiece(List<CutSheet.Word> words, int width, int height,
+                           int length, String position, String code, int[] box) {
+  if (box == null || box.length != 4 || box[0] < 0 || box[1] < 0
+    || box[2] > 1000 || box[3] > 1000 || box[2] <= box[0] || box[3] <= box[1]) return null;
+  CutSheet.Word anchor = null;
+  for (CutSheet.Word w : words) {
+   if (w.confidence < .65f || !clean(w.text).equals(position)) continue;
+   int y = w.box.y()*1000/height, x = w.box.x()*1000/width;
+   if (y < box[0]-6 || y > box[2]+6 || x < box[1]-8 || x > box[3]+8) continue;
+   if (anchor != null) return null;
+   anchor = w;
+  }
+  if (anchor == null) return null;
+  CutSheet.Word measure = null;
+  int h = Math.max(4,anchor.box.height());
+  int next = width;
+  for (CutSheet.Word other : words) if (other != anchor && other.confidence >= .65f
+    && POSITION.matcher(clean(other.text)).matches() && other.box.left > anchor.box.right
+    && Math.abs(other.box.y()-anchor.box.y()) <= Math.max(h,Math.abs(other.box.x()-anchor.box.x())*.025))
+   next = Math.min(next,other.box.left);
+  for (CutSheet.Word w : words) {
+   if (w.confidence < .65f || w.box.x() < anchor.box.x() || w.box.x() >= next
+     || w.box.x()-anchor.box.x() > width/3) continue;
+   int dy = w.box.y()-anchor.box.y();
+   if (dy < h*.4 || dy > h*4) continue;
+   Matcher m=PIECE.matcher(clean(w.text));
+   String text=m.matches()?m.group(1):clean(w.text).replace("*","");
+   if (!LENGTH.matcher(text).matches()) continue;
+   try { if (ShopDimensions.tenths(text,"Kesim") != length) continue; }
+   catch (IllegalArgumentException invalid) { continue; }
+   if (measure != null) return null;
+   measure = w;
+  }
+  if (measure == null) return null;
+  return new Piece(length,-1,position,code,false,box,
+    endAngle(words,measure,anchor,width,true),endAngle(words,measure,anchor,width,false));
  }
 
  static boolean missingAngles(Report report) {

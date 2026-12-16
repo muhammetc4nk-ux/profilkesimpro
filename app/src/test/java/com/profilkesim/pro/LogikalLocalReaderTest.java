@@ -71,4 +71,22 @@ public class LogikalLocalReaderTest {
   assertEquals("",LogikalLocalReader.angleToken("6000"));
   assertEquals("",LogikalLocalReader.angleToken("45mm"));
  }
+ @Test public void focusedStripCanRecoverBothEndsWhenReferenceSuffixWasLost() {
+  List<CutSheet.Word> words=Arrays.asList(
+   w("003",100,80,20),w("004",410,77,20),
+   w("2495",185,100,50), w("2460",480,97,50),
+   w("(19°)",101,120,25),w("45",365,117,20),
+   w("0°",410,117,20),w("45",720,114,20));
+  int[] box={80,100,90,120};
+  LogikalLocalReader.Piece p=LogikalLocalReader.focusedPiece(words,1000,1000,24950,"003","T116F16",box);
+  assertEquals("19",p.leftAngle); assertEquals("45",p.rightAngle);
+  assertNull(LogikalLocalReader.focusedPiece(words,1000,1000,24960,"003","T116F16",box));
+  assertNull(LogikalLocalReader.focusedPiece(words,1000,1000,24950,"004","T116F16",box));
+ }
+ @Test public void focusedStripNeverCopiesMissingEndFromNextSegment() {
+  List<CutSheet.Word> words=Arrays.asList(w("003",100,80,20),w("004",410,80,20),
+   w("2495",185,100,50),w("2460",480,100,50),w("0°",410,120,20),w("45",700,120,20));
+  LogikalLocalReader.Piece p=LogikalLocalReader.focusedPiece(words,1000,1000,24950,"003","T116F16",new int[]{80,100,90,120});
+  assertEquals("",p.leftAngle);assertEquals("",p.rightAngle);
+ }
 }

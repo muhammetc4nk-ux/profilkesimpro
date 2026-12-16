@@ -1,5 +1,8 @@
 import unittest
-from server import validate_cut_output
+from server import validate_cut_output, cut_detail_images, scan_cut_photo
+from unittest.mock import patch
+from io import BytesIO
+from PIL import Image
 
 class LogikalScanTest(unittest.TestCase):
     def document(self, rows):
@@ -105,3 +108,27 @@ class LogikalGroupedHeaderTest(unittest.TestCase):
         self.assertTrue(result['continuation'])
         self.assertEqual(result['code'],'')
         self.assertEqual(result['position'],'001')
+
+class CutAngleZoomTest(unittest.TestCase):
+    def test_bands_cover_same_page_with_overlap_and_enlarge(self):
+        original = Image.new('RGB', (693,1536), 'white')
+        buf=BytesIO()
+        original.save(buf,'JPEG')
+        bands=cut_detail_images(buf.getvalue())
+        self.assertEqual([(a,b) for a,b,_ in bands],[(0,310),(230,560),(480,810),(730,1000)])
+        for a,b,data in bands:
+            with Image.open(BytesIO(data)) as zoom:
+                self.assertGreater(zoom.width,693)
+                self.assertLessEqual(max(zoom.size),2400)
+    def test_multi_image_request_preserves_original_and_single_call(self):
+        buf=BytesIO()
+        Image.new('RGB',(693,1536),'white').save(buf,'JPEG')
+        photo=buf.getvalue()
+        with patch('server.gemini_inline', return_value={'summary':'','rows':[]}) as call:
+            scan_cut_photo(photo,'fake-test-key')
+        call.assert_called_once()
+        self.assertEqual(call.call_args.args[0],photo)
+        self.assertEqual(len(call.call_args.kwargs['detail_images']),4)
+        self.assertIn('not additional pages',call.call_args.args[3])
+    def test_invalid_image_has_no_extra_tiles(self):
+        self.assertEqual(cut_detail_images(b'not a photo'),[])

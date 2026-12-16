@@ -561,9 +561,54 @@ final class CutPhotoReader {
    row.readNote = "Gemini kullanılamadı. Cihazdan kısmi LogiKal okuması; eksik kesimleri, adetleri ve açıları belgeyle karşılaştırın.";
    rows.add(row);
   }
+  focusLogikalAngles(image,rows,recognizer);
   Result result = new Result(rows,thumbnail(image,1200),thumbnail(image,640),Collections.emptyList());
   result.failure = reason;
   return result;
+ }
+
+ /** Read only the bands containing unresolved pieces at a much higher character
+  * resolution than the full-page OCR. Four bounded overlapping passes max. */
+ private static void focusLogikalAngles(Bitmap image, List<MainActivity.CutRow> rows, TextRecognizer model)
+   throws InterruptedException {
+  if (rows.stream().noneMatch(row -> row.logikal && row.positionBox != null
+    && row.length > 0 && !row.position.isEmpty() && (row.leftAngle.isEmpty() || row.rightAngle.isEmpty()))) return;
+  int w=image.getWidth(),h=image.getHeight();
+  int[][] bands={{0,310},{230,560},{480,810},{730,1000}};
+  // Retain disagreement across overlapping crops instead of accepting the first value.
+  java.util.Map<MainActivity.CutRow,java.util.Set<String>> left = new java.util.HashMap<>(), right = new java.util.HashMap<>();
+  Bitmap enhanced=contrast(image);
+  try {
+   for (int[] band:bands) {
+    List<MainActivity.CutRow> targets=new ArrayList<>();
+    for (MainActivity.CutRow row:rows) if (row.logikal && row.positionBox != null && row.length>0
+      && !row.position.isEmpty() && (row.leftAngle.isEmpty() || row.rightAngle.isEmpty())
+      && row.positionBox[0] >= band[0] && row.positionBox[2]+15 <= band[1]) targets.add(row);
+    if (targets.isEmpty()) continue;
+    int top=h, bottom=0;
+    for (MainActivity.CutRow row:targets) {
+     top=Math.min(top,h*row.positionBox[0]/1000);
+     bottom=Math.max(bottom,h*row.positionBox[2]/1000);
+    }
+    // Sparse continuation pages often have only two bars on a whole sheet.
+    // Crop to those exact bars instead of spending recognition on blank paper.
+    int padding=Math.max(22,w/22);
+    CutSheet.Bounds region=new CutSheet.Bounds(0,Math.max(0,top-padding/2),w,Math.min(h,bottom+padding));
+    float zoom=Math.max(1f,Math.min(5f,3500f/Math.max(w,region.height())));
+    List<CutSheet.Word> words=extract(enhanced,pixels(enhanced),null,region,zoom,model);
+    for (MainActivity.CutRow row:targets) {
+     LogikalLocalReader.Piece p=LogikalLocalReader.focusedPiece(words,w,h,row.length,row.position,row.code,row.positionBox);
+     if (p==null) continue;
+     if (!p.leftAngle.isEmpty()) left.computeIfAbsent(row,k->new java.util.HashSet<>()).add(p.leftAngle);
+     if (!p.rightAngle.isEmpty()) right.computeIfAbsent(row,k->new java.util.HashSet<>()).add(p.rightAngle);
+    }
+   }
+  } finally { enhanced.recycle(); }
+  for (MainActivity.CutRow row:rows) {
+   java.util.Set<String> a=left.get(row),b=right.get(row);
+   if (row.leftAngle.isEmpty() && a!=null && a.size()==1) row.leftAngle=a.iterator().next();
+   if (row.rightAngle.isEmpty() && b!=null && b.size()==1) row.rightAngle=b.iterator().next();
+  }
  }
 
  private static String recoveredAngle(String first, String second) {
@@ -677,6 +722,7 @@ final class CutPhotoReader {
     row.readNote = (row.readNote + " Belgede birden fazla poz var; pozları belgeden doğrulayın.").trim();
    }
   }
+  if (logikal) focusLogikalAngles(image,rows,recognizer);
   for (MainActivity.CutRow row : rows) {
    String code = ProfileScanDetails.key(row.code);
    String name = ProfileScanDetails.name(row.code, row.name);
