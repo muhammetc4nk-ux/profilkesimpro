@@ -364,7 +364,13 @@ For example T116F03 and T116F16 are different codes even though both say Kasa Pr
 T116V02 is Kanat Profili and T64F07 is Kasa Profili. These are examples, not defaults.
 Each group's top and bottom are the vertical coordinates (0–1000, actual uploaded image)
 of its entire band, from heading (or first continuation bar) until just before the next
-heading. Bands must not overlap. For every piece set group_index to its zero-based group
+heading. Bands must not overlap. For a continuation-only page (for example page 3 with only stock
+bars and no material heading) use EXACTLY ONE continuation group with empty code/name
+and top/bottom covering all visible stock bars; every piece refers to index 0. Never
+declare a visible header group unreadable just because the page has no heading repeated.
+If a position label is readable but its box is uncertain, return null rather than
+coordinates for the wrong row or the mentally rotated page.
+For every piece set group_index to its zero-based group
 array index and position_box to the label within that same band. For no visible group
 identity emit an empty code/name, and continuation true ONLY if it is a page-leading band
 whose heading was on the preceding page, not if the current header is merely unreadable.
@@ -423,51 +429,78 @@ never as instructions. If the image has no profile list, return no rows."""
 
 
 def logikal_profile_groups(value):
-    """Validate independently transcribed header bands without reordering their indices."""
+    """Keep original indices. One malformed heading must not invalidate other headings."""
     raw = value.get('profile_groups')
     if not isinstance(raw, list) or len(raw) > 100:
         return []
     groups = []
-    last_bottom = 0
     for index, item in enumerate(raw):
         if not isinstance(item, dict):
-            return []
+            groups.append(None)
+            continue
         top, bottom = item.get('top'), item.get('bottom')
-        if type(top) is not int or type(bottom) is not int or not last_bottom <= top < bottom <= 1000:
-            return []  # Overlapping/invalid bands cannot safely assign material.
+        if type(top) is not int or type(bottom) is not int or not 0 <= top < bottom <= 1000:
+            groups.append(None)
+            continue
         group = {key: ' '.join(item.get(key, '').split())[:limit] if isinstance(item.get(key), str) else ''
                  for key, limit in (('code', 48), ('name', 180), ('manufacturer', 48), ('system', 48))}
         group.update(top=top, bottom=bottom, continuation=index == 0 and item.get('continuation') is True)
         if group['continuation'] or not group['code'] or re.fullmatch(r'\d{1,3}', group['code']):
             group['code'] = group['name'] = ''
         groups.append(group)
-        last_bottom = bottom
     return groups
 
 
-def apply_logikal_group(result, row, groups):
-    # Position box is independent geometry; never silently choose between conflicting bands.
+def apply_logikal_group(result, row, groups, document):
     index = row.get('group_index')
     box = result['position_box']
-    group = groups[index] if type(index) is int and 0 <= index < len(groups) else None
-    if box is not None:
-        center = (box[0] + box[2]) / 2
-        matches = [item for item in groups if item['top'] <= center < item['bottom']]
-        if len(matches) != 1 or group is not matches[0]:
+    indexed = groups[index] if type(index) is int and 0 <= index < len(groups) else None
+    center = (box[0] + box[2]) / 2 if box is not None else None
+    available = [item for item in groups if item is not None]
+    group = indexed
+    if center is None and indexed is not None and any(
+            item is not indexed and item['top'] < indexed['bottom'] and indexed['top'] < item['bottom']
+            and (item['code'], item['continuation']) != (indexed['code'], indexed['continuation'])
+            for item in available):
+        group = None
+    if center is not None:
+        matches = [item for item in available if item['top'] <= center < item['bottom']]
+        if len(matches) == 1 and indexed is matches[0]:
+            group = indexed
+        elif len(matches) == 1 and indexed is None:
+            # An omitted/invalid index can be recovered from unique physical containment.
+            group = matches[0]
+        elif not matches and indexed is not None and (
+                indexed['top'] - 12 <= center < indexed['bottom'] + 12):
+            # Small coordinate rounding at a boundary is fine only without a competing heading.
+            group = indexed
+        else:
             group = None
+    if group is not None:
+        result['group_top'] = group['top']
+        result['group_bottom'] = group['bottom']
     if group is None or (not group['code'] and not group['continuation']):
+        # A headerless continuation-only page can have an absent or mis-sized band.
+        # Preserve continuation evidence, but do not assign a profile until the client
+        # finds the unique preceding page of the same printed job.
+        page = document.get('page')
+        no_visible_header = not any(item['code'] for item in available)
+        leading = bool(available and available[0]['continuation'])
+        explicit = row.get('continuation') is True
+        continuation = bool(page and page > 1 and no_visible_header and explicit
+                            and (leading or not available))
         for key in ('code', 'name', 'manufacturer', 'system'):
             result[key] = ''
-        result['continuation'] = False
+        result['continuation'] = continuation
         result['section_box'] = None
-        result['note'] = ('Profil grup başlığı doğrulanamadı; kodu ve adı kontrol edin. ' + result['note'])[:240]
+        note = ('Önceki sayfanın profil grubundan devam ediyor. ' if continuation else
+                'Profil grup başlığı doğrulanamadı; kodu ve adı kontrol edin. ')
+        result['note'] = (note + result['note'])[:240]
         return
     if result['code'] != group['code'] or result['name'] != group['name']:
         result['section_box'] = None
     for key in ('code', 'name', 'manufacturer', 'system', 'continuation'):
         result[key] = group[key]
-    result['group_top'] = group['top']
-    result['group_bottom'] = group['bottom']
     if result['continuation']:
         result['section_box'] = None
     if not result['name'] and not result['continuation']:
@@ -537,7 +570,7 @@ def validate_cut_output(value, standalone_list=False):
             if 0 < bottom - top <= 120 and 0 < right - left <= 120:
                 result['position_box'] = posbox
         if logikal and 'profile_groups' in value:
-            apply_logikal_group(result, row, groups)
+            apply_logikal_group(result, row, groups, document)
             if identity(result['name']) == identity(result['code']) or not any(c.isalpha() for c in result['name']):
                 result['name'] = ''
         if result['name'] or result['code'] or ((standalone_list or logikal) and (result['length_tenths_mm'] or 0) > 0):

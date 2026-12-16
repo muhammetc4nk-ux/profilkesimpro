@@ -38,6 +38,7 @@ final class CutPhotoReader {
   final Bitmap original, preview;
   final List<RectF> highlights;
   final DrawingDimensions drawing;
+  String failure = "";
 
   Result(List<MainActivity.CutRow> rows, Bitmap original, Bitmap preview, List<RectF> highlights) {
    this(rows, original, preview, highlights, null);
@@ -491,6 +492,79 @@ final class CutPhotoReader {
   } finally { if (probe != image) probe.recycle(); }
  }
 
+ /** Read tiny lower-right page numbering independently of the dense cut bars. */
+ private static List<CutSheet.Word> withLogikalFooter(Bitmap image, List<CutSheet.Word> raw, TextRecognizer model)
+   throws InterruptedException {
+  if (LogikalLocalReader.document(raw).page > 0) return raw;
+  int w=image.getWidth(),h=image.getHeight();
+  CutSheet.Bounds region=new CutSheet.Bounds(w*2/3,h*7/10,w,h);
+  if (region.height()<24 || region.right-region.left<24) return raw;
+  float zoom=Math.max(1f,Math.min(3f,2800f/Math.max(region.right-region.left,region.height())));
+  Bitmap enhanced=contrast(image);
+  try {
+   List<CutSheet.Word> focused=extract(enhanced,pixels(enhanced),null,region,zoom,model);
+   if (LogikalLocalReader.document(focused).page < 1) return raw;
+   List<CutSheet.Word> merged=new ArrayList<>();
+   for(CutSheet.Word word:raw) if (word.box.x()<region.left || word.box.y()<region.top) merged.add(word);
+   merged.addAll(focused);
+   return merged;
+  } finally { enhanced.recycle(); }
+ }
+
+ /** A second, independent reader for actual stock-bar pieces. Never uses the generic table parser. */
+ static Result scanLocalLogikal(Bitmap image, TextRecognizer recognizer, String reason) throws InterruptedException {
+  if (image == null) return null;
+  Words raw = words(InputImage.fromBitmap(image, 0), 0, 0, 1, recognizer);
+  LogikalLocalReader.Report report = LogikalLocalReader.read(raw.elements, image.getWidth(), image.getHeight());
+  if (!report.document.logikal) return null;
+  List<CutSheet.Word> baseWords = withLogikalFooter(image, raw.elements, recognizer);
+  report = LogikalLocalReader.read(baseWords, image.getWidth(), image.getHeight());
+  if (report.pieces.isEmpty()) {
+   float scale = Math.min(2f, 3000f / Math.max(image.getWidth(), image.getHeight()));
+   Bitmap enlarged = scale > 1 ? Bitmap.createScaledBitmap(image, Math.round(image.getWidth()*scale),
+    Math.round(image.getHeight()*scale), true) : image;
+   Bitmap enhanced = contrast(enlarged);
+   try {
+    Words clearer = words(InputImage.fromBitmap(enhanced,0),0,0,scale > 1 ? scale : 1,recognizer);
+    LogikalLocalReader.Report retry = LogikalLocalReader.read(withLogikalFooter(image,clearer.elements,recognizer),image.getWidth(),image.getHeight());
+    if (retry.pieces.size() > report.pieces.size()) report = retry;
+   } finally {
+    enhanced.recycle();
+    if (enlarged != image) enlarged.recycle();
+   }
+  }
+  if (report.pieces.isEmpty()) {
+   // Sparse continuation pages contain stock bars just below the report title.
+   // Zoom that region separately while retaining the original footer/job evidence.
+   int y = -1;
+   for (CutSheet.Word word : raw.elements)
+    if (ProfileScanDetails.key(word.text).contains("OPTIMIZASYONU")) { y = word.box.top; break; }
+   int top = Math.max(0, y < 0 ? 0 : y - image.getHeight()/30);
+   int bottom = Math.min(image.getHeight(), top + image.getHeight()/2);
+   if (bottom - top > 30) {
+    CutSheet.Bounds region = new CutSheet.Bounds(0,top,image.getWidth(),bottom);
+    float zoom = Math.max(1f,Math.min(3f,3200f/Math.max(image.getWidth(),bottom-top)));
+    List<CutSheet.Word> focused = new ArrayList<>(extract(image,pixels(image),null,region,zoom,recognizer));
+    for (CutSheet.Word word : baseWords) if (word.box.y() < top || word.box.y() >= bottom) focused.add(word);
+    LogikalLocalReader.Report retry = LogikalLocalReader.read(focused,image.getWidth(),image.getHeight());
+    if (retry.pieces.size() > report.pieces.size()) report = retry;
+   }
+  }
+  List<MainActivity.CutRow> rows = new ArrayList<>();
+  for (LogikalLocalReader.Piece piece : report.pieces) {
+   MainActivity.CutRow row = new MainActivity.CutRow(piece.code,"",piece.length,piece.quantity,null);
+   row.logikal = true; row.localPartial = true; row.position = piece.position; row.positionBox = piece.positionBox;
+   row.continuation = piece.continuation; row.reportRef = report.document.reference;
+   row.reportPage = report.document.page; row.reportPages = report.document.pages;
+   if (!row.code.isEmpty()) row.manufacturer = "ASAŞ";
+   row.readNote = "Gemini kullanılamadı. Cihazdan kısmi LogiKal okuması; eksik kesimleri, adetleri ve açıları belgeyle karşılaştırın.";
+   rows.add(row);
+  }
+  Result result = new Result(rows,thumbnail(image,1200),thumbnail(image,640),Collections.emptyList());
+  result.failure = reason;
+  return result;
+ }
+
  /** Secondary OCR reads names from matching rows, and rejects angle-only crops. */
  static void enrichProfileRows(Bitmap image, List<MainActivity.CutRow> rows, TextRecognizer recognizer)
    throws InterruptedException {
@@ -510,6 +584,25 @@ final class CutPhotoReader {
     } finally {
      enhanced.recycle();
      if (enlarged != image) enlarged.recycle();
+    }
+   }
+   List<CutSheet.Word> documentWords = rows.stream().anyMatch(row -> row.reportPage < 1)
+    ? withLogikalFooter(image, raw.elements, recognizer) : raw.elements;
+   LogikalLocalReader.Report localReport = LogikalLocalReader.read(documentWords, image.getWidth(), image.getHeight());
+   for (MainActivity.CutRow row : rows) {
+    LogikalLocalReader.Document doc = localReport.document;
+    if (row.reportRef.isEmpty() && !doc.reference.isEmpty()) row.reportRef = doc.reference;
+    if (row.reportPage < 1 && doc.page > 0) { row.reportPage = doc.page; row.reportPages = doc.pages; }
+    if (!row.code.isEmpty() || row.position.isEmpty() || row.length <= 0 || row.continuation) continue;
+    String candidateCode = "";
+    int matches = 0;
+    for (LogikalLocalReader.Piece piece : localReport.pieces) if (piece.length == row.length
+     && piece.position.equals(row.position) && !piece.code.isEmpty()) {
+     candidateCode = piece.code; matches++;
+    }
+    if (matches == 1) {
+     row.code = candidateCode; row.manufacturer = "ASAŞ"; row.icon = null; row.sectionBox = null;
+     row.readNote = "Profil kodu belgedeki yerel başlık ve aynı ölçü/poz eşleşmesinden kurtarıldı; kontrol edin.";
     }
    }
    java.util.Map<String,Integer> seen = new java.util.HashMap<>();

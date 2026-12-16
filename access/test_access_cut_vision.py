@@ -79,3 +79,21 @@ class LogikalGroupedHeaderTest(unittest.TestCase):
                         [self.row(0,450,'','003','003')])[0]
         self.assertEqual(row['code'],'T64F07')
         self.assertEqual(row['position'],'')
+    def test_one_invalid_group_does_not_erase_valid_groups(self):
+        groups = [self.group('T116F16','Kasa Profili',200,400),
+                  self.group('T116V02','Kanat Profili',450,430),
+                  self.group('T64F07','Kasa Profili',500,650)]
+        rows = self.scan(groups,[self.row(0,240),self.row(2,550),self.row(1,450)])
+        self.assertEqual([r['code'] for r in rows],['T116F16','T64F07',''])
+    def test_missing_index_recovers_unique_band(self):
+        row = self.scan([self.group('T64F07','Kasa Profili',200,500)],
+                        [self.row(None,450)])[0]
+        self.assertEqual(row['code'],'T64F07')
+    def test_continuation_only_page_retains_identity_link(self):
+        row = self.row(None,350,position='001',code='',name='')
+        row['continuation'] = True
+        result = validate_cut_output(dict(summary='', document=dict(format='logikal',page=3,pages=4,reference='0000000348'),
+                                          profile_groups=[], rows=[row]))['rows'][0]
+        self.assertTrue(result['continuation'])
+        self.assertEqual(result['code'],'')
+        self.assertEqual(result['position'],'001')
