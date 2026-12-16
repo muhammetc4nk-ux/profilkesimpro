@@ -77,6 +77,36 @@ public final class PhotoCutPlanTest {
   assertThrows(IllegalArgumentException.class, () -> plans(photos));
  }
 
+ @Test public void identicalLengthsRetainDistinctPozAndAngleInstructions() {
+  MainActivity.CutRow first = row("K100", "Kasa", "2995", "1");
+  first.position = "P01";
+  first.leftAngle = "45";
+  first.rightAngle = "-45";
+  MainActivity.CutRow second = row("K100", "Kasa", "2995", "1");
+  second.position = "P02";
+  second.leftAngle = "90";
+  second.rightAngle = "90";
+  Map<Integer, List<MainActivity.CutRow>> photos = new LinkedHashMap<>();
+  photos.put(1, Arrays.asList(first));
+  photos.put(0, Arrays.asList(second));
+  MainActivity.ProfileCutPlan plan = plans(photos).get(0);
+  List<CutPacking.Bar> bars = plan.pack(50);
+  assertEquals(1, bars.size());
+  assertEquals(0, bars.get(0).remaining());
+  List<TemaCutBatch.Piece> details = plan.detailsFor(bars).get(bars.get(0));
+  assertEquals("P01", details.get(0).position);
+  assertEquals("Sol 45° / Sağ -45°", details.get(0).ends);
+  assertEquals("P02", details.get(1).position);
+  assertEquals("Sol 90° / Sağ 90°", details.get(1).ends);
+ }
+
+ @Test public void rejectsInvalidAnglesAndDoesNotGuessUnknownOnes() {
+  assertEquals("—", MainActivity.cutAngle(""));
+  assertEquals("22.5°", MainActivity.cutAngle("22,5"));
+  assertThrows(IllegalArgumentException.class, () -> MainActivity.cutAngle("91"));
+  assertThrows(IllegalArgumentException.class, () -> MainActivity.cutAngle("NaN"));
+ }
+
  private static List<MainActivity.ProfileCutPlan> plans(Map<Integer, List<MainActivity.CutRow>> photos) {
   Map<String, String> stocks = new HashMap<>();
   for (List<MainActivity.CutRow> rows : photos.values()) {

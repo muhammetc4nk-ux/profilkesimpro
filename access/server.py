@@ -306,6 +306,7 @@ CUT_IMAGE_SLOTS = threading.BoundedSemaphore(2)
 CUT_ROW_FIELDS = {
     'code': 'string', 'name': 'string', 'length_tenths_mm': ['integer', 'null'],
     'quantity': ['integer', 'null'], 'note': 'string',
+    'position': 'string', 'left_angle': ['number', 'null'], 'right_angle': ['number', 'null'],
 }
 CUT_VISION_SCHEMA = {
     'type': 'object', 'additionalProperties': False, 'required': ['summary', 'rows'],
@@ -328,6 +329,9 @@ visible placement (e.g. orta, dış) in the name. Carry a profile identifier onl
 merged cell visibly covers that row. A chain cut explicitly listed in the cut table may be included.
 Handwritten rows count when the profile, cut length and quantity are explicitly written as a list.
 Never infer a cut or quantity from reference sizes, formulas, previous rows or notes outside the list.
+Transcribe the explicit position/poz identifier into position (empty if absent). Return left_angle and
+right_angle as signed degrees only when the corresponding end is explicitly identified; otherwise null.
+Do not assume 45 or 90 degrees from illustrations or from a single unlabeled angle.
 Use null for unreadable or conflicting numbers, including conflicting handwritten corrections.
 Convert explicit cm or m to tenths of a millimetre; unmarked measurements in a column headed
 mm are millimetres. If the unit is ambiguous return null and describe why. Return quantity 0
@@ -348,12 +352,15 @@ def validate_cut_output(value, standalone_list=False):
         if not isinstance(row, dict):
             continue
         result = {}
-        for key, limit in (('code', 48), ('name', 180), ('note', 240)):
+        for key, limit in (('code', 48), ('name', 180), ('note', 240), ('position', 48)):
             field = row.get(key)
             result[key] = ' '.join(field.split())[:limit] if isinstance(field, str) else ''
         for key, limit in (('length_tenths_mm', 1_000_000), ('quantity', 3000)):
             field = row.get(key)
             result[key] = field if type(field) is int and 0 <= field <= limit else None
+        for key in ('left_angle', 'right_angle'):
+            angle = row.get(key)
+            result[key] = angle if type(angle) in (int, float) and -90 <= angle <= 90 else None
         box = row.get('section_box')
         result['section_box'] = None
         if isinstance(box, list) and len(box) == 4 and all(type(v) is int and 0 <= v <= 1000 for v in box):
