@@ -15,6 +15,14 @@ class LogikalScanTest(unittest.TestCase):
         self.assertEqual([r['code'] for r in result['rows']], ['T116F16','T116F16',''])
         self.assertEqual([r['quantity'] for r in result['rows']], [1,1,1])
         self.assertEqual(result['document']['reference'],'000348')
+    def test_each_end_is_preserved_even_if_opposite_is_missing_or_zero(self):
+        base = dict(code='T116F16', name='Kasa Profili', position='003', length_tenths_mm=24950, quantity=1)
+        rows = self.document([dict(base, left_angle=0, right_angle=None),
+                              dict(base, left_angle=None, right_angle=-19),
+                              dict(base, left_angle=45, right_angle=20),
+                              dict(base, left_angle=999, right_angle=0)])['rows']
+        self.assertEqual([(r['left_angle'],r['right_angle']) for r in rows],
+                         [(0,None),(None,-19),(45,20),(None,0)])
     def test_headerless_segment_is_retained_without_guessing(self):
         row = dict(code='', name='', position='002', length_tenths_mm=23950, quantity=1, continuation=True)
         result=self.document([row])['rows'][0]

@@ -102,6 +102,8 @@ public final class PhotoCutPlanTest {
 
  @Test public void rejectsInvalidAnglesAndDoesNotGuessUnknownOnes() {
   assertEquals("—", MainActivity.cutAngle(""));
+  assertEquals("Okunamadı", MainActivity.readableCutAngle(""));
+  assertEquals("0°", MainActivity.readableCutAngle("0"));
   assertEquals("22.5°", MainActivity.cutAngle("22,5"));
   assertThrows(IllegalArgumentException.class, () -> MainActivity.cutAngle("91"));
   assertThrows(IllegalArgumentException.class, () -> MainActivity.cutAngle("NaN"));

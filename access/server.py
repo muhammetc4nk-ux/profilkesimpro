@@ -389,7 +389,14 @@ Emit one row per actual piece segment: e.g. a stock bar labelled "1 x" with segm
 and 24600 and positions "003" and "004". The parenthesized number after length is
 the piece reference/index, NOT quantity or position. Only multiply by the explicit
 bar repetition (e.g. 2 x), never the group stock-bar total. Short cut angles written
-below each end belong to that specific piece. Exclude leftover lengths at the right,
+below each end belong to that specific piece. Read the left and right ends INDEPENDENTLY:
+left_angle is the number directly beneath the left end, right_angle directly beneath the right end.
+The spatial location identifies the end even without a Sol/Sag label. Bare numbers (45),
+parenthesized angles (19), and explicit zero (0 degrees) beneath the endpoint are angle labels;
+not the parenthesized piece index next to the length. Adjacent ends can have DIFFERENT angles;
+never copy one end to the other. Zoom attention to the tiny text beneath each segment and
+transcribe an individually readable end even if the opposite end is unreadable.
+Do not read the group-level 20 mm start/end allowance as an angle. Exclude leftover lengths at the right,
 stock totals, 20 mm end allowances and kerf. A group may contain many repeated pieces;
 do not deduplicate or collapse different positions/angles. If the page starts with
 cut bars WITHOUT a visible group heading because the group continued from the previous
