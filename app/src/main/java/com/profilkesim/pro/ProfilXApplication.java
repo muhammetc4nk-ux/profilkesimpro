@@ -18,6 +18,12 @@ public final class ProfilXApplication extends Application {
         if (controller != null) controller.openFromIntent();
     }
 
+    void checkForUpdates(Activity activity) {
+        AndroidUpdates controller = updateLifecycle.updates.get(activity);
+        if (controller != null) controller.checkNow();
+        else android.widget.Toast.makeText(activity, "Bu APK türü otomatik güncellemeyi desteklemiyor.", android.widget.Toast.LENGTH_LONG).show();
+    }
+
     void updateNotificationPermissionGranted(Activity activity) {
         AndroidUpdates controller = updateLifecycle.updates.get(activity);
         if (controller != null) controller.notificationPermissionGranted();

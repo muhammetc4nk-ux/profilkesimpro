@@ -572,7 +572,7 @@ final class CutPhotoReader {
  private static void focusLogikalAngles(Bitmap image, List<MainActivity.CutRow> rows, TextRecognizer model)
    throws InterruptedException {
   if (rows.stream().noneMatch(row -> row.logikal && row.positionBox != null
-    && row.length > 0 && !row.position.isEmpty() && (row.leftAngle.isEmpty() || row.rightAngle.isEmpty()))) return;
+    && row.length > 0 && !row.position.isEmpty() && (row.leftAngle.isEmpty() || row.rightAngle.isEmpty() || row.leftAngleFromOutline || row.rightAngleFromOutline))) return;
   int w=image.getWidth(),h=image.getHeight();
   int[][] bands={{0,310},{230,560},{480,810},{730,1000}};
   // Retain disagreement across overlapping crops instead of accepting the first value.
@@ -582,7 +582,7 @@ final class CutPhotoReader {
    for (int[] band:bands) {
     List<MainActivity.CutRow> targets=new ArrayList<>();
     for (MainActivity.CutRow row:rows) if (row.logikal && row.positionBox != null && row.length>0
-      && !row.position.isEmpty() && (row.leftAngle.isEmpty() || row.rightAngle.isEmpty())
+      && !row.position.isEmpty() && (row.leftAngle.isEmpty() || row.rightAngle.isEmpty() || row.leftAngleFromOutline || row.rightAngleFromOutline)
       && row.positionBox[0] >= band[0] && row.positionBox[2]+15 <= band[1]) targets.add(row);
     if (targets.isEmpty()) continue;
     int top=h, bottom=0;
@@ -606,9 +606,17 @@ final class CutPhotoReader {
   } finally { enhanced.recycle(); }
   for (MainActivity.CutRow row:rows) {
    java.util.Set<String> a=left.get(row),b=right.get(row);
-   if (row.leftAngle.isEmpty() && a!=null && a.size()==1) row.leftAngle=a.iterator().next();
-   if (row.rightAngle.isEmpty() && b!=null && b.size()==1) row.rightAngle=b.iterator().next();
+   if ((row.leftAngle.isEmpty() || row.leftAngleFromOutline) && a!=null && a.size()==1) applyPrintedEnd(row,true,a.iterator().next());
+   if ((row.rightAngle.isEmpty() || row.rightAngleFromOutline) && b!=null && b.size()==1) applyPrintedEnd(row,false,b.iterator().next());
   }
+ }
+
+ private static void applyPrintedEnd(MainActivity.CutRow row, boolean left, String angle) {
+  if (angle.isEmpty()) return;
+  if (left) { row.leftAngle=angle; row.leftAngleFromOutline=false; }
+  else { row.rightAngle=angle; row.rightAngleFromOutline=false; }
+  String label=left?"Sol":"Sağ";
+  row.readNote=row.readNote.replace(label+" 90°: düz uç çiziminden; kesmeden önce doğrulayın.","").trim();
  }
 
  private static String recoveredAngle(String first, String second) {
@@ -653,11 +661,11 @@ final class CutPhotoReader {
     } finally { enhanced.recycle(); if (enlarged != image) enlarged.recycle(); }
    }
    for (MainActivity.CutRow row : rows) {
-    if (!row.position.isEmpty() && row.length > 0 && (row.leftAngle.isEmpty() || row.rightAngle.isEmpty())) {
+    if (!row.position.isEmpty() && row.length > 0 && (row.leftAngle.isEmpty() || row.rightAngle.isEmpty() || row.leftAngleFromOutline || row.rightAngleFromOutline)) {
      LogikalLocalReader.Piece original = LogikalLocalReader.matchingPiece(localReport.pieces,row.length,row.position,row.code,row.positionBox);
      LogikalLocalReader.Piece enhanced = LogikalLocalReader.matchingPiece(anglePieces,row.length,row.position,row.code,row.positionBox);
-     if (row.leftAngle.isEmpty()) row.leftAngle = recoveredAngle(original == null ? "" : original.leftAngle,enhanced == null ? "" : enhanced.leftAngle);
-     if (row.rightAngle.isEmpty()) row.rightAngle = recoveredAngle(original == null ? "" : original.rightAngle,enhanced == null ? "" : enhanced.rightAngle);
+     if (row.leftAngle.isEmpty() || row.leftAngleFromOutline) applyPrintedEnd(row,true,recoveredAngle(original == null ? "" : original.leftAngle,enhanced == null ? "" : enhanced.leftAngle));
+     if (row.rightAngle.isEmpty() || row.rightAngleFromOutline) applyPrintedEnd(row,false,recoveredAngle(original == null ? "" : original.rightAngle,enhanced == null ? "" : enhanced.rightAngle));
     }
     LogikalLocalReader.Document doc = localReport.document;
     if (row.reportRef.isEmpty() && !doc.reference.isEmpty()) row.reportRef = doc.reference;

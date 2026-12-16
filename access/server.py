@@ -309,6 +309,7 @@ CUT_ROW_FIELDS = {
     'position': 'string', 'left_angle': ['number', 'null'], 'right_angle': ['number', 'null'],
     'manufacturer': 'string', 'system': 'string', 'continuation': 'boolean',
     'group_index': ['integer', 'null'],
+    'left_end_evidence': 'string', 'right_end_evidence': 'string',
 }
 CUT_DOCUMENT_SCHEMA = {
     'type': 'object', 'additionalProperties': False,
@@ -417,7 +418,14 @@ Handwritten rows count when the profile, cut length and quantity are explicitly 
 Never infer a cut or quantity from reference sizes, formulas, previous rows or notes outside the list.
 Transcribe the explicit position/poz identifier into position (empty if absent). Return left_angle and
 right_angle as signed degrees only when the corresponding end is explicitly identified; otherwise null.
-Do not assume 45 or 90 degrees from illustrations or from a single unlabeled angle.
+Do not assume 45 degrees from illustrations or from a single unlabeled angle.
+For LogiKal only, distinguish a missing numeric label from a clear perpendicular square end:
+left_end_evidence/right_end_evidence must independently be 'printed' when a numeric label
+is read, 'square_outline' only for an unmistakably perpendicular end of that exact cut segment
+with no printed angle, or 'unknown' if unclear. For a square_outline return null for the angle;
+the application will show 90 degrees (geometric square cut) with a review note. Never use
+this for a clipped, sloping, hidden or indistinct end. Printed (0°) stays 0, not 90.
+For other lists only use 'printed' or 'unknown'.
 Use null for unreadable or conflicting numbers, including conflicting handwritten corrections.
 Convert explicit cm or m to tenths of a millimetre; unmarked measurements in a column headed
 mm are millimetres. If the unit is ambiguous return null and describe why. Return quantity 0
@@ -560,9 +568,14 @@ def validate_cut_output(value, standalone_list=False):
         for key, limit in (('length_tenths_mm', 1_000_000), ('quantity', 3000)):
             field = row.get(key)
             result[key] = field if type(field) is int and 0 <= field <= limit else None
-        for key in ('left_angle', 'right_angle'):
+        for side in ('left', 'right'):
+            key = side + '_angle'
             angle = row.get(key)
-            result[key] = angle if type(angle) in (int, float) and -90 <= angle <= 90 else None
+            evidence = row.get(side + '_end_evidence')
+            result[key] = angle if (evidence in (None, 'printed') and type(angle) in (int, float)
+                                    and -90 <= angle <= 90) else None
+            result[side + '_end_evidence'] = 'printed' if result[key] is not None else (
+                'square_outline' if logikal and evidence == 'square_outline' and angle in (None, 90) else 'unknown')
         box = row.get('section_box')
         result['section_box'] = None
         if isinstance(box, list) and len(box) == 4 and all(type(v) is int and 0 <= v <= 1000 for v in box):
@@ -580,6 +593,13 @@ def validate_cut_output(value, standalone_list=False):
             apply_logikal_group(result, row, groups, document)
             if identity(result['name']) == identity(result['code']) or not any(c.isalpha() for c in result['name']):
                 result['name'] = ''
+        # A drawing-derived value needs a located, measurable piece, not an isolated
+        # rectangle, a stock bar, or a guess based on the profile code.
+        if logikal and result['position_box'] and result['position'] and result['length_tenths_mm']:
+            for side, label in (('left', 'Sol'), ('right', 'Sağ')):
+                if result[side + '_angle'] is None and result[side + '_end_evidence'] == 'square_outline':
+                    result[side + '_angle'] = 90
+                    result['note'] = (f'{label} 90°: düz uç çiziminden; kesmeden önce doğrulayın. ' + result['note'])[:240].strip()
         if result['name'] or result['code'] or ((standalone_list or logikal) and (result['length_tenths_mm'] or 0) > 0):
             rows.append(result)
     return {'summary': ' '.join(value['summary'].split())[:650], 'rows': rows, 'document': document}
@@ -772,7 +792,88 @@ def cut_detail_images(photo):
     return details
 
 
+ANGLE_REVIEW_SCHEMA = {
+    'type': 'object', 'additionalProperties': False, 'required': ['rows'],
+    'properties': {'rows': {'type': 'array', 'items': {
+        'type': 'object', 'additionalProperties': False,
+        'required': ['index', 'position', 'code', 'length_tenths_mm', 'position_box',
+                     'left_angle', 'right_angle', 'left_end_evidence', 'right_end_evidence'],
+        'properties': {
+            'index': {'type': 'integer'}, 'position': {'type': 'string'}, 'code': {'type': 'string'},
+            'length_tenths_mm': {'type': 'integer'},
+            'position_box': {'type': ['array', 'null'], 'items': {'type': 'integer'}, 'minItems': 4, 'maxItems': 4},
+            **{side + '_angle': {'type': ['number', 'null']} for side in ('left', 'right')},
+            **{side + '_end_evidence': {'type': 'string', 'enum': ['printed', 'square_outline', 'unknown']}
+               for side in ('left', 'right')},
+        },
+    }}},
+}
+
+
+def angle_review_targets(result):
+    if result.get('document', {}).get('format') != 'logikal':
+        return []
+    return [{'index': i, 'position': row['position'], 'code': row['code'],
+             'length_tenths_mm': row['length_tenths_mm'], 'position_box': row['position_box']}
+            for i, row in enumerate(result['rows'])
+            if row['position'] and row['length_tenths_mm']
+            and any(row[s + '_angle'] is None or row[s + '_end_evidence'] == 'square_outline'
+                    for s in ('left','right'))][:100]
+
+
+def apply_angle_review(result, response, targets):
+    if not isinstance(response, dict) or not isinstance(response.get('rows'), list):
+        return
+    allowed = {item['index']: item for item in targets}
+    seen = set()
+    duplicate = set()
+    for item in response['rows']:
+        if isinstance(item, dict) and type(item.get('index')) is int:
+            index = item['index']
+            if index in seen:
+                duplicate.add(index)
+            seen.add(index)
+    for item in response['rows']:
+        if not isinstance(item, dict) or type(item.get('index')) is not int:
+            continue
+        index = item['index']
+        target = allowed.get(index)
+        if target is None or index in duplicate:
+            continue
+        if any(item.get(key) != target[key] for key in ('position','code','length_tenths_mm')):
+            continue
+        box = item.get('position_box')
+        if not (isinstance(box,list) and len(box)==4 and all(type(v) is int and 0 <= v <= 1000 for v in box)
+                and 0 < box[2]-box[0] <= 120 and 0 < box[3]-box[1] <= 120):
+            continue
+        known = target['position_box']
+        if known:
+            if abs((box[0]+box[2])-(known[0]+known[2])) > 24 or abs((box[1]+box[3])-(known[1]+known[3])) > 30:
+                continue
+        else:
+            # Repeated lengths/positions need a first-pass location to distinguish them.
+            if sum(1 for row in result['rows'] if all(row[k]==target[k] for k in ('position','code','length_tenths_mm'))) != 1:
+                continue
+        row = result['rows'][index]
+        for side, label in (('left','Sol'),('right','Sağ')):
+            key = side + '_angle'
+            evidence = item.get(side + '_end_evidence')
+            angle = item.get(key)
+            if row[key] is not None and row[side + '_end_evidence'] != 'square_outline':
+                continue
+            if evidence == 'printed' and type(angle) in (int,float) and -90 <= angle <= 90:
+                row[key] = angle
+                row[side + '_end_evidence'] = 'printed'
+                row['note'] = row['note'].replace(f'{label} 90°: düz uç çiziminden; kesmeden önce doğrulayın.', '').strip()
+                row['note'] = (f'{label} açı ikinci okumada doğrulandı. ' + row['note'])[:240]
+            elif row[key] is None and evidence == 'square_outline' and angle is None:
+                row[key] = 90
+                row[side + '_end_evidence'] = 'square_outline'
+                row['note'] = (f'{label} 90°: düz uç çiziminden; kesmeden önce doğrulayın. ' + row['note'])[:240]
+
+
 def scan_cut_photo(photo, api_key):
+    started = time.monotonic()
     details = cut_detail_images(photo)
     prompt = CUT_VISION_PROMPT + (
         '\nThe first image is the complete source page. The following images are overlapping zoomed '
@@ -780,11 +881,30 @@ def scan_cut_photo(photo, api_key):
         'labels at BOTH ends independently, including bare 45, (0°), (19°), and (20). '
         'Only use the first image for normalized position_box, section_box and group boundaries. '
         'If a zoomed band overlaps another, transcribe each physical segment exactly once. '
-        'Some straight segments have no printed angle label: leave only that end null rather than '
-        'inventing a conventional angle. Do not leave a readable opposite end null.'
+        'For a clearly square unlabelled end return square_outline evidence, not a guessed number. '
+        'For a visible printed label return its exact numeric value. Do not leave a readable opposite end null.'
     ) if details else CUT_VISION_PROMPT
-    return validate_cut_output(gemini_inline(photo, 'image/jpeg', api_key, prompt, CUT_VISION_SCHEMA,
-                                            detail_images=details), standalone_list=True)
+    result = validate_cut_output(gemini_inline(photo, 'image/jpeg', api_key, prompt, CUT_VISION_SCHEMA,
+                                              detail_images=details), standalone_list=True)
+    targets = angle_review_targets(result)
+    remaining = min(24, 56 - (time.monotonic() - started))
+    if targets and remaining >= 8:
+        review_prompt = (
+            'Read ONLY the left and right cut-end angle labels for the exact requested segments. '
+            'Do not create new cuts. Match the index, exact position, code, length and original position_box. '
+            'The first image is the full page; following images are overlapping enlarged bands of it. '
+            'Return coordinates relative to the full original. Read 0, 19, 20, 45 and other printed values '
+            'independently; never use the reference in parentheses after the length. Return printed evidence '
+            'only if a numeric angle is actually visible. If no numeric label and the endpoint is clearly '
+            'perpendicular to its own bar return square_outline and null angle. If unclear return unknown '
+            'and null. Do not use adjacent cuts. Requested segments: ' + json.dumps(targets, ensure_ascii=False))
+        try:
+            reviewed = gemini_inline(photo, 'image/jpeg', api_key, review_prompt, ANGLE_REVIEW_SCHEMA,
+                                    detail_images=details, timeout=remaining)
+            apply_angle_review(result, reviewed, targets)
+        except (OSError, TypeError, ValueError, KeyError, AttributeError) as error:
+            logging.warning('Angle review unavailable: %s', type(error).__name__)
+    return result
 
 
 def scan_auto_photo(photo, api_key, prompt=AUTO_VISION_PROMPT):
@@ -827,7 +947,7 @@ def gemini_photo(photo, api_key, prompt, schema):
     return gemini_inline(photo, 'image/jpeg', api_key, prompt, schema)
 
 
-def gemini_inline(media, mime, api_key, prompt, schema, *, safety=None, detail_images=None):
+def gemini_inline(media, mime, api_key, prompt, schema, *, safety=None, detail_images=None, timeout=50):
     data = {
         'systemInstruction': {'parts': [{'text': prompt}]},
         'contents': [{'role': 'user', 'parts': [
@@ -848,7 +968,7 @@ def gemini_inline(media, mime, api_key, prompt, schema, *, safety=None, detail_i
                 + CUT_VISION_MODEL + ':generateContent')
     request = HttpRequest(endpoint, data=json.dumps(data).encode(),
                           headers={'Content-Type': 'application/json', 'x-goog-api-key': api_key}, method='POST')
-    with urlopen(request, timeout=50) as response:
+    with urlopen(request, timeout=timeout) as response:
         reply = json.load(response)
     candidates = reply.get('candidates', [])
     if reply.get('promptFeedback', {}).get('blockReason') or (

@@ -117,6 +117,7 @@ public class MainActivity extends Activity {
   String manufacturer = "", system = "", reportRef = "", catalogCode = "";
   int reportPage = -1, reportPages = -1, groupTop = -1, groupBottom = -1;
   boolean logikal, continuation, iconFromCatalog, localPartial;
+  boolean leftAngleFromOutline, rightAngleFromOutline;
   String[] draft;
   String readNote = "", position = "", leftAngle = "", rightAngle = "";
   CutRow(String code, String name, int length, int qty, Bitmap icon) {
@@ -286,6 +287,10 @@ public class MainActivity extends Activity {
    });
    menu.getMenu().add("Ayarlar").setOnMenuItemClickListener(item -> {
     AccessGate.openSettings(this);
+    return true;
+   });
+   menu.getMenu().add("Güncellemeleri kontrol et · " + BuildConfig.VERSION_NAME).setOnMenuItemClickListener(item -> {
+    ((ProfilXApplication)getApplication()).checkForUpdates(this);
     return true;
    });
    menu.getMenu().add("Uygulama izinleri").setOnMenuItemClickListener(item -> {
@@ -3786,6 +3791,10 @@ public class MainActivity extends Activity {
      if (row.logikal && row.position.isEmpty()) position.setError("Belgedeki poz numarasını yazın");
      EditText left = input(profile, "Sol kesim açısı (°)", row.leftAngle);
      EditText right = input(profile, "Sağ kesim açısı (°)", row.rightAngle);
+     if (row.leftAngleFromOutline || row.rightAngleFromOutline)
+      planLabel(profile, "Düz uç çiziminden 90° önerildi (" +
+       (row.leftAngleFromOutline && row.rightAngleFromOutline ? "iki uç" : row.leftAngleFromOutline ? "sol" : "sağ") +
+       "). Föy ve testere açı ayarını doğrulayın.", 13, 0xffffcc8b);
      for (EditText angle : new EditText[]{left, right}) {
       angle.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
       angle.setHint(row.logikal ? "Okunamadı / derece girin" : "Derece girin");
@@ -3978,6 +3987,8 @@ public class MainActivity extends Activity {
    row.draft = fieldValues(entry.getValue());
    if (row.draft.length > 2) {
     row.position = OptimizationCatalog.position(row.draft[2], row.logikal);
+    if (!row.leftAngle.equals(row.draft[3].trim())) row.leftAngleFromOutline = false;
+    if (!row.rightAngle.equals(row.draft[4].trim())) row.rightAngleFromOutline = false;
     row.leftAngle = row.draft[3].trim();
     row.rightAngle = row.draft[4].trim();
    }
@@ -4016,7 +4027,8 @@ public class MainActivity extends Activity {
     totalPieces += quantity;
     if (totalPieces > 3000) throw new IllegalArgumentException("Bir planda en fazla 3000 parça olabilir.");
     String position = row.position.isEmpty() ? "Belirtilmedi" : row.position;
-    String ends = "Sol " + readableCutAngle(row.leftAngle) + " / Sağ " + readableCutAngle(row.rightAngle);
+    String ends = "Sol " + readableCutAngle(row.leftAngle) + (row.leftAngleFromOutline ? " (çizim)" : "")
+     + " / Sağ " + readableCutAngle(row.rightAngle) + (row.rightAngleFromOutline ? " (çizim)" : "");
     for (int i = 0; i < quantity; i++) {
      plan.pieces.add(size);
      plan.details.add(new TemaCutBatch.Piece(position, size, ends));
