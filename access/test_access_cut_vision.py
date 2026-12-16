@@ -189,3 +189,23 @@ class CutAngleEvidenceTest(unittest.TestCase):
             result=scan_cut_photo(buf.getvalue(),'fake-test-key')
         self.assertEqual(call.call_count,2)
         self.assertEqual((result['rows'][0]['left_angle'],result['rows'][0]['right_angle']),(90,45))
+
+
+class CutScanCacheTest(unittest.TestCase):
+    def test_cache_is_account_mode_and_photo_scoped(self):
+        from server import cut_cache_get, cut_cache_put, cut_cache_key, CUT_SCAN_CACHE
+        CUT_SCAN_CACHE.clear()
+        key=cut_cache_key("one@example.test","cut",b"image")
+        full={"rows":[dict(code="25G12",name="Cam Çıtası",length_tenths_mm=22770,quantity=1,
+                           position="002",left_angle=0,right_angle=0)]}
+        cut_cache_put(key,full,b"complete")
+        self.assertEqual(cut_cache_get(key),b"complete")
+        self.assertIsNone(cut_cache_get(cut_cache_key("two@example.test","cut",b"image")))
+        self.assertIsNone(cut_cache_get(cut_cache_key("one@example.test","auto",b"image")))
+        self.assertIsNone(cut_cache_get(cut_cache_key("one@example.test","cut",b"other")))
+    def test_partial_result_not_cached(self):
+        from server import cut_cache_get, cut_cache_put, cut_cache_key
+        key=cut_cache_key("one@example.test","cut",b"partial")
+        cut_cache_put(key,{"rows":[dict(code="25G12",name="Cam",length_tenths_mm=22770,
+                         quantity=1,position="002",left_angle=None,right_angle=0)]},b"partial")
+        self.assertIsNone(cut_cache_get(key))

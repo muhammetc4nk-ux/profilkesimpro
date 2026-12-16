@@ -556,6 +556,7 @@ final class CutPhotoReader {
    row.logikal = true; row.localPartial = true; row.position = piece.position; row.positionBox = piece.positionBox;
    row.leftAngle = piece.leftAngle; row.rightAngle = piece.rightAngle;
    row.continuation = piece.continuation; row.reportRef = report.document.reference;
+   row.reportLastCode=report.document.lastHeaderCode;
    row.reportPage = report.document.page; row.reportPages = report.document.pages;
    if (!row.code.isEmpty()) row.manufacturer = "ASAŞ";
    row.readNote = "Gemini kullanılamadı. " + (reason != null && reason.startsWith("Gemini") && reason.length() < 180 ? reason + " " : "") + "Cihazdan kısmi LogiKal okuması; eksik kesimleri, adetleri ve açıları belgeyle karşılaştırın.";
@@ -570,14 +571,15 @@ final class CutPhotoReader {
  /** Read dense labels in overlapping tiles, not only whole-width strips.
   * Missing positions no longer prevent reading the angles or locating a cut. */
  private static boolean needsLogikalDetail(MainActivity.CutRow row) {
-  return row.logikal && row.length>0 && (row.position.isEmpty() || row.positionBox==null
+  return row.logikal && row.length>0 && (row.code.isEmpty() || row.position.isEmpty() || row.positionBox==null
    || row.qty<=0 || row.leftAngle.isEmpty() || row.rightAngle.isEmpty()
    || row.leftAngleFromOutline || row.rightAngleFromOutline);
  }
 
  private static void focusLogikalAngles(Bitmap image, List<MainActivity.CutRow> rows, TextRecognizer model)
    throws InterruptedException {
-  if (rows.stream().noneMatch(CutPhotoReader::needsLogikalDetail)) return;
+  boolean localOnly=rows.isEmpty() || rows.stream().allMatch(row->row.localPartial);
+  if (!localOnly && rows.stream().noneMatch(CutPhotoReader::needsLogikalDetail)) return;
   int w=image.getWidth(),h=image.getHeight();
   List<CutSheet.Word> base=words(InputImage.fromBitmap(image,0),0,0,1,model).elements;
   List<CutSheet.Word> tiled=new ArrayList<>();
@@ -590,7 +592,7 @@ final class CutPhotoReader {
   try {
    for (int pass=0;pass<2;pass++) for (int[] band:bands) {
     if (android.os.SystemClock.elapsedRealtime()>=deadline) break;
-    boolean relevant=false;
+    boolean relevant=localOnly;
     for (MainActivity.CutRow row:rows) if (needsLogikalDetail(row)) {
      if (row.positionBox!=null) {
       if (row.positionBox[0]<band[1] && row.positionBox[2]+35>band[0]) relevant=true;
@@ -612,6 +614,8 @@ final class CutPhotoReader {
   LogikalLocalReader.Report report=LogikalLocalReader.read(merged,w,h);
   List<LogikalLocalReader.Piece> local=report.pieces;
   for (MainActivity.CutRow row:rows) {
+   if (!report.document.lastHeaderCode.isEmpty() && report.document.page==row.reportPage && report.document.reference.equals(row.reportRef))
+    row.reportLastCode=report.document.lastHeaderCode;
    if (!needsLogikalDetail(row)) continue;
    LogikalLocalReader.Piece match=row.positionBox==null?null:LogikalLocalReader.matchingPiece(local,row.length,row.position,row.code,row.positionBox);
    if (match==null && row.positionBox!=null)
@@ -627,10 +631,38 @@ final class CutPhotoReader {
    }
    if (match==null) continue;
    if (row.position.isEmpty()) row.position=match.position;
+   if (row.code.isEmpty() && !match.code.isEmpty() && !row.continuation) {
+    row.code=match.code;row.manufacturer="ASAŞ";row.icon=null;row.sectionBox=null;
+    row.readNote=(row.readNote+" Profil başlığı ayrıntılı taramada bulundu.").trim();
+   }
    if (row.positionBox==null) row.positionBox=match.positionBox;
    if (row.qty<=0 && match.quantity>0) row.qty=match.quantity;
    if (row.leftAngle.isEmpty() || row.leftAngleFromOutline) applyPrintedEnd(row,true,match.leftAngle);
    if (row.rightAngle.isEmpty() || row.rightAngleFromOutline) applyPrintedEnd(row,false,match.rightAngle);
+  }
+  if (localOnly) {
+   // The earlier implementation only improved existing rows. Add independently
+   // found pieces with explicit length/reference/position that were missed in pass one.
+   for (LogikalLocalReader.Piece p:local) {
+    if (p.code.isEmpty() && !p.continuation) continue;
+    boolean located=false;
+    for (MainActivity.CutRow row:rows) if (LogikalLocalReader.sameLocation(row.positionBox,p.positionBox)) {
+     located=true;
+     if (row.length!=p.length) row.readNote=(row.readNote+" Ölçü iki okumada farklı; belgeden kontrol edin.").trim();
+     break;
+    }
+    if (located) continue;
+    MainActivity.CutRow row=new MainActivity.CutRow(p.code,"",p.length,p.quantity,null);
+    row.logikal=true;row.localPartial=true;row.position=p.position;row.positionBox=p.positionBox;
+    row.leftAngle=p.leftAngle;row.rightAngle=p.rightAngle;row.continuation=p.continuation;
+    row.reportRef=report.document.reference;row.reportPage=report.document.page;row.reportPages=report.document.pages;
+    row.reportLastCode=report.document.lastHeaderCode;
+    if (!p.code.isEmpty()) row.manufacturer="ASAŞ";
+    row.readNote="Cihazın ayrıntılı taramasında bulunan kesim; belgeyle karşılaştırın.";
+    rows.add(row);
+   }
+   rows.sort(java.util.Comparator.comparingInt((MainActivity.CutRow row)->row.positionBox==null?1001:row.positionBox[0])
+    .thenComparingInt(row->row.positionBox==null?1001:row.positionBox[1]));
   }
  }
 
@@ -703,11 +735,18 @@ final class CutPhotoReader {
     if (row.reportRef.isEmpty() && !doc.reference.isEmpty()) row.reportRef = doc.reference;
     if (row.reportPage < 1 && doc.page > 0) { row.reportPage = doc.page; row.reportPages = doc.pages; }
     if (!row.code.isEmpty() || row.position.isEmpty() || row.length <= 0 || row.continuation) continue;
+    LogikalLocalReader.Piece located=row.positionBox==null?null:LogikalLocalReader.matchingPiece(localReport.pieces,row.length,row.position,"",row.positionBox);
+    if (located!=null && !located.code.isEmpty()) {
+     row.code=located.code;row.manufacturer="ASAŞ";row.icon=null;row.sectionBox=null;
+     row.readNote="Profil kodu aynı ölçü ve poz kutusundan doğrulandı.";
+     continue;
+    }
     String candidateCode = "";
     int matches = 0;
     for (LogikalLocalReader.Piece piece : localReport.pieces) if (piece.length == row.length
      && piece.position.equals(row.position) && !piece.code.isEmpty()) {
-     candidateCode = piece.code; matches++;
+     if (matches==0) { candidateCode=piece.code;matches=1; }
+     else if (!LogikalHeaders.sameCode(candidateCode,piece.code)) matches=2;
     }
     if (matches == 1) {
      row.code = candidateCode; row.manufacturer = "ASAŞ"; row.icon = null; row.sectionBox = null;
@@ -725,7 +764,7 @@ final class CutPhotoReader {
       String intervening = LogikalHeaders.intervening(headers, row.groupTop, (row.positionBox[0] + row.positionBox[2]) / 2);
       if (!intervening.isEmpty()) headerCode = intervening;
      }
-     if (!headerCode.isEmpty() && !LogikalHeaders.sameCode(headerCode, row.code)) {
+     if (!headerCode.isEmpty() && !row.code.isEmpty() && !LogikalHeaders.sameCode(headerCode, row.code)) {
       row.code = ""; row.name = ""; row.icon = null; row.sectionBox = null;
       row.readNote = ("Profil grup kodu iki okumada uyuşmadı (" + headerCode + "); başlığı kontrol edin. " + row.readNote).trim();
      } else if (!headerCode.isEmpty() && OptimizationCatalog.find(row.code, row.manufacturer, row.system, row.name) == null

@@ -17,7 +17,7 @@ final class LogikalLocalReader {
  private LogikalLocalReader() {}
 
  static final class Document {
-  String reference = "";
+  String reference = "", lastHeaderCode = "";
   int page = -1, pages = -1;
   boolean logikal;
  }
@@ -173,6 +173,12 @@ final class LogikalLocalReader {
   return found;
  }
 
+ /** Two passes refer to the same physical label only when their boxes overlap
+  * closely in both dimensions; equal lengths alone never identify a piece. */
+ static boolean sameLocation(int[] a,int[] b) {
+  if (a==null || b==null || a.length!=4 || b.length!=4) return false;
+  return a[2]>=b[0]-5 && a[0]<=b[2]+5 && a[3]>=b[1]-7 && a[1]<=b[3]+7;
+ }
  /** Recover a missing angle only from the same independently located piece. */
  static Piece matchingPiece(List<Piece> pieces, int length, String position, String code, int[] box) {
   Piece match = null;
@@ -284,6 +290,13 @@ final class LogikalLocalReader {
   List<CutSheet.Word> words = new ArrayList<>(input);
   words.sort(Comparator.comparingInt((CutSheet.Word w) -> w.box.y()).thenComparingInt(w -> w.box.x()));
   List<LogikalHeaders.Header> headers = LogikalHeaders.read(words, height);
+  LogikalHeaders.Header lastHeader=null;
+  for (LogikalHeaders.Header header:headers) if (lastHeader==null || header.y>lastHeader.y) lastHeader=header;
+  int finalMaker=-1;
+  for (CutSheet.Word word:words) if (ProfileScanDetails.key(word.text).startsWith("ASAS"))
+   finalMaker=Math.max(finalMaker,word.box.top*1000/height);
+  if (lastHeader!=null && finalMaker<=lastHeader.y+8 && doc.page>0 && !doc.reference.isEmpty())
+   doc.lastHeaderCode=lastHeader.code;
   Set<CutSheet.Word> usedPositions = new HashSet<>();
   for (CutSheet.Word word : words) {
    if (word.confidence < .65f) continue;
