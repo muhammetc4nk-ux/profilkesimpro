@@ -167,7 +167,9 @@ final class TemaWorkshop {
 
  void open() {
   app.page(series.displayTitle() + " · İmalat");
-  if (series.pvc != null) app.pageBack = app::openPvcSystems;
+  TemaCatalog.Series manufacturingFamily = MainActivity.joineryManufacturingFamily(series);
+  if (manufacturingFamily != null) app.pageBack = () -> app.openJoineryManufacturingFolder(manufacturingFamily);
+  else if (series.pvc != null) app.pageBack = app::openPvcSystems;
   else if (series.insulated) app.pageBack = app::openInsulatedSystems;
   if (series.balcony != null) app.pageBack = app::openBalconySystems;
   form = app.body;
@@ -223,7 +225,8 @@ final class TemaWorkshop {
   if (!readyCuts().isEmpty()) app.button("Birleşik stok planını aç", () -> openOptimization(null));
   photoCard = section("Çizim dosyasından ölçü al");
   showPhotoCard();
-  if (series.pvc != null) app.button("PVC markaları", app::openPvcSystems);
+  if (manufacturingFamily != null) app.button("İmalat klasörüne dön", () -> app.openJoineryManufacturingFolder(manufacturingFamily));
+  else if (series.pvc != null) app.button("PVC markaları", app::openPvcSystems);
   else if (series.insulated) app.button("Isı yalıtım sistemleri", app::openInsulatedSystems);
   if (series.balcony != null) app.button("Cam balkon markaları", app::openBalconySystems);
   app.button("Ana menü", app::home);

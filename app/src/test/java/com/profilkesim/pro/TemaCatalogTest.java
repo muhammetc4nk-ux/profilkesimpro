@@ -21,6 +21,18 @@ public class TemaCatalogTest {
   }
  }
 
+ @Test public void dedicatedManufacturingFoldersKeepAllOriginalBrandsSeparate() {
+  TemaCatalog.Series[] aldox = MainActivity.joineryDrawingChoices("aldox");
+  TemaCatalog.Series[] c60 = MainActivity.joineryDrawingChoices("c60");
+  assertEquals(4, aldox.length);
+  assertEquals(4, c60.length);
+  for (TemaCatalog.Series brand : aldox)
+   assertSame(TemaCatalog.Series.ALDOKS, MainActivity.joineryManufacturingFamily(brand));
+  for (TemaCatalog.Series brand : c60)
+   assertSame(TemaCatalog.Series.C60, MainActivity.joineryManufacturingFamily(brand));
+  assertEquals(null, MainActivity.joineryManufacturingFamily(TemaCatalog.Series.ZENDOW70));
+ }
+
  @Test public void savedFrameIndicesStillSelectTheOriginalProfiles() {
   assertEquals("T.3106", TemaCatalog.Series.C60.frames[4].code);
   assertEquals("T.3011", TemaCatalog.Series.ALDOKS.frames[4].code);

@@ -978,6 +978,10 @@ public class MainActivity extends Activity {
   homeButton("Kesim Optimizasyonu Yap", android.R.drawable.ic_menu_sort_by_size,
    WorkshopActions.Tone.PRIMARY, 0xffffce8f, this::openOptimizationSetup);
 
+  planLabel(body, "İmalat klasörleri", 16, 0xffdff5ff);
+  temaMenu(TemaCatalog.Series.ALDOKS);
+  temaMenu(TemaCatalog.Series.C60);
+
   planLabel(body, "Projeler ve kayıtlar", 16, 0xffdff5ff);
   homeButton("Ölçü Al", android.R.drawable.ic_menu_edit, WorkshopActions.Tone.DOCUMENT,
    0xff78ddae, () -> openDrawingWorkspace("Ölçü Al", "measure", this::home));
@@ -1071,8 +1075,8 @@ public class MainActivity extends Activity {
 
  private void openGuideDestination(UsageGuide.Topic topic) {
   switch (topic) {
-   case ALDOX: chooseBrand(TemaCatalog.Series.ALDOKS, this::openSavedWorkshop); break;
-   case C60: chooseBrand(TemaCatalog.Series.C60, this::openSavedWorkshop); break;
+   case ALDOX: openJoineryManufacturingFolder(TemaCatalog.Series.ALDOKS); break;
+   case C60: openJoineryManufacturingFolder(TemaCatalog.Series.C60); break;
    case THERMAL: openInsulatedSystems(); break;
    case PVC: openPvcSystems(); break;
    case BALCONY: openBalconySystems(); break;
@@ -1285,16 +1289,18 @@ public class MainActivity extends Activity {
   LinearLayout results = new LinearLayout(this);
   results.setOrientation(LinearLayout.VERTICAL);
   body.addView(results);
-  String[] labels = {"Sistem çizimi yap ve imalat raporu al", "ALDOX · Çizim fotoğrafı tara",
+  String[] labels = {"Sistem çizimi yap ve imalat raporu al", "Aldox İmalat · Çizim yap", "C60 İmalat · Çizim yap", "ALDOX · Çizim fotoğrafı tara",
    "C60 · Çizim fotoğrafı tara", "Kesim Optimizasyonu Yap",
    "Cam m² hesaplama", "Geçmiş", "Motor kumanda tanıtımları", "Albert Genau imalat"};
   String drawingKeywords = "kasa kanat profil açı derece 45 90 imalat pdf çizim tema asistal saray asaş etek";
   String scanKeywords = "fotoğrafla kağıt resim el yazısı eskiz ölçü al kamera tema asistal saray asaş";
   String[] keywords = {drawingKeywords + " aldoks al45 c60 rw60 ısı yalıtımlı doğrama pvc cam balkon sürme sineklik zip giyotin pergola tambalkon",
+   drawingKeywords + " aldox aldoks al45", drawingKeywords + " c60 rw60",
    scanKeywords + " aldoks al45", scanKeywords + " rw60",
    "profil çubuk kompozit levha fotoğraf liste tarama kamera ocr fire stok testere hesap", "cam metrekare alan", "kayıt geçmiş işlem klasör arama",
    "motor kumanda somfy mosel limit ayarı", "albert albertgenau bayi kesim listesi motor kumanda limit ayarı ayarları eski yeni güncel"};
-  Runnable[] routes = {this::openDrawingSetup, () -> openSearchTema(TemaCatalog.Series.ALDOKS, true),
+  Runnable[] routes = {this::openDrawingSetup, () -> openJoineryManufacturingFolder(TemaCatalog.Series.ALDOKS),
+   () -> openJoineryManufacturingFolder(TemaCatalog.Series.C60), () -> openSearchTema(TemaCatalog.Series.ALDOKS, true),
    () -> openSearchTema(TemaCatalog.Series.C60, true), this::openOptimizationSetup,
    this::glass, this::history, this::openMotorGuides, this::openDealerGate};
   List<Runnable> matches = new ArrayList<>();
@@ -1590,13 +1596,37 @@ public class MainActivity extends Activity {
   temaWorkshop.open();
  }
 
+ /** Keep the original native manufacturing workspaces reachable without the generic drawing selector. */
  private void temaMenu(TemaCatalog.Series series) {
-  WorkshopActions.Tone tone = series == TemaCatalog.Series.C60 ? WorkshopActions.Tone.PRIMARY : WorkshopActions.Tone.DOCUMENT;
-  homeButton(series.label + " imalat", android.R.drawable.ic_menu_manage, tone, series.accent, () -> {
-   if (series == TemaCatalog.Series.C60 || series == TemaCatalog.Series.ALDOKS) { chooseBrand(series, selected -> { temaWorkshop = temaWorkshops.get(selected); temaWorkshop.open(); }); return; }
-   temaWorkshop = temaWorkshops.get(series);
-   temaWorkshop.open();
-  });
+  boolean c60 = series == TemaCatalog.Series.C60;
+  homeButton(c60 ? "C60 İmalat" : "Aldox İmalat", android.R.drawable.ic_menu_manage,
+   WorkshopActions.Tone.DOCUMENT, series.accent, () -> openJoineryManufacturingFolder(series));
+ }
+
+ static TemaCatalog.Series joineryManufacturingFamily(TemaCatalog.Series series) {
+  for (TemaCatalog.Series choice : joineryDrawingChoices("aldox"))
+   if (choice == series) return TemaCatalog.Series.ALDOKS;
+  for (TemaCatalog.Series choice : joineryDrawingChoices("c60"))
+   if (choice == series) return TemaCatalog.Series.C60;
+  return null;
+ }
+
+ void openJoineryManufacturingFolder(TemaCatalog.Series series) {
+  TemaCatalog.Series family = joineryManufacturingFamily(series);
+  if (family == null) return;
+  boolean c60 = family == TemaCatalog.Series.C60;
+  page(c60 ? "C60 İmalat" : "Aldox İmalat");
+  pageBack = this::home;
+  homeButton("Çizim yap", android.R.drawable.ic_menu_edit, WorkshopActions.Tone.PRIMARY,
+   family.accent, () -> chooseBrand(family, selected -> {
+    openSavedWorkshop(selected);
+    temaWorkshop.startDrawing();
+   }));
+  planLabel(body, "Marka ve seri", 16, 0xffdff5ff);
+  for (TemaCatalog.Series choice : joineryDrawingChoices(c60 ? "c60" : "aldox"))
+   homeButton(choice.displayTitle(), android.R.drawable.ic_menu_manage, WorkshopActions.Tone.DOCUMENT,
+    choice.accent, () -> openSavedWorkshop(choice));
+  button("Ana menü", this::home);
  }
 
  void openDealerManufacturingFromDrawing() {

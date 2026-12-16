@@ -434,6 +434,8 @@ const ProfilXDesktop=(()=>{
   button($('drawingToProduction'),'Albert Genau · Tam Balkon imalat',dealer);
   const folders=[
    ['production','Çizimden İmalata',[$('drawingToProductionTab')]],
+   ['aldox','Aldox İmalat',[button(menu,'Çizim yap · Aldox',()=>actions.openJoinery('aldox'))]],
+   ['c60','C60 İmalat',[button(menu,'Çizim yap · C60',()=>actions.openJoinery('c60'))]],
    ['optimization','Kesim Optimizasyonu Yap',[button(menu,'Kesim optimizasyonunu aç',actions.openOptimizationSetup)]],
    ['projects','Projeler ve kayıtlar',[button(menu,'Geçmiş',recent)]],
    ['tools','Hesap ve atölye araçları',[
