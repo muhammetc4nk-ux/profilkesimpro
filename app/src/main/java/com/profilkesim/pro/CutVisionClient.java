@@ -43,6 +43,11 @@ final class CutVisionClient {
   return scan(original, cookies, "auto");
  }
 
+ static Report scanCutList(Bitmap image, String cookies) throws IOException, JSONException {
+  Report report = scan(image, cookies, "auto");
+  return new Report(report.rows, report.summary);
+ }
+
  static Report scanDrawingCuts(Bitmap image, String cookies) throws IOException, JSONException {
   return scan(image, cookies, "drawing-cuts");
  }
@@ -57,6 +62,9 @@ final class CutVisionClient {
     proposal.optInt("length_tenths_mm", -1), proposal.optInt("quantity", -1),
     sectionIcon(original, proposal.optJSONArray("section_box")));
    row.readNote = proposal.getString("note");
+   row.position = proposal.optString("position", "");
+   if (!proposal.isNull("left_angle")) row.leftAngle = proposal.optString("left_angle", "");
+   if (!proposal.isNull("right_angle")) row.rightAngle = proposal.optString("right_angle", "");
    rows.add(row);
   }
   JSONObject drawing = report.optJSONObject("drawing");

@@ -246,7 +246,8 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
 .studio-bar{break-inside:avoid;margin:2mm 0 4mm}
 .studio-bar-track{display:flex;height:11px;border:1px solid #567;overflow:hidden}
 .studio-bar-track span,.studio-key{print-color-adjust:exact;-webkit-print-color-adjust:exact}
-.studio-cut{background:#d74448}.studio-kerf{background:#edc329}.studio-rest{background:#62b879}
+.studio-cut{background:#268b54}.studio-kerf{background:#edc329}.studio-rest{background:#d74448}
+.studio-stock-card{margin:12px 0;break-inside:avoid}.studio-stock-card h3{margin:6px 0}.studio-stock-card .studio-bar-track{height:20px}
 .studio-key{display:inline-block;width:10px;height:10px;margin:0 4px 0 12px;border:1px solid #6d7a86}
 .studio-print-note{font-size:.9em}
 @media print{body.studio-print #studioPrint img.studio-profile-thumb{max-height:11mm}body.studio-print #studioPrint{font-size:9pt}}
@@ -375,10 +376,6 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
   <button id="drawingToProductionTab" class="primary" type="button">Sistem çizimi yap ve imalat raporu al</button>
  </nav>
  <section id="optimizationSetup" class="controls" hidden>
-  <form id="optimizationForm" class="workspace-optimization">
-   <label>Sistem veya malzeme<select id="optimizationSystem" required></select></label>
-   <button class="primary" type="submit">Devam et</button>
-  </form>
   <p id="optimizationStatus" class="status" role="status"></p>
  </section>
  <section id="drawingToProduction" class="controls" hidden>
@@ -1826,28 +1823,12 @@ if(window.ProfilX?.openDealerManufacturing){
  $('drawingDealerReport').onclick=()=>window.ProfilX.openDealerManufacturing();
 }
 function openOptimizationSetup(){
- activeWorkshop=null;showRoute('optimizationSetup');
- $('optimizationStatus').textContent='';
- $('optimizationSystem').focus();
+ activeWorkshop=null;
+ if(nativeWorkspace&&window.ProfilX.openCutOptimization){window.ProfilX.openCutOptimization(false);return;}
+ if(typeof ProfilXDesktop!=='undefined'){ProfilXDesktop.openCutOptimization(false);return;}
+ showRoute('optimizationSetup');
+ $('optimizationStatus').textContent='Kesim optimizasyonu bu çalışma alanında açılamadı.';
 }
-const optimizationSystem=$('optimizationSystem');
-optimizationSystem.add(new Option('Sistem veya malzeme seçin',''));
-const optimizationMethods=document.createElement('optgroup');
-optimizationMethods.label='Kesim planları';
-for(const [value,label] of [['profiles','Profil ve çubuk kesimi'],['photo','Fotoğraftan kesim listesi'],['composite','Kompozit levha kesimi']])
- optimizationMethods.append(new Option(label,value));
-optimizationSystem.append(optimizationMethods);
-appendSystemOptions(optimizationSystem,true);
-$('optimizationForm').onsubmit=event=>{
- event.preventDefault();
- const choice=optimizationSystem.value;
- if(choice==='composite'){tab(false);return;}
- if(choice.startsWith('system:')){openDrawingSetup(choice.slice(7),true);return;}
- if(!['profiles','photo'].includes(choice))return;
- if(nativeWorkspace&&window.ProfilX.openCutOptimization){window.ProfilX.openCutOptimization(choice==='photo');return;}
- if(typeof ProfilXDesktop!=='undefined'){ProfilXDesktop.openCutOptimization(choice==='photo');return;}
- $('optimizationStatus').textContent='Bu kesim aracı bu çalışma alanında açılamadı.';
-};
 window.setProfilXPresence=count=>{
  const text=String(count);
  const label=/^\d+$/.test(text)?text+' çevrimiçi':'Çevrimiçi sayısı bekleniyor';

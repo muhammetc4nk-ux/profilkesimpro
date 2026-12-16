@@ -42,7 +42,7 @@ final class TamBalkonPdf {
                             int kerf) throws IOException {
   PdfDocument document = new PdfDocument();
   try {
-   Writer writer = new Writer(document, "OptiProfil · FOTOĞRAFTAN KESİM PLANI");
+   Writer writer = new Writer(document, "OptiProfil · KESİM OPTİMİZASYONU");
    try { writer.photoOptimization(source, plans, kerf); }
    finally { writer.finish(); }
    document.writeTo(stream);
@@ -244,13 +244,13 @@ final class TamBalkonPdf {
    for (Map.Entry<MainActivity.ProfileCutPlan, List<CutPacking.Bar>> entry : plans.entrySet()) {
     MainActivity.ProfileCutPlan plan = entry.getKey();
     int index = 0;
+    Map<CutPacking.Bar, List<TemaCutBatch.Piece>> details = plan.detailsFor(entry.getValue());
     for (CutPacking.Bar bar : entry.getValue()) {
      if (y > 680) {
       optimizationPage(true, kerf);
       photoGroup(plan);
      } else if (index == 0) photoGroup(plan);
-     List<TemaCutBatch.Piece> barPieces = new ArrayList<>();
-     for (int cut : bar.pieces) barPieces.add(new TemaCutBatch.Piece("", cut, ""));
+     List<TemaCutBatch.Piece> barPieces = details.get(bar);
      stockBar(bar, barPieces, ++index, kerf, () -> photoGroup(plan));
     }
    }
@@ -359,7 +359,7 @@ final class TamBalkonPdf {
     int[] sizes = new int[count];
     for (int i = 0; i < count; i++) {
      TemaCutBatch.Piece piece = pieces.get(start + i);
-     parts[i] = (++cutNumber) + " · " + (piece.position.isEmpty() ? "" : piece.position + " · ") + ShopDimensions.mm(piece.length) + " mm";
+     parts[i] = (++cutNumber) + " · " + (piece.position.isEmpty() ? "" : piece.position + " · ") + ShopDimensions.mm(piece.length) + " mm" + (piece.ends.isEmpty() ? "" : " · " + piece.ends);
      sizes[i] = i == count - 1 ? 139 : 136;
     }
     y = cells(MARGIN, y, 7.5f, false, sizes, parts);
