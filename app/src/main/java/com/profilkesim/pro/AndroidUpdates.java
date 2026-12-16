@@ -46,12 +46,21 @@ final class AndroidUpdates {
     private static final String APK_TYPE = "application/vnd.android.package-archive";
 
     private static final long NO_DOWNLOAD = -1L;
+    private static final long CHECK_INTERVAL = TimeUnit.MINUTES.toMillis(5);
+    private static final long RETRY_INTERVAL = TimeUnit.MINUTES.toMillis(1);
 
     private final Activity activity;
     private final DownloadManager downloads;
     private final SharedPreferences preferences;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable poll = this::checkDownload;
+    private final Runnable foregroundCheck = new Runnable() {
+        @Override public void run() {
+            if (!visible()) return;
+            if (downloadId == NO_DOWNLOAD && staged == null) checkForUpdate(false);
+            handler.postDelayed(this, RETRY_INTERVAL);
+        }
+    };
     private final BroadcastReceiver completion = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(intent.getAction())
@@ -64,7 +73,8 @@ final class AndroidUpdates {
     private boolean foreground;
     private volatile boolean closed;
     private boolean checking;
-    private long lastCheck = -TimeUnit.MINUTES.toMillis(15);
+    private long lastCheck = -CHECK_INTERVAL;
+    private boolean manualCheck;
     private boolean waitingForPermission;
     private long downloadId = NO_DOWNLOAD;
     private boolean verifying;
@@ -106,6 +116,8 @@ final class AndroidUpdates {
     void resume() {
         foreground = true;
         if (!supported(activity)) return;
+        handler.removeCallbacks(foregroundCheck);
+        handler.postDelayed(foregroundCheck, RETRY_INTERVAL);
         UpdateNotifications.schedule(activity);
         FeedbackNotifications.requestPermission(activity);
         if (waitingForPermission) {
@@ -144,9 +156,21 @@ final class AndroidUpdates {
         if (supported(activity) && downloadId == NO_DOWNLOAD && staged == null) checkForUpdate(true);
     }
 
+    void checkNow() {
+        if (!supported(activity)) {
+            Toast.makeText(activity, "Bu APK türü otomatik güncellemeyi desteklemiyor. İmzalı resmî APK'yı kullanın.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (staged != null) { install(); return; }
+        if (downloadId != NO_DOWNLOAD) { checkDownload(); showDownloadProgress(); return; }
+        manualCheck = true;
+        Toast.makeText(activity, "Güncellemeler kontrol ediliyor…", Toast.LENGTH_SHORT).show();
+        checkForUpdate(true);
+    }
+
     private void checkForUpdate(boolean immediate) {
         long now = SystemClock.elapsedRealtime();
-        if (checking || (!immediate && lastCheck != 0 && now - lastCheck < TimeUnit.MINUTES.toMillis(15))) return;
+        if (checking || !checkDue(now, lastCheck, immediate)) return;
         checking = true;
         lastCheck = now;
         worker.execute(() -> {
@@ -154,6 +178,8 @@ final class AndroidUpdates {
                 Release release = findAvailable(activity);
                 activity.runOnUiThread(() -> {
                     checking = false;
+                    boolean requested = manualCheck;
+                    manualCheck = false;
                     if (closed) return;
                     if (downloadId != NO_DOWNLOAD || staged != null) return;
                     UpdateNotifications.announce(activity, release);
@@ -163,15 +189,34 @@ final class AndroidUpdates {
                     else requirement.putString("requiredRelease", release.manifest);
                     requirement.apply();
                     showOffer();
+                    if (requested && release == null && visible())
+                        Toast.makeText(activity, "OptiProfil güncel: " + BuildConfig.VERSION_NAME, Toast.LENGTH_LONG).show();
                 });
-            } catch (Exception ignored) {
+            } catch (Exception failure) {
                 activity.runOnUiThread(() -> {
                     checking = false;
-                    lastCheck = SystemClock.elapsedRealtime() - TimeUnit.MINUTES.toMillis(14);
-                    if (!closed) showOffer();
+                    boolean requested = manualCheck;
+                    manualCheck = false;
+                    lastCheck = retryCheckTimestamp(SystemClock.elapsedRealtime());
+                    if (!closed) {
+                        showOffer();
+                        if (requested && visible()) Toast.makeText(activity,
+                            failure instanceof IncompatibleSignerException
+                              ? "Yüklü APK, resmî sürümle farklı imzalanmış. Uygulamayı silmeden önce kayıtlarını yedekle."
+                              : "Güncelleme sunucusuna ulaşılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.",
+                            Toast.LENGTH_LONG).show();
+                    }
                 });
             }
         });
+    }
+
+    static boolean checkDue(long now, long last, boolean immediate) {
+        return immediate || now < last || now - last >= CHECK_INTERVAL;
+    }
+
+    static long retryCheckTimestamp(long now) {
+        return now - CHECK_INTERVAL + RETRY_INTERVAL;
     }
 
     static boolean supported(Context context) {
@@ -181,18 +226,21 @@ final class AndroidUpdates {
     static Release findAvailable(Context context) throws Exception {
         PackageInfo installed = context.getPackageManager().getPackageInfo(PACKAGE, signingFlags());
         Release release = fetchRelease();
-        return release.versionCode > versionCode(installed) && release.signer.equals(signerDigest(installed))
-                ? release : null;
+        if (release.versionCode <= versionCode(installed)) return null;
+        if (!release.signer.equals(signerDigest(installed))) throw new IncompatibleSignerException();
+        return release;
     }
 
     void pause() {
         foreground = false;
+        handler.removeCallbacks(foregroundCheck);
         handler.removeCallbacks(poll);
         dismissDownloadProgress();
     }
 
     void close() {
         closed = true;
+        handler.removeCallbacks(foregroundCheck);
         handler.removeCallbacks(poll);
         activity.unregisterReceiver(completion);
         worker.shutdownNow();
@@ -529,6 +577,10 @@ final class AndroidUpdates {
             result[i * 2 + 1] = digits[value & 15];
         }
         return new String(result);
+    }
+
+    private static final class IncompatibleSignerException extends IOException {
+        IncompatibleSignerException() { super("The installed APK is signed with a different certificate"); }
     }
 
     private static final class InvalidApkException extends IOException {

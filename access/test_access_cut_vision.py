@@ -1,5 +1,5 @@
 import unittest
-from server import validate_cut_output, cut_detail_images, scan_cut_photo
+from server import validate_cut_output, cut_detail_images, scan_cut_photo, angle_review_targets, apply_angle_review
 from unittest.mock import patch
 from io import BytesIO
 from PIL import Image
@@ -132,3 +132,47 @@ class CutAngleZoomTest(unittest.TestCase):
         self.assertIn('not additional pages',call.call_args.args[3])
     def test_invalid_image_has_no_extra_tiles(self):
         self.assertEqual(cut_detail_images(b'not a photo'),[])
+
+class CutAngleEvidenceTest(unittest.TestCase):
+    def row(self, **kw):
+        base=dict(code='25G37',name='Cam Çıtası', position='004',length_tenths_mm=23940,quantity=1,
+                 position_box=[500,110,506,130],left_angle=None,right_angle=None,
+                 left_end_evidence='square_outline',right_end_evidence='unknown')
+        base.update(kw)
+        return base
+    def result(self,*rows):
+        return validate_cut_output(dict(summary='',document=dict(format='logikal'),rows=list(rows)))
+    def test_square_outline_only_on_exact_located_cut_and_printed_zero_preserved(self):
+        rows=self.result(self.row(right_angle=0,right_end_evidence='printed'),
+                         self.row(position_box=None),self.row(left_end_evidence='unknown'))['rows']
+        self.assertEqual([(r['left_angle'],r['right_angle']) for r in rows],[(90,0),(None,None),(None,None)])
+        self.assertIn('düz uç',rows[0]['note'])
+    def test_review_keeps_printed_and_corrects_outline_if_label_visible(self):
+        result=self.result(self.row(right_angle=45,right_end_evidence='printed'))
+        target=angle_review_targets(result)
+        answer=self.row(index=0,left_angle=19,left_end_evidence='printed',right_angle=20,right_end_evidence='printed')
+        apply_angle_review(result,dict(rows=[answer]),target)
+        self.assertEqual((result['rows'][0]['left_angle'],result['rows'][0]['right_angle']),(19,45))
+        self.assertNotIn('90°:',result['rows'][0]['note'])
+    def test_review_rejects_neighbor_and_duplicate_index(self):
+        result=self.result(self.row(left_end_evidence='unknown'))
+        target=angle_review_targets(result)
+        valid=self.row(index=0,left_angle=19,left_end_evidence='printed')
+        wrong=dict(valid,position_box=[550,110,556,130])
+        apply_angle_review(result,dict(rows=[wrong]),target)
+        self.assertIsNone(result['rows'][0]['left_angle'])
+        apply_angle_review(result,dict(rows=[valid,valid]),target)
+        self.assertIsNone(result['rows'][0]['left_angle'])
+    def test_review_does_not_match_repeated_unlocated_identical_lengths(self):
+        result=self.result(self.row(position_box=None),self.row(position_box=None))
+        target=angle_review_targets(result)
+        apply_angle_review(result,dict(rows=[self.row(index=0,left_angle=19,left_end_evidence='printed')]),target)
+        self.assertIsNone(result['rows'][0]['left_angle'])
+    def test_angle_review_only_once_and_failure_keeps_first_scan(self):
+        buf=BytesIO()
+        Image.new('RGB',(693,1536),'white').save(buf,'JPEG')
+        first=dict(summary='',document=dict(format='logikal'),rows=[self.row(right_angle=45,right_end_evidence='printed')])
+        with patch('server.gemini_inline',side_effect=[first,OSError('timeout')]) as call:
+            result=scan_cut_photo(buf.getvalue(),'fake-test-key')
+        self.assertEqual(call.call_count,2)
+        self.assertEqual((result['rows'][0]['left_angle'],result['rows'][0]['right_angle']),(90,45))

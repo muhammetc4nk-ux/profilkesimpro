@@ -19,4 +19,16 @@ public class UpdateNotificationsTest {
     @Test public void clockRollbackDoesNotSuppressFutureReminders() {
         assertTrue(UpdateNotifications.reminderDue(101, 101, 100_000, 99_000));
     }
+
+    @Test public void manualCheckBypassesAutomaticInterval() {
+        assertFalse(AndroidUpdates.checkDue(100001,100000,false));
+        assertTrue(AndroidUpdates.checkDue(100001,100000,true));
+        assertTrue(AndroidUpdates.checkDue(400000,100000,false));
+    }
+    @Test public void failedCheckCanRetryInOneMinute() {
+        long failure=600000;
+        long last=AndroidUpdates.retryCheckTimestamp(failure);
+        assertFalse(AndroidUpdates.checkDue(failure+59999,last,false));
+        assertTrue(AndroidUpdates.checkDue(failure+60000,last,false));
+    }
 }

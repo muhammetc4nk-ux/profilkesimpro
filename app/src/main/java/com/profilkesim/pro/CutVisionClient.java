@@ -94,6 +94,8 @@ final class CutVisionClient {
    }
    if (!proposal.isNull("left_angle")) row.leftAngle = proposal.optString("left_angle", "");
    if (!proposal.isNull("right_angle")) row.rightAngle = proposal.optString("right_angle", "");
+   row.leftAngleFromOutline = "square_outline".equals(proposal.optString("left_end_evidence")) && !row.leftAngle.isEmpty();
+   row.rightAngleFromOutline = "square_outline".equals(proposal.optString("right_end_evidence")) && !row.rightAngle.isEmpty();
    rows.add(row);
   }
   JSONObject drawing = report.optJSONObject("drawing");
