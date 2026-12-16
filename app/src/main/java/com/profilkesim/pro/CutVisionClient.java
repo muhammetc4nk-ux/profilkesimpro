@@ -34,7 +34,9 @@ final class CutVisionClient {
  }
 
  static final class Unavailable extends IOException {
-  Unavailable(String message) { super(message); }
+  final boolean rateLimited;
+  Unavailable(String message) { this(message, false); }
+  Unavailable(String message, boolean rateLimited) { super(message); this.rateLimited = rateLimited; }
  }
 
  private CutVisionClient() {}
@@ -200,7 +202,7 @@ final class CutVisionClient {
   if (status == 502) throw new Unavailable("Gemini geçerli bir tarama yanıtı vermedi.");
   if (status == 409) throw new IOException("Gemini taraması için OptiProfil’i güncelle.");
   if (status == 401 || status == 403) throw new IOException("Bulut taraması için uygulamada oturum aç.");
-  if (status == 429) throw new Unavailable("Gemini kotası doldu veya servis meşgul.");
+  if (status == 429) throw new Unavailable("Gemini kotası doldu veya servis meşgul.", true);
   throw new IOException("Bulut taraması tamamlanamadı. Cihazda okunan liste korunuyor.");
  }
 }

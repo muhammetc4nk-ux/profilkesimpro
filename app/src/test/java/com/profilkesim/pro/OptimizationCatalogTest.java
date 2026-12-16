@@ -21,6 +21,8 @@ public final class OptimizationCatalogTest {
   assertEquals("", OptimizationCatalog.position("Fotoğraf 1",true));
   assertEquals("Özel Poz", OptimizationCatalog.position("Özel Poz",false));
   assertTrue(OptimizationCatalog.previousPage("000348",3,4,"000348",2,4));
+  assertTrue(OptimizationCatalog.previousPage("0000000348",3,-1,"000348",2,4));
+  assertFalse(OptimizationCatalog.previousPage("000348",3,4,"000348",2,5));
   assertFalse(OptimizationCatalog.previousPage("000348",3,4,"000349",2,4));
   assertFalse(OptimizationCatalog.previousPage("000348",3,4,"000348",1,4));
   assertFalse(OptimizationCatalog.previousPage("",3,4,"",2,4));

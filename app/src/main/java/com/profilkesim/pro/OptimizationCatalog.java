@@ -51,7 +51,8 @@ final class OptimizationCatalog {
   return m.matches() ? String.format(Locale.ROOT, "%03d", Integer.parseInt(m.group(1))) : "";
  }
  static boolean previousPage(String reference, int page, int pages, String priorRef, int priorPage, int priorPages) {
-  return reference != null && !reference.isEmpty() && reference.equals(priorRef)
-   && pages > 0 && pages == priorPages && page > 1 && priorPage == page - 1;
+  return reference != null && priorRef != null && reference.matches("[0-9]{3,24}") && priorRef.matches("[0-9]{3,24}")
+   && reference.replaceFirst("^0+(?!$)", "").equals(priorRef.replaceFirst("^0+(?!$)", ""))
+   && (pages < 1 || priorPages < 1 || pages == priorPages) && page > 1 && priorPage == page - 1;
  }
 }

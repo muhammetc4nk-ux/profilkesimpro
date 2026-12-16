@@ -54,6 +54,7 @@ public class MainActivity extends Activity {
  private boolean preparingTemaPdf;
  private boolean photoBatchRunning;
  private boolean cutVisionRunning;
+ private GeminiBatchQueue<Uri> activeGeminiBatch;
  private LinearLayout scanPanel;
  private Runnable savePhotoReview;
  private boolean compactCutReview;
@@ -115,7 +116,7 @@ public class MainActivity extends Activity {
   int[] sectionBox, positionBox;
   String manufacturer = "", system = "", reportRef = "", catalogCode = "";
   int reportPage = -1, reportPages = -1, groupTop = -1, groupBottom = -1;
-  boolean logikal, continuation, iconFromCatalog;
+  boolean logikal, continuation, iconFromCatalog, localPartial;
   String[] draft;
   String readNote = "", position = "", leftAngle = "", rightAngle = "";
   CutRow(String code, String name, int length, int qty, Bitmap icon) {
@@ -128,6 +129,7 @@ public class MainActivity extends Activity {
  }
  static final int PICK_IMAGE=41,TAKE_PHOTO=42;
  private static final int PICK_GEMINI_IMAGE=124;
+ private static final int PICK_GEMINI_IMAGES=134;
  private static final int CAPTURE_PROJECT_PHOTO=126;
  private static final int CAMERA_PERMISSION_REQUEST=127;
  private static final int SAVE_MONTAGE_CLIP=128;
@@ -136,6 +138,7 @@ public class MainActivity extends Activity {
  private Uri pendingProjectCamera;
  private PhotoResult<Uri> pendingProjectPhoto;
  private PhotoResult<Uri> pendingGeminiImage;
+ private PhotoResult<List<Uri>> pendingGeminiImages;
  int navy=0xff173447,teal=0xff087e89;
  int dp(int n){return (int)(n*getResources().getDisplayMetrics().density);}
  TextView text(String s,int size){
@@ -590,6 +593,7 @@ public class MainActivity extends Activity {
   super.onStop();
  }
  @Override protected void onDestroy() {
+  if (activeGeminiBatch != null) activeGeminiBatch.stop();
   AccessGate.destroy(this);
   if (historySync != null) historySync.close();
   if (compositeWorkspace != null) {
@@ -1917,16 +1921,19 @@ public class MainActivity extends Activity {
  }
 
  void addPhotoButtons(Runnable saveDraft) {
-  button("Gemini ile kesim listesi tara", () -> {
+  button("Gemini ile fotoğrafları tara (çoklu seçim)", () -> {
+   if (photoBatchRunning || cutVisionRunning) return;
    saveDraft.run();
    PhotoReview review = photoReview;
-   pickGeminiPhoto(uri -> {
-    if (photoReview != review) return;
-    int number = ++review.photoNumber;
-    review.photoSources.put(number, uri);
-    review.failedPhotos.put(number, "Gemini taraması bekliyor.");
-    showDetected();
-    prepareGeminiCrop(number);
+   pickGeminiPhotos(uris -> {
+    if (photoReview != review || uris.isEmpty()) return;
+    if (uris.size() == 1) {
+     int number = ++review.photoNumber;
+     review.photoSources.put(number, uris.get(0));
+     review.failedPhotos.put(number, "Gemini taraması bekliyor.");
+     showDetected();
+     prepareGeminiCrop(number);
+    } else confirmGeminiBatch(review, uris);
    });
   });
   button("Fotoğraf veya PDF ekle", () -> {
@@ -2392,6 +2399,16 @@ public class MainActivity extends Activity {
    if (result == RESULT_OK && source != null && callback != null) callback.accept(source);
    return;
   }
+  if (request == PICK_GEMINI_IMAGES) {
+   PhotoResult<List<Uri>> callback = pendingGeminiImages;
+   pendingGeminiImages = null;
+   if (callback != null && result == RESULT_OK && data != null) {
+    List<Uri> sources = selectedPhotoUris(data);
+    for (Uri source : sources) persistPhotoPermission(source);
+    if (!sources.isEmpty()) callback.accept(sources);
+   }
+   return;
+  }
   if (request == PICK_GEMINI_IMAGE) {
    PhotoResult<Uri> selected = pendingGeminiImage;
    pendingGeminiImage = null;
@@ -2416,20 +2433,10 @@ public class MainActivity extends Activity {
   if (request == TAKE_PHOTO && photoReview.cameraUri != null) {
    selected.add(photoReview.cameraUri);
   } else if (request == PICK_IMAGE && data != null) {
-   android.content.ClipData clips = data.getClipData();
-   if (clips != null) {
-    for (int i = 0; i < clips.getItemCount(); i++) {
-     Uri uri = clips.getItemAt(i).getUri();
-     if (uri != null) selected.add(uri);
-    }
-   }
-   if (data.getData() != null) selected.add(data.getData());
+   selected.addAll(selectedPhotoUris(data));
   }
   if (selected.isEmpty()) return;
-  if (request == PICK_IMAGE) for (Uri uri : selected) {
-   try { getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
-   catch (SecurityException ignored) { }
-  }
+  if (request == PICK_IMAGE) for (Uri uri : selected) persistPhotoPermission(uri);
   photoBatchRunning = true;
   TextView progress = scanningPage("Dosyalar hazırlanıyor…");
   PhotoReview review = photoReview;
@@ -2549,17 +2556,31 @@ public class MainActivity extends Activity {
       parsed = new CutPhotoReader.Result(cloud.rows, CutPhotoReader.thumbnail(decoded, 1800), CutPhotoReader.thumbnail(oriented, 840), Collections.emptyList());
      }
     } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
-    catch (java.io.IOException | org.json.JSONException | RuntimeException ignored) { /* Local OCR fallback below if appropriate. */ }
+    catch (java.io.IOException error) { fault = error.getMessage() == null ? "Gemini bağlantısı başarısız." : error.getMessage(); }
+    catch (org.json.JSONException | RuntimeException error) { fault = "Gemini yanıtı işlenemedi."; }
     finally {
      if (parsed == null && oriented != null && !Thread.currentThread().isInterrupted()) try {
       if (CutPhotoReader.isLogikalReport(oriented, recognizer)) {
-       fault = "LogiKal kesim grafiği tam okunamadı; daha net çekimle veya yapay zekâ ile yeniden tarayın.";
-       parsed = null;
        skipLocalTable = true; // Never treat stock/fire numbers as ordinary table cuts.
+       CutPhotoReader.Result local = CutPhotoReader.scanLocalLogikal(oriented, recognizer, fault);
+       Bitmap rawOriginal = CutPhotoReader.thumbnail(decoded,1200);
+       Bitmap preview = local == null ? CutPhotoReader.thumbnail(oriented,640) : local.preview;
+       parsed = new CutPhotoReader.Result(local == null ? Collections.emptyList() : local.rows,
+        rawOriginal, preview, Collections.emptyList());
+       if (local != null && local.original != null && local.original != rawOriginal && local.original != preview
+         && local.original != oriented && local.original != decoded) local.original.recycle();
+       parsed.failure = fault.equals("Dosya açılamadı.") ? "Gemini kesim satırı bulamadı. Başlığı ve kesim grafiğini net çekip yeniden tarayın." : fault;
       }
      } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
-     if (oriented != null && oriented != selectedImage && (parsed == null || parsed.preview != oriented)) oriented.recycle();
-     if (selectedImage != decoded && (parsed == null || parsed.preview != selectedImage)) selectedImage.recycle();
+     catch (RuntimeException error) {
+      if (skipLocalTable) {
+       parsed = new CutPhotoReader.Result(Collections.emptyList(),CutPhotoReader.thumbnail(decoded,1200),
+        CutPhotoReader.thumbnail(oriented,640),Collections.emptyList());
+       parsed.failure = "LogiKal için cihaz taraması tamamlanamadı. " + fault;
+      }
+     }
+     if (oriented != null && oriented != selectedImage && (parsed == null || parsed.preview != oriented && parsed.original != oriented)) oriented.recycle();
+     if (selectedImage != decoded && (parsed == null || parsed.preview != selectedImage && parsed.original != selectedImage)) selectedImage.recycle();
     }
    }
    if (!skipLocalTable && parsed == null && (decoded != null || (original != null && !mapped))) {
@@ -2574,7 +2595,7 @@ public class MainActivity extends Activity {
      parsed = new CutPhotoReader.Result(Collections.emptyList(), sourcePreview, sourcePreview, Collections.emptyList());
     }
    }
-   if (parsed != null && parsed.rows.isEmpty() && parsed.original != null && !mapped) {
+   if (!skipLocalTable && parsed != null && parsed.rows.isEmpty() && parsed.original != null && !mapped) {
     if (!optimizationOnly) parsed = lookForDrawing(parsed, parsed.original, recognizer);
     else try { parsed = readCutsOnDevice(parsed.original, recognizer); }
     catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
@@ -2614,7 +2635,7 @@ public class MainActivity extends Activity {
   if (result.drawing != null && !photoReview.optimizationOnly) {
    photoReview.failedPhotos.remove(number);
   } else if (result.rows.isEmpty()) {
-   photoReview.failedPhotos.put(number, "Kesim satırı bulunamadı. Liste alanını seçip yeniden tarayabilirsiniz.");
+   photoReview.failedPhotos.put(number, result.failure.isEmpty() ? "Kesim satırı bulunamadı. Liste alanını seçip yeniden tarayabilirsiniz." : result.failure);
   } else {
    photoReview.detected.put(number, result.rows);
    photoReview.failedPhotos.remove(number);
@@ -2766,6 +2787,8 @@ public class MainActivity extends Activity {
    if (rows.stream().anyMatch(row -> row.code.isEmpty() && row.name.isEmpty())) {
     planLabel(card, photoReview.optimizationOnly ? "Profil ve eksik adetleri belgeden doğrulayıp girin." : "Profil yazmayan satırlara aynı profili verebilirsin. Yazılmamış adetler için 1 önerilir.", 13, 0xff9fecea);
     photoSelectionButton(card, "Adsız satırlara profil seç", () -> assignLooseCutProfile(rows));
+    if (photoReview.optimizationOnly && rows.stream().anyMatch(row -> row.continuation && row.code.isEmpty()))
+     photoSelectionButton(card, "Devam eden gruba önceki sayfadan profil seç", () -> chooseContinuationProfile(number, rows));
    }
   }
   CutPhotoReader.Result scan = photoReview.scans.get(number);
@@ -2804,6 +2827,35 @@ public class MainActivity extends Activity {
     showDetected();
    }).show());
   card.addView(remove, new LinearLayout.LayoutParams(-1, dp(48)));
+ }
+
+ private void chooseContinuationProfile(int number, List<CutRow> rows) {
+  Map<String,CutRow> candidates = new LinkedHashMap<>();
+  for (Map.Entry<Integer,List<CutRow>> source : photoReview.detected.entrySet()) {
+   if (source.getKey() == number) continue;
+   for (CutRow row : source.getValue()) if (!row.code.isEmpty() && !row.name.isEmpty())
+    candidates.putIfAbsent(profileStockKey(row), row);
+  }
+  if (candidates.isEmpty()) {
+   pdfMessage("Önce profil başlığının bulunduğu önceki sayfayı tarayın ya da kodu elle girin.");
+   return;
+  }
+  List<CutRow> options = new ArrayList<>(candidates.values());
+  String[] labels = new String[options.size()];
+  for (int i=0;i<options.size();i++) labels[i] = options.get(i).code + " · " + options.get(i).name;
+  new AlertDialog.Builder(this).setTitle("Belgedeki devam grubunun gerçek profilini seçin")
+   .setItems(labels,(dialog,which) -> {
+    if (savePhotoReview != null) savePhotoReview.run();
+    CutRow chosen = options.get(which);
+    for (CutRow row : rows) if (row.continuation && row.code.isEmpty()) {
+     row.code=chosen.code; row.name=chosen.name; row.manufacturer=chosen.manufacturer; row.system=chosen.system;
+     row.continuation=false;
+     row.readNote="Profil önceki kaynaklardan elle seçildi; kesim ölçülerini ve pozları kontrol edin.";
+     applyOptimizationCatalog(row);
+    }
+    photoReview.confirmedSources.remove(number);
+    showDetected();
+   }).setNegativeButton("Vazgeç",null).show();
  }
 
  private void assignLooseCutProfile(List<CutRow> rows) {
@@ -2863,8 +2915,211 @@ public class MainActivity extends Activity {
   }
  }
 
+ /** Both Android multi-select result formats can include the same URI; keep selection order. */
+ private List<Uri> selectedPhotoUris(Intent data) {
+  List<Uri> selected = new ArrayList<>();
+  android.content.ClipData clips = data.getClipData();
+  if (clips != null) for (int i = 0; i < clips.getItemCount(); i++)
+   selected.add(clips.getItemAt(i).getUri());
+  selected.add(data.getData());
+  return GeminiBatchQueue.unique(selected);
+ }
+
+ private void persistPhotoPermission(Uri source) {
+  try { getContentResolver().takePersistableUriPermission(source, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+  catch (SecurityException ignored) { }
+ }
+
+ private void pickGeminiPhotos(PhotoResult<List<Uri>> onPhotos) {
+  if (pendingGeminiImage != null || pendingGeminiImages != null || cutVisionRunning || photoBatchRunning) return;
+  pendingGeminiImages = onPhotos;
+  Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
+   .addCategory(Intent.CATEGORY_OPENABLE)
+   .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+   .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+  try {
+   startActivityForResult(picker, PICK_GEMINI_IMAGES);
+  } catch (RuntimeException error) {
+   pendingGeminiImages = null;
+   pdfMessage("Fotoğraf seçici açılamadı.");
+  }
+ }
+
+ private void confirmGeminiBatch(PhotoReview review, List<Uri> images) {
+  if (review != photoReview || images.size() < 2 || cutVisionRunning || photoBatchRunning) return;
+  if (images.size() > 20) {
+   pdfMessage("Tek tarama planına en fazla 20 fotoğraf seçin. Diğerlerini sonraki seçimde ekleyebilirsiniz.");
+   return;
+  }
+  new AlertDialog.Builder(this).setTitle(images.size() + " fotoğrafı Gemini ile tara")
+   .setMessage("Seçilen fotoğrafların tamamı sırayla Google Gemini’ye gönderilir. "
+    + "Müşteri adı, telefon veya gizli bilgi içeriyorsa vazgeçip fotoğrafları tek tek seçerek yalnızca liste alanını çerçeveleyin. "
+    + "Okunan kesimler aynı planda, kaynak sayfalarına göre ayrı tutulur. "
+    + "Gemini kota sınırına ulaşılırsa kalan fotoğraflar yeniden taranmak üzere saklanır.")
+   .setNegativeButton("Vazgeç", null)
+   .setPositiveButton("Tümünü tara", (dialog, which) -> {
+    if (review == photoReview) scanGeminiBatch(review, images);
+   }).show();
+ }
+
+ private Bitmap decodeGeminiBatchPhoto(Uri uri) throws java.io.IOException {
+  if (android.os.Build.VERSION.SDK_INT >= 28) try {
+   return android.graphics.ImageDecoder.decodeBitmap(
+    android.graphics.ImageDecoder.createSource(getContentResolver(), uri), (decoder, info, source) -> {
+     decoder.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+     int width = info.getSize().getWidth(), height = info.getSize().getHeight();
+     float scale = 3200f / Math.max(width, height);
+     if (scale < 1) decoder.setTargetSize(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
+    });
+  } catch (java.io.IOException | RuntimeException ignored) { }
+  return decodeSampledPhoto(uri);
+ }
+
+ private static final class BatchPhotoResult {
+  final CutPhotoReader.Result result;
+  final String summary, error;
+  final boolean rateLimited;
+  BatchPhotoResult(CutPhotoReader.Result result, String summary, String error, boolean rateLimited) {
+   this.result = result; this.summary = summary; this.error = error; this.rateLimited = rateLimited;
+  }
+ }
+
+ /** Process one photo at a time. Never retain a full-resolution bitmap for every selected page. */
+ private BatchPhotoResult readGeminiBatchPhoto(Uri source, String cookies, boolean optimizationOnly, boolean cloudAllowed,
+   com.google.mlkit.vision.text.TextRecognizer model) {
+  Bitmap decoded = null, oriented = null, original = null, preview = null;
+  String summary = "", failure = null;
+  boolean rateLimited = false;
+  List<CutRow> rows = Collections.emptyList();
+  DrawingDimensions drawing = null;
+  try {
+   decoded = decodeGeminiBatchPhoto(source);
+   if (decoded == null) throw new java.io.IOException("Fotoğraf açılamadı.");
+   original = CutPhotoReader.thumbnail(decoded, 1200);
+   preview = CutPhotoReader.thumbnail(decoded, 640);
+   oriented = optimizationOnly ? CutPhotoReader.orientProfilePage(decoded, model) : decoded;
+   if (!cloudAllowed) throw new CutVisionClient.Unavailable("Gemini kota sınırı doldu.", true);
+   CutVisionClient.Report report = optimizationOnly ? CutVisionClient.scanCutList(oriented, cookies) : CutVisionClient.scan(oriented, cookies);
+   if (optimizationOnly) CutPhotoReader.enrichProfileRows(oriented, report.rows, model);
+   rows = report.rows;
+   drawing = report.drawing;
+   summary = report.summary;
+   if (rows.isEmpty() && (optimizationOnly || drawing == null)) failure = "Gemini kesim satırı bulamadı; alanı seçip yeniden tara.";
+  } catch (CutVisionClient.Unavailable error) {
+   failure = error.getMessage();
+   rateLimited = error.rateLimited;
+  } catch (InterruptedException error) {
+   Thread.currentThread().interrupt();
+   failure = "Tarama kesildi.";
+  } catch (java.io.IOException error) {
+   failure = error.getMessage() == null ? "Fotoğraf okunamadı." : error.getMessage();
+  } catch (org.json.JSONException | RuntimeException error) {
+   failure = "Gemini sonucu okunamadı. Bu fotoğrafı yeniden tarayabilirsiniz.";
+  } finally {
+   if (optimizationOnly && rows.isEmpty() && oriented != null && !Thread.currentThread().isInterrupted()) try {
+    CutPhotoReader.Result local = CutPhotoReader.scanLocalLogikal(oriented, model, failure == null ? "Gemini kesim satırı bulamadı." : failure);
+    if (local != null && !local.rows.isEmpty()) {
+     rows = local.rows;
+     summary = "Gemini tamamlanamadı. Cihazdan kısmi LogiKal okuması; bütün kesimleri belgeyle karşılaştırın.";
+     failure = null;
+    }
+    if (local != null) {
+     if (local.original != null && local.original != original && local.original != preview && local.original != decoded && local.original != oriented) local.original.recycle();
+     if (local.preview != null && local.preview != local.original && local.preview != original && local.preview != preview && local.preview != decoded && local.preview != oriented) local.preview.recycle();
+    }
+   } catch (InterruptedException error) { Thread.currentThread().interrupt(); }
+   catch (RuntimeException error) { if (failure == null) failure = "Cihazda LogiKal okuması tamamlanamadı."; }
+   if (oriented != null && oriented != decoded && oriented != original && oriented != preview) oriented.recycle();
+   if (decoded != null && decoded != original && decoded != preview) decoded.recycle();
+  }
+  return new BatchPhotoResult(new CutPhotoReader.Result(rows, original, preview, Collections.emptyList(), drawing),
+   summary, failure, rateLimited);
+ }
+
+ private void scanGeminiBatch(PhotoReview review, List<Uri> images) {
+  if (photoBatchRunning || cutVisionRunning || review != photoReview || images.isEmpty()) return;
+  if (savePhotoReview != null) savePhotoReview.run();
+  String cookies = BuildConfig.ACCESS_ORIGIN.isEmpty() ? null
+   : android.webkit.CookieManager.getInstance().getCookie(CutVisionClient.ENDPOINT);
+  // Reserve all source IDs before scanning so even unsuccessful pages can be retried individually.
+  List<Integer> numbers = new ArrayList<>();
+  for (Uri source : images) {
+   int number = ++review.photoNumber;
+   numbers.add(number);
+   review.photoSources.put(number, source);
+   review.failedPhotos.put(number, "Gemini taraması bekliyor.");
+  }
+  GeminiBatchQueue<Uri> queue = new GeminiBatchQueue<>(images);
+  activeGeminiBatch = queue;
+  photoBatchRunning = true;
+  cutVisionRunning = true;
+  TextView progress = scanningPage("Gemini · 0 / " + images.size() + " fotoğraf");
+  LinearLayout target = body;
+  ProgressBar count = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+  count.setMax(images.size());
+  body.addView(count, new LinearLayout.LayoutParams(-1, dp(12)));
+  button("Kalan taramayı durdur", () -> {
+   queue.stop();
+   progress.setText("Durduruluyor… Açık tarama tamamlanınca kalan fotoğraflar saklanacak.");
+  });
+  new Thread(() -> {
+   int attempted = 0, succeeded = 0, partial = 0;
+   boolean cloudAllowed = true;
+   String remainingReason = "Tarama durduruldu. Bu fotoğrafı tek başına yeniden tarayabilirsiniz.";
+   try (com.google.mlkit.vision.text.TextRecognizer model =
+        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)) {
+    while (!Thread.currentThread().isInterrupted()) {
+     Uri source = queue.poll();
+     if (source == null) break;
+     int number = numbers.get(attempted);
+     int current = ++attempted;
+     runOnUiThread(() -> {
+      if (!isDestroyed() && !isFinishing() && body == target && !queue.stopped())
+       progress.setText("Yapay zekâ fotoğrafı tarıyor · " + current + " / " + images.size());
+     });
+     BatchPhotoResult read = readGeminiBatchPhoto(source, cookies, review.optimizationOnly, cloudAllowed, model);
+     if (read.error == null) {
+      if (read.result.rows.stream().anyMatch(row -> row.localPartial)) partial++;
+      else succeeded++;
+     }
+     runOnUiThread(() -> {
+      if (isDestroyed() || isFinishing() || photoReview != review) return;
+      acceptScan(number, read.result);
+      if (!read.summary.isEmpty()) review.visionSummaries.put(number, read.summary);
+      if (read.error != null) review.failedPhotos.put(number, read.error);
+      if (body == target) {
+       count.setProgress(current);
+       if (read.result.preview != null) showScanImage(read.result.preview);
+      }
+     });
+     if (read.rateLimited) {
+      remainingReason = "Gemini kota sınırı veya servis yoğunluğu nedeniyle henüz taranmadı. Daha sonra yeniden deneyin.";
+      cloudAllowed = false;
+     }
+    }
+   } catch (RuntimeException error) {
+    remainingReason = "Toplu tarama tamamlanamadı. Kalan kaynakları yeniden tarayın.";
+   } finally {
+    int completed = attempted, successful = succeeded, partialCount = partial;
+    String reason = remainingReason;
+    runOnUiThread(() -> {
+     if (activeGeminiBatch == queue) activeGeminiBatch = null;
+     photoBatchRunning = false;
+     cutVisionRunning = false;
+     if (isDestroyed() || isFinishing() || photoReview != review) return;
+     for (int i = completed; i < numbers.size(); i++) review.failedPhotos.put(numbers.get(i), reason);
+     if (review.optimizationOnly) resolveOptimizationCatalogs();
+     review.reviewPage = 0;
+     if (body == target) showDetected();
+     pdfMessage("Gemini: " + successful + " / " + images.size() + " fotoğraf · Cihazda kısmi okuma: " + partialCount
+      + ". " + (successful == images.size() ? "Kesim satırlarını kontrol edin." : "Eksik kaynakları belgeyle kontrol edip yeniden tarayın."));
+    });
+   }
+  }, "gemini-photo-batch").start();
+ }
+
  void pickGeminiPhoto(PhotoResult<Uri> onPhoto) {
-  if (pendingGeminiImage != null || cutVisionRunning) return;
+  if (pendingGeminiImage != null || pendingGeminiImages != null || cutVisionRunning || photoBatchRunning) return;
   pendingGeminiImage = onPhoto;
   Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
    .addCategory(Intent.CATEGORY_OPENABLE)
@@ -3007,6 +3262,7 @@ public class MainActivity extends Activity {
   new Thread(() -> {
    try {
     CutVisionClient.Report cloud = null;
+    String cloudFailure = "Gemini kesim satırı bulamadı.";
     try {
      if (review.optimizationOnly) {
       try (com.google.mlkit.vision.text.TextRecognizer model = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)) {
@@ -3018,7 +3274,9 @@ public class MainActivity extends Activity {
       }
      } else cloud = CutVisionClient.scan(image, cookies);
     }
-    catch (CutVisionClient.Unavailable | java.net.SocketTimeoutException ignored) { }
+    catch (CutVisionClient.Unavailable | java.net.SocketTimeoutException unavailable) {
+     cloudFailure = unavailable.getMessage() == null ? "Gemini zamanında yanıt vermedi." : unavailable.getMessage();
+    }
     if (!review.optimizationOnly && cloud != null && cloud.rows.isEmpty() && cloud.drawing != null) {
      DrawingDimensions drawing = cloud.drawing;
      runOnUiThread(() -> {
@@ -3046,10 +3304,19 @@ public class MainActivity extends Activity {
      });
      return;
     }
-    boolean unavailable = cloud == null;
     try (com.google.mlkit.vision.text.TextRecognizer model =
          TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)) {
-     CutPhotoReader.Result result = readCutsOnDevice(image, model);
+     CutPhotoReader.Result local = null;
+     if (review.optimizationOnly) {
+      Bitmap oriented = CutPhotoReader.orientProfilePage(image, model);
+      try {
+       local = CutPhotoReader.scanLocalLogikal(oriented, model, cloudFailure);
+       if (local != null && oriented != image && (local.original == oriented || local.preview == oriented))
+        oriented = image; // Result owns the oriented preview.
+      } finally { if (oriented != image) oriented.recycle(); }
+     }
+     CutPhotoReader.Result result = local == null ? readCutsOnDevice(image, model) : local;
+     String reason = cloudFailure;
      runOnUiThread(() -> {
       cutVisionRunning = false;
       if (isDestroyed() || isFinishing() || target != body || review != photoReview) return;
@@ -3058,15 +3325,14 @@ public class MainActivity extends Activity {
        showDetected();
        chooseDrawingDestination(result.drawing, result.preview);
       } else if (!result.rows.isEmpty()) {
-       showCutVision(number, new CutVisionClient.Report(result.rows, unavailable
-        ? "Gemini kullanılamadı. Bu satırlar telefonda okundu."
-        : "Gemini kesim satırı bulamadı. Bu satırlar telefonda okundu."), "Cihaz taraması");
+       showCutVision(number, new CutVisionClient.Report(result.rows,
+        reason + " Cihazdan kısmi okuma: bütün satırları belgeyle karşılaştırın."), "Cihaz taraması");
       } else {
        if (!review.detected.containsKey(number)) {
         acceptScan(number, result);
         showDetected();
        }
-       pdfMessage(review.optimizationOnly ? "Kesim satırı okunamadı. Kaynağı yeniden tara veya elle ekle." : "Kesim satırı veya dış ölçü okunamadı. Kaynağı çizim olarak açıp ölçüleri girebilirsin.");
+       pdfMessage(review.optimizationOnly ? reason + " Kaynağı yeniden tara veya elle ekle." : "Kesim satırı veya dış ölçü okunamadı. Kaynağı çizim olarak açıp ölçüleri girebilirsin.");
       }
      });
     }
@@ -3224,10 +3490,10 @@ public class MainActivity extends Activity {
    }
    for (CutRow row : rows) {
     if (row.continuation && row.code.isEmpty() && row.name.isEmpty() && matches == 1
-      && prior != null && !prior.code.isEmpty()) {
+      && prior != null && !prior.localPartial && !prior.code.isEmpty()) {
      photoReview.confirmedSources.clear();
      row.code = prior.code; row.name = prior.name; row.manufacturer = prior.manufacturer; row.system = prior.system;
-     row.readNote = (row.readNote + " Önceki belge sayfasındaki profil grubuyla eşleşti; kontrol edin.").trim();
+     row.readNote = "Önceki belge sayfasındaki profil grubuyla eşleşti; poz ve ölçüleri kontrol edin.";
     }
     if (row.logikal && row.position.isEmpty() && !row.readNote.contains("Poz numarası"))
      row.readNote = (row.readNote + " Poz numarası okunamadı; belgeden girin.").trim();
