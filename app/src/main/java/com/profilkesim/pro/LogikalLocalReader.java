@@ -38,6 +38,12 @@ final class LogikalLocalReader {
   Report(Document document, List<Piece> pieces) { this.document = document; this.pieces = pieces; }
  }
  private static String clean(String text) { return text == null ? "" : text.replaceAll("\\s+", ""); }
+ // OCR often confuses a leading printed zero with capital O on small labels.
+ // Only allow it in the exact three-character identifier shape and never 000.
+ private static String positionToken(String raw) {
+  String value=clean(raw).replace('O','0').replace('o','0');
+  return POSITION.matcher(value).matches() && !value.equals("000") ? value : "";
+ }
  private static boolean sameLine(CutSheet.Word a, CutSheet.Word b) {
   return Math.abs(a.box.y() - b.box.y()) <= Math.max(a.box.height(), b.box.height()) * .65;
  }
@@ -75,8 +81,12 @@ final class LogikalLocalReader {
  // numbers, reference indices, stock totals or angles belonging to the adjoining bar.
  static String angleToken(String raw) {
   String text = clean(raw).replace('−', '-');
-  if (text.startsWith("(") && text.endsWith(")")) text = text.substring(1,text.length()-1);
-  if (text.endsWith("°")) text = text.substring(0,text.length()-1);
+  boolean parenthesized=text.startsWith("(") && text.endsWith(")");
+  if (parenthesized) text = text.substring(1,text.length()-1);
+  // O/0 confusion is limited to the explicit numeric-angle notation.
+  if ((parenthesized || text.endsWith("°") || text.endsWith("º")) && text.matches("[Oo][°º]?"))
+   text="0";
+  if (text.endsWith("°") || text.endsWith("º")) text = text.substring(0,text.length()-1);
   if (!text.matches("[+-]?[0-9]{1,2}(?:[.,][0-9]{1,2})?")) return "";
   try {
    java.math.BigDecimal angle = new java.math.BigDecimal(text.replace(',', '.'));
@@ -108,7 +118,7 @@ final class LogikalLocalReader {
    int span = 0;
    for (CutSheet.Word other : words) {
     int dx = other.box.x()-position.box.x(), dy = other.box.y()-position.box.y();
-    if (other == position || other.confidence < .65f || !POSITION.matcher(clean(other.text)).matches()
+    if (other == position || other.confidence < .65f || positionToken(other.text).isEmpty()
       || Math.abs(dx) < h*5 || Math.abs(dy) > Math.abs(dx)*.035 || Math.abs(dy) > h*1.5) continue;
     if (Math.abs(dx) > span) { slope = (double)dy/dx; span = Math.abs(dx); }
    }
@@ -128,13 +138,15 @@ final class LogikalLocalReader {
   int h = Math.max(4,length.box.height());
   int nextStart = width, nextBar = Integer.MAX_VALUE;
   for (CutSheet.Word other : words) {
-   if (!POSITION.matcher(clean(other.text)).matches() || other.confidence < .65f || other == position) continue;
+   if (positionToken(other.text).isEmpty() || other.confidence < .65f || other == position) continue;
    if (Math.abs(position.box.y()-other.box.y()) <= Math.max(h, Math.abs(other.box.x()-position.box.x())*.025) && other.box.left > position.box.left + h)
     nextStart = Math.min(nextStart,other.box.left);
-   if (other.box.y() > length.box.y() + h * .7)
+   if (other.box.y() > length.box.y() + h * 1.5
+      && Math.abs(other.box.x()-position.box.x()) < Math.max(h*3,width/25))
     nextBar = Math.min(nextBar,other.box.top);
   }
   String found = "";
+  CutSheet.Word foundWord = null;
   for (CutSheet.Word candidate : words) {
    if (candidate.confidence < .55f) continue;
    int dy = candidate.box.y()-length.box.y();
@@ -150,8 +162,13 @@ final class LogikalLocalReader {
     : candidate.box.x() > length.box.right + h*.2
        && candidate.box.right <= nextStart - (nextStart == width ? 0 : Math.max(2,h/3));
    if (!belongs) continue;
-   if (!found.isEmpty()) return ""; // ambiguous even if numerically equal
-   found = angle;
+   if (!found.isEmpty()) {
+    // Overlapping passes may OCR the same glyph as "(0°)" and "0".
+    if (found.equals(angle) && Math.abs(candidate.box.x()-foundWord.box.x())<h
+      && Math.abs(candidate.box.y()-foundWord.box.y())<h*.65) continue;
+    return ""; // two distinct labels or a disagreement
+   }
+   found = angle; foundWord=candidate;
   }
   return found;
  }
@@ -160,8 +177,9 @@ final class LogikalLocalReader {
  static Piece matchingPiece(List<Piece> pieces, int length, String position, String code, int[] box) {
   Piece match = null;
   for (Piece piece : pieces) {
-   if (piece.length != length || !piece.position.equals(position)) continue;
+   if (piece.length != length || (!position.isEmpty() && !piece.position.equals(position))) continue;
    if (!code.isEmpty() && !piece.code.isEmpty() && !LogikalHeaders.sameCode(code,piece.code)) continue;
+   if (box == null && (code.isEmpty() || piece.code.isEmpty())) continue;
    if (box != null) {
     int[] p = piece.positionBox;
     if (p[2] < box[0]-8 || p[0] > box[2]+8 || p[3] < box[1]-8 || p[1] > box[3]+8) continue;
@@ -180,7 +198,8 @@ final class LogikalLocalReader {
     || box[2] > 1000 || box[3] > 1000 || box[2] <= box[0] || box[3] <= box[1]) return null;
   CutSheet.Word anchor = null;
   for (CutSheet.Word w : words) {
-   if (w.confidence < .65f || !clean(w.text).equals(position)) continue;
+   if (w.confidence < .55f || positionToken(w.text).isEmpty()
+     || (!position.isEmpty() && !positionToken(w.text).equals(position))) continue;
    int y = w.box.y()*1000/height, x = w.box.x()*1000/width;
    if (y < box[0]-6 || y > box[2]+6 || x < box[1]-8 || x > box[3]+8) continue;
    if (anchor != null) return null;
@@ -191,7 +210,7 @@ final class LogikalLocalReader {
   int h = Math.max(4,anchor.box.height());
   int next = width;
   for (CutSheet.Word other : words) if (other != anchor && other.confidence >= .65f
-    && POSITION.matcher(clean(other.text)).matches() && other.box.left > anchor.box.right
+    && !positionToken(other.text).isEmpty() && other.box.left > anchor.box.right
     && Math.abs(other.box.y()-anchor.box.y()) <= Math.max(h,Math.abs(other.box.x()-anchor.box.x())*.025))
    next = Math.min(next,other.box.left);
   for (CutSheet.Word w : words) {
@@ -208,8 +227,31 @@ final class LogikalLocalReader {
    measure = w;
   }
   if (measure == null) return null;
-  return new Piece(length,barQuantity(words,measure,anchor,width),position,code,false,box,
+  return new Piece(length,barQuantity(words,measure,anchor,width),positionToken(anchor.text),code,false,box,
     endAngle(words,measure,anchor,width,true),endAngle(words,measure,anchor,width,false));
+ }
+
+ /** Stitch the overlapping OCR tiles in original image coordinates. */
+ static List<CutSheet.Word> stitch(List<CutSheet.Word> base, List<CutSheet.Word> extra) {
+  List<CutSheet.Word> result=new ArrayList<>(base);
+  for (CutSheet.Word word:extra) {
+   boolean duplicate=false;
+   for (int i=0;i<result.size();i++) {
+    CutSheet.Word old=result.get(i);
+    String pos=positionToken(word.text), prior=positionToken(old.text);
+    if (!clean(word.text).equals(clean(old.text)) && (pos.isEmpty() || !pos.equals(prior))) continue;
+    int ix=Math.min(word.box.right,old.box.right)-Math.max(word.box.left,old.box.left);
+    int iy=Math.min(word.box.bottom,old.box.bottom)-Math.max(word.box.top,old.box.top);
+    if (ix<=0 || iy<=0) continue;
+    long smaller=Math.min((long)(word.box.right-word.box.left)*word.box.height(),
+      (long)(old.box.right-old.box.left)*old.box.height());
+    if ((long)ix*iy*2<smaller) continue;
+    if (word.confidence>old.confidence) result.set(i,word);
+    duplicate=true; break;
+   }
+   if (!duplicate) result.add(word);
+  }
+  return result;
  }
 
  static boolean missingAngles(Report report) {
@@ -267,7 +309,7 @@ final class LogikalLocalReader {
    int h = Math.max(4, word.box.height());
    for (CutSheet.Word candidate : words) {
     if (usedPositions.contains(candidate) || candidate.confidence < .65f
-      || !POSITION.matcher(clean(candidate.text)).matches() || clean(candidate.text).equals("000")) continue;
+      || positionToken(candidate.text).isEmpty()) continue;
     int dy = word.box.y() - candidate.box.y();
     if (dy < h * .55 || dy > h * 4 || candidate.box.x() > word.box.x() + h) continue;
     if (word.box.x() - candidate.box.x() > width / 3) continue;
@@ -288,7 +330,7 @@ final class LogikalLocalReader {
    boolean continuation = code.isEmpty() && lastMaker < 0 && doc.page > 1 && !doc.reference.isEmpty();
    int[] box = {position.box.top * 1000 / height, position.box.left * 1000 / width,
     position.box.bottom * 1000 / height, position.box.right * 1000 / width};
-   result.add(new Piece(length, quantity, clean(position.text), code, continuation, box,
+   result.add(new Piece(length, quantity, positionToken(position.text), code, continuation, box,
     endAngle(words, word, position, width, true), endAngle(words, word, position, width, false)));
   }
   return new Report(doc, result);

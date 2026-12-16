@@ -168,6 +168,19 @@ class CutAngleEvidenceTest(unittest.TestCase):
         target=angle_review_targets(result)
         apply_angle_review(result,dict(rows=[self.row(index=0,left_angle=19,left_end_evidence='printed')]),target)
         self.assertIsNone(result['rows'][0]['left_angle'])
+    def test_review_recovers_missing_position_and_both_angles(self):
+        result=self.result(self.row(position='',left_end_evidence='unknown'))
+        target=angle_review_targets(result)
+        self.assertEqual(len(target),1)
+        answer=self.row(index=0,position='002',left_angle=0,right_angle=45,
+                        left_end_evidence='printed',right_end_evidence='printed')
+        apply_angle_review(result,dict(rows=[answer]),target)
+        self.assertEqual((result['rows'][0]['position'],result['rows'][0]['left_angle'],result['rows'][0]['right_angle']),('002',0,45))
+    def test_missing_position_rejects_unlocated_repeated_lengths(self):
+        result=self.result(self.row(position='',position_box=None),self.row(position='003',position_box=None))
+        target=angle_review_targets(result)
+        apply_angle_review(result,dict(rows=[self.row(index=0,position='002',left_angle=0,left_end_evidence='printed')]),target)
+        self.assertEqual(result['rows'][0]['position'],'')
     def test_angle_review_only_once_and_failure_keeps_first_scan(self):
         buf=BytesIO()
         Image.new('RGB',(693,1536),'white').save(buf,'JPEG')
