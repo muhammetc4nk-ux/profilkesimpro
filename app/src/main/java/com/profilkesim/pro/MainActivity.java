@@ -2556,12 +2556,12 @@ public class MainActivity extends Activity {
    if (optimizationOnly && decoded != null && !mapped) {
     Bitmap selectedImage = decoded, oriented = null;
     try {
-     if (selection != null && selection.area != null) selectedImage = CutPhotoReader.crop(decoded, selection.area);
-     oriented = CutPhotoReader.orientProfilePage(selectedImage, recognizer);
+     selectedImage=CutPhotoReader.orientProfilePage(decoded,recognizer);
+     oriented=selection!=null && selection.area!=null ? CutPhotoReader.crop(selectedImage,selection.area) : selectedImage;
      CutVisionClient.Report cloud = CutVisionClient.scanCutList(oriented, cookies);
      if (!cloud.rows.isEmpty()) {
       CutPhotoReader.enrichProfileRows(oriented, cloud.rows, recognizer);
-      parsed = new CutPhotoReader.Result(cloud.rows, CutPhotoReader.thumbnail(decoded, 1800), CutPhotoReader.thumbnail(oriented, 840), Collections.emptyList());
+      parsed = new CutPhotoReader.Result(cloud.rows, CutPhotoReader.thumbnail(oriented, 2200), CutPhotoReader.thumbnail(oriented, 840), Collections.emptyList());
      }
     } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
     catch (java.io.IOException error) { fault = error.getMessage() == null ? "Gemini bağlantısı başarısız." : error.getMessage(); }
@@ -2571,7 +2571,7 @@ public class MainActivity extends Activity {
       if (CutPhotoReader.isLogikalReport(oriented, recognizer)) {
        skipLocalTable = true; // Never treat stock/fire numbers as ordinary table cuts.
        CutPhotoReader.Result local = CutPhotoReader.scanLocalLogikal(oriented, recognizer, fault);
-       Bitmap rawOriginal = CutPhotoReader.thumbnail(decoded,1200);
+       Bitmap rawOriginal = local == null ? CutPhotoReader.thumbnail(oriented,2200) : local.original;
        Bitmap preview = local == null ? CutPhotoReader.thumbnail(oriented,640) : local.preview;
        parsed = new CutPhotoReader.Result(local == null ? Collections.emptyList() : local.rows,
         rawOriginal, preview, Collections.emptyList());
@@ -2582,7 +2582,7 @@ public class MainActivity extends Activity {
      } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
      catch (RuntimeException error) {
       if (skipLocalTable) {
-       parsed = new CutPhotoReader.Result(Collections.emptyList(),CutPhotoReader.thumbnail(decoded,1200),
+       parsed = new CutPhotoReader.Result(Collections.emptyList(),CutPhotoReader.thumbnail(oriented,2200),
         CutPhotoReader.thumbnail(oriented,640),Collections.emptyList());
        parsed.failure = "LogiKal için cihaz taraması tamamlanamadı. " + fault;
       }
@@ -3507,21 +3507,32 @@ public class MainActivity extends Activity {
   pages.sort(java.util.Comparator.comparingInt(rows -> rows.isEmpty() ? -1 : rows.get(0).reportPage));
   for (List<CutRow> rows : pages) {
    if (rows.isEmpty()) continue;
-   CutRow first = rows.get(0), prior = null;
-   int matches = 0;
-   if (first.logikal) for (List<CutRow> other : pages) {
-    if (other.isEmpty() || other == rows) continue;
-    CutRow last = other.get(other.size()-1);
-    if (last.logikal && OptimizationCatalog.previousPage(first.reportRef,first.reportPage,first.reportPages,
-      last.reportRef,last.reportPage,last.reportPages)) { prior=last; matches++; }
+   CutRow first = rows.get(0);
+   String priorCode="";
+   int matches=0;
+   if (first.logikal) for (List<CutRow> other:pages) {
+    if (other.isEmpty() || other==rows) continue;
+    CutRow prior=other.get(0);
+    if (!prior.logikal || !OptimizationCatalog.previousPage(first.reportRef,first.reportPage,first.reportPages,
+       prior.reportRef,prior.reportPage,prior.reportPages)) continue;
+    String verified="";
+    boolean conflict=false;
+    for (CutRow candidate:other) if (!candidate.reportLastCode.isEmpty()) {
+     if (!verified.isEmpty() && !LogikalHeaders.sameCode(verified,candidate.reportLastCode)) conflict=true;
+     verified=candidate.reportLastCode;
+    }
+    if (conflict) continue;
+    if (verified.isEmpty()) {
+     CutRow last=other.get(other.size()-1);
+     if (!last.localPartial) verified=last.code;
+    }
+    if (!verified.isEmpty()) { priorCode=verified;matches++; }
    }
-   for (CutRow row : rows) {
-    if (row.continuation && row.code.isEmpty() && row.name.isEmpty() && matches == 1
-      && prior != null && !prior.code.isEmpty()
-      && (!prior.localPartial || !prior.reportLastCode.isEmpty() && LogikalHeaders.sameCode(prior.reportLastCode,prior.code))) {
+   for (CutRow row:rows) {
+    if (row.continuation && row.code.isEmpty() && matches==1) {
      photoReview.confirmedSources.clear();
-     row.code = prior.code; row.name = prior.name; row.manufacturer = prior.manufacturer; row.system = prior.system;
-     row.readNote = "Önceki belge sayfasındaki profil grubuyla eşleşti; poz ve ölçüleri kontrol edin.";
+     row.code=priorCode;row.name="";row.manufacturer="ASAŞ";
+     row.readNote="Aynı iş numaralı önceki sayfanın son profil başlığından eşleşti; kontrol edin.";
     }
     if (row.logikal && row.position.isEmpty() && !row.readNote.contains("Poz numarası"))
      row.readNote = (row.readNote + " Poz numarası okunamadı; belgeden girin.").trim();
@@ -3778,7 +3789,7 @@ public class MainActivity extends Activity {
      addSourceBarPreview(profile,number,row);
      if (!row.system.isEmpty()) planLabel(profile, (row.manufacturer + " · " + row.system).trim(), 13, 0xffd2e8f4);
      if (row.iconFromCatalog) planLabel(profile, "Katalog kesiti · " + row.catalogCode, 13, 0xff69e7cb);
-     else if (row.logikal) planLabel(profile, "Katalogda kesin kod eşleşmesi yok. Görseli doğrulayın.", 13, 0xffffcc8b);
+     else if (row.logikal) planLabel(profile, row.icon==null ? "Katalogda kesin kod eşleşmesi yok." : "Belgedeki profil kesiti · katalog kodu doğrulanmadı.", 13, 0xffffcc8b);
      if (photoReview.photoSources.containsKey(number))
       photoSelectionButton(profile, row.icon == null ? "Belgeden profil görseli seç" : "Profil görselini düzelt", () -> chooseProfileImage(number, row));
     }

@@ -482,23 +482,37 @@ final class CutPhotoReader {
   } finally { if (probe != image) probe.recycle(); }
  }
 
- /** Read tiny lower-right page numbering independently of the dense cut bars. */
- private static List<CutSheet.Word> withLogikalFooter(Bitmap image, List<CutSheet.Word> raw, TextRecognizer model)
+ /** Read report identity independently at enlarged header and footer scale.
+  * The job number and page number may be in different regions. */
+ private static List<CutSheet.Word> withLogikalFooter(Bitmap image,List<CutSheet.Word> raw,TextRecognizer model)
    throws InterruptedException {
-  if (LogikalLocalReader.document(raw).page > 0) return raw;
+  LogikalLocalReader.Document doc=LogikalLocalReader.document(raw);
+  if (doc.page>0 && !doc.reference.isEmpty()) return raw;
   int w=image.getWidth(),h=image.getHeight();
-  CutSheet.Bounds region=new CutSheet.Bounds(w*2/3,h*7/10,w,h);
-  if (region.height()<24 || region.right-region.left<24) return raw;
-  float zoom=Math.max(1f,Math.min(3f,2800f/Math.max(region.right-region.left,region.height())));
+  List<CutSheet.Word> result=new ArrayList<>(raw);
   Bitmap enhanced=contrast(image);
   try {
-   List<CutSheet.Word> focused=extract(enhanced,pixels(enhanced),null,region,zoom,model);
-   if (LogikalLocalReader.document(focused).page < 1) return raw;
-   List<CutSheet.Word> merged=new ArrayList<>();
-   for(CutSheet.Word word:raw) if (word.box.x()<region.left || word.box.y()<region.top) merged.add(word);
-   merged.addAll(focused);
-   return merged;
-  } finally { enhanced.recycle(); }
+   int[][] regions={{0,650,1000,1000},{350,0,1000,330}};
+   for (int i=0;i<regions.length;i++) {
+    if (i==0 && doc.page>0 || i==1 && !doc.reference.isEmpty()) continue;
+    int[] r=regions[i];
+    CutSheet.Bounds area=new CutSheet.Bounds(w*r[0]/1000,h*r[1]/1000,w*r[2]/1000,h*r[3]/1000);
+    float zoom=Math.max(1f,Math.min(5f,3200f/Math.max(area.right-area.left,area.height())));
+    List<CutSheet.Word> focused=extract(enhanced,pixels(enhanced),null,area,zoom,model);
+    LogikalLocalReader.Document detail=LogikalLocalReader.document(focused);
+    if (i==0 && detail.page>0 || i==1 && !detail.reference.isEmpty()) {
+     // Prefer the clearer isolated OCR in its region; do not retain duplicate footer tokens.
+     for (CutSheet.Word label:focused) {
+      String key=ProfileScanDetails.key(label.text);
+      if (i==0 && !key.startsWith("SAYFA") || i==1 && !key.contains("NUMARAS")) continue;
+      result.removeIf(word->word.box.x()>=area.left && word.box.x()<area.right &&
+       Math.abs(word.box.y()-label.box.y())<=Math.max(word.box.height(),label.box.height()));
+     }
+    }
+    result=LogikalLocalReader.stitch(result,focused);
+   }
+   return result;
+  } finally {enhanced.recycle();}
  }
 
  /** A second, independent reader for actual stock-bar pieces. Never uses the generic table parser. */
@@ -571,7 +585,7 @@ final class CutPhotoReader {
   boolean localOnly=rows.isEmpty() || rows.stream().allMatch(row->row.localPartial);
   // Always inspect every band once to catch cuts omitted entirely by the model.
   int w=image.getWidth(),h=image.getHeight();
-  List<CutSheet.Word> base=words(InputImage.fromBitmap(image,0),0,0,1,model).elements;
+  List<CutSheet.Word> base=withLogikalFooter(image,words(InputImage.fromBitmap(image,0),0,0,1,model).elements,model);
   List<CutSheet.Word> tiled=new ArrayList<>();
   // Zoom both halves of each horizontal band. The 20% overlap preserves
   // labels split at tile boundaries, then coordinates are stitched together.
@@ -599,13 +613,55 @@ final class CutPhotoReader {
     }
    }
   } finally { enhanced.recycle(); }
+  // High-resolution header column and per-bar strips. OCR on the entire
+  // page cannot reliably resolve a tiny "(0°)" or "1 x" on a 3-pixel line.
+  long detailDeadline=android.os.SystemClock.elapsedRealtime()+55000;
+  Bitmap contrastView=contrast(image);
+  try {
+   CutTableGrid.Pixels detailPixels=pixels(contrastView);
+   for (int top=0;top<1000;top+=250) {
+    if (android.os.SystemClock.elapsedRealtime()>detailDeadline) break;
+    CutSheet.Bounds region=new CutSheet.Bounds(0,h*top/1000,w*45/100,h*Math.min(1000,top+320)/1000);
+    float zoom=Math.max(1f,Math.min(7f,3000f/Math.max(region.right,region.height())));
+    tiled=LogikalLocalReader.stitch(tiled,extract(contrastView,detailPixels,null,region,zoom,model));
+   }
+   List<Integer> visited=new ArrayList<>();
+   for (MainActivity.CutRow row:rows) {
+    if (android.os.SystemClock.elapsedRealtime()>detailDeadline || visited.size()>=12) break;
+    if (!needsLogikalDetail(row) || row.positionBox==null) continue;
+    int[] box=row.positionBox;
+    int center=(box[0]+box[2])/2;
+    int charH=Math.max(5,box[2]-box[0]);
+    if (visited.stream().anyMatch(y->Math.abs(y-center)<charH*2)) continue;
+    visited.add(center);
+    int top=Math.max(0,h*(box[0]-charH*2)/1000);
+    int bottom=Math.min(h,h*(box[2]+charH*6)/1000);
+    if (bottom-top<8) continue;
+    // 3 overlapping columns keep the glyphs large while avoiding clipping
+    // a segment angle at a tile edge.
+    for (int[] col:new int[][]{{0,430},{285,715},{570,1000}}) {
+     if (android.os.SystemClock.elapsedRealtime()>detailDeadline) break;
+     CutSheet.Bounds region=new CutSheet.Bounds(w*col[0]/1000,top,w*col[1]/1000,bottom);
+     float zoom=Math.max(1f,Math.min(9f,3000f/Math.max(region.right-region.left,region.height())));
+     tiled=LogikalLocalReader.stitch(tiled,extract(contrastView,detailPixels,null,region,zoom,model));
+    }
+   }
+  } finally {contrastView.recycle();}
   // Keep the original report and headings for exact profile identity.
   List<CutSheet.Word> merged=LogikalLocalReader.stitch(tiled,base);
   LogikalLocalReader.Report report=LogikalLocalReader.read(merged,w,h);
+  LogikalLocalReader.mergeDocument(report.document,LogikalLocalReader.document(base));
   List<LogikalLocalReader.Piece> local=report.pieces;
   for (MainActivity.CutRow row:rows) {
-   if (!report.document.lastHeaderCode.isEmpty() && report.document.page==row.reportPage && report.document.reference.equals(row.reportRef))
-    row.reportLastCode=report.document.lastHeaderCode;
+   if (row.reportRef.isEmpty()) row.reportRef=report.document.reference;
+   if (row.reportPage<1 && report.document.page>0) {row.reportPage=report.document.page;row.reportPages=report.document.pages;}
+   if (!report.document.lastHeaderCode.isEmpty()) row.reportLastCode=report.document.lastHeaderCode;
+   if (row.code.isEmpty() && row.reportPage>1 && row.positionBox!=null) {
+    boolean headingBefore=false;
+    for (CutSheet.Word word:merged) if (ProfileScanDetails.key(word.text).startsWith("ASAS")
+      && word.box.y()*1000/h<row.positionBox[0]) {headingBefore=true;break;}
+    if (!headingBefore) row.continuation=true;
+   }
    if (!needsLogikalDetail(row)) continue;
    LogikalLocalReader.Piece match=LogikalLocalReader.measuredEvidence(local,row.length,row.position,row.code,row.positionBox);
    if (match==null && row.positionBox!=null)
@@ -648,6 +704,27 @@ final class CutPhotoReader {
    if (localOnly) rows.sort(java.util.Comparator.comparingInt((MainActivity.CutRow row)->row.positionBox==null?1001:row.positionBox[0])
     .thenComparingInt(row->row.positionBox==null?1001:row.positionBox[1]));
   }
+  // If the exact catalogue has no code, preserve the report's printed
+  // cross-section as a visibly unverified fallback, not an invented profile.
+  java.util.Map<String,Bitmap> sourceSections=new java.util.HashMap<>();
+  for (MainActivity.CutRow row:rows) {
+   if (row.icon!=null || OptimizationCatalog.find(row.code,row.manufacturer,row.system,row.name)!=null) continue;
+   int[] region=LogikalLocalReader.sectionRegion(local,merged,w,h,row.positionBox);
+   if (region==null) continue;
+   int left=region[1]*w/1000,top=region[0]*h/1000,right=region[3]*w/1000,bottom=region[2]*h/1000;
+   if (right-left<4 || bottom-top<4) continue;
+   String key=java.util.Arrays.toString(region);
+   row.icon=sourceSections.get(key);
+   if (row.icon==null) {
+    Bitmap cropped=Bitmap.createBitmap(image,left,top,right-left,bottom-top);
+    float scale=Math.min(3f,650f/Math.max(cropped.getWidth(),cropped.getHeight()));
+    row.icon=Bitmap.createScaledBitmap(cropped,Math.max(1,Math.round(cropped.getWidth()*scale)),Math.max(1,Math.round(cropped.getHeight()*scale)),true);
+    if (row.icon!=cropped && cropped!=image) cropped.recycle();
+    sourceSections.put(key,row.icon);
+   }
+   row.sectionBox=region;
+  }
+
  }
 
  private static void applyMeasuredEvidence(MainActivity.CutRow row,LogikalLocalReader.Piece match) {

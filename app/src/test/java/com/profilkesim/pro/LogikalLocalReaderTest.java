@@ -170,4 +170,36 @@ public class LogikalLocalReaderTest {
   assertTrue(LogikalLocalReader.orientationScore(upright,1000)>
    LogikalLocalReader.orientationScore(Arrays.asList(w("AA",100,100,20),w("2277",200,200,50)),1000)+100);
  }
+ @Test public void clippedParenthesesPreserveExplicitZeroAndDegree() {
+  assertEquals("0",LogikalLocalReader.angleToken("(O°"));
+  assertEquals("0",LogikalLocalReader.angleToken("0°)"));
+  assertEquals("19",LogikalLocalReader.angleToken("(19°"));
+  assertEquals("",LogikalLocalReader.angleToken("O"));
+ }
+ @Test public void finalPrintedHeaderIsIndependentOfIncompleteFooter() {
+  List<CutSheet.Word> words=Arrays.asList(w("ORGADATA",30,10,90),w("Asas",20,40,40),w("T64F07",65,40,75),
+   w("001",100,80,20),w("1x",25,100,20),w("1485(4)",180,100,70));
+  LogikalLocalReader.Report report=LogikalLocalReader.read(words,1000,1000);
+  assertEquals("T64F07",report.document.lastHeaderCode);
+  LogikalLocalReader.Document footer=LogikalLocalReader.document(Arrays.asList(w("Sayfa",700,900,40),w("2",745,900,10),w("min",760,900,30),w("4",795,900,10)));
+  LogikalLocalReader.Document header=LogikalLocalReader.document(Arrays.asList(w("İş",600,100,15),w("Numarası:",620,100,60),w("0000000348",685,100,95)));
+  LogikalLocalReader.mergeDocument(report.document,footer);LogikalLocalReader.mergeDocument(report.document,header);
+  assertEquals(2,report.document.page);assertEquals(4,report.document.pages);assertEquals("0000000348",report.document.reference);
+  assertEquals("T64F07",report.document.lastHeaderCode);
+ }
+ @Test public void continuationProfilePreviewUsesActualLeftSideIconNotCutBar() {
+  List<CutSheet.Word> words=Arrays.asList(w("1x",70,105,22),w("001",180,90,20),w("001",360,90,20));
+  List<LogikalLocalReader.Piece> pieces=Arrays.asList(
+   new LogikalLocalReader.Piece(14850,1,"001","",true,new int[]{90,180,100,200},"45","45"),
+   new LogikalLocalReader.Piece(14850,1,"001","",true,new int[]{90,360,100,380},"45","45"));
+  int[] region=LogikalLocalReader.sectionRegion(pieces,words,1000,1000,pieces.get(1).positionBox);
+  assertTrue(region[1]>92);assertTrue(region[3]<180);
+  assertNull(LogikalLocalReader.sectionRegion(pieces,Arrays.asList(w("001",180,90,20)),1000,1000,pieces.get(1).positionBox));
+ }
+ @Test public void sameBarDuplicateMultiplierDoesNotMakeQuantityMissing() {
+  List<CutSheet.Word> words=Arrays.asList(w("ORGADATA",20,10,90),w("003",100,80,20),
+   w("1x",25,100,20),w("1x",26,101,20),w("800(3)",180,100,60),w("(0°",100,119,20),w("0°)",350,119,20));
+  LogikalLocalReader.Piece p=LogikalLocalReader.read(words,1000,1000).pieces.get(0);
+  assertEquals(1,p.quantity);assertEquals("0",p.leftAngle);assertEquals("0",p.rightAngle);
+ }
 }
