@@ -77,16 +77,49 @@ final class LogikalLocalReader {
   }
   return result;
  }
+ /** Merge separately recognized identity labels, never use selection order as page number. */
+ static void mergeDocument(Document base,Document extra) {
+  base.logikal|=extra.logikal;
+  if (base.reference.isEmpty()) base.reference=extra.reference;
+  if (base.page<1 && extra.page>0) {base.page=extra.page;base.pages=extra.pages;}
+  if (base.lastHeaderCode.isEmpty()) base.lastHeaderCode=extra.lastHeaderCode;
+ }
+
+ /** Extract the actual printed section from the gap between the bar multiplier
+  * and the first positioned segment, not a guessed catalogue drawing. */
+ static int[] sectionRegion(List<Piece> pieces,List<CutSheet.Word> words,int width,int height,int[] positionBox) {
+  if (positionBox==null || positionBox.length!=4) return null;
+  int y=(positionBox[0]+positionBox[2])*height/2000;
+  int h=Math.max(3,(positionBox[2]-positionBox[0])*height/1000);
+  int first=positionBox[1]*width/1000;
+  for (Piece piece:pieces) {
+   int[] b=piece.positionBox;
+   if (b!=null && Math.abs((b[0]+b[2])*height/2000-y)<=h*1.1)
+    first=Math.min(first,b[1]*width/1000);
+  }
+  if (first>width*.40) return null;
+  CutSheet.Word anchor=null;
+  for (CutSheet.Word w:words) {
+   if (w.confidence<.55f || w.box.right>=first || w.box.x()>width*.25
+     || Math.abs(w.box.y()-y-h)>h*2 || !REPEAT.matcher(clean(w.text)).matches()) continue;
+   if (anchor!=null && Math.abs(anchor.box.y()-w.box.y())>h) return null;
+   anchor=w;
+  }
+  if (anchor==null) return null;
+  int left=anchor.box.right+h, right=first-h;
+  if (right-left<h*2 || right-left>width*.20) return null;
+  int top=Math.max(0,y-h), bottom=Math.min(height,y+h*4);
+  return new int[]{top*1000/height,left*1000/width,bottom*1000/height,right*1000/width};
+ }
+
  // LogiKal prints end-angle labels beneath each bar; do not read length-line
  // numbers, reference indices, stock totals or angles belonging to the adjoining bar.
  static String angleToken(String raw) {
   String text = clean(raw).replace('−', '-');
-  boolean parenthesized=text.startsWith("(") && text.endsWith(")");
-  if (parenthesized) text = text.substring(1,text.length()-1);
-  // O/0 confusion is limited to the explicit numeric-angle notation.
-  if ((parenthesized || text.endsWith("°") || text.endsWith("º")) && text.matches("[Oo][°º]?"))
-   text="0";
-  if (text.endsWith("°") || text.endsWith("º")) text = text.substring(0,text.length()-1);
+  boolean explicit=text.startsWith("(") || text.endsWith(")") || text.contains("°") || text.contains("º");
+  text=text.replaceFirst("^\\(","").replaceFirst("\\)$","");
+  if (explicit && text.matches("[Oo][°º]?")) text="0";
+  if (text.endsWith("°") || text.endsWith("º")) text=text.substring(0,text.length()-1);
   if (!text.matches("[+-]?[0-9]{1,2}(?:[.,][0-9]{1,2})?")) return "";
   try {
    java.math.BigDecimal angle = new java.math.BigDecimal(text.replace(',', '.'));
@@ -101,6 +134,7 @@ final class LogikalLocalReader {
   int h = Math.max(4, measure.box.height());
   double best = Double.MAX_VALUE, second = Double.MAX_VALUE;
   int quantity = -1;
+  CutSheet.Word bestWord=null;
   for (CutSheet.Word candidate : words) {
    if (candidate.confidence < .55f || candidate.box.right >= position.box.left
      || candidate.box.x() > width * .35) continue;
@@ -126,7 +160,10 @@ final class LogikalLocalReader {
    double distance = Math.abs(candidate.box.y()-measure.box.y()-slope*dx);
    double tolerance = h*1.6 + (span == 0 ? Math.min(h*1.1, Math.abs(dx)*.025) : h*.35);
    if (distance > tolerance) continue;
-   if (distance < best) { second=best; best=distance; quantity=Integer.parseInt(repeat.group(1)); }
+   int count=Integer.parseInt(repeat.group(1));
+   if (bestWord!=null && count==quantity && Math.abs(candidate.box.x()-bestWord.box.x())<h
+      && Math.abs(candidate.box.y()-bestWord.box.y())<h*.7) continue;
+   if (distance < best) { second=best; best=distance; quantity=count;bestWord=candidate; }
    else second=Math.min(second,distance);
   }
   // If two different bar anchors are equally plausible, ask rather than guess.
@@ -348,7 +385,7 @@ final class LogikalLocalReader {
   int finalMaker=-1;
   for (CutSheet.Word word:words) if (ProfileScanDetails.key(word.text).startsWith("ASAS"))
    finalMaker=Math.max(finalMaker,word.box.top*1000/height);
-  if (lastHeader!=null && finalMaker<=lastHeader.y+8 && doc.page>0 && !doc.reference.isEmpty())
+  if (lastHeader!=null && finalMaker<=lastHeader.y+8)
    doc.lastHeaderCode=lastHeader.code;
   Set<CutSheet.Word> usedPositions = new HashSet<>();
   for (CutSheet.Word word : words) {
@@ -393,7 +430,7 @@ final class LogikalLocalReader {
    for (CutSheet.Word candidate : words) if (ProfileScanDetails.key(candidate.text).startsWith("ASAS")
     && candidate.box.y() < position.box.y()) lastMaker = Math.max(lastMaker,candidate.box.top * 1000 / height);
    String code = last != null && lastMaker <= last.y + 8 ? last.code : "";
-   boolean continuation = code.isEmpty() && lastMaker < 0 && doc.page > 1 && !doc.reference.isEmpty();
+   boolean continuation = code.isEmpty() && lastMaker < 0 && doc.page > 1;
    int[] box = {position.box.top * 1000 / height, position.box.left * 1000 / width,
     position.box.bottom * 1000 / height, position.box.right * 1000 / width};
    result.add(new Piece(length, quantity, positionToken(position.text), code, continuation, box,
