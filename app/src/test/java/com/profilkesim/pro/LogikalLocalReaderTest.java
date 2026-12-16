@@ -89,4 +89,27 @@ public class LogikalLocalReaderTest {
   LogikalLocalReader.Piece p=LogikalLocalReader.focusedPiece(words,1000,1000,24950,"003","T116F16",new int[]{80,100,90,120});
   assertEquals("",p.leftAngle);assertEquals("",p.rightAngle);
  }
+ @Test public void slantedStockBarReadsMultiplierAtOppositeEnd() {
+  List<CutSheet.Word> words=Arrays.asList(w("ORGADATA",20,10,90),
+   w("003",130,100,20),w("004",660,86,20),
+   w("2",25,123,10),w("×",39,123,10),
+   w("2401(7)",220,118,70),w("877(17)",685,104,70),
+   w("45",659,123,20),w("45",795,119,20),
+   w("1x",25,168,20),w("004",660,138,20),w("877(16)",685,156,70));
+  List<LogikalLocalReader.Piece> p=LogikalLocalReader.read(words,1000,1000).pieces;
+  LogikalLocalReader.Piece row=p.stream().filter(x->x.length==8770 && x.positionBox[0]<100).findFirst().orElseThrow();
+  assertEquals(2,row.quantity);
+  assertEquals("45",row.leftAngle); assertEquals("45",row.rightAngle);
+ }
+ @Test public void focusedRetryRestoresMissingQuantityNotFromReference() {
+  List<CutSheet.Word> words=Arrays.asList(w("003",100,80,20),w("1",25,100,10),w("×",38,100,10),
+   w("1485",180,100,70),w("45",100,120,20),w("45",350,120,20));
+  LogikalLocalReader.Piece p=LogikalLocalReader.focusedPiece(words,1000,1000,14850,"003","",new int[]{80,100,90,120});
+  assertEquals(1,p.quantity);
+  LogikalLocalReader.Document doc=new LogikalLocalReader.Document();
+  LogikalLocalReader.Piece old=new LogikalLocalReader.Piece(14850,-1,"003","",false,p.positionBox,"","");
+  LogikalLocalReader.Report recovered=LogikalLocalReader.supplementAngles(new LogikalLocalReader.Report(doc,Arrays.asList(old)),new LogikalLocalReader.Report(doc,Arrays.asList(p)));
+  assertEquals(1,recovered.pieces.get(0).quantity);
+  assertEquals("45",recovered.pieces.get(0).leftAngle);
+ }
 }

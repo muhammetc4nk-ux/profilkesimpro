@@ -85,6 +85,44 @@ final class LogikalLocalReader {
   } catch (NumberFormatException invalid) { return ""; }
  }
 
+ /** Stock row multiplier belongs to every segment on that physical bar.
+  * The printed reference in parentheses and the header's stock count are not quantities. */
+ private static int barQuantity(List<CutSheet.Word> words, CutSheet.Word measure, CutSheet.Word position, int width) {
+  int h = Math.max(4, measure.box.height());
+  double best = Double.MAX_VALUE, second = Double.MAX_VALUE;
+  int quantity = -1;
+  for (CutSheet.Word candidate : words) {
+   if (candidate.confidence < .55f || candidate.box.right >= position.box.left
+     || candidate.box.x() > width * .35) continue;
+   Matcher repeat = REPEAT.matcher(clean(candidate.text));
+   if (!repeat.matches() && clean(candidate.text).matches("[1-9][0-9]?")) {
+    for (CutSheet.Word x : words) if (x.confidence >= .55f && sameLine(candidate,x)
+      && x.box.left >= candidate.box.right - 2 && x.box.left - candidate.box.right < h * 3
+      && clean(x.text).matches("[xX×]")) {
+     repeat = REPEAT.matcher(clean(candidate.text) + clean(x.text)); break;
+    }
+   }
+   if (!repeat.matches()) continue;
+   // Estimate slant using the nearest independently printed position on this bar.
+   double slope = 0;
+   int span = 0;
+   for (CutSheet.Word other : words) {
+    int dx = other.box.x()-position.box.x(), dy = other.box.y()-position.box.y();
+    if (other == position || other.confidence < .65f || !POSITION.matcher(clean(other.text)).matches()
+      || Math.abs(dx) < h*5 || Math.abs(dy) > Math.abs(dx)*.035 || Math.abs(dy) > h*1.5) continue;
+    if (Math.abs(dx) > span) { slope = (double)dy/dx; span = Math.abs(dx); }
+   }
+   double dx = candidate.box.x()-measure.box.x();
+   double distance = Math.abs(candidate.box.y()-measure.box.y()-slope*dx);
+   double tolerance = h*1.6 + (span == 0 ? Math.min(h*1.1, Math.abs(dx)*.025) : h*.35);
+   if (distance > tolerance) continue;
+   if (distance < best) { second=best; best=distance; quantity=Integer.parseInt(repeat.group(1)); }
+   else second=Math.min(second,distance);
+  }
+  // If two different bar anchors are equally plausible, ask rather than guess.
+  return second-best < h*.6 ? -1 : quantity;
+ }
+
  private static String endAngle(List<CutSheet.Word> words, CutSheet.Word length, CutSheet.Word position,
                                 int width, boolean left) {
   int h = Math.max(4,length.box.height());
@@ -98,16 +136,16 @@ final class LogikalLocalReader {
   }
   String found = "";
   for (CutSheet.Word candidate : words) {
-   if (candidate.confidence < .65f) continue;
+   if (candidate.confidence < .55f) continue;
    int dy = candidate.box.y()-length.box.y();
-   double perspective = Math.min(h, Math.abs(candidate.box.x()-length.box.x())*.025);
+   double perspective = Math.min(h*1.5, Math.abs(candidate.box.x()-length.box.x())*.035);
    if (dy < Math.max(h*.35,h*.7-perspective) || dy > h*3+perspective || candidate.box.y() >= nextBar) continue;
    String angle = angleToken(candidate.text);
    if (angle.isEmpty()) continue;
    // The position label starts near the left edge of its own segment. The
    // opposite end is beyond the printed length and before the next segment.
    boolean belongs = left
-    ? Math.abs(candidate.box.left-position.box.left) <= Math.max(3,h)
+    ? Math.abs(candidate.box.left-position.box.left) <= Math.max(4,h*1.5)
        && candidate.box.x() < length.box.x()
     : candidate.box.x() > length.box.right + h*.2
        && candidate.box.right <= nextStart - (nextStart == width ? 0 : Math.max(2,h/3));
@@ -170,12 +208,12 @@ final class LogikalLocalReader {
    measure = w;
   }
   if (measure == null) return null;
-  return new Piece(length,-1,position,code,false,box,
+  return new Piece(length,barQuantity(words,measure,anchor,width),position,code,false,box,
     endAngle(words,measure,anchor,width,true),endAngle(words,measure,anchor,width,false));
  }
 
  static boolean missingAngles(Report report) {
-  return report.pieces.stream().anyMatch(p -> p.leftAngle.isEmpty() || p.rightAngle.isEmpty());
+  return report.pieces.stream().anyMatch(p -> p.quantity <= 0 || p.leftAngle.isEmpty() || p.rightAngle.isEmpty() || p.code.isEmpty() && !p.continuation);
  }
 
  static Report supplementAngles(Report baseline, Report retry) {
@@ -184,11 +222,15 @@ final class LogikalLocalReader {
   for (Piece p : baseline.pieces) {
    Piece q = matchingPiece(retry.pieces,p.length,p.position,p.code,p.positionBox);
    String left = p.leftAngle, right = p.rightAngle;
+   int quantity = p.quantity;
+   String code = p.code;
    if (q != null) {
     if (left.isEmpty()) left = q.leftAngle;
     if (right.isEmpty()) right = q.rightAngle;
+    if (quantity <= 0) quantity = q.quantity;
+    if (code.isEmpty() && !q.code.isEmpty()) code = q.code;
    }
-   pieces.add(new Piece(p.length,p.quantity,p.position,p.code,p.continuation,p.positionBox,left,right));
+   pieces.add(new Piece(p.length,quantity,p.position,code,p.continuation && code.isEmpty(),p.positionBox,left,right));
   }
   return new Report(baseline.document,pieces);
  }
@@ -233,19 +275,7 @@ final class LogikalLocalReader {
    }
    if (position == null) continue;
    usedPositions.add(position);
-   int quantity = -1;
-   for (CutSheet.Word candidate : words) {
-    if (candidate.confidence < .65f || candidate.box.x() >= position.box.x()
-     || Math.abs(candidate.box.y() - word.box.y()) > h * 2) continue;
-    Matcher repeat = REPEAT.matcher(clean(candidate.text));
-    if (!repeat.matches()) {
-     for (CutSheet.Word x : words) if (sameLine(candidate, x) && x.box.left >= candidate.box.right - 2
-      && x.box.left - candidate.box.right < h * 2 && clean(x.text).matches("[xX×]")) {
-      repeat = REPEAT.matcher(clean(candidate.text) + clean(x.text)); break;
-     }
-    }
-    if (repeat.matches()) { quantity = Integer.parseInt(repeat.group(1)); break; }
-   }
+   int quantity = barQuantity(words,word,position,width);
    int y = position.box.y() * 1000 / height;
    LogikalHeaders.Header last = null;
    for (LogikalHeaders.Header header : headers) if (header.y < y
