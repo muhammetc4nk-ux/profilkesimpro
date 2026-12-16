@@ -459,18 +459,36 @@ final class CutPhotoReader {
     try {
      Words read = words(InputImage.fromBitmap(probe, 0), 0, 0, 1, recognizer);
      int score = 0;
+     boolean reportTitle = false, footer = false;
      for (CutSheet.Word word : read.elements) {
       String key = ProfileScanDetails.key(word.text);
-      if (key.matches("PROFIL|KESIM|ADET|OLCU|KESIT|KOD|BOY|UZUNLUK|NAME|LENGTH|QUANTITY")) score += 12;
+      if (key.contains("OPTIMIZASYONU")) { score += 45; reportTitle = true; }
+      else if (key.contains("ORGADATA") || key.contains("LOGIKAL")) { score += 25; footer = true; }
+      else if (key.matches("PROFIL|KESIM|ADET|OLCU|KESIT|KOD|BOY|UZUNLUK|NAME|LENGTH|QUANTITY")) score += 12;
       else if (key.length() >= 3 && key.matches(".*[A-Z].*")) score += 2;
       else if (key.matches("[0-9]{2,}")) score++;
      }
      if (turn == 0) baseline = score;
      if (score > best) { best = score; bestTurn = turn; }
+     if (reportTitle && footer) { bestTurn = turn; best = Math.max(best, baseline + Math.max(8, baseline / 3)); break; }
     } finally { if (probe != small) probe.recycle(); }
    }
   } finally { if (small != original) small.recycle(); }
   return bestTurn != 0 && best >= baseline + Math.max(8, baseline / 3) ? rotate(original, bestTurn * 90) : original;
+ }
+
+ static boolean isLogikalReport(Bitmap image, TextRecognizer recognizer) throws InterruptedException {
+  Bitmap probe = thumbnail(image, 1800);
+  try {
+   Words raw = words(InputImage.fromBitmap(probe, 0), 0, 0, 1, recognizer);
+   boolean title = false, maker = false;
+   for (CutSheet.Word word : raw.elements) {
+    String key = ProfileScanDetails.key(word.text);
+    title |= key.contains("OPTIMIZASYONU");
+    maker |= key.contains("ORGADATA") || key.contains("LOGIKAL");
+   }
+   return maker || title && !LogikalHeaders.read(raw.elements, probe.getHeight()).isEmpty();
+  } finally { if (probe != image) probe.recycle(); }
  }
 
  /** Secondary OCR reads names from matching rows, and rejects angle-only crops. */
@@ -481,11 +499,38 @@ final class CutPhotoReader {
   boolean logikal = rows.stream().anyMatch(row -> row.logikal);
   List<CutSheet.Row> local = logikal ? Collections.emptyList() : candidate(raw, image).rows;
   if (logikal) {
+   List<LogikalHeaders.Header> headers = LogikalHeaders.read(raw.elements, image.getHeight());
+   if (headers.isEmpty() && Math.max(image.getWidth(), image.getHeight()) < 2400) {
+    float scale = 2400f / Math.max(image.getWidth(), image.getHeight());
+    Bitmap enlarged = Bitmap.createScaledBitmap(image, Math.round(image.getWidth() * scale), Math.round(image.getHeight() * scale), true);
+    Bitmap enhanced = contrast(enlarged);
+    try {
+     Words clearer = words(InputImage.fromBitmap(enhanced, 0), 0, 0, scale, recognizer);
+     headers = LogikalHeaders.read(clearer.elements, image.getHeight());
+    } finally {
+     enhanced.recycle();
+     if (enlarged != image) enlarged.recycle();
+    }
+   }
    java.util.Map<String,Integer> seen = new java.util.HashMap<>();
    java.util.Set<String> reported = new java.util.HashSet<>();
    for (CutSheet.Word word : raw.elements) if (word.text.matches("00[1-9]"))
     seen.merge(word.text, 1, Integer::sum);
    for (MainActivity.CutRow row : rows) {
+    if (row.groupTop >= 0 && !row.continuation) {
+     String headerCode = LogikalHeaders.near(headers, row.groupTop);
+     if (row.positionBox != null) {
+      String intervening = LogikalHeaders.intervening(headers, row.groupTop, (row.positionBox[0] + row.positionBox[2]) / 2);
+      if (!intervening.isEmpty()) headerCode = intervening;
+     }
+     if (!headerCode.isEmpty() && !LogikalHeaders.sameCode(headerCode, row.code)) {
+      row.code = ""; row.name = ""; row.icon = null; row.sectionBox = null;
+      row.readNote = ("Profil grup kodu iki okumada uyuşmadı (" + headerCode + "); başlığı kontrol edin. " + row.readNote).trim();
+     } else if (!headerCode.isEmpty() && OptimizationCatalog.find(row.code, row.manufacturer, row.system, row.name) == null
+       && OptimizationCatalog.find(headerCode, row.manufacturer, row.system, row.name) != null) {
+      row.code = headerCode;
+     }
+    }
     if (row.positionBox != null) {
      int[] box = row.positionBox;
      int x1 = box[1] * image.getWidth() / 1000, x2 = box[3] * image.getWidth() / 1000;
@@ -548,7 +593,7 @@ final class CutPhotoReader {
     row.icon = thumbnail(Bitmap.createBitmap(image,b.left,b.top,b.right-b.left,b.height()),720);
     row.sectionBox = null;
    }
-   if (row.icon == null) row.readNote = (row.readNote + " Belgeden profil görselini seçebilirsiniz.").trim();
+   if (row.icon == null && (!row.logikal || OptimizationCatalog.find(row.code, row.manufacturer, row.system, row.name) == null)) row.readNote = (row.readNote + " Belgeden profil görselini seçebilirsiniz.").trim();
   }
  }
 
@@ -599,7 +644,7 @@ final class CutPhotoReader {
  private static Words words(InputImage image, float x, float y, float scale, TextRecognizer recognizer) throws InterruptedException {
   Words words = new Words();
   try {
-   Text recognized = Tasks.await(recognizer.process(image));
+   Text recognized = Tasks.await(recognizer.process(image), 12, java.util.concurrent.TimeUnit.SECONDS);
    for (Text.TextBlock block : recognized.getTextBlocks()) for (Text.Line line : block.getLines()) {
     android.graphics.Point[] corners = line.getCornerPoints();
     if (Math.abs(line.getAngle()) > 22 || (corners != null && corners.length >= 2 && corners[1].x <= corners[0].x)) continue;
@@ -612,7 +657,7 @@ final class CutPhotoReader {
       Math.round(x + b.right / scale), Math.round(y + b.bottom / scale)), word.getConfidence()));
     }
    }
-  } catch (ExecutionException | RuntimeException error) {
+  } catch (ExecutionException | java.util.concurrent.TimeoutException | RuntimeException error) {
    Log.w(TAG, "Text recognition pass failed", error);
   }
   return words;
@@ -688,7 +733,7 @@ final class CutPhotoReader {
    Math.max(1, Math.round(image.getHeight() * scale)), true);
  }
 
- private static Bitmap crop(Bitmap image, RectF region) {
+ static Bitmap crop(Bitmap image, RectF region) {
   int x = Math.max(0, Math.round(region.left * image.getWidth()));
   int y = Math.max(0, Math.round(region.top * image.getHeight()));
   int width = Math.min(image.getWidth(), Math.round(region.right * image.getWidth())) - x;

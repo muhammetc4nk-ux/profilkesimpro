@@ -28,3 +28,54 @@ class LogikalScanTest(unittest.TestCase):
         result=validate_cut_output({'summary':'','rows':[dict(code='001',name='Kasa',position='P1',length_tenths_mm=10000,quantity=1)]})
         self.assertEqual(result['rows'][0]['code'],'001')
         self.assertEqual(result['rows'][0]['position'],'P1')
+
+class LogikalGroupedHeaderTest(unittest.TestCase):
+    def group(self, code, name, top, bottom, continuation=False):
+        return dict(code=code, name=name, manufacturer='ASAŞ', system='',
+                    top=top, bottom=bottom, continuation=continuation)
+    def row(self, group, y, position='003', code='T116V02', name='Kanat Profili'):
+        return dict(group_index=group, position_box=[y, 180, y+6, 220],
+                    code=code, name=name, position=position, length_tenths_mm=24950,
+                    quantity=1, section_box=[y, 75, y+20, 120])
+    def scan(self, groups, rows):
+        return validate_cut_output(dict(summary='', document=dict(format='logikal'),
+                                        profile_groups=groups, rows=rows))['rows']
+    def test_headings_are_authoritative_not_per_piece_guesses(self):
+        groups = [self.group('T116F03','Kasa Profili',200,300),
+                  self.group('T116F16','Kasa Profili',300,480),
+                  self.group('T116V02','Kanat Profili',480,650),
+                  self.group('T64F07','Kasa Profili',650,800)]
+        rows = self.scan(groups, [self.row(0,240), self.row(1,370,'004','004','004'),
+                                  self.row(2,550,'003','T64F07','Kasa Profili'),
+                                  self.row(3,720,'002')])
+        self.assertEqual([(r['code'],r['name'],r['position']) for r in rows],
+                          [('T116F03','Kasa Profili','003'),('T116F16','Kasa Profili','004'),
+                           ('T116V02','Kanat Profili','003'),('T64F07','Kasa Profili','002')])
+        self.assertTrue(all(r['section_box'] is None for r in rows))
+        self.assertTrue(all(r['quantity']==1 for r in rows))
+    def test_index_geometry_conflict_requires_manual_review(self):
+        groups = [self.group('T116F16','Kasa Profili',200,400),
+                  self.group('T116V02','Kanat Profili',400,650)]
+        row = self.scan(groups,[self.row(0,500)])[0]
+        self.assertEqual((row['code'],row['name'],row['position']), ('','','003'))
+        self.assertIn('doğrulanamadı',row['note'])
+        self.assertIsNone(row['section_box'])
+        self.assertFalse(row['continuation'])
+    def test_ambiguous_or_overlapping_headers_are_not_inherited(self):
+        groups = [self.group('T116F16','Kasa Profili',200,500),
+                  self.group('T116V02','Kanat Profili',400,650)]
+        self.assertEqual(self.scan(groups,[self.row(1,450)])[0]['code'],'')
+        self.assertEqual(self.scan([self.group('003','Kasa Profili',200,500)],
+                                   [self.row(0,450)])[0]['code'],'')
+    def test_continuation_is_previous_page_only(self):
+        groups = [self.group('','','200',300,True)]
+        self.assertFalse(self.scan(groups,[self.row(0,240)])[0]['continuation'])
+        groups = [self.group('','',200,300,True), self.group('','',300,500,True)]
+        rows = self.scan(groups,[self.row(0,240),self.row(1,400)])
+        self.assertTrue(rows[0]['continuation'])
+        self.assertFalse(rows[1]['continuation'])
+    def test_missing_position_never_generated_from_a_confused_code(self):
+        row = self.scan([self.group('T64F07','Kasa Profili',200,500)],
+                        [self.row(0,450,'','003','003')])[0]
+        self.assertEqual(row['code'],'T64F07')
+        self.assertEqual(row['position'],'')

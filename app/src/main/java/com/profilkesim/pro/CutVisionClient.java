@@ -44,7 +44,7 @@ final class CutVisionClient {
  }
 
  static Report scanCutList(Bitmap image, String cookies) throws IOException, JSONException {
-  Report report = scan(image, cookies, "auto");
+  Report report = scan(image, cookies, "cut");
   return new Report(report.rows, report.summary);
  }
 
@@ -57,13 +57,14 @@ final class CutVisionClient {
   JSONArray proposals = report.getJSONArray("rows");
   JSONObject document = report.optJSONObject("document");
   List<MainActivity.CutRow> rows = new ArrayList<>();
+  java.util.Map<String, Bitmap> icons = new java.util.HashMap<>();
   for (int i = 0; i < proposals.length(); ++i) {
    JSONObject proposal = proposals.getJSONObject(i);
+   JSONArray section = proposal.optJSONArray("section_box");
    MainActivity.CutRow row = new MainActivity.CutRow(proposal.getString("code"), proposal.getString("name"),
     proposal.optInt("length_tenths_mm", -1), proposal.optInt("quantity", -1),
-    sectionIcon(original, proposal.optJSONArray("section_box")));
+    null);
    row.name = ProfileScanDetails.name(row.code, row.name);
-   JSONArray section = proposal.optJSONArray("section_box");
    if (section != null && section.length() == 4) {
     row.sectionBox = new int[4];
     for (int k = 0; k < 4; k++) row.sectionBox[k] = section.optInt(k, -1);
@@ -76,6 +77,13 @@ final class CutVisionClient {
    row.continuation = row.logikal && proposal.optBoolean("continuation");
    row.manufacturer = proposal.optString("manufacturer", "");
    row.system = proposal.optString("system", "");
+   row.groupTop = proposal.optInt("group_top", -1);
+   row.groupBottom = proposal.optInt("group_bottom", -1);
+   if (section != null && (!row.logikal || OptimizationCatalog.find(row.code, row.manufacturer, row.system, row.name) == null)) {
+    String key = section.toString();
+    if (!icons.containsKey(key)) icons.put(key, sectionIcon(original, section));
+    row.icon = icons.get(key);
+   }
    row.position = OptimizationCatalog.position(proposal.optString("position", ""), row.logikal);
    JSONArray position = proposal.optJSONArray("position_box");
    if (position != null && position.length() == 4) {
