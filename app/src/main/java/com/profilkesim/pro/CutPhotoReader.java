@@ -250,7 +250,7 @@ final class CutPhotoReader {
     int length = row.length >= 0 ? row.length : retryFormNumber(cleaned, pixels, row.lengthCell, false, recognizer);
     int quantity = row.quantity >= 0 ? row.quantity : retryFormNumber(cleaned, pixels, row.quantityCell, true, recognizer);
     Bitmap icon = valid(row.section, form) ? thumbnail(Bitmap.createBitmap(form, row.section.left, row.section.top,
-     row.section.right - row.section.left, row.section.height()), 300) : null;
+     row.section.right - row.section.left, row.section.height()), 720) : null;
     if (icon != null) highlights.add(normalized(row.section, form));
     if (valid(row.lengthCell, form)) highlights.add(normalized(row.lengthCell, form));
     if (valid(row.quantityCell, form)) highlights.add(normalized(row.quantityCell, form));
@@ -449,6 +449,73 @@ final class CutPhotoReader {
 
  private static int agreement(int a, int b) { return a < 0 ? b : b < 0 || a == b ? a : -1; }
 
+ /** Determine upright orientation from actual printed text before sending coordinates to AI. */
+ static Bitmap orientProfilePage(Bitmap original, TextRecognizer recognizer) throws InterruptedException {
+  Bitmap small = thumbnail(original, 1300);
+  int best = -1, bestTurn = 0, baseline = 0;
+  try {
+   for (int turn = 0; turn < 4; turn++) {
+    Bitmap probe = turn == 0 ? small : rotate(small, turn * 90);
+    try {
+     Words read = words(InputImage.fromBitmap(probe, 0), 0, 0, 1, recognizer);
+     int score = 0;
+     for (CutSheet.Word word : read.elements) {
+      String key = ProfileScanDetails.key(word.text);
+      if (key.matches("PROFIL|KESIM|ADET|OLCU|KESIT|KOD|BOY|UZUNLUK|NAME|LENGTH|QUANTITY")) score += 12;
+      else if (key.length() >= 3 && key.matches(".*[A-Z].*")) score += 2;
+      else if (key.matches("[0-9]{2,}")) score++;
+     }
+     if (turn == 0) baseline = score;
+     if (score > best) { best = score; bestTurn = turn; }
+    } finally { if (probe != small) probe.recycle(); }
+   }
+  } finally { if (small != original) small.recycle(); }
+  return bestTurn != 0 && best >= baseline + Math.max(8, baseline / 3) ? rotate(original, bestTurn * 90) : original;
+ }
+
+ /** Secondary OCR reads names from matching rows, and rejects angle-only crops. */
+ static void enrichProfileRows(Bitmap image, List<MainActivity.CutRow> rows, TextRecognizer recognizer)
+   throws InterruptedException {
+  if (rows.isEmpty()) return;
+  Words raw = words(InputImage.fromBitmap(image, 0), 0, 0, 1, recognizer);
+  List<CutSheet.Row> local = candidate(raw, image).rows;
+  for (MainActivity.CutRow row : rows) {
+   String code = ProfileScanDetails.key(row.code);
+   String name = ProfileScanDetails.name(row.code, row.name);
+   CutSheet.Row match = null;
+   boolean ambiguous = false;
+   for (CutSheet.Row other : local) {
+    if (row.length < 0 || row.qty < 0 || row.length != other.length || row.qty != other.quantity) continue;
+    if (!code.isEmpty() ? !code.equals(ProfileScanDetails.key(other.code)) :
+      name.isEmpty() || !ProfileScanDetails.key(name).equals(ProfileScanDetails.key(other.name))) continue;
+    if (match != null) { ambiguous = true; break; }
+    match = other;
+   }
+   if (!ambiguous && match != null && name.isEmpty()) row.name = ProfileScanDetails.name(row.code, match.name);
+   if (row.icon != null && row.sectionBox != null) {
+    int[] box = ProfileScanDetails.cropBounds(row.sectionBox, image.getWidth(), image.getHeight(), false);
+    if (box != null) {
+     int angles = 0;
+     for (CutSheet.Word word : raw.elements) {
+      if (word.box.x() < box[0] || word.box.x() > box[2] || word.box.y() < box[1] || word.box.y() > box[3]) continue;
+      String key = ProfileScanDetails.key(word.text);
+      if (key.matches("45|90|135|0")) angles++;
+     }
+     if (angles >= 2) {
+      row.icon = null;
+      row.readNote = (row.readNote + " Kesim açısı görseli profil kesiti olarak kullanılmadı.").trim();
+     }
+    }
+   }
+   if (row.icon == null && !ambiguous && match != null && match.explicitSection && valid(match.section, image)) {
+    CutSheet.Bounds b = match.section;
+    row.icon = thumbnail(Bitmap.createBitmap(image,b.left,b.top,b.right-b.left,b.height()),720);
+    row.sectionBox = null;
+   }
+   if (row.icon == null) row.readNote = (row.readNote + " Belgeden profil görselini seçebilirsiniz.").trim();
+  }
+ }
+
  private static Candidate candidate(Words words, Bitmap image) {
   return new Candidate(CutSheet.read(words.elements, image.getWidth(), image.getHeight(), pixels(image)), null);
  }
@@ -523,7 +590,7 @@ final class CutPhotoReader {
    Bitmap icon = null;
    if (valid(row.section, image)) {
     icon = thumbnail(Bitmap.createBitmap(image, row.section.left, row.section.top,
-     row.section.right - row.section.left, row.section.height()), 300);
+     row.section.right - row.section.left, row.section.height()), 720);
     highlights.add(normalized(row.section, image));
    }
    int length = row.length < 0 && !row.lengthConflict ? retry(image, pixels, candidate.region, row.lengthCell, false, recognizer) : row.length;
