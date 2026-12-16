@@ -55,6 +55,7 @@ final class CutVisionClient {
  private static Report scan(Bitmap original, String cookies, String mode) throws IOException, JSONException {
   JSONObject report = request(original, cookies, mode);
   JSONArray proposals = report.getJSONArray("rows");
+  JSONObject document = report.optJSONObject("document");
   List<MainActivity.CutRow> rows = new ArrayList<>();
   for (int i = 0; i < proposals.length(); ++i) {
    JSONObject proposal = proposals.getJSONObject(i);
@@ -68,7 +69,19 @@ final class CutVisionClient {
     for (int k = 0; k < 4; k++) row.sectionBox[k] = section.optInt(k, -1);
    }
    row.readNote = proposal.getString("note");
-   row.position = proposal.optString("position", "");
+   row.logikal = document != null && "logikal".equals(document.optString("format"));
+   row.reportRef = document == null ? "" : document.optString("reference", "");
+   row.reportPage = document == null ? -1 : document.optInt("page", -1);
+   row.reportPages = document == null ? -1 : document.optInt("pages", -1);
+   row.continuation = row.logikal && proposal.optBoolean("continuation");
+   row.manufacturer = proposal.optString("manufacturer", "");
+   row.system = proposal.optString("system", "");
+   row.position = OptimizationCatalog.position(proposal.optString("position", ""), row.logikal);
+   JSONArray position = proposal.optJSONArray("position_box");
+   if (position != null && position.length() == 4) {
+    row.positionBox = new int[4];
+    for (int k = 0; k < 4; k++) row.positionBox[k] = position.optInt(k, -1);
+   }
    if (!proposal.isNull("left_angle")) row.leftAngle = proposal.optString("left_angle", "");
    if (!proposal.isNull("right_angle")) row.rightAngle = proposal.optString("right_angle", "");
    rows.add(row);

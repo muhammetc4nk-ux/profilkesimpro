@@ -109,7 +109,10 @@ public class MainActivity extends Activity {
   String code, name;
   final int length, qty;
   Bitmap icon;
-  int[] sectionBox;
+  int[] sectionBox, positionBox;
+  String manufacturer = "", system = "", reportRef = "", catalogCode = "";
+  int reportPage = -1, reportPages = -1;
+  boolean logikal, continuation, iconFromCatalog;
   String[] draft;
   String readNote = "", position = "", leftAngle = "", rightAngle = "";
   CutRow(String code, String name, int length, int qty, Bitmap icon) {
@@ -2461,6 +2464,7 @@ public class MainActivity extends Activity {
   if (index == pages.size()) {
    recognizer.close();
    photoBatchRunning = false;
+   if (photoReview.optimizationOnly) resolveOptimizationCatalogs();
    showDetected();
    if (pages.size() == 1 && !photoReview.optimizationOnly) {
     CutPhotoReader.Result scanned = photoReview.scans.get(photoReview.photoNumber);
@@ -2586,6 +2590,7 @@ public class MainActivity extends Activity {
  }
 
  private void acceptScan(int number, CutPhotoReader.Result result) {
+  if (photoReview.optimizationOnly) for (CutRow row : result.rows) applyOptimizationCatalog(row);
   photoReview.scans.put(number, result);
   photoReview.visionSummaries.remove(number);
   if (result.drawing != null && !photoReview.optimizationOnly) {
@@ -3076,6 +3081,7 @@ public class MainActivity extends Activity {
    if (!photoReview.optimizationOnly && row.icon == null && !ambiguous.contains(code)) row.icon = localIcons.get(code);
    LinearLayout card = planCard(list, 0xff13283a, 0xff20414d, 0xff55ddd5);
    boolean unnamed = row.code.isEmpty() && row.name.isEmpty();
+   if (photoReview.optimizationOnly) applyOptimizationCatalog(row);
    profileHeading(card, photoReview.optimizationOnly ? ProfileScanDetails.title(row.code, row.name) : unnamed ? "Profil seçilmedi" : (row.code + " " + row.name).trim(), photoReview.optimizationOnly ? null : row.icon);
    if (photoReview.optimizationOnly) addProfilePreview(card, row.icon);
    if (!unnamed && row.icon == null) planLabel(card, "Kesit görseli okunamadı.", 13, 0xffffcc8b);
@@ -3087,6 +3093,7 @@ public class MainActivity extends Activity {
    .setView(scroll).setNegativeButton("Cihaz okumasını koru", null)
    .setPositiveButton("Önerileri düzenlemeye al", (dialog, which) -> {
     photoReview.detected.put(number, report.rows);
+    if (photoReview.optimizationOnly) resolveOptimizationCatalogs();
     photoReview.failedPhotos.remove(number);
     photoReview.visionSummaries.put(number, report.summary.isEmpty() ? "Satırları belgeden kontrol et." : report.summary);
     showDetected();
@@ -3130,6 +3137,58 @@ public class MainActivity extends Activity {
   label.setPadding(0, dp(5), 0, dp(5));
   heading.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
   return heading;
+ }
+
+ /** Prefer an exact manufacturer section over the tiny stock-bar icon in the report. */
+ private final Map<String, Bitmap> optimizationSectionCache = new HashMap<>();
+ private void applyOptimizationCatalog(CutRow row) {
+  OptimizationCatalog.Entry entry = OptimizationCatalog.find(row.code, row.manufacturer, row.system, row.name);
+  if (entry == null) {
+   if (row.iconFromCatalog) row.icon = null;
+   row.iconFromCatalog = false; row.catalogCode = "";
+   return;
+  }
+  if (!row.iconFromCatalog || !entry.code.equals(row.catalogCode)) {
+   Bitmap image = optimizationSectionCache.get(entry.code);
+   if (image == null) try (java.io.InputStream input = getAssets().open(entry.file)) {
+    image = android.graphics.BitmapFactory.decodeStream(input);
+    if (image != null) optimizationSectionCache.put(entry.code, image);
+   } catch (java.io.IOException ignored) { }
+   if (image != null) {
+    row.icon = image; row.iconFromCatalog = true; row.catalogCode = entry.code;
+    row.sectionBox = null;
+   }
+  }
+  if (row.name.isEmpty()) row.name = entry.name;
+  if (row.system.isEmpty() || !entry.system.contains("/")) row.system = entry.system;
+  if (row.manufacturer.isEmpty()) row.manufacturer = "ASAŞ";
+ }
+
+ /** Only carry a header across an explicitly numbered consecutive page of the same job. */
+ private void resolveOptimizationCatalogs() {
+  List<List<CutRow>> pages = new ArrayList<>(photoReview.detected.values());
+  pages.sort(java.util.Comparator.comparingInt(rows -> rows.isEmpty() ? -1 : rows.get(0).reportPage));
+  for (List<CutRow> rows : pages) {
+   if (rows.isEmpty()) continue;
+   CutRow first = rows.get(0), prior = null;
+   int matches = 0;
+   if (first.logikal) for (List<CutRow> other : pages) {
+    if (other.isEmpty() || other == rows) continue;
+    CutRow last = other.get(other.size()-1);
+    if (last.logikal && OptimizationCatalog.previousPage(first.reportRef,first.reportPage,first.reportPages,
+      last.reportRef,last.reportPage,last.reportPages)) { prior=last; matches++; }
+   }
+   for (CutRow row : rows) {
+    if (row.continuation && row.code.isEmpty() && row.name.isEmpty() && matches == 1
+      && prior != null && !prior.code.isEmpty()) {
+     row.code = prior.code; row.name = prior.name; row.manufacturer = prior.manufacturer; row.system = prior.system;
+     row.readNote = (row.readNote + " Önceki belge sayfasındaki profil grubuyla eşleşti; kontrol edin.").trim();
+    }
+    if (row.logikal && row.position.isEmpty() && !row.readNote.contains("Poz numarası"))
+     row.readNote = (row.readNote + " Poz numarası okunamadı; belgeden girin.").trim();
+    applyOptimizationCatalog(row);
+   }
+  }
  }
 
  private void addProfilePreview(LinearLayout card, Bitmap icon) {
@@ -3192,6 +3251,7 @@ public class MainActivity extends Activity {
     int bottom = Math.min(image.getHeight(), (int)Math.ceil(r.bottom * image.getHeight()));
     row.icon = CutPhotoReader.thumbnail(Bitmap.createBitmap(image, x, y, right-x, bottom-y), 960);
     row.sectionBox = null;
+    row.iconFromCatalog = false;
     showDetected();
    }).create();
   photoSelectionButton(form, "Belgeyi 90° döndür", () -> {
@@ -3224,8 +3284,11 @@ public class MainActivity extends Activity {
     return;
    }
    savePhotoReview.run();
+   if (!ProfileScanDetails.key(row.code).equals(ProfileScanDetails.key(newCode))) { row.catalogCode = ""; row.icon = null; row.iconFromCatalog = false; }
    row.name = newName;
    row.code = newCode;
+   row.continuation = false;
+   if (photoReview.optimizationOnly) applyOptimizationCatalog(row);
    dialog.dismiss();
    showDetected();
   }));
@@ -3331,6 +3394,9 @@ public class MainActivity extends Activity {
     LinearLayout profileHeader = profileHeading(profile, photoReview.profileTitle(row), photoReview.optimizationOnly ? null : row.icon);
     if (photoReview.optimizationOnly) {
      addProfilePreview(profile, row.icon);
+     if (!row.system.isEmpty()) planLabel(profile, (row.manufacturer + " · " + row.system).trim(), 13, 0xffd2e8f4);
+     if (row.iconFromCatalog) planLabel(profile, "Katalog kesiti · " + row.catalogCode, 13, 0xff69e7cb);
+     else if (row.logikal) planLabel(profile, "Katalogda kesin kod eşleşmesi yok. Görseli doğrulayın.", 13, 0xffffcc8b);
      if (photoReview.photoSources.containsKey(number))
       photoSelectionButton(profile, row.icon == null ? "Belgeden profil görseli seç" : "Profil görselini düzelt", () -> chooseProfileImage(number, row));
     }
@@ -3364,7 +3430,8 @@ public class MainActivity extends Activity {
     quantity.addTextChangedListener(invalidateConfirmation);
     if (photoReview.optimizationOnly) {
      buttonOnProfileRemove(profile, number, row);
-     EditText position = input(profile, "Poz", row.position.isEmpty() ? "Poz " + (number == 0 ? photo.getValue().indexOf(row) + 1 : number) : row.position);
+     EditText position = input(profile, "Poz", row.position);
+     if (row.logikal && row.position.isEmpty()) position.setError("Belgedeki poz numarasını yazın");
      EditText left = input(profile, "Sol kesim açısı (°)", row.leftAngle);
      EditText right = input(profile, "Sağ kesim açısı (°)", row.rightAngle);
      for (EditText angle : new EditText[]{left, right}) angle.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
@@ -3399,6 +3466,10 @@ public class MainActivity extends Activity {
    savePhotoReview.run();
    try {
     for (CutRow row : fields.keySet()) {
+     if (row.logikal && (row.code.trim().isEmpty() || row.code.trim().matches("[0-9]{3}")) && !"0".equals(row.draft[1].trim()))
+      throw new IllegalArgumentException("LogiKal satırları için gerçek profil kodunu girin; 001, 002 gibi numaralar poz kodudur.");
+     if (row.logikal && OptimizationCatalog.position(row.position, true).isEmpty() && !"0".equals(row.draft[1].trim()))
+      throw new IllegalArgumentException("Kesime geçmeden önce belgedeki poz numaralarını girin (001, 002, 003…).");
      if (row.code.isEmpty() && row.name.isEmpty() && !"0".equals(row.draft[1].trim()))
       throw new IllegalArgumentException("Kesime geçmeden önce her ölçünün profilini seçin.");
     }
@@ -3525,7 +3596,7 @@ public class MainActivity extends Activity {
    CutRow row = entry.getKey();
    row.draft = fieldValues(entry.getValue());
    if (row.draft.length > 2) {
-    row.position = row.draft[2].trim();
+    row.position = OptimizationCatalog.position(row.draft[2], row.logikal);
     row.leftAngle = row.draft[3].trim();
     row.rightAngle = row.draft[4].trim();
    }
@@ -3555,6 +3626,7 @@ public class MainActivity extends Activity {
     ProfileCutPlan plan = plans.get(key);
     if (plan == null) {
      plan = new ProfileCutPlan(row.code, row.name, stock, row.icon);
+     if (!row.system.isEmpty()) plan.name = (row.name + " · " + row.system).trim();
      plans.put(key, plan);
     } else {
      if (plan.icon == null) plan.icon = row.icon;
@@ -3562,7 +3634,7 @@ public class MainActivity extends Activity {
     }
     totalPieces += quantity;
     if (totalPieces > 3000) throw new IllegalArgumentException("Bir planda en fazla 3000 parça olabilir.");
-    String position = row.position.isEmpty() ? "Poz " + photo.getKey() : row.position;
+    String position = row.position.isEmpty() ? "Belirtilmedi" : row.position;
     String ends = "Sol " + cutAngle(row.leftAngle) + " / Sağ " + cutAngle(row.rightAngle);
     for (int i = 0; i < quantity; i++) {
      plan.pieces.add(size);
@@ -3584,6 +3656,7 @@ public class MainActivity extends Activity {
  }
 
  static String profileStockKey(CutRow row) {
+  if (!row.catalogCode.isEmpty()) return "ASAS:" + row.catalogCode;
   return row.code.isEmpty() ? "NAME:" + CutSheet.identity(row.name) : row.code;
  }
 
