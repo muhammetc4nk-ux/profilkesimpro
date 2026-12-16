@@ -137,4 +137,37 @@ public class LogikalLocalReaderTest {
   assertEquals(false,LogikalLocalReader.sameLocation(new int[]{80,100,90,120},new int[]{80,300,90,320}));
   assertEquals(false,LogikalLocalReader.sameLocation(new int[]{80,100,90,120},new int[]{150,100,160,120}));
  }
+ @Test public void repeated1660UsesSameProfileAndPositionWithoutBorrowingQuantityOrBox() {
+  List<LogikalLocalReader.Piece> p=Arrays.asList(
+   new LogikalLocalReader.Piece(16600,1,"004","T116F16",false,new int[]{700,540,710,560},"45","45"),
+   new LogikalLocalReader.Piece(16600,1,"004","T116F16",false,new int[]{730,540,740,560},"45","45"));
+  LogikalLocalReader.Piece found=LogikalLocalReader.measuredEvidence(p,16600,"","AT116F16",new int[]{600,300,610,320});
+  assertEquals("004",found.position);assertEquals("45",found.leftAngle);assertEquals("45",found.rightAngle);
+  assertEquals(-1,found.quantity);assertNull(found.positionBox);
+ }
+ @Test public void wrongGroupBoxDoesNotEraseActual2394Code() {
+  List<LogikalLocalReader.Piece> p=Arrays.asList(
+   new LogikalLocalReader.Piece(23940,1,"004","25G37",false,new int[]{450,150,460,170},"0","0"),
+   new LogikalLocalReader.Piece(23940,1,"004","25G37",false,new int[]{480,150,490,170},"0","0"),
+   new LogikalLocalReader.Piece(23770,1,"004","T116A06",false,new int[]{710,150,720,170},"45","45"));
+  LogikalLocalReader.Piece found=LogikalLocalReader.measuredEvidence(p,23940,"004","T116A06",new int[]{710,150,720,170});
+  assertEquals("25G37",found.code);assertEquals("0",found.leftAngle);
+ }
+ @Test public void repeated2277CanRecoverPrintedZeroButDisagreementStaysMissing() {
+  List<LogikalLocalReader.Piece> p=Arrays.asList(
+   new LogikalLocalReader.Piece(22770,1,"002","25G12",false,new int[]{200,150,210,170},"0","0"),
+   new LogikalLocalReader.Piece(22770,1,"002","25G12",false,new int[]{230,150,240,170},"0",""));
+  LogikalLocalReader.Piece found=LogikalLocalReader.measuredEvidence(p,22770,"002","25G12",null);
+  assertEquals("0",found.leftAngle);assertEquals("0",found.rightAngle);
+  assertEquals("",LogikalLocalReader.measuredEvidence(Arrays.asList(p.get(0),
+   new LogikalLocalReader.Piece(22770,1,"002","25G12",false,new int[]{270,150,280,170},"45","0")),22770,"002","25G12",null).leftAngle);
+  assertNull(LogikalLocalReader.measuredEvidence(Arrays.asList(p.get(0),
+   new LogikalLocalReader.Piece(22770,1,"003","25G12",false,new int[]{270,150,280,170},"45","0")),22770,"","25G12",null));
+ }
+ @Test public void orientationPrefersPrintedHeadingsAndPieceLabels() {
+  List<CutSheet.Word> upright=Arrays.asList(w("Kesim",20,10,40),w("Optimizasyonu",70,10,80),
+   w("Asas",20,50,40),w("25G12",68,50,70),w("2277(2)",100,150,70),w("002",100,130,20),w("ORGADATA",20,800,90));
+  assertTrue(LogikalLocalReader.orientationScore(upright,1000)>
+   LogikalLocalReader.orientationScore(Arrays.asList(w("AA",100,100,20),w("2277",200,200,50)),1000)+100);
+ }
 }

@@ -452,30 +452,20 @@ final class CutPhotoReader {
 
  /** Determine upright orientation from actual printed text before sending coordinates to AI. */
  static Bitmap orientProfilePage(Bitmap original, TextRecognizer recognizer) throws InterruptedException {
-  Bitmap small = thumbnail(original, 1300);
+  Bitmap small = thumbnail(original, 2200);
   int best = -1, bestTurn = 0, baseline = 0;
   try {
    for (int turn = 0; turn < 4; turn++) {
     Bitmap probe = turn == 0 ? small : rotate(small, turn * 90);
     try {
      Words read = words(InputImage.fromBitmap(probe, 0), 0, 0, 1, recognizer);
-     int score = 0;
-     boolean reportTitle = false, footer = false;
-     for (CutSheet.Word word : read.elements) {
-      String key = ProfileScanDetails.key(word.text);
-      if (key.contains("OPTIMIZASYONU")) { score += 45; reportTitle = true; }
-      else if (key.contains("ORGADATA") || key.contains("LOGIKAL")) { score += 25; footer = true; }
-      else if (key.matches("PROFIL|KESIM|ADET|OLCU|KESIT|KOD|BOY|UZUNLUK|NAME|LENGTH|QUANTITY")) score += 12;
-      else if (key.length() >= 3 && key.matches(".*[A-Z].*")) score += 2;
-      else if (key.matches("[0-9]{2,}")) score++;
-     }
+     int score = LogikalLocalReader.orientationScore(read.elements,probe.getHeight());
      if (turn == 0) baseline = score;
      if (score > best) { best = score; bestTurn = turn; }
-     if (reportTitle && footer) { bestTurn = turn; best = Math.max(best, baseline + Math.max(8, baseline / 3)); break; }
     } finally { if (probe != small) probe.recycle(); }
    }
   } finally { if (small != original) small.recycle(); }
-  return bestTurn != 0 && best >= baseline + Math.max(8, baseline / 3) ? rotate(original, bestTurn * 90) : original;
+  return bestTurn != 0 && best >= baseline + Math.max(8, baseline / 8) ? rotate(original, bestTurn * 90) : original;
  }
 
  static boolean isLogikalReport(Bitmap image, TextRecognizer recognizer) throws InterruptedException {
@@ -563,7 +553,7 @@ final class CutPhotoReader {
    rows.add(row);
   }
   focusLogikalAngles(image,rows,recognizer);
-  Result result = new Result(rows,thumbnail(image,1200),thumbnail(image,640),Collections.emptyList());
+  Result result = new Result(rows,thumbnail(image,2000),thumbnail(image,640),Collections.emptyList());
   result.failure = reason;
   return result;
  }
@@ -579,7 +569,7 @@ final class CutPhotoReader {
  private static void focusLogikalAngles(Bitmap image, List<MainActivity.CutRow> rows, TextRecognizer model)
    throws InterruptedException {
   boolean localOnly=rows.isEmpty() || rows.stream().allMatch(row->row.localPartial);
-  if (!localOnly && rows.stream().noneMatch(CutPhotoReader::needsLogikalDetail)) return;
+  // Always inspect every band once to catch cuts omitted entirely by the model.
   int w=image.getWidth(),h=image.getHeight();
   List<CutSheet.Word> base=words(InputImage.fromBitmap(image,0),0,0,1,model).elements;
   List<CutSheet.Word> tiled=new ArrayList<>();
@@ -592,7 +582,7 @@ final class CutPhotoReader {
   try {
    for (int pass=0;pass<2;pass++) for (int[] band:bands) {
     if (android.os.SystemClock.elapsedRealtime()>=deadline) break;
-    boolean relevant=localOnly;
+    boolean relevant=localOnly || pass==0;
     for (MainActivity.CutRow row:rows) if (needsLogikalDetail(row)) {
      if (row.positionBox!=null) {
       if (row.positionBox[0]<band[1] && row.positionBox[2]+35>band[0]) relevant=true;
@@ -617,30 +607,15 @@ final class CutPhotoReader {
    if (!report.document.lastHeaderCode.isEmpty() && report.document.page==row.reportPage && report.document.reference.equals(row.reportRef))
     row.reportLastCode=report.document.lastHeaderCode;
    if (!needsLogikalDetail(row)) continue;
-   LogikalLocalReader.Piece match=row.positionBox==null?null:LogikalLocalReader.matchingPiece(local,row.length,row.position,row.code,row.positionBox);
+   LogikalLocalReader.Piece match=LogikalLocalReader.measuredEvidence(local,row.length,row.position,row.code,row.positionBox);
+   if (match==null && row.positionBox!=null)
+    match=LogikalLocalReader.matchingPiece(local,row.length,row.position,row.code,row.positionBox);
    if (match==null && row.positionBox!=null)
     match=LogikalLocalReader.focusedPiece(merged,w,h,row.length,row.position,row.code,row.positionBox);
-   // When the model supplied no usable box, recover only from a single
-   // independently located piece with the same verified profile and measure.
-   if (match==null && row.positionBox==null) {
-    int duplicates=0;
-    for (MainActivity.CutRow other:rows) if (other.length==row.length
-      && LogikalHeaders.sameCode(other.code,row.code)
-      && (other.position.isEmpty() || row.position.isEmpty() || other.position.equals(row.position))) duplicates++;
-    if (duplicates==1) match=LogikalLocalReader.matchingPiece(local,row.length,row.position,row.code,null);
-   }
-   if (match==null) continue;
-   if (row.position.isEmpty()) row.position=match.position;
-   if (row.code.isEmpty() && !match.code.isEmpty() && !row.continuation) {
-    row.code=match.code;row.manufacturer="ASAŞ";row.icon=null;row.sectionBox=null;
-    row.readNote=(row.readNote+" Profil başlığı ayrıntılı taramada bulundu.").trim();
-   }
-   if (row.positionBox==null) row.positionBox=match.positionBox;
-   if (row.qty<=0 && match.quantity>0) row.qty=match.quantity;
-   if (row.leftAngle.isEmpty() || row.leftAngleFromOutline) applyPrintedEnd(row,true,match.leftAngle);
-   if (row.rightAngle.isEmpty() || row.rightAngleFromOutline) applyPrintedEnd(row,false,match.rightAngle);
+   applyMeasuredEvidence(row,match);
+
   }
-  if (localOnly) {
+  if (localOnly || !local.isEmpty()) {
    // The earlier implementation only improved existing rows. Add independently
    // found pieces with explicit length/reference/position that were missed in pass one.
    for (LogikalLocalReader.Piece p:local) {
@@ -652,6 +627,15 @@ final class CutPhotoReader {
      break;
     }
     if (located) continue;
+    if (!localOnly) {
+     // Cloud can aggregate several equal segments; never append another
+     // copy based on uncertain coordinates or increase its quantity.
+     boolean sameMeasure=false;
+     for (MainActivity.CutRow existing:rows) if (existing.length==p.length) {
+      sameMeasure=true;break;
+     }
+     if (sameMeasure || p.code.isEmpty() || p.quantity<=0 || p.leftAngle.isEmpty() || p.rightAngle.isEmpty()) continue;
+    }
     MainActivity.CutRow row=new MainActivity.CutRow(p.code,"",p.length,p.quantity,null);
     row.logikal=true;row.localPartial=true;row.position=p.position;row.positionBox=p.positionBox;
     row.leftAngle=p.leftAngle;row.rightAngle=p.rightAngle;row.continuation=p.continuation;
@@ -661,9 +645,28 @@ final class CutPhotoReader {
     row.readNote="Cihazın ayrıntılı taramasında bulunan kesim; belgeyle karşılaştırın.";
     rows.add(row);
    }
-   rows.sort(java.util.Comparator.comparingInt((MainActivity.CutRow row)->row.positionBox==null?1001:row.positionBox[0])
+   if (localOnly) rows.sort(java.util.Comparator.comparingInt((MainActivity.CutRow row)->row.positionBox==null?1001:row.positionBox[0])
     .thenComparingInt(row->row.positionBox==null?1001:row.positionBox[1]));
   }
+ }
+
+ private static void applyMeasuredEvidence(MainActivity.CutRow row,LogikalLocalReader.Piece match) {
+  if (match==null) return;
+  if (!match.position.isEmpty() && (row.position.isEmpty() || match.positionBox!=null && !row.position.equals(match.position))) {
+   row.position=match.position;
+   row.readNote=(row.readNote+" Poz, aynı ölçünün belge etiketinden doğrulandı.").trim();
+  }
+  if (!match.code.isEmpty() && !row.continuation && !LogikalHeaders.sameCode(row.code,match.code)) {
+   row.code=match.code;row.name="";row.manufacturer="ASAŞ";row.icon=null;row.sectionBox=null;
+   row.readNote=(row.readNote+" Profil kodu aynı ölçü/poz başlığından doğrulandı.").trim();
+  }
+  if (match.positionBox!=null) row.positionBox=match.positionBox;
+  else if (row.leftAngle.isEmpty() || row.rightAngle.isEmpty())
+   row.readNote=(row.readNote+" Aynı profil/poz/ölçüdeki tekrarların yazılı açıları karşılaştırıldı; kesmeden önce doğrulayın.").trim();
+  if (row.qty<=0 && match.quantity>0) row.qty=match.quantity;
+  // Each end must be printed independently. Never mirror the other end.
+  if (row.leftAngle.isEmpty() || row.leftAngleFromOutline) applyPrintedEnd(row,true,match.leftAngle);
+  if (row.rightAngle.isEmpty() || row.rightAngleFromOutline) applyPrintedEnd(row,false,match.rightAngle);
  }
 
  private static void applyPrintedEnd(MainActivity.CutRow row, boolean left, String angle) {
@@ -686,19 +689,6 @@ final class CutPhotoReader {
   boolean logikal = rows.stream().anyMatch(row -> row.logikal);
   List<CutSheet.Row> local = logikal ? Collections.emptyList() : candidate(raw, image).rows;
   if (logikal) {
-   List<LogikalHeaders.Header> headers = LogikalHeaders.read(raw.elements, image.getHeight());
-   if (headers.isEmpty() && Math.max(image.getWidth(), image.getHeight()) < 2400) {
-    float scale = 2400f / Math.max(image.getWidth(), image.getHeight());
-    Bitmap enlarged = Bitmap.createScaledBitmap(image, Math.round(image.getWidth() * scale), Math.round(image.getHeight() * scale), true);
-    Bitmap enhanced = contrast(enlarged);
-    try {
-     Words clearer = words(InputImage.fromBitmap(enhanced, 0), 0, 0, scale, recognizer);
-     headers = LogikalHeaders.read(clearer.elements, image.getHeight());
-    } finally {
-     enhanced.recycle();
-     if (enlarged != image) enlarged.recycle();
-    }
-   }
    List<CutSheet.Word> documentWords = rows.stream().anyMatch(row -> row.reportPage < 1)
     ? withLogikalFooter(image, raw.elements, recognizer) : raw.elements;
    LogikalLocalReader.Report localReport = LogikalLocalReader.read(documentWords, image.getWidth(), image.getHeight());
@@ -716,93 +706,38 @@ final class CutPhotoReader {
     } finally { enhanced.recycle(); if (enlarged != image) enlarged.recycle(); }
    }
    for (MainActivity.CutRow row : rows) {
-    if (row.length > 0 && row.positionBox != null && (row.position.isEmpty() || row.qty <= 0 || row.leftAngle.isEmpty() || row.rightAngle.isEmpty() || row.leftAngleFromOutline || row.rightAngleFromOutline)) {
-     LogikalLocalReader.Piece original = LogikalLocalReader.matchingPiece(localReport.pieces,row.length,row.position,row.code,row.positionBox);
-     LogikalLocalReader.Piece enhanced = LogikalLocalReader.matchingPiece(anglePieces,row.length,row.position,row.code,row.positionBox);
-     if (row.position.isEmpty()) {
-      String a=original==null?"":original.position,b=enhanced==null?"":enhanced.position;
-      row.position=recoveredAngle(a,b);
-      if (row.position.isEmpty()) continue;
-     }
-     if (row.qty <= 0) {
-      int a=original==null?-1:original.quantity,b=enhanced==null?-1:enhanced.quantity;
-      if (a>0 && (b<=0 || a==b)) row.qty=a; else if (a<=0 && b>0) row.qty=b;
-     }
-     if (row.leftAngle.isEmpty() || row.leftAngleFromOutline) applyPrintedEnd(row,true,recoveredAngle(original == null ? "" : original.leftAngle,enhanced == null ? "" : enhanced.leftAngle));
-     if (row.rightAngle.isEmpty() || row.rightAngleFromOutline) applyPrintedEnd(row,false,recoveredAngle(original == null ? "" : original.rightAngle,enhanced == null ? "" : enhanced.rightAngle));
+    LogikalLocalReader.Piece original=LogikalLocalReader.measuredEvidence(localReport.pieces,row.length,row.position,row.code,row.positionBox);
+    LogikalLocalReader.Piece enhanced=LogikalLocalReader.measuredEvidence(anglePieces,row.length,row.position,row.code,row.positionBox);
+    // Different OCR passes can disagree; only use a compatible reading.
+    if (original!=null && enhanced!=null && (!original.position.equals(enhanced.position)
+      || !LogikalHeaders.sameCode(original.code,enhanced.code))) {
+     row.readNote=(row.readNote+" Ölçüye ait iki bağımsız okuma farklı; kaynak etiketi kontrol edin.").trim();
+    } else if (original!=null || enhanced!=null) {
+     LogikalLocalReader.Piece chosen=original==null?enhanced:original;
+     String left=recoveredAngle(original==null?"":original.leftAngle,enhanced==null?"":enhanced.leftAngle);
+     String right=recoveredAngle(original==null?"":original.rightAngle,enhanced==null?"":enhanced.rightAngle);
+     int qty=chosen.quantity;
+     if (qty<=0 && enhanced!=null) qty=enhanced.quantity;
+     if (original!=null && enhanced!=null && original.quantity>0 && enhanced.quantity>0 && original.quantity!=enhanced.quantity) qty=-1;
+     int[] box=chosen.positionBox!=null?chosen.positionBox:enhanced==null?null:enhanced.positionBox;
+     applyMeasuredEvidence(row,new LogikalLocalReader.Piece(chosen.length,qty,chosen.position,chosen.code,chosen.continuation,box,left,right));
     }
-    LogikalLocalReader.Document doc = localReport.document;
-    if (row.reportRef.isEmpty() && !doc.reference.isEmpty()) row.reportRef = doc.reference;
-    if (row.reportPage < 1 && doc.page > 0) { row.reportPage = doc.page; row.reportPages = doc.pages; }
-    if (!row.code.isEmpty() || row.position.isEmpty() || row.length <= 0 || row.continuation) continue;
-    LogikalLocalReader.Piece located=row.positionBox==null?null:LogikalLocalReader.matchingPiece(localReport.pieces,row.length,row.position,"",row.positionBox);
-    if (located!=null && !located.code.isEmpty()) {
-     row.code=located.code;row.manufacturer="ASAŞ";row.icon=null;row.sectionBox=null;
-     row.readNote="Profil kodu aynı ölçü ve poz kutusundan doğrulandı.";
-     continue;
-    }
-    String candidateCode = "";
-    int matches = 0;
-    for (LogikalLocalReader.Piece piece : localReport.pieces) if (piece.length == row.length
-     && piece.position.equals(row.position) && !piece.code.isEmpty()) {
-     if (matches==0) { candidateCode=piece.code;matches=1; }
-     else if (!LogikalHeaders.sameCode(candidateCode,piece.code)) matches=2;
-    }
-    if (matches == 1) {
-     row.code = candidateCode; row.manufacturer = "ASAŞ"; row.icon = null; row.sectionBox = null;
-     row.readNote = "Profil kodu belgedeki yerel başlık ve aynı ölçü/poz eşleşmesinden kurtarıldı; kontrol edin.";
-    }
+    LogikalLocalReader.Document doc=localReport.document;
+    if (row.reportRef.isEmpty() && !doc.reference.isEmpty()) row.reportRef=doc.reference;
+    if (row.reportPage<1 && doc.page>0) { row.reportPage=doc.page;row.reportPages=doc.pages; }
+    // A group header inferred from an approximate AI box is not proof of
+    // its identity. Keep the code until an independently measured piece resolves it.
    }
-   java.util.Map<String,Integer> seen = new java.util.HashMap<>();
-   java.util.Set<String> reported = new java.util.HashSet<>();
-   for (CutSheet.Word word : raw.elements) if (word.text.matches("00[1-9]"))
-    seen.merge(word.text, 1, Integer::sum);
-   for (MainActivity.CutRow row : rows) {
-    if (row.groupTop >= 0 && !row.continuation) {
-     String headerCode = LogikalHeaders.near(headers, row.groupTop);
-     if (row.positionBox != null) {
-      String intervening = LogikalHeaders.intervening(headers, row.groupTop, (row.positionBox[0] + row.positionBox[2]) / 2);
-      if (!intervening.isEmpty()) headerCode = intervening;
-     }
-     if (!headerCode.isEmpty() && !row.code.isEmpty() && !LogikalHeaders.sameCode(headerCode, row.code)) {
-      row.code = ""; row.name = ""; row.icon = null; row.sectionBox = null;
-      row.readNote = ("Profil grup kodu iki okumada uyuşmadı (" + headerCode + "); başlığı kontrol edin. " + row.readNote).trim();
-     } else if (!headerCode.isEmpty() && OptimizationCatalog.find(row.code, row.manufacturer, row.system, row.name) == null
-       && OptimizationCatalog.find(headerCode, row.manufacturer, row.system, row.name) != null) {
-      row.code = headerCode;
-     }
+
+   java.util.Set<String> printedPositions=new java.util.HashSet<>(), reportedPositions=new java.util.HashSet<>();
+   for (LogikalLocalReader.Piece piece:localReport.pieces) printedPositions.add(piece.position);
+   for (MainActivity.CutRow row:rows) if (!row.position.isEmpty()) reportedPositions.add(row.position);
+   if (printedPositions.size()>1 && reportedPositions.size()==1 && rows.size()>2)
+    for (MainActivity.CutRow row:rows) if (LogikalLocalReader.measuredEvidence(localReport.pieces,row.length,row.position,row.code,row.positionBox)==null) {
+     row.position="";
+     row.readNote=(row.readNote+" Belgede birden fazla poz var; bu etiketi yeniden doğrulayın.").trim();
     }
-    if (row.positionBox != null) {
-     int[] box = row.positionBox;
-     int x1 = box[1] * image.getWidth() / 1000, x2 = box[3] * image.getWidth() / 1000;
-     int y1 = box[0] * image.getHeight() / 1000, y2 = box[2] * image.getHeight() / 1000;
-     java.util.Set<String> labels = new java.util.HashSet<>();
-     for (CutSheet.Word word : raw.elements) {
-      if (word.box.x() >= x1 && word.box.x() <= x2 && word.box.y() >= y1 && word.box.y() <= y2
-        && word.text.matches("00[1-9]")) labels.add(word.text);
-     }
-     if (labels.size() == 1) {
-      String label = labels.iterator().next();
-      // Independent OCR can safely fill a missing position. Conflicts need user review.
-      if (row.position.isEmpty()) row.position = label;
-      else if (!row.position.equals(label)) {
-       row.position = "";
-       row.readNote = (row.readNote + " Poz okuması uyuşmadı; etiketi kontrol edin.").trim();
-      }
-     }
-    }
-    if (!row.position.isEmpty()) reported.add(row.position);
-   }
-   // If the OCR independently sees multiple repeated position labels, do not accept a
-   // model response assigning the entire page to a single position.
-   long repeated = seen.values().stream().filter(n -> n >= 2).count();
-   if (reported.size() <= 1 && repeated >= 2 && rows.size() > 2) for (MainActivity.CutRow row : rows) {
-    LogikalLocalReader.Piece verified=row.positionBox==null?null:LogikalLocalReader.matchingPiece(localReport.pieces,row.length,row.position,row.code,row.positionBox);
-    if (verified==null) {
-     row.position = "";
-     row.readNote = (row.readNote + " Belgede birden fazla poz var; pozları belgeden doğrulayın.").trim();
-    }
-   }
+
   }
   if (logikal) focusLogikalAngles(image,rows,recognizer);
   for (MainActivity.CutRow row : rows) {

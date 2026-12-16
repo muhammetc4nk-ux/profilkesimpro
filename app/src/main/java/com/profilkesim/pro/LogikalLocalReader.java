@@ -179,6 +179,58 @@ final class LogikalLocalReader {
   if (a==null || b==null || a.length!=4 || b.length!=4) return false;
   return a[2]>=b[0]-5 && a[0]<=b[2]+5 && a[3]>=b[1]-7 && a[1]<=b[3]+7;
  }
+ /** A misplaced AI bounding box must not erase a valid reading. Prefer the
+  * independently measured physical segment; repeated identical segments may
+  * supply invariant fields, never the quantity or coordinates of another bar. */
+ static Piece measuredEvidence(List<Piece> pieces,int length,String position,String code,int[] box) {
+  List<Piece> located=new ArrayList<>(), compatible=new ArrayList<>(), byPosition=new ArrayList<>();
+  for (Piece p:pieces) {
+   if (p.length!=length || p.code.isEmpty() || p.position.isEmpty() || p.continuation) continue;
+   boolean sameCode=code.isEmpty() || LogikalHeaders.sameCode(code,p.code);
+   boolean samePos=position.isEmpty() || position.equals(p.position);
+   if (sameCode && samePos) compatible.add(p);
+   if (!position.isEmpty() && samePos) byPosition.add(p);
+   if (sameLocation(box,p.positionBox) && (sameCode && !code.isEmpty() || samePos && !position.isEmpty()
+      || code.isEmpty() && position.isEmpty())) located.add(p);
+  }
+  if (located.size()==1) return located.get(0);
+  // No reliable location: do not choose between distinct positions or profiles.
+  List<Piece> pool=compatible;
+  if (pool.isEmpty()) pool=byPosition;
+  if (pool.isEmpty() || code.isEmpty() && position.isEmpty()) return null;
+  Piece first=pool.get(0);
+  String left="",right="";
+  boolean leftConflict=false,rightConflict=false;
+  for (Piece p:pool) {
+   if (!LogikalHeaders.sameCode(first.code,p.code) || !first.position.equals(p.position)) return null;
+   if (!p.leftAngle.isEmpty()) {
+    if (!left.isEmpty() && !left.equals(p.leftAngle)) leftConflict=true;
+    left=p.leftAngle;
+   }
+   if (!p.rightAngle.isEmpty()) {
+    if (!right.isEmpty() && !right.equals(p.rightAngle)) rightConflict=true;
+    right=p.rightAngle;
+   }
+  }
+  return new Piece(length,-1,first.position,first.code,false,null,leftConflict?"":left,rightConflict?"":right);
+ }
+
+ /** Score horizontal, upright report evidence rather than relying on page aspect alone. */
+ static int orientationScore(List<CutSheet.Word> words,int height) {
+  int score=LogikalHeaders.read(words,height).size()*30;
+  for (CutSheet.Word word:words) {
+   String key=ProfileScanDetails.key(word.text);
+   if (key.contains("OPTIMIZASYONU")) score+=80;
+   else if (key.contains("ORGADATA") || key.contains("LOGIKAL")) score+=55;
+   else if (key.matches("PROFIL|KESIM|ADET|OLCU|KESIT|KOD|BOY|UZUNLUK|NAME|LENGTH|QUANTITY|SAYFA|TESTERE|PAYI")) score+=12;
+   else if (key.length()>=3 && key.matches(".*[A-Z].*")) score+=2;
+   else if (key.matches("[0-9]{2,}")) score++;
+   if (PIECE.matcher(clean(word.text)).matches()) score+=8;
+   if (!positionToken(word.text).isEmpty() && word.text.startsWith("0")) score+=3;
+  }
+  return score;
+ }
+
  /** Recover a missing angle only from the same independently located piece. */
  static Piece matchingPiece(List<Piece> pieces, int length, String position, String code, int[] box) {
   Piece match = null;
@@ -233,7 +285,8 @@ final class LogikalLocalReader {
    measure = w;
   }
   if (measure == null) return null;
-  return new Piece(length,barQuantity(words,measure,anchor,width),positionToken(anchor.text),code,false,box,
+  int[] exact={anchor.box.top*1000/height,anchor.box.left*1000/width,anchor.box.bottom*1000/height,anchor.box.right*1000/width};
+  return new Piece(length,barQuantity(words,measure,anchor,width),positionToken(anchor.text),code,false,exact,
     endAngle(words,measure,anchor,width,true),endAngle(words,measure,anchor,width,false));
  }
 
