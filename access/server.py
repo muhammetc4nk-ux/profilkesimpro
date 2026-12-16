@@ -744,8 +744,47 @@ def scan_drawing_photo(photo, api_key):
     return validate_drawing_output(gemini_photo(photo, api_key, DRAWING_VISION_PROMPT, DRAWING_VISION_SCHEMA))
 
 
+def cut_detail_images(photo):
+    """Overlapping, high-detail bands of the exact submitted photo, not different pages."""
+    from io import BytesIO
+    from PIL import Image, ImageOps
+    try:
+        with Image.open(BytesIO(photo)) as source:
+            if source.width * source.height > 16_000_000 or min(source.size) < 100:
+                return []
+            source = source.convert('RGB')
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return []
+    width, height = source.size
+    details = []
+    # Full original stays first. This zooms small labels without forcing Gemini
+    # to downsample an entire page a second time. All tile coordinates are
+    # explicitly mapped back to that original.
+    for top, bottom in ((0, 310), (230, 560), (480, 810), (730, 1000)):
+        band = source.crop((0, height * top // 1000, width, height * bottom // 1000))
+        band = ImageOps.autocontrast(ImageOps.grayscale(band), cutoff=1)
+        scale = min(3.5, 2400 / max(band.size))
+        if scale > 1:
+            band = band.resize((round(band.width * scale), round(band.height * scale)), Image.Resampling.LANCZOS)
+        out = BytesIO()
+        band.convert('RGB').save(out, format='JPEG', quality=90)
+        details.append((top, bottom, out.getvalue()))
+    return details
+
+
 def scan_cut_photo(photo, api_key):
-    return validate_cut_output(gemini_photo(photo, api_key, CUT_VISION_PROMPT, CUT_VISION_SCHEMA), standalone_list=True)
+    details = cut_detail_images(photo)
+    prompt = CUT_VISION_PROMPT + (
+        '\nThe first image is the complete source page. The following images are overlapping zoomed '
+        'bands of THAT SAME PAGE, not additional pages or pieces. Use them to read the tiny angle '
+        'labels at BOTH ends independently, including bare 45, (0°), (19°), and (20). '
+        'Only use the first image for normalized position_box, section_box and group boundaries. '
+        'If a zoomed band overlaps another, transcribe each physical segment exactly once. '
+        'Some straight segments have no printed angle label: leave only that end null rather than '
+        'inventing a conventional angle. Do not leave a readable opposite end null.'
+    ) if details else CUT_VISION_PROMPT
+    return validate_cut_output(gemini_inline(photo, 'image/jpeg', api_key, prompt, CUT_VISION_SCHEMA,
+                                            detail_images=details), standalone_list=True)
 
 
 def scan_auto_photo(photo, api_key, prompt=AUTO_VISION_PROMPT):
@@ -788,7 +827,7 @@ def gemini_photo(photo, api_key, prompt, schema):
     return gemini_inline(photo, 'image/jpeg', api_key, prompt, schema)
 
 
-def gemini_inline(media, mime, api_key, prompt, schema, *, safety=None):
+def gemini_inline(media, mime, api_key, prompt, schema, *, safety=None, detail_images=None):
     data = {
         'systemInstruction': {'parts': [{'text': prompt}]},
         'contents': [{'role': 'user', 'parts': [
@@ -797,6 +836,12 @@ def gemini_inline(media, mime, api_key, prompt, schema, *, safety=None):
         'generationConfig': {'responseMimeType': 'application/json', 'responseJsonSchema': schema,
                              'maxOutputTokens': 24576 if (schema is CUT_VISION_SCHEMA or schema is AUTO_VISION_SCHEMA) else 8192},
     }
+    if detail_images:
+        parts = data['contents'][0]['parts']
+        for top, bottom, detail in detail_images:
+            parts.extend([{'text': f'Zoom of original page: y={top}–{bottom} out of 1000, full width.'},
+                          {'inlineData': {'mimeType': 'image/jpeg',
+                                          'data': base64.b64encode(detail).decode('ascii')}}])
     if safety:
         data['safetySettings'] = safety
     endpoint = ('https://generativelanguage.googleapis.com/v1beta/models/'
