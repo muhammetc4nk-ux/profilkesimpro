@@ -527,7 +527,7 @@ final class CutPhotoReader {
    try {
     Words clearer = words(InputImage.fromBitmap(enhanced,0),0,0,scale > 1 ? scale : 1,recognizer);
     LogikalLocalReader.Report retry = LogikalLocalReader.read(withLogikalFooter(image,clearer.elements,recognizer),image.getWidth(),image.getHeight());
-    report = retry.pieces.size() > report.pieces.size() ? retry : LogikalLocalReader.supplementAngles(report,retry);
+    report = retry.pieces.size() > report.pieces.size() ? LogikalLocalReader.supplementAngles(retry,report) : LogikalLocalReader.supplementAngles(report,retry);
    } finally {
     enhanced.recycle();
     if (enlarged != image) enlarged.recycle();
@@ -558,7 +558,7 @@ final class CutPhotoReader {
    row.continuation = piece.continuation; row.reportRef = report.document.reference;
    row.reportPage = report.document.page; row.reportPages = report.document.pages;
    if (!row.code.isEmpty()) row.manufacturer = "ASAŞ";
-   row.readNote = "Gemini kullanılamadı. Cihazdan kısmi LogiKal okuması; eksik kesimleri, adetleri ve açıları belgeyle karşılaştırın.";
+   row.readNote = "Gemini kullanılamadı. " + (reason != null && reason.startsWith("Gemini") && reason.length() < 180 ? reason + " " : "") + "Cihazdan kısmi LogiKal okuması; eksik kesimleri, adetleri ve açıları belgeyle karşılaştırın.";
    rows.add(row);
   }
   focusLogikalAngles(image,rows,recognizer);
@@ -568,21 +568,22 @@ final class CutPhotoReader {
  }
 
  /** Read only the bands containing unresolved pieces at a much higher character
-  * resolution than the full-page OCR. Four bounded overlapping passes max. */
+  * resolution than the full-page OCR. Bounded overlapping bands followed by targeted strips. */
  private static void focusLogikalAngles(Bitmap image, List<MainActivity.CutRow> rows, TextRecognizer model)
    throws InterruptedException {
   if (rows.stream().noneMatch(row -> row.logikal && row.positionBox != null
-    && row.length > 0 && !row.position.isEmpty() && (row.leftAngle.isEmpty() || row.rightAngle.isEmpty() || row.leftAngleFromOutline || row.rightAngleFromOutline))) return;
+    && row.length > 0 && !row.position.isEmpty() && (row.qty <= 0 || row.leftAngle.isEmpty() || row.rightAngle.isEmpty() || row.leftAngleFromOutline || row.rightAngleFromOutline))) return;
   int w=image.getWidth(),h=image.getHeight();
   int[][] bands={{0,310},{230,560},{480,810},{730,1000}};
   // Retain disagreement across overlapping crops instead of accepting the first value.
   java.util.Map<MainActivity.CutRow,java.util.Set<String>> left = new java.util.HashMap<>(), right = new java.util.HashMap<>();
+  java.util.Map<MainActivity.CutRow,java.util.Set<Integer>> quantities = new java.util.HashMap<>();
   Bitmap enhanced=contrast(image);
   try {
    for (int[] band:bands) {
     List<MainActivity.CutRow> targets=new ArrayList<>();
     for (MainActivity.CutRow row:rows) if (row.logikal && row.positionBox != null && row.length>0
-      && !row.position.isEmpty() && (row.leftAngle.isEmpty() || row.rightAngle.isEmpty() || row.leftAngleFromOutline || row.rightAngleFromOutline)
+      && !row.position.isEmpty() && (row.qty <= 0 || row.leftAngle.isEmpty() || row.rightAngle.isEmpty() || row.leftAngleFromOutline || row.rightAngleFromOutline)
       && row.positionBox[0] >= band[0] && row.positionBox[2]+15 <= band[1]) targets.add(row);
     if (targets.isEmpty()) continue;
     int top=h, bottom=0;
@@ -599,6 +600,38 @@ final class CutPhotoReader {
     for (MainActivity.CutRow row:targets) {
      LogikalLocalReader.Piece p=LogikalLocalReader.focusedPiece(words,w,h,row.length,row.position,row.code,row.positionBox);
      if (p==null) continue;
+     if (p.quantity > 0) quantities.computeIfAbsent(row,k->new java.util.HashSet<>()).add(p.quantity);
+     if (!p.leftAngle.isEmpty()) left.computeIfAbsent(row,k->new java.util.HashSet<>()).add(p.leftAngle);
+     if (!p.rightAngle.isEmpty()) right.computeIfAbsent(row,k->new java.util.HashSet<>()).add(p.rightAngle);
+    }
+   }
+   // The unmodified luminance can preserve faint degree marks that the
+   // contrast filter removes. Coalesce nearby targets to limit OCR work.
+   java.util.Set<MainActivity.CutRow> attempted = new java.util.HashSet<>();
+   int passes=0;
+   long deadline=android.os.SystemClock.elapsedRealtime()+18000;
+   for (MainActivity.CutRow target:rows) {
+    if (passes>=6 || android.os.SystemClock.elapsedRealtime()>=deadline) break;
+    if (attempted.contains(target) || !target.logikal || target.positionBox==null
+      || target.position.isEmpty() || target.length<=0) continue;
+    if ((target.qty>0 || quantities.containsKey(target)) &&
+      (!target.leftAngle.isEmpty() || left.containsKey(target)) &&
+      (!target.rightAngle.isEmpty() || right.containsKey(target))) continue;
+    int center = h*(target.positionBox[0]+target.positionBox[2])/2000;
+    int charHeight=Math.max(4,h*(target.positionBox[2]-target.positionBox[0])/1000);
+    int margin=Math.max(charHeight*3,w/40);
+    CutSheet.Bounds strip=new CutSheet.Bounds(0,Math.max(0,center-margin),w,Math.min(h,center+margin*3));
+    float zoom=Math.max(1f,Math.min(6f,4000f/w));
+    List<CutSheet.Word> stripWords=extract(image,pixels(image),null,strip,zoom,model);
+    passes++;
+    for (MainActivity.CutRow row:rows) {
+     if (!row.logikal || row.positionBox==null || row.length<=0 || row.position.isEmpty()) continue;
+     int y=h*row.positionBox[0]/1000;
+     if (Math.abs(y-center)>margin/2) continue;
+     attempted.add(row);
+     LogikalLocalReader.Piece p=LogikalLocalReader.focusedPiece(stripWords,w,h,row.length,row.position,row.code,row.positionBox);
+     if (p==null) continue;
+     if (p.quantity>0) quantities.computeIfAbsent(row,k->new java.util.HashSet<>()).add(p.quantity);
      if (!p.leftAngle.isEmpty()) left.computeIfAbsent(row,k->new java.util.HashSet<>()).add(p.leftAngle);
      if (!p.rightAngle.isEmpty()) right.computeIfAbsent(row,k->new java.util.HashSet<>()).add(p.rightAngle);
     }
@@ -606,6 +639,8 @@ final class CutPhotoReader {
   } finally { enhanced.recycle(); }
   for (MainActivity.CutRow row:rows) {
    java.util.Set<String> a=left.get(row),b=right.get(row);
+   java.util.Set<Integer> q=quantities.get(row);
+   if (row.qty<=0 && q!=null && q.size()==1) row.qty=q.iterator().next();
    if ((row.leftAngle.isEmpty() || row.leftAngleFromOutline) && a!=null && a.size()==1) applyPrintedEnd(row,true,a.iterator().next());
    if ((row.rightAngle.isEmpty() || row.rightAngleFromOutline) && b!=null && b.size()==1) applyPrintedEnd(row,false,b.iterator().next());
   }
@@ -650,7 +685,7 @@ final class CutPhotoReader {
    List<LogikalLocalReader.Piece> anglePieces = localReport.pieces;
    // Small angle labels can be lost on the first pass. Make one bounded,
    // contrast-enhanced OCR pass only when the model left an end unreadable.
-   if (rows.stream().anyMatch(row -> row.leftAngle.isEmpty() || row.rightAngle.isEmpty())
+   if (rows.stream().anyMatch(row -> row.qty <= 0 || row.leftAngle.isEmpty() || row.rightAngle.isEmpty())
      && Math.max(image.getWidth(), image.getHeight()) < 3200) {
     float scale = Math.min(2f,3200f/Math.max(image.getWidth(),image.getHeight()));
     Bitmap enlarged = Bitmap.createScaledBitmap(image,Math.round(image.getWidth()*scale),Math.round(image.getHeight()*scale),true);
@@ -661,9 +696,13 @@ final class CutPhotoReader {
     } finally { enhanced.recycle(); if (enlarged != image) enlarged.recycle(); }
    }
    for (MainActivity.CutRow row : rows) {
-    if (!row.position.isEmpty() && row.length > 0 && (row.leftAngle.isEmpty() || row.rightAngle.isEmpty() || row.leftAngleFromOutline || row.rightAngleFromOutline)) {
+    if (!row.position.isEmpty() && row.length > 0 && (row.qty <= 0 || row.leftAngle.isEmpty() || row.rightAngle.isEmpty() || row.leftAngleFromOutline || row.rightAngleFromOutline)) {
      LogikalLocalReader.Piece original = LogikalLocalReader.matchingPiece(localReport.pieces,row.length,row.position,row.code,row.positionBox);
      LogikalLocalReader.Piece enhanced = LogikalLocalReader.matchingPiece(anglePieces,row.length,row.position,row.code,row.positionBox);
+     if (row.qty <= 0) {
+      int a=original==null?-1:original.quantity,b=enhanced==null?-1:enhanced.quantity;
+      if (a>0 && (b<=0 || a==b)) row.qty=a; else if (a<=0 && b>0) row.qty=b;
+     }
      if (row.leftAngle.isEmpty() || row.leftAngleFromOutline) applyPrintedEnd(row,true,recoveredAngle(original == null ? "" : original.leftAngle,enhanced == null ? "" : enhanced.leftAngle));
      if (row.rightAngle.isEmpty() || row.rightAngleFromOutline) applyPrintedEnd(row,false,recoveredAngle(original == null ? "" : original.rightAngle,enhanced == null ? "" : enhanced.rightAngle));
     }

@@ -111,7 +111,8 @@ public class MainActivity extends Activity {
  }
  static class CutRow {
   String code, name;
-  final int length, qty;
+  final int length;
+  int qty;
   Bitmap icon;
   int[] sectionBox, positionBox;
   String manufacturer = "", system = "", reportRef = "", catalogCode = "";
@@ -3005,8 +3006,11 @@ public class MainActivity extends Activity {
    oriented = optimizationOnly ? CutPhotoReader.orientProfilePage(decoded, model) : decoded;
    if (!cloudAllowed) throw new CutVisionClient.Unavailable("Gemini kota sınırı doldu.", true);
    CutVisionClient.Report report = optimizationOnly ? CutVisionClient.scanCutList(oriented, cookies) : CutVisionClient.scan(oriented, cookies);
-   if (optimizationOnly) CutPhotoReader.enrichProfileRows(oriented, report.rows, model);
    rows = report.rows;
+   if (optimizationOnly) {
+    try { CutPhotoReader.enrichProfileRows(oriented, rows, model); }
+    catch (RuntimeException error) { android.util.Log.w("OptiProfil", "Local verification failed; retaining cloud rows", error); }
+   }
    drawing = report.drawing;
    summary = report.summary;
    if (rows.isEmpty() && (optimizationOnly || drawing == null)) failure = "Gemini kesim satırı bulamadı; alanı seçip yeniden tara.";
@@ -3840,14 +3844,30 @@ public class MainActivity extends Activity {
    savePhotoReview.run();
    try {
     for (CutRow row : photoReview.optimizationOnly ? allVisibleRows : fields.keySet()) {
-     if (row.logikal && (row.code.trim().isEmpty() || row.code.trim().matches("[0-9]{3}")) && !"0".equals(row.draft[1].trim()))
-      throw new IllegalArgumentException("LogiKal satırları için gerçek profil kodunu girin; 001, 002 gibi numaralar poz kodudur.");
-     if (row.logikal && row.name.trim().isEmpty() && !"0".equals(row.draft[1].trim()))
-      throw new IllegalArgumentException("LogiKal satırlarının profil adını belgedeki başlıktan doğrulayın.");
-     if (row.logikal && OptimizationCatalog.position(row.position, true).isEmpty() && !"0".equals(row.draft[1].trim()))
-      throw new IllegalArgumentException("Kesime geçmeden önce belgedeki poz numaralarını girin (001, 002, 003…).");
-     if (row.code.isEmpty() && row.name.isEmpty() && !"0".equals(row.draft[1].trim()))
-      throw new IllegalArgumentException("Kesime geçmeden önce her ölçünün profilini seçin.");
+     if ("0".equals(row.draft[1].trim())) continue;
+     String problem = null;
+     if (row.logikal && (row.code.trim().isEmpty() || row.code.trim().matches("[0-9]{3}")))
+      problem = "Gerçek profil kodunu girin (001, 002 gibi numaralar poz kodudur).";
+     else if (row.logikal && row.name.trim().isEmpty())
+      problem = "Profil adını belgedeki başlıktan doğrulayın.";
+     else if (row.logikal && OptimizationCatalog.position(row.position, true).isEmpty())
+      problem = "Belgedeki poz numarasını girin.";
+     else if (row.code.isEmpty() && row.name.isEmpty())
+      problem = "Profil seçin.";
+     else if (row.draft[1].trim().isEmpty())
+      problem = "Kesim adedini girin.";
+     else if (photoReview.optimizationOnly && row.logikal && (row.leftAngle.isEmpty() || row.rightAngle.isEmpty()))
+      problem = "Okunamayan sol/sağ kesim açısını belgeden girin.";
+     if (problem != null) {
+      String source = "";
+      for (Map.Entry<Integer,List<CutRow>> entry : photoReview.detected.entrySet())
+       if (entry.getValue().contains(row)) { source = photoReview.sourceName(entry.getKey()); break; }
+      if (photoReview.optimizationOnly) {
+       photoReview.reviewPage = allVisibleRows.indexOf(row) / CUT_REVIEW_PAGE_SIZE;
+       showDetected();
+      }
+      throw new IllegalArgumentException(source + " · " + row.code + " · Poz " + row.position + " · " + row.draft[0] + " mm: " + problem);
+     }
     }
     if (tema) {
      photoReview.accept.accept(photoReview.detected);
