@@ -40,4 +40,35 @@ public class LogikalLocalReaderTest {
   LogikalLocalReader.Report r=LogikalLocalReader.read(words,1000,1000);
   assertEquals(1,r.pieces.size()); assertEquals(-1,r.pieces.get(0).quantity);
  }
+ @Test public void readsEachEndIndependentlyWithoutUsingAdjacentPieceAngle() {
+  List<CutSheet.Word> words=Arrays.asList(
+   w("ORGADATA",20,10,90),w("Asas",20,40,35),w("T116F16",65,40,75),
+   w("003",100,80,20),w("004",410,80,20),w("1x",25,100,20),
+   w("2495(2)",180,100,75),w("2460(3)",475,100,75),w("20",780,100,20),
+   w("45",101,120,20),w("(-19°)",365,120,35),w("(20)",410,120,25),w("0°",730,120,20),
+   w("003",100,160,20),w("1x",25,180,20),w("877(7)",180,180,75),
+   w("45",100,200,20));
+  List<LogikalLocalReader.Piece> p=LogikalLocalReader.read(words,1000,1000).pieces;
+  assertEquals(3,p.size());
+  assertEquals("45",p.get(0).leftAngle); assertEquals("-19",p.get(0).rightAngle);
+  assertEquals("20",p.get(1).leftAngle); assertEquals("0",p.get(1).rightAngle);
+  assertEquals("45",p.get(2).leftAngle); assertEquals("",p.get(2).rightAngle);
+ }
+ @Test public void missingLeftIsNotCopiedFromRightAndRepeatedPositionsRequireLocation() {
+  List<CutSheet.Word> words=Arrays.asList(w("ORGADATA",20,10,90),
+   w("003",100,80,20),w("1x",25,100,20),w("1485(4)",180,100,70),w("45",350,120,20),
+   w("003",100,150,20),w("1x",25,170,20),w("1485(3)",180,170,70),w("19",350,190,20));
+  List<LogikalLocalReader.Piece> p=LogikalLocalReader.read(words,1000,1000).pieces;
+  assertEquals("",p.get(0).leftAngle); assertEquals("45",p.get(0).rightAngle);
+  assertEquals("",p.get(1).leftAngle); assertEquals("19",p.get(1).rightAngle);
+  assertNull(LogikalLocalReader.matchingPiece(p,14850,"003","",null));
+  assertEquals("19",LogikalLocalReader.matchingPiece(p,14850,"003","",p.get(1).positionBox).rightAngle);
+ }
+ @Test public void interpretsOnlyValidExplicitAngleTokens() {
+  assertEquals("0",LogikalLocalReader.angleToken("(0°)"));
+  assertEquals("-22.5",LogikalLocalReader.angleToken("−22,5°"));
+  assertEquals("",LogikalLocalReader.angleToken("95"));
+  assertEquals("",LogikalLocalReader.angleToken("6000"));
+  assertEquals("",LogikalLocalReader.angleToken("45mm"));
+ }
 }

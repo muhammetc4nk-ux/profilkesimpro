@@ -519,7 +519,7 @@ final class CutPhotoReader {
   if (!report.document.logikal) return null;
   List<CutSheet.Word> baseWords = withLogikalFooter(image, raw.elements, recognizer);
   report = LogikalLocalReader.read(baseWords, image.getWidth(), image.getHeight());
-  if (report.pieces.isEmpty()) {
+  if (report.pieces.isEmpty() || LogikalLocalReader.missingAngles(report)) {
    float scale = Math.min(2f, 3000f / Math.max(image.getWidth(), image.getHeight()));
    Bitmap enlarged = scale > 1 ? Bitmap.createScaledBitmap(image, Math.round(image.getWidth()*scale),
     Math.round(image.getHeight()*scale), true) : image;
@@ -527,7 +527,7 @@ final class CutPhotoReader {
    try {
     Words clearer = words(InputImage.fromBitmap(enhanced,0),0,0,scale > 1 ? scale : 1,recognizer);
     LogikalLocalReader.Report retry = LogikalLocalReader.read(withLogikalFooter(image,clearer.elements,recognizer),image.getWidth(),image.getHeight());
-    if (retry.pieces.size() > report.pieces.size()) report = retry;
+    report = retry.pieces.size() > report.pieces.size() ? retry : LogikalLocalReader.supplementAngles(report,retry);
    } finally {
     enhanced.recycle();
     if (enlarged != image) enlarged.recycle();
@@ -554,6 +554,7 @@ final class CutPhotoReader {
   for (LogikalLocalReader.Piece piece : report.pieces) {
    MainActivity.CutRow row = new MainActivity.CutRow(piece.code,"",piece.length,piece.quantity,null);
    row.logikal = true; row.localPartial = true; row.position = piece.position; row.positionBox = piece.positionBox;
+   row.leftAngle = piece.leftAngle; row.rightAngle = piece.rightAngle;
    row.continuation = piece.continuation; row.reportRef = report.document.reference;
    row.reportPage = report.document.page; row.reportPages = report.document.pages;
    if (!row.code.isEmpty()) row.manufacturer = "ASAŞ";
@@ -563,6 +564,10 @@ final class CutPhotoReader {
   Result result = new Result(rows,thumbnail(image,1200),thumbnail(image,640),Collections.emptyList());
   result.failure = reason;
   return result;
+ }
+
+ private static String recoveredAngle(String first, String second) {
+  return first.isEmpty() ? second : second.isEmpty() || first.equals(second) ? first : "";
  }
 
  /** Secondary OCR reads names from matching rows, and rejects angle-only crops. */
@@ -589,7 +594,26 @@ final class CutPhotoReader {
    List<CutSheet.Word> documentWords = rows.stream().anyMatch(row -> row.reportPage < 1)
     ? withLogikalFooter(image, raw.elements, recognizer) : raw.elements;
    LogikalLocalReader.Report localReport = LogikalLocalReader.read(documentWords, image.getWidth(), image.getHeight());
+   List<LogikalLocalReader.Piece> anglePieces = localReport.pieces;
+   // Small angle labels can be lost on the first pass. Make one bounded,
+   // contrast-enhanced OCR pass only when the model left an end unreadable.
+   if (rows.stream().anyMatch(row -> row.leftAngle.isEmpty() || row.rightAngle.isEmpty())
+     && Math.max(image.getWidth(), image.getHeight()) < 3200) {
+    float scale = Math.min(2f,3200f/Math.max(image.getWidth(),image.getHeight()));
+    Bitmap enlarged = Bitmap.createScaledBitmap(image,Math.round(image.getWidth()*scale),Math.round(image.getHeight()*scale),true);
+    Bitmap enhanced = contrast(enlarged);
+    try {
+     Words clearer = words(InputImage.fromBitmap(enhanced,0),0,0,scale,recognizer);
+     anglePieces = LogikalLocalReader.read(clearer.elements,image.getWidth(),image.getHeight()).pieces;
+    } finally { enhanced.recycle(); if (enlarged != image) enlarged.recycle(); }
+   }
    for (MainActivity.CutRow row : rows) {
+    if (!row.position.isEmpty() && row.length > 0 && (row.leftAngle.isEmpty() || row.rightAngle.isEmpty())) {
+     LogikalLocalReader.Piece original = LogikalLocalReader.matchingPiece(localReport.pieces,row.length,row.position,row.code,row.positionBox);
+     LogikalLocalReader.Piece enhanced = LogikalLocalReader.matchingPiece(anglePieces,row.length,row.position,row.code,row.positionBox);
+     if (row.leftAngle.isEmpty()) row.leftAngle = recoveredAngle(original == null ? "" : original.leftAngle,enhanced == null ? "" : enhanced.leftAngle);
+     if (row.rightAngle.isEmpty()) row.rightAngle = recoveredAngle(original == null ? "" : original.rightAngle,enhanced == null ? "" : enhanced.rightAngle);
+    }
     LogikalLocalReader.Document doc = localReport.document;
     if (row.reportRef.isEmpty() && !doc.reference.isEmpty()) row.reportRef = doc.reference;
     if (row.reportPage < 1 && doc.page > 0) { row.reportPage = doc.page; row.reportPages = doc.pages; }

@@ -3786,7 +3786,11 @@ public class MainActivity extends Activity {
      if (row.logikal && row.position.isEmpty()) position.setError("Belgedeki poz numarasını yazın");
      EditText left = input(profile, "Sol kesim açısı (°)", row.leftAngle);
      EditText right = input(profile, "Sağ kesim açısı (°)", row.rightAngle);
-     for (EditText angle : new EditText[]{left, right}) angle.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+     for (EditText angle : new EditText[]{left, right}) {
+      angle.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+      angle.setHint(row.logikal ? "Okunamadı / derece girin" : "Derece girin");
+      if (row.logikal && angle.getText().toString().trim().isEmpty()) angle.setError("Belgedeki kesim açısını kontrol edin");
+     }
      for (EditText field : new EditText[]{position, left, right}) field.addTextChangedListener(invalidateConfirmation);
      fields.put(row, new EditText[]{measure, quantity, position, left, right});
     } else fields.put(row, new EditText[]{measure, quantity});
@@ -3797,7 +3801,7 @@ public class MainActivity extends Activity {
     continue;
    }
    if (photoReview.optimizationOnly && number == 0) continue;
-   confirmed.setText(photoReview.sourceName(number) + " için profil kodlarını, pozları, ölçüleri ve adetleri kontrol ettim.");
+   confirmed.setText(photoReview.sourceName(number) + " için profil kodlarını, pozları, ölçüleri, adetleri ve iki kesim açısını kontrol ettim.");
    if (photoReview.optimizationOnly) {
     confirmed.setChecked(photoReview.confirmedSources.contains(number));
     confirmed.setOnCheckedChangeListener((view, checked) -> {
@@ -3865,7 +3869,7 @@ public class MainActivity extends Activity {
      photoReview.stockDrafts.put(entry.getKey(), entry.getValue().get(0).getText().toString().trim());
     photoReview.extraDraft[4] = saw.getText().toString();
    };
-   note("Açılar okunmadıysa boş bırakın veya kesim föyüne göre girin. Testere payı her parçada düşülür.");
+   note("Sol ve sağ açı ayrı okunur. Okunamayan açıyı kesim föyünden girin; boş açı sonuçta Okunamadı olarak gösterilir. Testere payı her parçada düşülür.");
    addPhotoBackButton();
    return;
   }
@@ -4012,7 +4016,7 @@ public class MainActivity extends Activity {
     totalPieces += quantity;
     if (totalPieces > 3000) throw new IllegalArgumentException("Bir planda en fazla 3000 parça olabilir.");
     String position = row.position.isEmpty() ? "Belirtilmedi" : row.position;
-    String ends = "Sol " + cutAngle(row.leftAngle) + " / Sağ " + cutAngle(row.rightAngle);
+    String ends = "Sol " + readableCutAngle(row.leftAngle) + " / Sağ " + readableCutAngle(row.rightAngle);
     for (int i = 0; i < quantity; i++) {
      plan.pieces.add(size);
      plan.details.add(new TemaCutBatch.Piece(position, size, ends));
@@ -4021,6 +4025,11 @@ public class MainActivity extends Activity {
   }
   if (plans.isEmpty()) throw new IllegalArgumentException("En az bir geçerli kesim girin.");
   return plans.values();
+ }
+
+ static String readableCutAngle(String value) {
+  String formatted = cutAngle(value);
+  return formatted.equals("—") ? "Okunamadı" : formatted;
  }
 
  static String cutAngle(String value) {
