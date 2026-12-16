@@ -92,6 +92,7 @@ public class MainActivity extends Activity {
   }
 
   String profileTitle(CutRow row) {
+   if (optimizationOnly) return ProfileScanDetails.title(row.code, row.name);
    if (row.code.isEmpty() && row.name.isEmpty()) return "Profil seçilmedi";
    if (series == null) return row.code.isEmpty() ? row.name : row.name.isEmpty() ? row.code : row.code + "\n" + row.name;
    TemaCatalog.Profile profile = series.find(TemaCatalog.normalizeCode(row.code));
@@ -108,6 +109,7 @@ public class MainActivity extends Activity {
   String code, name;
   final int length, qty;
   Bitmap icon;
+  int[] sectionBox;
   String[] draft;
   String readNote = "", position = "", leftAngle = "", rightAngle = "";
   CutRow(String code, String name, int length, int qty, Bitmap icon) {
@@ -2529,9 +2531,15 @@ public class MainActivity extends Activity {
    boolean mapped = selection != null && selection.usesDividers();
    if (optimizationOnly && decoded != null && selection == null) {
     try {
-     CutVisionClient.Report cloud = CutVisionClient.scanCutList(decoded, cookies);
-     if (!cloud.rows.isEmpty()) parsed = new CutPhotoReader.Result(cloud.rows, decoded, sourcePreview, Collections.emptyList());
-    } catch (java.io.IOException | org.json.JSONException | RuntimeException ignored) { /* Local OCR fallback. */ }
+     Bitmap oriented = CutPhotoReader.orientProfilePage(decoded, recognizer);
+     CutVisionClient.Report cloud = CutVisionClient.scanCutList(oriented, cookies);
+     if (!cloud.rows.isEmpty()) {
+      CutPhotoReader.enrichProfileRows(oriented, cloud.rows, recognizer);
+      parsed = new CutPhotoReader.Result(cloud.rows, decoded, CutPhotoReader.thumbnail(oriented, 840), Collections.emptyList());
+     }
+     if (oriented != decoded && (parsed == null || parsed.preview != oriented)) oriented.recycle();
+    } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+    catch (java.io.IOException | org.json.JSONException | RuntimeException ignored) { /* Local OCR fallback. */ }
    }
    if (parsed == null && (decoded != null || (original != null && !mapped))) {
     try {
@@ -2550,6 +2558,7 @@ public class MainActivity extends Activity {
     else try { parsed = readCutsOnDevice(parsed.original, recognizer); }
     catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
    }
+   if (optimizationOnly && parsed != null) for (CutRow row : parsed.rows) row.name = ProfileScanDetails.name(row.code, row.name);
    CutPhotoReader.Result result = parsed;
    String reason = fault;
    runOnUiThread(() -> {
@@ -2970,7 +2979,17 @@ public class MainActivity extends Activity {
   new Thread(() -> {
    try {
     CutVisionClient.Report cloud = null;
-    try { cloud = review.optimizationOnly ? CutVisionClient.scanCutList(image, cookies) : CutVisionClient.scan(image, cookies); }
+    try {
+     if (review.optimizationOnly) {
+      try (com.google.mlkit.vision.text.TextRecognizer model = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)) {
+       Bitmap oriented = CutPhotoReader.orientProfilePage(image, model);
+       try {
+        cloud = CutVisionClient.scanCutList(oriented, cookies);
+        CutPhotoReader.enrichProfileRows(oriented, cloud.rows, model);
+       } finally { if (oriented != image) oriented.recycle(); }
+      }
+     } else cloud = CutVisionClient.scan(image, cookies);
+    }
     catch (CutVisionClient.Unavailable | java.net.SocketTimeoutException ignored) { }
     if (!review.optimizationOnly && cloud != null && cloud.rows.isEmpty() && cloud.drawing != null) {
      DrawingDimensions drawing = cloud.drawing;
@@ -3054,10 +3073,11 @@ public class MainActivity extends Activity {
   }
   for (CutRow row : report.rows) {
    String code = row.code.trim().toUpperCase(Locale.ROOT);
-   if (row.icon == null && !ambiguous.contains(code)) row.icon = localIcons.get(code);
+   if (!photoReview.optimizationOnly && row.icon == null && !ambiguous.contains(code)) row.icon = localIcons.get(code);
    LinearLayout card = planCard(list, 0xff13283a, 0xff20414d, 0xff55ddd5);
    boolean unnamed = row.code.isEmpty() && row.name.isEmpty();
-   profileHeading(card, unnamed ? "Profil seçilmedi" : (row.code + " " + row.name).trim(), row.icon);
+   profileHeading(card, photoReview.optimizationOnly ? ProfileScanDetails.title(row.code, row.name) : unnamed ? "Profil seçilmedi" : (row.code + " " + row.name).trim(), photoReview.optimizationOnly ? null : row.icon);
+   if (photoReview.optimizationOnly) addProfilePreview(card, row.icon);
    if (!unnamed && row.icon == null) planLabel(card, "Kesit görseli okunamadı.", 13, 0xffffcc8b);
    planLabel(card, (row.length < 0 ? "Ölçü belirsiz" : ShopDimensions.mm(row.length) + " mm")
     + " · " + (row.qty < 0 ? "Adet belirsiz" : row.qty + " adet"), 14, 0xffd2e8f4);
@@ -3110,6 +3130,75 @@ public class MainActivity extends Activity {
   label.setPadding(0, dp(5), 0, dp(5));
   heading.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
   return heading;
+ }
+
+ private void addProfilePreview(LinearLayout card, Bitmap icon) {
+  if (icon == null || icon.isRecycled()) return;
+  ImageView preview = new ImageView(this);
+  preview.setImageBitmap(icon);
+  preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+  preview.setBackgroundColor(Color.WHITE);
+  preview.setPadding(dp(8), dp(8), dp(8), dp(8));
+  preview.setContentDescription("Profil kesiti · büyütmek için dokun");
+  card.addView(preview, new LinearLayout.LayoutParams(-1, dp(180)));
+  preview.setOnClickListener(v -> {
+   ImageView large = new ImageView(this);
+   large.setImageBitmap(icon);
+   large.setScaleType(ImageView.ScaleType.FIT_CENTER);
+   large.setBackgroundColor(Color.WHITE);
+   large.setMinimumHeight(dp(320));
+   new AlertDialog.Builder(this).setTitle("Profil kesiti").setView(large).setPositiveButton("Kapat", null).show();
+  });
+ }
+
+ private void chooseProfileImage(int number, CutRow row) {
+  if (savePhotoReview != null) savePhotoReview.run();
+  PhotoReview review = photoReview;
+  Uri uri = review.photoSources.get(number);
+  if (uri == null) return;
+  LinearLayout target = body;
+  new Thread(() -> {
+   Bitmap image = null;
+   try {
+    if (android.os.Build.VERSION.SDK_INT >= 28) image = android.graphics.ImageDecoder.decodeBitmap(
+     android.graphics.ImageDecoder.createSource(getContentResolver(), uri), (decoder, info, source) -> {
+      decoder.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+      int w = info.getSize().getWidth(), h = info.getSize().getHeight();
+      float scale = Math.min(1f, 3200f / Math.max(w, h));
+      decoder.setTargetSize(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)));
+     });
+    else image = decodeSampledPhoto(uri);
+   } catch (java.io.IOException | RuntimeException ignored) { }
+   Bitmap page = image;
+   runOnUiThread(() -> {
+    if (isDestroyed() || review != photoReview || target != body) return;
+    if (page == null) pdfMessage("Belge açılamadı. Fotoğrafı yeniden ekleyin.");
+    else showProfileImagePicker(page, row);
+   });
+  }, "profile-image-picker").start();
+ }
+
+ private void showProfileImagePicker(Bitmap image, CutRow row) {
+  LinearLayout form = new LinearLayout(this);
+  form.setOrientation(LinearLayout.VERTICAL);
+  GeminiCropView frame = new GeminiCropView(this, image);
+  form.addView(frame, new LinearLayout.LayoutParams(-1, dp(350)));
+  AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Profilin tamamını çerçeve içine al")
+   .setView(form).setNegativeButton("Vazgeç", null).setPositiveButton("Görseli kaydet", (d, w) -> {
+    android.graphics.RectF r = frame.selection();
+    int x = Math.max(0, (int)Math.floor(r.left * image.getWidth()));
+    int y = Math.max(0, (int)Math.floor(r.top * image.getHeight()));
+    int right = Math.min(image.getWidth(), (int)Math.ceil(r.right * image.getWidth()));
+    int bottom = Math.min(image.getHeight(), (int)Math.ceil(r.bottom * image.getHeight()));
+    row.icon = CutPhotoReader.thumbnail(Bitmap.createBitmap(image, x, y, right-x, bottom-y), 960);
+    row.sectionBox = null;
+    showDetected();
+   }).create();
+  photoSelectionButton(form, "Belgeyi 90° döndür", () -> {
+   dialog.dismiss();
+   showProfileImagePicker(CutPhotoReader.rotate(image, 90), row);
+  });
+  dialog.show();
  }
 
  private void editPhotoProfile(CutRow row) {
@@ -3239,7 +3328,12 @@ public class MainActivity extends Activity {
     if (!photoReview.shows(row)) continue;
     visible = true;
     LinearLayout profile = planCard(body, 0xff121f38, 0xff244361, 0xff5685a4);
-    LinearLayout profileHeader = profileHeading(profile, photoReview.profileTitle(row), row.icon);
+    LinearLayout profileHeader = profileHeading(profile, photoReview.profileTitle(row), photoReview.optimizationOnly ? null : row.icon);
+    if (photoReview.optimizationOnly) {
+     addProfilePreview(profile, row.icon);
+     if (photoReview.photoSources.containsKey(number))
+      photoSelectionButton(profile, row.icon == null ? "Belgeden profil görseli seç" : "Profil görselini düzelt", () -> chooseProfileImage(number, row));
+    }
     if (!row.readNote.isEmpty()) planLabel(profile, row.readNote, 13, 0xffffcc8b);
     TextView edit = text("Düzelt", 13);
     edit.setTextColor(0xff9deef1);
@@ -3608,7 +3702,8 @@ public class MainActivity extends Activity {
    List<CutPacking.Bar> bars = plan.pack(kerf);
    LinearLayout group = planCard(cards, 0xff172b44, 0xff254662, 0xff597d9b);
    packed.put(plan, bars);
-   profileHeading(group, (plan.code + " " + plan.name).trim(), plan.icon);
+   profileHeading(group, ProfileScanDetails.title(plan.code, plan.name), null);
+   addProfilePreview(group, plan.icon);
    planLabel(group, "Stok " + ShopDimensions.mm(plan.stock) + " mm  ·  " + plan.pieces.size() + " parça", 14, 0xffd2e8f4);
    allPieces += plan.pieces.size();
    Map<CutPacking.Bar, List<TemaCutBatch.Piece>> details = plan.detailsFor(bars);

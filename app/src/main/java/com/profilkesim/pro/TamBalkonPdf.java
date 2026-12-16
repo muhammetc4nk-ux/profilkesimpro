@@ -246,7 +246,7 @@ final class TamBalkonPdf {
     int index = 0;
     Map<CutPacking.Bar, List<TemaCutBatch.Piece>> details = plan.detailsFor(entry.getValue());
     for (CutPacking.Bar bar : entry.getValue()) {
-     if (y > 680) {
+     if (y > 640) {
       optimizationPage(true, kerf);
       photoGroup(plan);
      } else if (index == 0) photoGroup(plan);
@@ -263,13 +263,13 @@ final class TamBalkonPdf {
   void photoGroup(MainActivity.ProfileCutPlan plan) {
    y += 6;
    float top = y;
-   y = cells(48, MARGIN, y, 9, true, new int[]{79, 104, 265, 99}, "",
+   y = cells(78, MARGIN, y, 9, true, new int[]{110, 104, 234, 99}, "",
     plan.code.isEmpty() ? "Kod · Belirtilmedi" : "Kod · " + plan.code,
     plan.name.isEmpty() ? "Profil adı · Belirtilmedi" : plan.name, "Stok " + ShopDimensions.mm(plan.stock) + " mm");
    if (plan.icon != null && !plan.icon.isRecycled()) {
-    float scale = Math.min(68f / plan.icon.getWidth(), 38f / plan.icon.getHeight());
+    float scale = Math.min(100f / plan.icon.getWidth(), 68f / plan.icon.getHeight());
     float w = plan.icon.getWidth() * scale, h = plan.icon.getHeight() * scale;
-    float x = MARGIN + (79 - w) / 2;
+    float x = MARGIN + (110 - w) / 2;
     float iconTop = top + (y - top - h) / 2;
     canvas.drawBitmap(plan.icon, null, new RectF(x, iconTop, x + w, iconTop + h), pen);
    } else if (TamBalkonSections.hasShape(plan.code)) {

@@ -70,7 +70,7 @@ final class CutSheet {
   final int length, quantity; // lengths are tenths of a millimetre
   final Bounds identity;
   Bounds section, lengthCell, quantityCell;
-  boolean lengthConflict, quantityConflict, sharedIdentity;
+  boolean lengthConflict, quantityConflict, sharedIdentity, explicitSection;
 
   Row(String name, String code, int length, int quantity, Bounds identity) {
    this.name = name;
@@ -732,8 +732,11 @@ final class CutSheet {
    row.quantityCell = cellBounds(grid, header.quantity, width, cellTop, cellBottom, textHeight);
    int left, right;
    if (section != null) {
-    left = Math.max(0, section.box.x() - textHeight * 3);
-    right = Math.min(width, section.box.x() + textHeight * 3);
+    left = Math.max(0, grid == null ? Math.min(section.left, section.box.x() - textHeight * 3) : grid.cellLeft(section.box.x()) + 2);
+    right = Math.min(width, grid == null ? Math.max(section.right, section.box.x() + textHeight * 3) : grid.cellRight(section.box.x()) - 2);
+    if (i > 0) top = Math.max(header.bottom, (rows.get(i - 1).identity.y() + y) / 2 + 1);
+    if (i + 1 < rows.size()) bottom = Math.min(bottomLimit, (rows.get(i + 1).identity.y() + y) / 2 - 1);
+    row.explicitSection = true;
     for (Column column : header.columns) {
      if (column.box.x() < section.box.x()) left = Math.max(left, column.box.right);
      if (column.box.x() > section.box.x()) right = Math.min(right, column.box.left);

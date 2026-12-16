@@ -61,6 +61,12 @@ final class CutVisionClient {
    MainActivity.CutRow row = new MainActivity.CutRow(proposal.getString("code"), proposal.getString("name"),
     proposal.optInt("length_tenths_mm", -1), proposal.optInt("quantity", -1),
     sectionIcon(original, proposal.optJSONArray("section_box")));
+   row.name = ProfileScanDetails.name(row.code, row.name);
+   JSONArray section = proposal.optJSONArray("section_box");
+   if (section != null && section.length() == 4) {
+    row.sectionBox = new int[4];
+    for (int k = 0; k < 4; k++) row.sectionBox[k] = section.optInt(k, -1);
+   }
    row.readNote = proposal.getString("note");
    row.position = proposal.optString("position", "");
    if (!proposal.isNull("left_angle")) row.leftAngle = proposal.optString("left_angle", "");
@@ -107,7 +113,7 @@ final class CutVisionClient {
  private static JSONObject request(Bitmap original, String cookies, String mode) throws IOException, JSONException {
   if (original == null) throw new IOException("Fotoğraf açılamadı.");
   byte[] image;
-  Bitmap bitmap = CutPhotoReader.thumbnail(original, 2400);
+  Bitmap bitmap = CutPhotoReader.thumbnail(original, 3200);
   try {
    ByteArrayOutputStream jpg = new ByteArrayOutputStream();
    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 86, jpg)) throw new IOException("Fotoğraf hazırlanamadı.");
@@ -145,16 +151,13 @@ final class CutVisionClient {
 
  private static Bitmap sectionIcon(Bitmap image, JSONArray bounds) {
   if (bounds == null || bounds.length() != 4) return null;
-  int top = bounds.optInt(0, -1), left = bounds.optInt(1, -1);
-  int bottom = bounds.optInt(2, -1), right = bounds.optInt(3, -1);
-  if (top < 0 || left < 0 || bottom > 1000 || right > 1000 || bottom - top < 8
-    || right - left < 8 || (bottom - top) * (right - left) > 160_000) return null;
-  int x = left * image.getWidth() / 1000, y = top * image.getHeight() / 1000;
-  int w = right * image.getWidth() / 1000 - x, h = bottom * image.getHeight() / 1000 - y;
-  if (w < 4 || h < 4) return null;
-  Bitmap section = Bitmap.createBitmap(image, x, y, w, h);
-  Bitmap thumbnail = CutPhotoReader.thumbnail(section, 260);
-  if (section != thumbnail) section.recycle();
+  int[] values = new int[4];
+  for (int i = 0; i < 4; i++) values[i] = bounds.optInt(i, -1);
+  int[] rect = ProfileScanDetails.cropBounds(values, image.getWidth(), image.getHeight(), true);
+  if (rect == null) return null;
+  Bitmap section = Bitmap.createBitmap(image, rect[0], rect[1], rect[2]-rect[0], rect[3]-rect[1]);
+  Bitmap thumbnail = CutPhotoReader.thumbnail(section, 720);
+  if (section != thumbnail && section != image) section.recycle();
   return thumbnail;
  }
 
