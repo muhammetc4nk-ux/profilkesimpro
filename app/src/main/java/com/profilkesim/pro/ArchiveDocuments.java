@@ -21,6 +21,16 @@ final class ArchiveDocuments {
   }catch(Exception ignored){}
   return "";
  }
+ static String captureBitmap(Bitmap source){
+  if(source==null||source.isRecycled())return "";
+  Bitmap image=source;
+  try{
+   float scale=Math.min(1f,1600f/Math.max(source.getWidth(),source.getHeight()));
+   if(scale<1f)image=Bitmap.createScaledBitmap(source,Math.max(1,Math.round(source.getWidth()*scale)),Math.max(1,Math.round(source.getHeight()*scale)),true);
+   for(int quality=80;quality>=30;quality-=10){ByteArrayOutputStream out=new ByteArrayOutputStream();image.compress(Bitmap.CompressFormat.JPEG,quality,out);String s=Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP);if(s.length()<=260000)return s;}
+  }catch(RuntimeException ignored){}finally{if(image!=source)image.recycle();}
+  return "";
+ }
  static String[] bounded(Collection<String> values){
   LinkedHashSet<String> docs=new LinkedHashSet<>();int total=0;
   for(String s:values)if(s!=null&&!s.isEmpty()&&!docs.contains(s)&&docs.size()<40&&total+s.length()<=1200000){docs.add(s);total+=s.length();}
