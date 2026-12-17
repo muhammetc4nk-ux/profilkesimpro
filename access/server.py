@@ -3237,6 +3237,9 @@ class Request(BaseHTTPRequestHandler):
         if approval:
             self.public_project_share(approval[1], write=True)
             return
+        if path == '/api/company-archive':
+            company_stock.archive_api(self)
+            return
         if path == '/api/company-stock':
             company_stock.api(self)
             return

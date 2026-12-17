@@ -60,10 +60,14 @@ final class PieceInventoryWorkshop {
    if(!matches)throw new IllegalArgumentException("Stok bilgisi değişmiş. Optimizasyonu tekrar başlatın.");
    used.merge(reuse.id,1,Integer::sum);
   }
-  save(PieceInventory.consume(items,used),done);
+  save(PieceInventory.consume(items,used),"allocation",done);
  }
- private void save(List<PieceInventory> next,java.util.function.Consumer<Boolean> done){save(next,null,null,done);}
+ private void save(List<PieceInventory> next,java.util.function.Consumer<Boolean> done){save(next,null,null,"stock",done);}
  private void save(List<PieceInventory> next,String source,String remnantId,java.util.function.Consumer<Boolean> done){
+  save(next,source,remnantId,"stock",done);
+ }
+ private void save(List<PieceInventory> next,String reason,java.util.function.Consumer<Boolean> done){save(next,null,null,reason,done);}
+ private void save(List<PieceInventory> next,String source,String remnantId,String reason,java.util.function.Consumer<Boolean> done){
   if(saving){toast("Stok kaydı devam ediyor.");done.accept(false);return;}
   try{
    StockNumbering.Result numbered=StockNumbering.assign(next,session.doc.getInt("number_sequence"));
@@ -71,7 +75,7 @@ final class PieceInventoryWorkshop {
    for(PieceInventory item:numbered.items)data.put(new JSONObject().put("profile",item.profile).put("color",item.color).put("length",item.length).put("quantity",item.quantity).put("id",item.id).put("cut",item.cut).put("brand",item.brand).put("system",item.system).put("name",item.name).put("rack",item.rack).put("number",item.number));
    JSONObject doc=new JSONObject(session.doc.toString()).put("pieces",data).put("number_sequence",numbered.last);
    if(source!=null){String number="";for(PieceInventory item:numbered.items)if(item.id.equals(remnantId))number=item.number;if(number.isEmpty())throw new IllegalStateException();doc.getJSONObject("remnants").put(source,number);}
-   saving=true; LinearLayout target=a.body;a.companyStock().save(session,doc,result->{saving=false;session=result;items=numbered.items;if(a.body==target)done.accept(true);},error->{saving=false;toast(error);if(a.body==target)done.accept(false);});
+   saving=true; LinearLayout target=a.body;a.companyStock().save(session,doc,reason,result->{saving=false;session=result;items=numbered.items;if(a.body==target)done.accept(true);},error->{saving=false;toast(error);if(a.body==target)done.accept(false);});
   }catch(Exception error){toast("Stok kaydedilemedi. "+(error.getMessage()==null?"Yenileyin.":error.getMessage()));done.accept(false);}
  }
  private void toast(String text){Toast.makeText(a,text,Toast.LENGTH_LONG).show();}
@@ -96,7 +100,7 @@ final class PieceInventoryWorkshop {
    PieceInventoryWorkshop latest=new PieceInventoryWorkshop(a,back,account,result);
    for(PieceInventory current:latest.items)if(current.id.equals(selected.id)&&!current.cut){
     if(current.quantity<amount||current.length!=selected.length||!current.profile.equals(selected.profile)||!current.color.equals(selected.color)||!current.system.equals(selected.system)||!current.brand.equals(selected.brand)){done.accept(false);return;}
-    try{latest.save(PieceInventory.consume(latest.items,java.util.Collections.singletonMap(current.id,amount)),done);}catch(IllegalArgumentException e){done.accept(false);}return;
+    try{latest.save(PieceInventory.consume(latest.items,java.util.Collections.singletonMap(current.id,amount)),"cut",done);}catch(IllegalArgumentException e){done.accept(false);}return;
    }done.accept(false);
   },error->{toast(error);done.accept(false);});
  }
@@ -104,7 +108,7 @@ final class PieceInventoryWorkshop {
   a.page("Stok ve Raf Yönetimi");a.pageBack=back;
   if(!readable){a.note("Mevcut kayıtlar okunamadı. Veri kaybını önlemek için değişiklik yapılamıyor.");a.button("Geri dön",back);return;}
   long stock=0,cut=0;for(PieceInventory item:items){if(item.cut)cut+=item.quantity;else stock+=item.quantity;}
-  a.note("Firma: "+session.name);a.button("Ortak stoğu yenile",()->a.openPieceInventory(back));
+  a.note("Firma: "+session.name);a.button("Firma İmalat ve Kesim Arşivi",()->new CompanyArchiveWorkshop(a,()->a.openPieceInventory(back)).open());a.button("Ortak stoğu yenile",()->a.openPieceInventory(back));
   long unknown=0;for(PieceInventory item:items)if(!item.cut&&ProfileIdentity.unknown(item.profile))unknown+=item.quantity;
   a.note(stock+" mevcut parça · "+cut+" kesilen parça · "+racks().size()+" raf");
   a.button("Akıllı Kesim Takibi",()->a.openSmartCutStation(this));
@@ -228,7 +232,7 @@ final class PieceInventoryWorkshop {
  }
  private void markCut(PieceInventory item,int amount){
   try{
-   save(PieceInventory.consume(items,java.util.Collections.singletonMap(item.id,amount)),ok->{if(ok){toast(amount+" adet Kesilen parçalar bölümüne taşındı.");show(false);}else a.openPieceInventory(back);});
+   save(PieceInventory.consume(items,java.util.Collections.singletonMap(item.id,amount)),"cut",ok->{if(ok){toast(amount+" adet Kesilen parçalar bölümüne taşındı.");show(false);}else a.openPieceInventory(back);});
   }catch(IllegalArgumentException error){toast(error.getMessage());}
  }
  private void chooseCutQuantity(PieceInventory item){
@@ -249,7 +253,7 @@ final class PieceInventoryWorkshop {
   new AlertDialog.Builder(a).setTitle("Kesildi işaretini geri al?")
    .setMessage("Yalnızca yanlışlıkla işaretlenen, fiziksel olarak hâlâ mevcut "+item.quantity+" adet parçayı stok listesine döndürün. Tekrar önerilebilir.")
    .setNegativeButton("Vazgeç",null).setPositiveButton("Mevcut stoğa geri al",(d,w)->{
-    try{save(PieceInventory.restore(items,item.id),ok->{if(ok){toast("Parçalar mevcut stoğa geri alındı.");show(true);}else a.openPieceInventory(back);});}
+    try{save(PieceInventory.restore(items,item.id),"restore",ok->{if(ok){toast("Parçalar mevcut stoğa geri alındı.");show(true);}else a.openPieceInventory(back);});}
     catch(IllegalArgumentException error){toast(error.getMessage());}
    }).show();
  }

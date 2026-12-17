@@ -80,3 +80,42 @@ class CompanyStockTests(unittest.TestCase):
         without_rules=copy.deepcopy(doc);del without_rules["minimums"]
         status,snapshot=stock.update(self.db,"a",a["company"],3,without_rules)
         self.assertEqual(status,200);self.assertEqual(snapshot["stock"]["minimums"],doc["minimums"])
+
+    def test_company_archive_lifetime_and_scope(self):
+        company=stock.membership(self.db,"a")["id"]
+        event={"id":"production:one","kind":"production","created":stock.now_ms(),"data":{"name":"Twin","color":"7016","total":2,"documents":["/9j/2Q=="]}}
+        write={"action":"write","company":company,"events":[event]}
+        self.assertEqual(stock.archive_action(self.db,"c",write),(403,None))
+        self.assertEqual(stock.archive_action(self.db,"a",write)[0],200)
+        query={"action":"list","kind":"production"}
+        status, result=stock.archive_action(self.db,"b",query)
+        self.assertEqual(status,200)
+        record=result["records"][0]
+        self.assertEqual(record["data"]["document_count"],1)
+        self.assertNotIn("documents",record["data"])
+        self.assertEqual(stock.archive_action(self.db,"c",query)[1]["records"],[])
+        detail={"action":"detail","company":company,"id":event["id"]}
+        self.assertEqual(stock.archive_action(self.db,"b",detail)[1]["data"]["documents"],event["data"]["documents"])
+        self.assertEqual(stock.archive_action(self.db,"c",detail),(403,None))
+        self.assertEqual(stock.archive_action(self.db,"b",dict(detail,action="delete"))[0],200)
+        self.assertEqual(stock.archive_action(self.db,"a",write)[0],200) # offline retry cannot recreate deleted record
+        self.assertEqual(stock.archive_action(self.db,"a",query)[1]["records"],[])
+    def test_physical_stock_cut_archive(self):
+        a=stock.snapshot(stock.membership(self.db,"a"));company=a["company"];doc=copy.deepcopy(a["stock"])
+        doc["number_sequence"]=1
+        doc["pieces"].append(dict(id="piece",profile="B15082",color="7016",length=20000,quantity=1,cut=False,brand="Albert",system="Twin",name="Kasa",rack="A",number="P0001"))
+        self.assertEqual(stock.update(self.db,"a",company,0,doc)[0],200)
+        doc["pieces"][0]["cut"]=True
+        self.assertEqual(stock.update(self.db,"a",company,1,doc,"allocation")[0],200)
+        query={"action":"list","kind":"cut"}
+        self.assertEqual(stock.archive_action(self.db,"b",query)[1]["records"],[])
+        doc["pieces"][0]["cut"]=False
+        self.assertEqual(stock.update(self.db,"a",company,2,doc,"restore")[0],200)
+        doc["pieces"][0]["cut"]=True
+        self.assertEqual(stock.update(self.db,"a",company,3,doc,"cut")[0],200)
+        self.assertEqual(len(stock.archive_action(self.db,"b",query)[1]["records"]),2)
+        doc["pieces"]=[]
+        self.assertEqual(stock.update(self.db,"a",company,4,doc)[0],200)
+        records=stock.archive_action(self.db,"b",query)[1]["records"]
+        self.assertEqual(len(records),2)
+        self.assertTrue(any(r["data"]["status"]=="Kesildi" and r["data"]["length"]==20000 for r in records))

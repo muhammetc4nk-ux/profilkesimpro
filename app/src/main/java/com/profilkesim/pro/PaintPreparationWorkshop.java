@@ -34,7 +34,7 @@ final class PaintPreparationWorkshop {
     JSONObject j=saved.getJSONObject(i);
     PaintCutPlan.Order o=new PaintCutPlan.Order();
     o.customer=j.getString("customer"); o.brand=j.getString("brand"); o.system=j.getString("system"); o.color=j.getString("color");
-    o.included=j.optBoolean("included",true);
+    o.included=j.optBoolean("included",true);JSONArray docs=j.optJSONArray("archiveDocuments");if(docs!=null)for(int d=0;d<docs.length();d++)o.archiveDocuments.add(docs.optString(d));
     JSONArray rows=j.getJSONArray("rows");
     for(int k=0;k<rows.length();k++) {
      JSONObject r=rows.getJSONObject(k);
@@ -72,7 +72,7 @@ final class PaintPreparationWorkshop {
     j.put("customer",o.customer).put("brand",o.brand).put("system",o.system).put("color",o.color).put("included",o.included);
     JSONArray rows=new JSONArray();
     for(PaintCutPlan.Row r:o.rows) rows.put(new JSONObject().put("code",r.code).put("name",r.name).put("net",r.net).put("qty",r.qty).put("stock",r.stock));
-    j.put("rows",rows); all.put(j);
+    j.put("archiveDocuments",new JSONArray(o.archiveDocuments));j.put("rows",rows); all.put(j);
    }
    prefs.edit().putString("orders",all.toString()).putBoolean("mix",mix).putInt("default_stock_mm",defaultStock).apply();
    PaintProfileHistory.remember(a);
@@ -224,17 +224,18 @@ final class PaintPreparationWorkshop {
   List<PaintCutPlan.Row> added=new ArrayList<>();
   for(List<MainActivity.CutRow> rows:photos.values())added.addAll(convertRows(rows));
   if(added.isEmpty())throw new IllegalArgumentException("Aktarılacak pozitif adetli profil bulunamadı.");
-  o.rows.addAll(added);save();detail(o);
+  o.rows.addAll(added);List<String> docs=new ArrayList<>(o.archiveDocuments);for(int n:photos.keySet())docs.add(a.archiveDocument(n));o.archiveDocuments.clear();o.archiveDocuments.addAll(java.util.Arrays.asList(ArchiveDocuments.bounded(docs)));save();detail(o);
  }
  private void importDocuments(Map<Integer,List<MainActivity.CutRow>> photos) {
   List<PaintCutPlan.Order> created=new ArrayList<>();
-  for(List<MainActivity.CutRow> rows:photos.values()){
+  for(Map.Entry<Integer,List<MainActivity.CutRow>> photo:photos.entrySet()){
+   List<MainActivity.CutRow> rows=photo.getValue();
    List<PaintCutPlan.Row> cuts=convertRows(rows);
    if(cuts.isEmpty())continue;
    MainActivity.CutRow first=rows.get(0);
    PaintCutPlan.Order o=new PaintCutPlan.Order();
    o.customer=first.paintCustomer;o.brand=first.manufacturer;o.system=first.system;o.color=first.paintColor;
-   o.rows.addAll(cuts);created.add(o);
+   o.rows.addAll(cuts);String doc=a.archiveDocument(photo.getKey());if(!doc.isEmpty())o.archiveDocuments.add(doc);created.add(o);
   }
   if(created.isEmpty())throw new IllegalArgumentException("Aktarılacak profil satırı bulunamadı.");
   orders.addAll(created);save();show();
@@ -294,6 +295,7 @@ final class PaintPreparationWorkshop {
   });
   a.button("Geri dön",this::showInventory);
  }
+ private String[] archiveDocs(){List<String> docs=new ArrayList<>();for(PaintCutPlan.Order o:orders)if(o.included)docs.addAll(o.archiveDocuments);return ArchiveDocuments.bounded(docs);}
  private void optimize() {
   a.page("Firma stok kontrolü");a.pageBack=this::show;a.note("Ortak stok yükleniyor…");LinearLayout target=a.body;
   a.companyStock().load(a.historyAccount(),session->{if(a.body==target){loadRaw(session);optimizeLoaded();}},error->{if(a.body==target){a.note(error);a.button("Stok kullanmadan optimize et",()->{inventory.clear();inventorySession=null;optimizeLoaded();});a.button("Tekrar dene",this::optimize);a.button("Geri dön",this::show);}});
@@ -416,10 +418,10 @@ final class PaintPreparationWorkshop {
      try{
       if(!accepted.isEmpty()){
        if(account==null||!account.equals(a.historyAccount()))throw new IllegalStateException("Hesap değişti; optimizasyonu yeniden başlatın.");
-       new PieceInventoryWorkshop(a,this::show,account,inventorySession).consume(accepted,ok->{if(a.body!=target)return;if(!ok){show();return;}toast(accepted.size()+" adet eldeki parça Kesilen arşivine taşındı.");a.showPaintOptimization(plans,PaintCutPlan.KERF,source,this::show);});return;
+       new PieceInventoryWorkshop(a,this::show,account,inventorySession).consume(accepted,ok->{if(a.body!=target)return;if(!ok){show();return;}toast(accepted.size()+" adet eldeki parça Kesilen arşivine taşındı.");a.showPaintOptimization(plans,PaintCutPlan.KERF,source,this::show,archiveDocs());});return;
       }
       if(!accepted.isEmpty())toast(accepted.size()+" adet eldeki parça Kesilen arşivine taşındı.");
-      a.showPaintOptimization(plans,PaintCutPlan.KERF,source,this::show);
+      a.showPaintOptimization(plans,PaintCutPlan.KERF,source,this::show,archiveDocs());
      }catch(RuntimeException error){toast(error.getMessage());show();}
     });
    }catch(RuntimeException error){a.runOnUiThread(()->{if(!a.isFinishing()&&!a.isDestroyed()&&a.body==target){toast(error.getMessage());show();}});}

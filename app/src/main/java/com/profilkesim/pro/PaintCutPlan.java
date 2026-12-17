@@ -13,6 +13,7 @@ final class PaintCutPlan {
  static final class Order {
   String customer = "", brand = "", system = "", color = "";
   final List<Row> rows = new ArrayList<>();
+  final List<String> archiveDocuments=new ArrayList<>();
   boolean included = true;
  }
  static final class Row {
