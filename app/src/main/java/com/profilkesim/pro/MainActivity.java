@@ -956,9 +956,9 @@ public class MainActivity extends Activity {
      return;
     case "Toplu kesim optimizasyonu":
      if (data.getBoolean("dealer")) {
-      openDealerGate(() -> openPhotoOptimizationHistory(data, back));
+      openDealerGate(() -> openPhotoOptimizationHistory(entry, data, back));
       pageBack = back;
-     } else openPhotoOptimizationHistory(data, back);
+     } else openPhotoOptimizationHistory(entry, data, back);
      return;
     case "Optimizasyon":
      data.putString("f4", entry.folder);
@@ -4325,7 +4325,7 @@ public class MainActivity extends Activity {
   renderPhotoOptimization(profiles, kerf, source, null);
  }
 
- private void openPhotoOptimizationHistory(android.os.Bundle data, Runnable back) {
+ private void openPhotoOptimizationHistory(OperationHistory entry, android.os.Bundle data, Runnable back) {
   List<android.os.Bundle> saved = data.getParcelableArrayList("profiles");
   if (saved == null || saved.isEmpty()) throw new IllegalArgumentException("Missing cut plan");
   List<ProfileCutPlan> profiles = new ArrayList<>();
@@ -4335,13 +4335,22 @@ public class MainActivity extends Activity {
    String[] positions = item.getStringArray("positions"), ends = item.getStringArray("ends");
    if (positions != null && ends != null && positions.length == plan.pieces.size() && ends.length == positions.length)
     for (int i = 0; i < positions.length; i++) plan.details.add(new TemaCutBatch.Piece(positions[i], plan.pieces.get(i), ends[i]));
+   ArrayList<android.os.Bundle> savedBars=item.getParcelableArrayList("packedBars");
+   if(savedBars!=null){
+    plan.fixedBars=new ArrayList<>();
+    for(android.os.Bundle savedBar:savedBars){
+     CutPacking.Bar bar=new CutPacking.Bar(savedBar.getInt("stock"));bar.used=savedBar.getInt("used");
+     for(int length:savedBar.getIntArray("pieces"))bar.pieces.add(length);
+     plan.fixedBars.add(bar);
+    }
+   }
    profiles.add(plan);
   }
-  renderPhotoOptimization(profiles, data.getInt("kerf"), data.getString("source", ""), back);
+  renderPhotoOptimization(profiles, data.getInt("kerf"), data.getString("source", ""), back,entry);
  }
 
- private OperationHistory saveOptimizationHistory(Collection<ProfileCutPlan> profiles, int kerf, String source, boolean dealer) {
-  android.os.Bundle snapshot = optimizationSnapshot(profiles, kerf, source);
+ private OperationHistory saveOptimizationHistory(Collection<ProfileCutPlan> profiles, int kerf, String source, boolean dealer,Map<ProfileCutPlan,List<CutPacking.Bar>> packed) {
+  android.os.Bundle snapshot = optimizationSnapshot(profiles, kerf, source,packed);
   snapshot.putBoolean("dealer", dealer);
   return saveNamedHistory(null, "Toplu kesim optimizasyonu", "", snapshot);
  }
@@ -4350,7 +4359,7 @@ public class MainActivity extends Activity {
   historySync().save(entry.withFolder(folder));
  }
 
- private android.os.Bundle optimizationSnapshot(Collection<ProfileCutPlan> profiles, int kerf, String source) {
+ private android.os.Bundle optimizationSnapshot(Collection<ProfileCutPlan> profiles, int kerf, String source, Map<ProfileCutPlan,List<CutPacking.Bar>> packed) {
   android.os.Bundle data = new android.os.Bundle();
   ArrayList<android.os.Bundle> saved = new ArrayList<>();
   for (ProfileCutPlan profile : profiles) {
@@ -4367,6 +4376,13 @@ public class MainActivity extends Activity {
     item.putStringArray("positions", positions);
     item.putStringArray("ends", ends);
    }
+   ArrayList<android.os.Bundle> savedBars=new ArrayList<>();
+   for(CutPacking.Bar bar:packed.get(profile)){
+    android.os.Bundle b=new android.os.Bundle();b.putInt("stock",bar.stock);b.putInt("used",bar.used);
+    int[] lengths=new int[bar.pieces.size()];for(int i=0;i<lengths.length;i++)lengths[i]=bar.pieces.get(i);
+    b.putIntArray("pieces",lengths);savedBars.add(b);
+   }
+   item.putParcelableArrayList("packedBars",savedBars);
    saved.add(item);
   }
   data.putParcelableArrayList("profiles", saved);
@@ -4380,6 +4396,9 @@ public class MainActivity extends Activity {
  }
 
  private void renderPhotoOptimization(Collection<ProfileCutPlan> profiles, int kerf, String source, Runnable back) {
+  renderPhotoOptimization(profiles,kerf,source,back,null);
+ }
+ private void renderPhotoOptimization(Collection<ProfileCutPlan> profiles, int kerf, String source, Runnable back,OperationHistory savedEntry) {
   page("Kesim optimizasyonu hazırlanıyor");
   compactCutReview = true;
   pageBack = back == null ? this::showDetected : back;
@@ -4393,7 +4412,7 @@ public class MainActivity extends Activity {
     for (ProfileCutPlan plan : profiles) packed.put(plan, plan.pack(kerf));
     runOnUiThread(() -> {
      if (isFinishing() || isDestroyed() || body != target) return;
-     renderPackedPhotoOptimization(profiles, kerf, source, back, packed, 0, null);
+     renderPackedPhotoOptimization(profiles, kerf, source, back, packed, 0, savedEntry);
     });
    } catch (RuntimeException error) {
     runOnUiThread(() -> {
@@ -4411,6 +4430,36 @@ public class MainActivity extends Activity {
   compactCutReview = true;
   LinearLayout cards = new LinearLayout(this);
   cards.setOrientation(LinearLayout.VERTICAL);
+  final OperationHistory entry=savedEntry==null?saveOptimizationHistory(profiles,kerf,source,back==null && photoReview==albertReview,packed):savedEntry;
+  CutProgress tracker=new CutProgress();
+  Map<CutPacking.Bar,List<CutProgress.Row>> tracked=new IdentityHashMap<>();
+  int profileIndex=0;
+  for(ProfileCutPlan plan:profiles){
+   Map<CutPacking.Bar,List<TemaCutBatch.Piece>> details=plan.detailsFor(packed.get(plan));
+   for(CutPacking.Bar bar:packed.get(plan)){
+    Map<List<String>,Integer> grouped=new LinkedHashMap<>();
+    for(TemaCutBatch.Piece piece:details.get(bar)){
+     List<String> key=Arrays.asList(String.valueOf(profileIndex),String.valueOf(piece.length),piece.position,piece.ends);
+     grouped.put(key,grouped.getOrDefault(key,0)+1);
+    }
+    List<CutProgress.Row> rows=new ArrayList<>();
+    for(Map.Entry<List<String>,Integer> item:grouped.entrySet())rows.add(tracker.add(item.getValue(),item.getKey()));
+    tracked.put(bar,rows);
+   }
+   profileIndex++;
+  }
+  String account=historyAccount();
+  android.content.SharedPreferences tracking=getSharedPreferences("cut_progress_"+java.util.UUID.nameUUIDFromBytes((account==null?"local":account).getBytes(java.nio.charset.StandardCharsets.UTF_8)),MODE_PRIVATE);
+  tracker.restore(tracking.getString(entry.id,""));
+  List<Runnable> updates=new ArrayList<>();
+  Runnable refresh=()->{for(Runnable update:updates)update.run();};
+  java.util.function.BiConsumer<CutProgress.Row,Integer> change=(row,count)->{
+   int previous=row.done;tracker.change(row,count);
+   if(!tracking.edit().putString(entry.id,tracker.state()).commit()){
+    tracker.change(row,previous);Toast.makeText(this,"Kesim durumu kaydedilemedi.",Toast.LENGTH_LONG).show();
+   }
+   refresh.run();
+  };
   int allBars = 0, allPieces = 0;
   int firstBar = resultPage * 16, endBar = firstBar + 16;
   long remaining = 0, net = 0;
@@ -4432,8 +4481,31 @@ public class MainActivity extends Activity {
     int waste = plan.stock - bar.used;
     remaining += waste;
     net += bar.used - (long) kerf * bar.pieces.size();
-    if (group != null && allBars >= firstBar && allBars < endBar)
-     planBar(group, i + 1, bar.pieces, plan.stock, kerf, waste, false, ShopDimensions.PER_MM, details.get(bar));
+    if (group != null && allBars >= firstBar && allBars < endBar) {
+     LinearLayout card=planBar(group, i + 1, bar.pieces, plan.stock, kerf, waste, false, ShopDimensions.PER_MM, details.get(bar));
+     planLabel(card,"Kesim takibi",15,0xffdff5ff);
+     for(CutProgress.Row row:tracked.get(bar)){
+      String label=ShopDimensions.mm(Integer.parseInt(row.identity.get(1)))+" mm · "+row.identity.get(2)+(row.identity.get(3).isEmpty()?"":" · "+row.identity.get(3));
+      planLabel(card,label,13,0xffdff5ff);
+      TextView status=planLabel(card,"",14,0xff6af5c0);
+      LinearLayout controls=compactCutPair(card);
+      Button minus=new Button(this),plus=new Button(this),complete=new Button(this);
+      for(Button b:new Button[]{minus,plus,complete}){
+       WorkshopActions.style(this,b,WorkshopActions.Tone.NAVIGATION);
+       controls.addView(b,new LinearLayout.LayoutParams(0,dp(52),1f));
+      }
+      minus.setText("−1");plus.setText("+1 kesildi");complete.setText("Tümü");
+      minus.setOnClickListener(v->change.accept(row,row.done-1));
+      plus.setOnClickListener(v->change.accept(row,row.done+1));
+      complete.setOnClickListener(v->change.accept(row,row.done==row.total?0:row.total));
+      updates.add(()->{
+       int total=tracker.groupTotal(row),done=tracker.groupDone(row);
+       status.setText((done==total?"Kesildi":done==0?"Bekliyor":"Kısmen kesildi")+" · "+done+"/"+total+" adet · Kalan "+(total-done)+"\nBu çubuk: "+row.done+"/"+row.total);
+       minus.setEnabled(row.done>0);plus.setEnabled(row.done<row.total);
+       complete.setText(row.done==row.total?"Geri al":"Tümü");
+      });
+     }
+    }
     allBars++;
    }
   }
@@ -4441,12 +4513,15 @@ public class MainActivity extends Activity {
   if (back != null) pageBack = back;
   else if (fromDrawing || photoReview.optimizationOnly) pageBack = this::showDetected;
   note(source);
-  note("Yeşil: kesilen parça · Kırmızı: kalan fire · Sarı: testere payı");
+  note("Yeşil: kesilecek parça · Kırmızı: kalan fire · Sarı: testere payı");
   if (source.startsWith(PaintCutPlan.TITLE)) note("Net imalat: " + formatMm(net-(long)allPieces*PaintCutPlan.ALLOWANCE,ShopDimensions.PER_MM) + " mm · Toplam boyama payı: " + formatMm((long)allPieces*PaintCutPlan.ALLOWANCE,ShopDimensions.PER_MM) + " mm. Kesim çubukları boyama payı dahil ölçüdür.");
   planSummary(commonLength, kerf, allBars, allPieces, net, remaining, ShopDimensions.PER_MM);
-  final OperationHistory entry = back == null && savedEntry == null ? saveOptimizationHistory(profiles, kerf, source, photoReview == albertReview) : savedEntry;
+  TextView trackingSummary=planLabel(body,"",19,0xff85e6b8);
+  updates.add(()->trackingSummary.setText((tracker.done()==tracker.total()?"Kesim tamamlandı":"Kesim takibi")+" · "+tracker.done()+"/"+tracker.total()+" adet · Kalan "+(tracker.total()-tracker.done())));
+  refresh.run();
+  note("Kesildikçe +1'e, çubuktaki tüm eş parçalar kesildiyse Tümü'ne dokunun. Takip bu cihazda Geçmiş'teki plana bağlı saklanır.");
   if (back == null) {
-   EditText folder = input("Klasör adı (isteğe bağlı)", "");
+   EditText folder = input("Klasör adı (isteğe bağlı)", entry.folder);
    folder.setSingleLine(true);
    button("Klasör adını kaydet", () -> {
     renameSavedOperation(entry, folder.getText().toString());
@@ -4616,7 +4691,7 @@ public class MainActivity extends Activity {
   planBar(parent, number, cuts, length, kerf, remaining, animated, unitsPerMm, null);
  }
 
- void planBar(LinearLayout parent, int number, List<Integer> cuts, int length, int kerf,
+ LinearLayout planBar(LinearLayout parent, int number, List<Integer> cuts, int length, int kerf,
               int remaining, boolean animated, int unitsPerMm, List<TemaCutBatch.Piece> positions) {
   LinearLayout card = planCard(parent, 0xff121c33, 0xff203453, 0xff557b9b);
   planLabel(card, "Stok profil " + number + "  ·  " + formatMm(length, unitsPerMm) + " mm", 17, Color.WHITE)
@@ -4636,12 +4711,13 @@ public class MainActivity extends Activity {
     sizes.append(']');
    }
   }
-  planLabel(card, "Kesilen (mm)  " + sizes, 14, 0xff6af5c0);
+  planLabel(card, "Kesilecek (mm)  " + sizes, 14, 0xff6af5c0);
   planLabel(card, "Kalan  " + formatMm(remaining, unitsPerMm) + " mm", 15, 0xffff8c9d);
   if (animated) {
    reveal(card, Math.min(160, number * 35));
    bar.animateFill();
   }
+  return card;
  }
 
  static String formatMm(long value, int unitsPerMm) {

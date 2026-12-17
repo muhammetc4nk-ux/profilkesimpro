@@ -171,12 +171,32 @@ const ProfilXDesktop=(()=>{
     leftover:bar.left/100,lengths:bar.pieces.map(part=>part.l),parts:bar.pieces,kerf}));
   });
  }
- function bars(parent,plan){
+ function cutProgress(plan){
+  const groups=new Map(),rows=new Map();let total=0;
+  for(const bar of plan){
+   const grouped=new Map();
+   for(const part of bar.parts){
+    const key=JSON.stringify([bar.code,part.position||'',part.l,part.left??'',part.right??'']);
+    if(!grouped.has(key))grouped.set(key,{key,part,total:0,done:0});
+    grouped.get(key).total++;total++;
+   }
+   const list=[...grouped.values()];rows.set(bar,list);
+   for(const row of list){if(!groups.has(row.key))groups.set(row.key,[]);groups.get(row.key).push(row);}
+  }
+  return {rows,groups,total,get done(){return [...rows.values()].flat().reduce((n,r)=>n+r.done,0);}};
+ }
+ function bars(parent,plan,tracking=null,interactive=false){
   const net=plan.reduce((sum,b)=>sum+b.lengths.reduce((n,l)=>n+l,0),0);
   const saw=plan.reduce((sum,b)=>sum+b.kerf*b.lengths.length,0);
   const waste=plan.reduce((sum,b)=>sum+b.leftover,0);
   el(parent,'p',plan.length+' stok boyu · '+plan.reduce((n,b)=>n+b.lengths.length,0)+' parça · Kesim '+format(net)+' mm · Fire '+format(waste)+' mm · Testere '+format(saw)+' mm');
   const legend=el(parent,'p');legend.textContent='Yeşil: kesilecek parça · Kırmızı: kalan fire · Sarı: testere payı';
+  const updates=[];
+  const refresh=()=>updates.forEach(fn=>fn());
+  if(tracking){
+   const overall=el(parent,'h3');
+   updates.push(()=>overall.textContent=(tracking.done===tracking.total?'Kesim tamamlandı':'Kesim takibi')+' · '+tracking.done+'/'+tracking.total+' adet · Kalan '+(tracking.total-tracking.done));
+  }
   for(const bar of plan){
    const card=el(parent,'section');card.className='studio-stock-card';
    el(card,'h3',[bar.name,bar.code].filter((v,i,a)=>v&&a.indexOf(v)===i).join(' · ')+' · Çubuk '+bar.index+' · '+format(bar.stock)+' mm');
@@ -191,7 +211,27 @@ const ProfilXDesktop=(()=>{
    el(card,'p','Kalan '+format(bar.leftover)+' mm · Testere '+format(bar.kerf*bar.lengths.length)+' mm');
    table(card,['Sıra','Poz','Kesim (mm)','Sol açı','Sağ açı'],bar.parts.map((part,i)=>[
     i+1,part.position||'—',part.l,part.left===''||part.left==null?'—':format(part.left)+'°',part.right===''||part.right==null?'—':format(part.right)+'°']));
+   if(tracking){
+    el(card,'h4','Kesim takibi');
+    for(const row of tracking.rows.get(bar)){
+     const line=el(card,'div');const part=row.part;
+     el(line,'strong',format(part.l)+' mm · '+(part.position||'Poz belirtilmedi')+' · '+(part.left??'—')+'° / '+(part.right??'—')+'°');
+     const message=el(line,'p');
+     let minus,plus,all;
+     if(interactive){
+      minus=button(line,'−1',()=>{row.done=Math.max(0,row.done-1);refresh()});
+      plus=button(line,'+1 kesildi',()=>{row.done=Math.min(row.total,row.done+1);refresh()});
+      all=button(line,'Tümü',()=>{row.done=row.done===row.total?0:row.total;refresh()});
+     }
+     updates.push(()=>{
+      const group=tracking.groups.get(row.key),done=group.reduce((n,r)=>n+r.done,0),total=group.reduce((n,r)=>n+r.total,0);
+      message.textContent=(done===total?'Kesildi':done===0?'Bekliyor':'Kısmen kesildi')+' · '+done+'/'+total+' adet · Kalan '+(total-done)+' · Bu çubuk: '+row.done+'/'+row.total;
+      if(interactive){minus.disabled=row.done===0;plus.disabled=row.done===row.total;all.textContent=row.done===row.total?'Geri al':'Tümü';}
+     });
+    }
+   }
   }
+  refresh();
  }
  async function scanPhoto(file,mode='cut'){
   const bitmap=await createImageBitmap(file);
@@ -368,8 +408,9 @@ const ProfilXDesktop=(()=>{
      if(!material.length)throw Error('En az bir kesim satırı girin.');
      if(material.reduce((sum,part)=>sum+part.qty,0)>3000)throw Error('Bir planda en fazla 3000 parça kullanılabilir.');
      const plan=packing(material,stockValues,number(kerf.value,0,50,'Testere payı'));
-     bars(out,plan);
-     button(out,'Kesim planı PDF',()=>report('Profil kesim optimizasyonu',p=>bars(p,plan)));
+     const tracking=cutProgress(plan);
+     bars(out,plan,tracking,true);
+     button(out,'Kesim planı PDF',()=>report('Profil kesim optimizasyonu',p=>bars(p,plan,tracking)));
      notice.textContent=plan.length+' stok çubuğu';
     }catch(error){notice.textContent=error.message;}
    });
