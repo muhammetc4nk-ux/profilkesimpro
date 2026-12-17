@@ -17,6 +17,8 @@ final class PaintPreparationWorkshop {
  private final SharedPreferences prefs;
  private final List<PaintCutPlan.Order> orders = new ArrayList<>();
  private final List<PaintCutPlan.Stock> inventory = new ArrayList<>();
+ private CompanyStockSync.Session inventorySession;
+ private boolean rawSaving;
  private boolean mix;
  private int defaultStock;
  PaintPreparationWorkshop(MainActivity activity) {
@@ -41,14 +43,26 @@ final class PaintPreparationWorkshop {
     orders.add(o);
    }
   } catch(org.json.JSONException error) { toast("Boyaya hazırlık listelerinin bir bölümü okunamadı."); }
+ }
+ private void loadRaw(CompanyStockSync.Session session){
+  inventorySession=session;inventory.clear();
   try {
-   JSONArray saved=new JSONArray(prefs.getString("inventory","[]"));
-   for(int i=0;i<saved.length();i++) {
+   JSONArray saved=session.doc.getJSONArray("raw");
+   for(int i=0;i<saved.length();i++){
     JSONObject j=saved.getJSONObject(i);
     PaintCutPlan.Stock stock=new PaintCutPlan.Stock(j.getString("brand"),j.optString("system",""),j.getString("code"),j.optString("name",""),j.getInt("length"),j.getInt("qty"),j.optString("note",""));
     stock.available=j.optBoolean("available",true);inventory.add(stock);
    }
-  }catch(org.json.JSONException error){toast("Eldeki stok kayıtlarının bir bölümü okunamadı.");}
+  }catch(org.json.JSONException error){throw new IllegalStateException("Firma ham stok kaydı okunamadı.");}
+ }
+ private void saveRaw(){
+  if(rawSaving)return;
+  try{
+   JSONArray stocks=new JSONArray();
+   for(PaintCutPlan.Stock s:inventory) stocks.put(new JSONObject().put("brand",s.brand).put("system",s.system).put("name",s.name).put("code",s.code).put("length",s.length).put("qty",s.qty).put("note",s.note).put("available",s.available));
+   JSONObject doc=new JSONObject(inventorySession.doc.toString()).put("raw",stocks);
+   rawSaving=true;LinearLayout target=a.body;a.companyStock().save(inventorySession,doc,result->{rawSaving=false;loadRaw(result);if(a.body==target)showInventory();},error->{rawSaving=false;toast(error);if(a.body==target)showInventory();});
+  }catch(Exception e){toast("Stok kaydedilemedi.");showInventory();}
  }
  private void save() {
   try {
@@ -60,9 +74,7 @@ final class PaintPreparationWorkshop {
     for(PaintCutPlan.Row r:o.rows) rows.put(new JSONObject().put("code",r.code).put("name",r.name).put("net",r.net).put("qty",r.qty).put("stock",r.stock));
     j.put("rows",rows); all.put(j);
    }
-   JSONArray stocks=new JSONArray();
-   for(PaintCutPlan.Stock s:inventory) stocks.put(new JSONObject().put("brand",s.brand).put("system",s.system).put("name",s.name).put("code",s.code).put("length",s.length).put("qty",s.qty).put("note",s.note).put("available",s.available));
-   prefs.edit().putString("orders",all.toString()).putString("inventory",stocks.toString()).putBoolean("mix",mix).putInt("default_stock_mm",defaultStock).apply();
+   prefs.edit().putString("orders",all.toString()).putBoolean("mix",mix).putInt("default_stock_mm",defaultStock).apply();
    PaintProfileHistory.remember(a);
   } catch(org.json.JSONException error) { toast("Liste kaydedilemedi."); }
  }
@@ -231,19 +243,34 @@ final class PaintPreparationWorkshop {
  private Runnable inventoryBack=this::show;
  void showInventoryFrom(Runnable back){inventoryBack=back;showInventory();}
  private void showInventory() {
-  a.page("Ham boy stokları");a.pageBack=inventoryBack;
+  a.page("Firma ham boy stokları");a.pageBack=inventoryBack;a.note("Ortak stok yükleniyor…");LinearLayout target=a.body;
+  a.companyStock().load(a.historyAccount(),session->{if(a.body==target){loadRaw(session);showInventoryLoaded();}},error->{if(a.body==target){a.note(error);a.button("Tekrar dene",this::showInventory);a.button("Geri dön",inventoryBack);}});
+ }
+ private void showInventoryLoaded(){
+  a.page("Ham boy stokları");a.pageBack=inventoryBack;a.note("Firma: "+inventorySession.name);
   a.note("Sadece kullanılabilir, boyanmamış ham profil ve artık boyları girin. Optimizasyon marka, sistem ve profil kodu eşleşen mevcut stokları öncelikli kullanır. Kesim gerçekleşince stok adedini burada güncelleyin; plan hazırlamak stok düşmez.");
   a.button("+ Eldeki malzeme ekle",()->editStock(null));
+  if(!prefs.getBoolean("company_raw_imported",false)&&!prefs.getString("inventory","[]").equals("[]"))a.button("Eski ham stokları firmaya aktar",this::importRaw);
   for(PaintCutPlan.Stock stock:inventory) {
    LinearLayout c=card();label(c,stock.brand+" · "+stock.system+" · "+stock.code+" · "+stock.name,17);
    label(c,ShopDimensions.mm(stock.length)+" mm × "+stock.qty+" boy",15);
    if(stock.system.isEmpty())label(c,"Sistem doğrulanana kadar önerilmez.",14);
    if(!stock.note.isEmpty())label(c,"Not: "+stock.note,14);
-   check(c,"Kullanılabilir ham stok",stock.available,b->{stock.available=b;save();});
+   check(c,"Kullanılabilir ham stok",stock.available,b->{if(!rawSaving){stock.available=b;saveRaw();}});
    a.button(c,"Düzenle",()->editStock(stock));
-   a.button(c,"Kaldır",()->new AlertDialog.Builder(a).setMessage("Stok kaydı silinsin mi?").setNegativeButton("Vazgeç",null).setPositiveButton("Sil",(d,w)->{inventory.remove(stock);save();showInventory();}).show());
+   a.button(c,"Kaldır",()->new AlertDialog.Builder(a).setMessage("Stok kaydı silinsin mi?").setNegativeButton("Vazgeç",null).setPositiveButton("Sil",(d,w)->{if(!rawSaving){inventory.remove(stock);saveRaw();}}).show());
   }
   a.button("Geri dön",inventoryBack);
+ }
+ private void importRaw(){
+  new AlertDialog.Builder(a).setTitle("Eski ham stokları "+inventorySession.name+" ile paylaş?")
+   .setMessage("Telefonunuzdaki eski ham stoklar firma çalışanlarına açılır. Aynı fiziksel stok zaten girildiyse aktarmayın.").setNegativeButton("Vazgeç",null).setPositiveButton("Aktar",(d,w)->{
+    if(rawSaving)return;
+    try{JSONArray merged=new JSONArray(inventorySession.doc.getJSONArray("raw").toString());JSONArray legacy=new JSONArray(prefs.getString("inventory","[]"));for(int i=0;i<legacy.length();i++)merged.put(legacy.getJSONObject(i));
+     JSONObject doc=new JSONObject(inventorySession.doc.toString()).put("raw",merged);rawSaving=true;
+     a.companyStock().save(inventorySession,doc,result->{rawSaving=false;prefs.edit().putBoolean("company_raw_imported",true).apply();showInventory();},error->{rawSaving=false;toast(error);showInventory();});
+    }catch(Exception error){toast("Eski ham stok okunamadı.");}
+   }).show();
  }
  private void editStock(PaintCutPlan.Stock old) {
   a.page("Eldeki ham profil kaydı");a.pageBack=this::showInventory;
@@ -262,18 +289,22 @@ final class PaintPreparationWorkshop {
     PaintCutPlan.Stock s=new PaintCutPlan.Stock(value(brand),PaintCutPlan.required(value(system),"Sistem"),value(code),value(name),ShopDimensions.tenths(value(length),"Kullanılabilir uzunluk"),MainActivity.cutNumber(value(qty),"Adet"),value(note));
     PaintCutPlan.validateStock(s);
     if(old==null)inventory.add(s);else{s.available=old.available;inventory.set(inventory.indexOf(old),s);}
-    save();showInventory();
+    saveRaw();
    }catch(IllegalArgumentException error){toast(error.getMessage());}
   });
   a.button("Geri dön",this::showInventory);
  }
  private void optimize() {
+  a.page("Firma stok kontrolü");a.pageBack=this::show;a.note("Ortak stok yükleniyor…");LinearLayout target=a.body;
+  a.companyStock().load(a.historyAccount(),session->{if(a.body==target){loadRaw(session);optimizeLoaded();}},error->{if(a.body==target){a.note(error);a.button("Stok kullanmadan optimize et",()->{inventory.clear();inventorySession=null;optimizeLoaded();});a.button("Tekrar dene",this::optimize);a.button("Geri dön",this::show);}});
+ }
+ private void optimizeLoaded(){
   final List<PaintCutPlan.Group> groups;
   final List<PieceInventory> colored;
   try {
    groups=PaintCutPlan.combine(orders,mix);
    String account=a.historyAccount();
-   colored=account==null?new ArrayList<>():new PieceInventoryWorkshop(a,this::show,account).snapshot();
+   colored=inventorySession==null?new ArrayList<>():new PieceInventoryWorkshop(a,this::show,account,inventorySession).snapshot();
   }catch(RuntimeException error){toast(error.getMessage());return;}
   List<PaintCutPlan.Stock> stocks=new ArrayList<>();
   for(PaintCutPlan.Stock s:inventory){PaintCutPlan.Stock copy=new PaintCutPlan.Stock(s.brand,s.system,s.code,s.name,s.length,s.qty,s.note);copy.available=s.available;stocks.add(copy);}
@@ -365,7 +396,7 @@ final class PaintPreparationWorkshop {
      try{
       if(!accepted.isEmpty()){
        if(account==null||!account.equals(a.historyAccount()))throw new IllegalStateException("Hesap değişti; optimizasyonu yeniden başlatın.");
-       if(!new PieceInventoryWorkshop(a,this::show,account).consume(accepted)){show();return;}
+       new PieceInventoryWorkshop(a,this::show,account,inventorySession).consume(accepted,ok->{if(a.body!=target)return;if(!ok){show();return;}toast(accepted.size()+" adet eldeki parça Kesilen arşivine taşındı.");a.showPaintOptimization(plans,PaintCutPlan.KERF,source,this::show);});return;
       }
       if(!accepted.isEmpty())toast(accepted.size()+" adet eldeki parça Kesilen arşivine taşındı.");
       a.showPaintOptimization(plans,PaintCutPlan.KERF,source,this::show);
