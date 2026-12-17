@@ -279,4 +279,23 @@ public class LogikalLocalReaderTest {
   LogikalLocalReader.Piece p=LogikalLocalReader.measuredEvidence(pieces,22030,"003","25G37",null);
   assertEquals("0",p.leftAngle);assertTrue(p.leftOutline);assertEquals("45",p.rightAngle);assertFalse(p.rightOutline);
  }
+
+ @Test public void missingCodeAndReferenceStillLocateMatchingRepeatedCuts() {
+  List<CutSheet.Word> words=Arrays.asList(w("ORGADATA",10,10,70),w("Asas",20,40,35),w("25G37",60,40,65),
+   w("003",100,80,20),w("1x",25,100,20),w("2203*",180,100,60),w("2203*(5)",180,100,75),
+   w("003",100,150,20),w("1x",25,170,20),w("2203",180,170,50));
+  List<LogikalLocalReader.Piece> pieces=LogikalLocalReader.locateByPrintedLength(words,1000,1000,22030,"003","");
+  assertEquals(2,pieces.size());
+  assertEquals("25G37",LogikalLocalReader.recoverProfileCode(pieces,22030,"003",-1,-1,LogikalHeaders.read(words,1000)));
+  assertEquals("25G37",pieces.get(0).code);
+ }
+ @Test public void sameMeasureAcrossDifferentProfilesRequiresPhysicalGroupEvidence() {
+  List<LogikalLocalReader.Piece> pieces=Arrays.asList(
+   new LogikalLocalReader.Piece(22030,1,"003","25G37",false,new int[]{120,100,130,120},"0","0"),
+   new LogikalLocalReader.Piece(22030,1,"003","25G12",false,new int[]{350,100,360,120},"0","0"));
+  List<LogikalHeaders.Header> headings=Arrays.asList(new LogikalHeaders.Header("25G37",100),new LogikalHeaders.Header("25G12",300));
+  assertEquals("",LogikalLocalReader.recoverProfileCode(pieces,22030,"003",-1,-1,headings));
+  assertEquals("25G37",LogikalLocalReader.recoverProfileCode(pieces,22030,"003",100,300,headings));
+  assertEquals("",LogikalLocalReader.recoverProfileCode(pieces,22030,"003",100,450,headings));
+ }
 }

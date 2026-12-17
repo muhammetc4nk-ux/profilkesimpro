@@ -361,8 +361,9 @@ final class LogikalLocalReader {
      || (!position.isEmpty() && !positionToken(w.text).equals(position))) continue;
    int y = w.box.y()*1000/height, x = w.box.x()*1000/width;
    if (y < box[0]-6 || y > box[2]+6 || x < box[1]-8 || x > box[3]+8) continue;
-   if (anchor != null) return null;
-   anchor = w;
+   if (anchor != null && (Math.abs(anchor.box.x()-w.box.x())>Math.max(2,anchor.box.height()) ||
+      Math.abs(anchor.box.y()-w.box.y())>Math.max(2,anchor.box.height()))) return null;
+   if (anchor==null || w.confidence>anchor.confidence) anchor = w;
   }
   if (anchor == null) return null;
   CutSheet.Word measure = null;
@@ -382,8 +383,9 @@ final class LogikalLocalReader {
    if (!LENGTH.matcher(text).matches()) continue;
    try { if (ShopDimensions.tenths(text,"Kesim") != length) continue; }
    catch (IllegalArgumentException invalid) { continue; }
-   if (measure != null) return null;
-   measure = w;
+   if (measure != null && (Math.abs(measure.box.x()-w.box.x())>Math.max(h,measure.box.height()*2)
+       || Math.abs(measure.box.y()-w.box.y())>h)) return null;
+   if (measure==null || w.confidence>measure.confidence) measure = w;
   }
   if (measure == null) return null;
   int[] exact={anchor.box.top*1000/height,anchor.box.left*1000/width,anchor.box.bottom*1000/height,anchor.box.right*1000/width};
@@ -402,14 +404,36 @@ final class LogikalLocalReader {
  /** Locate an existing read row by actual position and length, never a guessed AI box. */
  static List<Piece> locateByPrintedLength(List<CutSheet.Word> words,int width,int height,int length,String position,String code) {
   List<Piece> result=new ArrayList<>();
-  if (position.isEmpty() || code.isEmpty()) return result;
+  if (position.isEmpty()) return result;
   for (CutSheet.Word w:words) {
    if (w.confidence<.65f || !positionToken(w.text).equals(position)) continue;
    int[] b={w.box.top*1000/height,w.box.left*1000/width,w.box.bottom*1000/height,w.box.right*1000/width};
    Piece p=focusedPiece(words,width,height,length,position,code,b);
-   if (p!=null && LogikalHeaders.sameCode(code,p.code) && result.stream().noneMatch(q->sameLocation(q.positionBox,p.positionBox))) result.add(p);
+   if (p!=null && (code.isEmpty() || LogikalHeaders.sameCode(code,p.code)) && result.stream().noneMatch(q->sameLocation(q.positionBox,p.positionBox))) result.add(p);
   }
   return result;
+ }
+
+ /** Code recovery is independent of occurrence count and AI coordinates.
+  * When repeated cuts all belong to the same printed header, their code is
+  * invariant. Never pick a group solely because its position numbers match. */
+ static String recoverProfileCode(List<Piece> pieces,int length,String position,int groupTop,int groupBottom,List<LogikalHeaders.Header> headers) {
+  if(position.isEmpty() || length<=0) return "";
+  String group="";
+  if(groupTop>=0 && groupBottom>groupTop && groupBottom<=1000) {
+   group=LogikalHeaders.near(headers,groupTop);
+   if(!group.isEmpty() && !LogikalHeaders.intervening(headers,groupTop,groupBottom-5).isEmpty())group="";
+  }
+  String consensus="";boolean found=false,conflict=false;
+  for(Piece p:pieces) {
+   if(p.length!=length || !position.equals(p.position))continue;
+   if(!group.isEmpty() && (p.positionBox==null || p.positionBox[0]<groupTop-10 || p.positionBox[2]>groupBottom+10))continue;
+   if(p.continuation || p.code.isEmpty())return "";
+   if(!group.isEmpty() && !LogikalHeaders.sameCode(group,p.code))return "";
+   if(found && !LogikalHeaders.sameCode(consensus,p.code))conflict=true;
+   consensus=p.code;found=true;
+  }
+  return found && !conflict?consensus:"";
  }
 
  /** Isolated endpoint crops, in source pixels. They exclude the length/reference
