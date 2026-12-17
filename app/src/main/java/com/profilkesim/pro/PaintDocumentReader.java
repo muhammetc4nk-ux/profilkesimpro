@@ -51,7 +51,7 @@ final class PaintDocumentReader {
    String raw=join(line(words,w,Math.max(w.box.height()*2, height/100)));
    String k=key(raw);
    if(k.contains("SLIDEMASTER")||k.contains("SLIDE MASTER")){
-    if(k.contains("FLAT")&&k.contains("TWIN"))h.system="SlideMaster Flat Twin (eşiksiz)";
+    if((k.contains("FLAT")||k.contains("ESIKSIZ"))&&k.contains("TWIN"))h.system="SlideMaster Flat Twin (eşiksiz)";
     else if(k.contains("TWIN")&&h.system.isEmpty())h.system=k.contains("BALUMAX")||k.contains("BALUMAY")?"SlideMaster Twin / BaluMax Twin":"SlideMaster Twin";
    }
    if(key(w.text).matches("MUSTERI|PROJE")){

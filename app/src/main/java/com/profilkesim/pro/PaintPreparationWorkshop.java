@@ -45,7 +45,7 @@ final class PaintPreparationWorkshop {
    JSONArray saved=new JSONArray(prefs.getString("inventory","[]"));
    for(int i=0;i<saved.length();i++) {
     JSONObject j=saved.getJSONObject(i);
-    PaintCutPlan.Stock stock=new PaintCutPlan.Stock(j.getString("brand"),j.getString("code"),j.getInt("length"),j.getInt("qty"),j.optString("note",""));
+    PaintCutPlan.Stock stock=new PaintCutPlan.Stock(j.getString("brand"),j.optString("system",""),j.getString("code"),j.optString("name",""),j.getInt("length"),j.getInt("qty"),j.optString("note",""));
     stock.available=j.optBoolean("available",true);inventory.add(stock);
    }
   }catch(org.json.JSONException error){toast("Eldeki stok kayıtlarının bir bölümü okunamadı.");}
@@ -61,8 +61,9 @@ final class PaintPreparationWorkshop {
     j.put("rows",rows); all.put(j);
    }
    JSONArray stocks=new JSONArray();
-   for(PaintCutPlan.Stock s:inventory) stocks.put(new JSONObject().put("brand",s.brand).put("code",s.code).put("length",s.length).put("qty",s.qty).put("note",s.note).put("available",s.available));
+   for(PaintCutPlan.Stock s:inventory) stocks.put(new JSONObject().put("brand",s.brand).put("system",s.system).put("name",s.name).put("code",s.code).put("length",s.length).put("qty",s.qty).put("note",s.note).put("available",s.available));
    prefs.edit().putString("orders",all.toString()).putString("inventory",stocks.toString()).putBoolean("mix",mix).putInt("default_stock_mm",defaultStock).apply();
+   PaintProfileHistory.remember(a);
   } catch(org.json.JSONException error) { toast("Liste kaydedilemedi."); }
  }
  private void toast(String message) { Toast.makeText(a,message,Toast.LENGTH_LONG).show(); }
@@ -77,7 +78,7 @@ final class PaintPreparationWorkshop {
   a.page("Boyaya hazırlanacak malzemeler"); a.pageBack=a::home;
   a.note("50 mm boyama payı / parça · 5 mm testere payı / kesim. Ölçüleri boyama payı eklemeden girin.");
   LinearLayout mode=card();
-  check(mode,"Aynı ham profil boyunda farklı renkleri birleştir (az fire)",mix,b->{mix=b;save();});
+  check(mode,"Aynı sistem ve profilde farklı renkleri birleştir (az fire)",mix,b->{mix=b;save();});
   label(mode,"Tüm listelerin yeni ham stok boyu",17);
   label(mode,"Varsayılan: "+defaultStock+" mm · Eldeki gerçek stok boyları değişmez.",14);
   LinearLayout presetRow=new LinearLayout(a);presetRow.setOrientation(LinearLayout.HORIZONTAL);mode.addView(presetRow);
@@ -223,11 +224,12 @@ final class PaintPreparationWorkshop {
  }
  private void showInventory() {
   a.page("Elimizdeki malzemeler");a.pageBack=this::show;
-  a.note("Sadece kullanılabilir, boyanmamış ham profil ve artık boyları girin. Optimizasyon marka ve profil kodu eşleşen mevcut stokları öncelikli kullanır. Kesim gerçekleşince stok adedini burada güncelleyin; plan hazırlamak stok düşmez.");
+  a.note("Sadece kullanılabilir, boyanmamış ham profil ve artık boyları girin. Optimizasyon marka, sistem ve profil kodu eşleşen mevcut stokları öncelikli kullanır. Kesim gerçekleşince stok adedini burada güncelleyin; plan hazırlamak stok düşmez.");
   a.button("+ Eldeki malzeme ekle",()->editStock(null));
   for(PaintCutPlan.Stock stock:inventory) {
-   LinearLayout c=card();label(c,stock.brand+" · "+stock.code,17);
+   LinearLayout c=card();label(c,stock.brand+" · "+stock.system+" · "+stock.code+" · "+stock.name,17);
    label(c,ShopDimensions.mm(stock.length)+" mm × "+stock.qty+" boy",15);
+   if(stock.system.isEmpty())label(c,"Sistem doğrulanana kadar önerilmez.",14);
    if(!stock.note.isEmpty())label(c,"Not: "+stock.note,14);
    check(c,"Kullanılabilir ham stok",stock.available,b->{stock.available=b;save();});
    a.button(c,"Düzenle",()->editStock(stock));
@@ -238,7 +240,10 @@ final class PaintPreparationWorkshop {
  private void editStock(PaintCutPlan.Stock old) {
   a.page("Eldeki ham profil kaydı");a.pageBack=this::showInventory;
   EditText brand=a.input("Marka",old==null?"":old.brand);
+  EditText system=a.input("Sistem (eşikli / eşiksiz)",old==null?"":old.system);
   EditText code=a.input("Profil kodu",old==null?"":old.code);
+  EditText name=a.input("Profil adı",old==null?"":old.name);
+  a.button("Geçmişten profil seç",()->PaintProfileHistory.choose(a,brand,system,code,name));
   EditText length=a.input("Kullanılabilir uzunluk (mm)",old==null?"":ShopDimensions.mm(old.length));
   EditText qty=a.input("Kaç boy / parça var?",old==null?"1":String.valueOf(old.qty));
   EditText note=a.input("Not / raf / depo konumu",old==null?"":old.note);
@@ -246,7 +251,7 @@ final class PaintPreparationWorkshop {
   qty.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
   a.button("Stok kaydet",()->{
    try {
-    PaintCutPlan.Stock s=new PaintCutPlan.Stock(value(brand),value(code),ShopDimensions.tenths(value(length),"Kullanılabilir uzunluk"),MainActivity.cutNumber(value(qty),"Adet"),value(note));
+    PaintCutPlan.Stock s=new PaintCutPlan.Stock(value(brand),PaintCutPlan.required(value(system),"Sistem"),value(code),value(name),ShopDimensions.tenths(value(length),"Kullanılabilir uzunluk"),MainActivity.cutNumber(value(qty),"Adet"),value(note));
     PaintCutPlan.validateStock(s);
     if(old==null)inventory.add(s);else{s.available=old.available;inventory.set(inventory.indexOf(old),s);}
     save();showInventory();
@@ -263,7 +268,7 @@ final class PaintPreparationWorkshop {
    colored=account==null?new ArrayList<>():new PieceInventoryWorkshop(a,this::show,account).snapshot();
   }catch(RuntimeException error){toast(error.getMessage());return;}
   List<PaintCutPlan.Stock> stocks=new ArrayList<>();
-  for(PaintCutPlan.Stock s:inventory){PaintCutPlan.Stock copy=new PaintCutPlan.Stock(s.brand,s.code,s.length,s.qty,s.note);copy.available=s.available;stocks.add(copy);}
+  for(PaintCutPlan.Stock s:inventory){PaintCutPlan.Stock copy=new PaintCutPlan.Stock(s.brand,s.system,s.code,s.name,s.length,s.qty,s.note);copy.available=s.available;stocks.add(copy);}
   boolean mixed=mix;
   a.page("Boyaya hazırlık · Stok kontrolü");a.pageBack=this::show;
   a.note("Elinizdeki renkli parçalar firesiz kullanım için kontrol ediliyor…");
@@ -287,7 +292,7 @@ final class PaintPreparationWorkshop {
   boolean[] selected=new boolean[choices.size()];
   for(int i=0;i<choices.size();i++){
    PaintCutPlan.Reuse reuse=choices.get(i);
-   StringBuilder label=new StringBuilder(reuse.group.brand+" · "+reuse.group.code+" · "+ShopDimensions.mm(reuse.item.length)+" mm · Mevcut renk: "+reuse.item.color);
+   StringBuilder label=new StringBuilder(reuse.group.brand+" · "+reuse.group.system+" · "+reuse.group.code+" · "+ShopDimensions.mm(reuse.item.length)+" mm · Mevcut renk: "+reuse.item.color);
    for(PaintCutPlan.Piece piece:reuse.pieces)label.append("\n").append(ShopDimensions.mm(piece.cut)).append(" mm · ").append(piece.label);
    label.append("\nFire: 0 mm · ").append(reuse.kerf==0?"Kesim gerekmez":"5 mm/kesim testere payı dahil");
    labels[i]=label.toString();
