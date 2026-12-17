@@ -1592,6 +1592,23 @@ final class TemaWorkshop {
    savePositions();
    if (frameAdded[0] && (changed || firstSave)) recordDrawing(editingPosition);
   };
+  CheckBox scanVerified=new CheckBox(app);
+  scanVerified.setText("Fotoğraftaki tüm kanat yönlerini, orta kayıtları, net bölme ölçülerini ve adetleri kontrol ettim.");
+  scanVerified.setTextColor(Color.WHITE);
+  boolean scanNeedsReview=MainActivity.joineryManufacturingFamily(series)!=null&&("Taranan el çizimi".equals(editingPosition.source)||imported!=null);
+  if(scanNeedsReview){
+   if(!editingPosition.photoPreview.isEmpty())chooseButton(workspace,"Kaynak el çizimini göster",()->{
+    try{
+     byte[] data=android.util.Base64.decode(editingPosition.photoPreview,android.util.Base64.DEFAULT);
+     Bitmap original=BitmapFactory.decodeByteArray(data,0,data.length);
+     if(original!=null){
+      ImageView preview=new ImageView(app);preview.setImageBitmap(original);preview.setAdjustViewBounds(true);preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+      new AlertDialog.Builder(app).setTitle("Kaynak çizim · "+editingPosition.name).setView(preview).setPositiveButton("Kapat",null).show();
+     }
+    }catch(RuntimeException ignored){toast("Kaynak fotoğraf açılamadı.");}
+   });
+   workspace.addView(scanVerified);
+  }
   Button pdf = new Button(app);
   pdf.setText("Çizimi PDF al");
   styleTool(pdf, false);
@@ -1633,23 +1650,6 @@ final class TemaWorkshop {
     }
    });
   }
-  CheckBox scanVerified=new CheckBox(app);
-  scanVerified.setText("Fotoğraftaki tüm kanat yönlerini, orta kayıtları, net bölme ölçülerini ve adetleri kontrol ettim.");
-  scanVerified.setTextColor(Color.WHITE);
-  boolean scanNeedsReview=MainActivity.joineryManufacturingFamily(series)!=null&&("Taranan el çizimi".equals(editingPosition.source)||imported!=null);
-  if(scanNeedsReview){
-   if(!editingPosition.photoPreview.isEmpty())chooseButton(workspace,"Kaynak el çizimini göster",()->{
-    try{
-     byte[] data=android.util.Base64.decode(editingPosition.photoPreview,android.util.Base64.DEFAULT);
-     Bitmap original=BitmapFactory.decodeByteArray(data,0,data.length);
-     if(original!=null){
-      ImageView preview=new ImageView(app);preview.setImageBitmap(original);preview.setAdjustViewBounds(true);preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
-      new AlertDialog.Builder(app).setTitle("Kaynak çizim · "+editingPosition.name).setView(preview).setPositiveButton("Kapat",null).show();
-     }
-    }catch(RuntimeException ignored){toast("Kaynak fotoğraf açılamadı.");}
-   });
-   workspace.addView(scanVerified);
-  }
   boolean[] handled = {false};
   AlertDialog dialog = new AlertDialog.Builder(app).setTitle(editingPosition.name + " · " + series.displayTitle())
    .setView(workspace).setNegativeButton("Taslağı kaydet", null)
@@ -1675,6 +1675,7 @@ final class TemaWorkshop {
    }
    try {
     if (!frameAdded[0]) throw new IllegalArgumentException("Önce kasa ekleyin.");
+    if(scanNeedsReview&&!scanVerified.isChecked())throw new IllegalArgumentException("Kesim listesi için çizimin altındaki fotoğraf kontrol kutusunu işaretleyin.");
     if (pendingRecord[0] != null) throw new IllegalArgumentException("Kaydın bitiş ucunu seçin veya araç değiştirerek iptal edin.");
     geometry.get();
     capture.run();
