@@ -557,7 +557,7 @@ final class CutPhotoReader {
   List<MainActivity.CutRow> rows = new ArrayList<>();
   for (LogikalLocalReader.Piece piece : report.pieces) {
    MainActivity.CutRow row = new MainActivity.CutRow(piece.code,"",piece.length,piece.quantity,null);
-   row.logikal = true; row.localPartial = true; row.position = piece.position; row.positionBox = piece.positionBox;
+   row.logikal = true; row.localPartial = true; row.position = piece.position; row.positionBox = piece.positionBox; row.sourceVerified=true;
    row.leftAngle = piece.leftAngle; row.rightAngle = piece.rightAngle;
    row.continuation = piece.continuation; row.reportRef = report.document.reference;
    row.reportLastCode=report.document.lastHeaderCode;
@@ -616,7 +616,7 @@ final class CutPhotoReader {
   // High-resolution header column and per-bar strips. OCR on the entire
   // page cannot reliably resolve a tiny "(0°)" or "1 x" on a 3-pixel line.
   long detailDeadline=android.os.SystemClock.elapsedRealtime()+55000;
-  Bitmap contrastView=contrast(image);
+  Bitmap contrastView=inkContrast(image);
   try {
    CutTableGrid.Pixels detailPixels=pixels(contrastView);
    for (int top=0;top<1000;top+=250) {
@@ -652,6 +652,11 @@ final class CutPhotoReader {
   LogikalLocalReader.Report report=LogikalLocalReader.read(merged,w,h);
   LogikalLocalReader.mergeDocument(report.document,LogikalLocalReader.document(base));
   List<LogikalLocalReader.Piece> local=report.pieces;
+  int footer=LogikalLocalReader.footerTop(merged,h)*1000/h;
+  List<LogikalLocalReader.Piece> available=new ArrayList<>(local);
+  List<LogikalLocalReader.Piece> plainPieces=LogikalLocalReader.read(base,w,h).pieces;
+  List<LogikalLocalReader.Piece> zoomPieces=LogikalLocalReader.read(tiled,w,h).pieces;
+  List<int[]> claimed=new ArrayList<>();
   for (MainActivity.CutRow row:rows) {
    if (row.reportRef.isEmpty()) row.reportRef=report.document.reference;
    if (row.reportPage<1 && report.document.page>0) {row.reportPage=report.document.page;row.reportPages=report.document.pages;}
@@ -662,15 +667,42 @@ final class CutPhotoReader {
       && word.box.y()*1000/h<row.positionBox[0]) {headingBefore=true;break;}
     if (!headingBefore) row.continuation=true;
    }
-   if (!needsLogikalDetail(row)) continue;
-   LogikalLocalReader.Piece match=LogikalLocalReader.measuredEvidence(local,row.length,row.position,row.code,row.positionBox);
-   if (match==null && row.positionBox!=null)
-    match=LogikalLocalReader.matchingPiece(local,row.length,row.position,row.code,row.positionBox);
-   if (match==null && row.positionBox!=null)
-    match=LogikalLocalReader.focusedPiece(merged,w,h,row.length,row.position,row.code,row.positionBox);
-   applyMeasuredEvidence(row,match);
-
+   boolean hadVerified=row.sourceVerified;
+   int[] oldBox=row.positionBox;
+   LogikalLocalReader.Piece match=LogikalLocalReader.physicalPiece(available,row.length,row.position,row.code,oldBox);
+   if (match==null && !localOnly && oldBox!=null && oldBox[2]<footer) {
+    LogikalLocalReader.Piece correction=LogikalLocalReader.verifiedMeasureCorrection(plainPieces,zoomPieces,row.length,row.position,row.code,oldBox);
+    if (correction!=null && claimed.stream().noneMatch(b->LogikalLocalReader.sameLocation(b,correction.positionBox))) {
+     String old=ShopDimensions.mm(row.length);
+     row.length=correction.length;
+     row.readNote=(row.readNote+" Ölçü "+old+" mm yerine iki bağımsız okumada "+ShopDimensions.mm(row.length)+" mm olarak okundu; doğrulayın.").trim();
+     match=LogikalLocalReader.physicalPiece(available,row.length,row.position,row.code,correction.positionBox);
+     if (match==null) match=correction;
+    }
+   }
+   if (match!=null) available.remove(match);
+   if (match==null && oldBox!=null && oldBox[2]<footer && (!hadVerified || needsLogikalDetail(row)))
+    match=LogikalLocalReader.focusedPiece(merged,w,h,row.length,row.position,row.code,oldBox);
+   boolean alreadyClaimed=false;
+   if (!localOnly && match!=null && match.positionBox!=null)
+    for (int[] claimedBox:claimed) if (LogikalLocalReader.sameLocation(claimedBox,match.positionBox)) {alreadyClaimed=true;break;}
+   if (match!=null && match.positionBox!=null && match.positionBox[2]<footer && !alreadyClaimed) {
+    claimed.add(match.positionBox);
+    applyMeasuredEvidence(row,match);
+    row.sourceVerified=true;
+   } else {
+    if (!hadVerified || oldBox==null || oldBox[2]>=footer) {
+     row.sourceVerified=false;row.positionBox=null;
+     row.readNote=(row.readNote+" Kesimin kaynak konumu bağımsız taramada bulunamadı; ölçü ve açıyı belgeyle karşılaştırın.").trim();
+    }
+    if (needsLogikalDetail(row)) {
+     LogikalLocalReader.Piece evidence=LogikalLocalReader.measuredEvidence(local,row.length,row.position,row.code,null);
+     if (evidence!=null) applyMeasuredEvidence(row,new LogikalLocalReader.Piece(evidence.length,-1,evidence.position,evidence.code,
+       evidence.continuation,null,evidence.leftAngle,evidence.rightAngle));
+    }
+   }
   }
+
   if (localOnly || !local.isEmpty()) {
    // The earlier implementation only improved existing rows. Add independently
    // found pieces with explicit length/reference/position that were missed in pass one.
@@ -693,7 +725,7 @@ final class CutPhotoReader {
      if (sameMeasure || p.code.isEmpty() || p.quantity<=0 || p.leftAngle.isEmpty() || p.rightAngle.isEmpty()) continue;
     }
     MainActivity.CutRow row=new MainActivity.CutRow(p.code,"",p.length,p.quantity,null);
-    row.logikal=true;row.localPartial=true;row.position=p.position;row.positionBox=p.positionBox;
+    row.logikal=true;row.localPartial=true;row.position=p.position;row.positionBox=p.positionBox;row.sourceVerified=true;
     row.leftAngle=p.leftAngle;row.rightAngle=p.rightAngle;row.continuation=p.continuation;
     row.reportRef=report.document.reference;row.reportPage=report.document.page;row.reportPages=report.document.pages;
     row.reportLastCode=report.document.lastHeaderCode;
@@ -708,7 +740,7 @@ final class CutPhotoReader {
   // cross-section as a visibly unverified fallback, not an invented profile.
   java.util.Map<String,Bitmap> sourceSections=new java.util.HashMap<>();
   for (MainActivity.CutRow row:rows) {
-   if (row.icon!=null || OptimizationCatalog.find(row.code,row.manufacturer,row.system,row.name)!=null) continue;
+   if (!row.sourceVerified || row.icon!=null || OptimizationCatalog.find(row.code,row.manufacturer,row.system,row.name)!=null) continue;
    int[] region=LogikalLocalReader.sectionRegion(local,merged,w,h,row.positionBox);
    if (region==null) continue;
    int left=region[1]*w/1000,top=region[0]*h/1000,right=region[3]*w/1000,bottom=region[2]*h/1000;
@@ -733,7 +765,8 @@ final class CutPhotoReader {
    row.position=match.position;
    row.readNote=(row.readNote+" Poz, aynı ölçünün belge etiketinden doğrulandı.").trim();
   }
-  if (!match.code.isEmpty() && !row.continuation && !LogikalHeaders.sameCode(row.code,match.code)) {
+  if (!match.code.isEmpty() && !LogikalHeaders.sameCode(row.code,match.code)) {
+   row.continuation=false;
    row.code=match.code;row.name="";row.manufacturer="ASAŞ";row.icon=null;row.sectionBox=null;
    row.readNote=(row.readNote+" Profil kodu aynı ölçü/poz başlığından doğrulandı.").trim();
   }
@@ -742,8 +775,16 @@ final class CutPhotoReader {
    row.readNote=(row.readNote+" Aynı profil/poz/ölçüdeki tekrarların yazılı açıları karşılaştırıldı; kesmeden önce doğrulayın.").trim();
   if (row.qty<=0 && match.quantity>0) row.qty=match.quantity;
   // Each end must be printed independently. Never mirror the other end.
-  if (row.leftAngle.isEmpty() || row.leftAngleFromOutline) applyPrintedEnd(row,true,match.leftAngle);
-  if (row.rightAngle.isEmpty() || row.rightAngleFromOutline) applyPrintedEnd(row,false,match.rightAngle);
+  if (match.positionBox!=null && ((!match.leftAngle.isEmpty() && !row.leftAngle.isEmpty() && !sameAngle(match.leftAngle,row.leftAngle))
+      || (!match.rightAngle.isEmpty() && !row.rightAngle.isEmpty() && !sameAngle(match.rightAngle,row.rightAngle))))
+   row.readNote=(row.readNote+" Yazılı açı ile ilk okuma farklı; kaynak uç etiketini kontrol edin.").trim();
+  if (row.leftAngle.isEmpty() || row.leftAngleFromOutline || match.positionBox!=null) applyPrintedEnd(row,true,match.leftAngle);
+  if (row.rightAngle.isEmpty() || row.rightAngleFromOutline || match.positionBox!=null) applyPrintedEnd(row,false,match.rightAngle);
+ }
+
+ private static boolean sameAngle(String a,String b) {
+  try {return new java.math.BigDecimal(a.replace(',','.')).compareTo(new java.math.BigDecimal(b.replace(',','.')))==0;}
+  catch (NumberFormatException invalid) {return a.equals(b);}
  }
 
  private static void applyPrintedEnd(MainActivity.CutRow row, boolean left, String angle) {
@@ -964,6 +1005,28 @@ final class CutPhotoReader {
  private static CutTableGrid.Pixels pixels(Bitmap image) {
   int width = image.getWidth();
   return (y, row) -> image.getPixels(row, 0, width, 0, y, width, 1);
+ }
+
+ /** Local background normalization for pale printed digits on photographed paper.
+  * A fixed high-contrast filter clips faint grey ink on bright stock. */
+ private static Bitmap inkContrast(Bitmap image) {
+  int w=image.getWidth(),h=image.getHeight();
+  int[] values=new int[w*h];image.getPixels(values,0,w,0,0,w,h);
+  byte[] grey=new byte[values.length];
+  for (int i=0;i<values.length;i++) {
+   int c=values[i];grey[i]=(byte)((((c>>>16)&255)*77+((c>>>8)&255)*150+(c&255)*29)>>>8);
+  }
+  int radius=Math.max(3,Math.min(12,Math.max(w,h)/180));
+  for (int y=0;y<h;y++) {
+   int above=Math.max(0,y-radius)*w,below=Math.min(h-1,y+radius)*w,base=y*w;
+   for (int x=0;x<w;x++) {
+    int l=Math.max(0,x-radius),r=Math.min(w-1,x+radius),v=grey[base+x]&255;
+    int paper=Math.max(Math.max(grey[above+x]&255,grey[below+x]&255),Math.max(grey[base+l]&255,grey[base+r]&255));
+    int tone=Math.max(0,255-Math.max(0,paper-v-3)*5);
+    values[base+x]=0xff000000|tone*0x010101;
+   }
+  }
+  return Bitmap.createBitmap(values,w,h,Bitmap.Config.ARGB_8888);
  }
 
  private static Bitmap contrast(Bitmap image) {

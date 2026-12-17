@@ -59,6 +59,8 @@ public class MainActivity extends Activity {
  private GeminiBatchQueue<Uri> activeGeminiBatch;
  private LinearLayout scanPanel;
  private Runnable savePhotoReview;
+ private CutRow reviewErrorRow;
+ private String reviewErrorMessage="";
  private boolean compactCutReview;
  private static final int CUT_REVIEW_PAGE_SIZE = 8;
  Runnable pageBack;
@@ -113,13 +115,13 @@ public class MainActivity extends Activity {
  }
  static class CutRow {
   String code, name;
-  final int length;
+  int length;
   int qty;
   Bitmap icon;
   int[] sectionBox, positionBox;
   String manufacturer = "", system = "", reportRef = "", catalogCode = "", reportLastCode = "";
   int reportPage = -1, reportPages = -1, groupTop = -1, groupBottom = -1;
-  boolean logikal, continuation, iconFromCatalog, localPartial;
+  boolean logikal, continuation, iconFromCatalog, localPartial, sourceVerified;
   boolean leftAngleFromOutline, rightAngleFromOutline;
   String[] draft;
   String readNote = "", position = "", leftAngle = "", rightAngle = "";
@@ -3784,6 +3786,10 @@ public class MainActivity extends Activity {
     if (!sourceShown) { showPhotoSource(number, null); sourceShown = true; }
     LinearLayout profile = planCard(body, 0xff121f38, 0xff244361, 0xff5685a4);
     LinearLayout profileHeader = profileHeading(profile, photoReview.profileTitle(row), photoReview.optimizationOnly ? null : row.icon);
+    if (row==reviewErrorRow && photoReview.optimizationOnly) {
+     planLabel(profile,reviewErrorMessage,13,0xffff8f8f);
+     profileHeader.post(()->profileHeader.requestRectangleOnScreen(new Rect(0,0,profileHeader.getWidth(),profileHeader.getHeight()),true));
+    }
     if (photoReview.optimizationOnly) {
      addProfilePreview(profile, row.icon,120);
      addSourceBarPreview(profile,number,row);
@@ -3889,6 +3895,7 @@ public class MainActivity extends Activity {
     }
    }
    savePhotoReview.run();
+   reviewErrorRow=null;reviewErrorMessage="";
    try {
     for (CutRow row : photoReview.optimizationOnly ? allVisibleRows : fields.keySet()) {
      if ("0".equals(row.draft[1].trim())) continue;
@@ -3905,11 +3912,21 @@ public class MainActivity extends Activity {
       problem = "Kesim adedini girin.";
      else if (photoReview.optimizationOnly && row.logikal && (row.leftAngle.isEmpty() || row.rightAngle.isEmpty()))
       problem = "Okunamayan sol/sağ kesim açısını belgeden girin.";
+     if (problem==null && photoReview.optimizationOnly) try {
+      int size=ShopDimensions.tenths(row.draft[0],"Kesim ölçüsü");
+      int qty=cutNumber(row.draft[1],"Kesim adedi");
+      int stock=ShopDimensions.tenths(photoReview.stockDrafts.get(profileStockKey(row)),"Stok boyu");
+      validateCut(size,qty,stock,"Kesim");
+      int kerf=readKerf();
+      if ((long)size+kerf>stock) problem="Kesim "+ShopDimensions.mm(size)+" mm + "+ShopDimensions.mm(kerf)
+       +" mm testere payı, "+ShopDimensions.mm(stock)+" mm stoğa sığmıyor.";
+     } catch (IllegalArgumentException error) {problem=error.getMessage();}
      if (problem != null) {
       String source = "";
       for (Map.Entry<Integer,List<CutRow>> entry : photoReview.detected.entrySet())
        if (entry.getValue().contains(row)) { source = photoReview.sourceName(entry.getKey()); break; }
       if (photoReview.optimizationOnly) {
+       reviewErrorRow=row;reviewErrorMessage=problem;
        photoReview.reviewPage = allVisibleRows.indexOf(row) / CUT_REVIEW_PAGE_SIZE;
        showDetected();
       }
@@ -4035,7 +4052,13 @@ public class MainActivity extends Activity {
   * forcing the operator to hunt for the corresponding piece on the page. */
  private void addSourceBarPreview(LinearLayout card,int number,CutRow row) {
   CutPhotoReader.Result scan=photoReview.scans.get(number);
-  if (!row.logikal || scan==null || scan.original==null || scan.original.isRecycled() || row.positionBox==null) return;
+  if (!row.logikal || scan==null || scan.original==null || scan.original.isRecycled()) return;
+  if (!row.sourceVerified || row.positionBox==null) {
+   planLabel(card,"Kesim konumu cihazda doğrulanamadı · kaynak fotoğrafı kontrol edin.",12,0xffffcc8b);
+   photoSelectionButton(card,"Kaynak belgeyi büyüt",()->new AlertDialog.Builder(this)
+    .setTitle("Kaynak belge").setView(new PhotoScanView(this,scan.original,null,false)).setPositiveButton("Kapat",null).show());
+   return;
+  }
   int[] box=row.positionBox;
   if (box.length!=4 || box[0]<0 || box[2]>1000 || box[2]<=box[0]) return;
   Bitmap source=scan.original;
@@ -4214,7 +4237,7 @@ public class MainActivity extends Activity {
    throw new IllegalArgumentException(label + ": ölçüyü, adedi ve stok boyunu kontrol edin.");
   }
   if (size > stock) {
-   throw new IllegalArgumentException(label + ": kesim " + ShopDimensions.mm(stock) + " mm stoğa sığmıyor.");
+   throw new IllegalArgumentException(label + ": " + ShopDimensions.mm(size) + " mm kesim, " + ShopDimensions.mm(stock) + " mm stoğa sığmıyor.");
   }
  }
 

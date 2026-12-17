@@ -194,7 +194,7 @@ final class LogikalLocalReader {
    // The position label starts near the left edge of its own segment. The
    // opposite end is beyond the printed length and before the next segment.
    boolean belongs = left
-    ? Math.abs(candidate.box.left-position.box.left) <= Math.max(4,h*1.5)
+    ? Math.abs(candidate.box.left-position.box.left) <= Math.max(4,h*(candidate.text.contains("°") || candidate.text.contains("(") ? 2.2 : 1.5))
        && candidate.box.x() < length.box.x()
     : candidate.box.x() > length.box.right + h*.2
        && candidate.box.right <= nextStart - (nextStart == width ? 0 : Math.max(2,h/3));
@@ -208,6 +208,58 @@ final class LogikalLocalReader {
    found = angle; foundWord=candidate;
   }
   return found;
+ }
+
+ /** Printed footer is outside the cutting table. A marker high on the
+  * page is not a footer (e.g. a logo in a header). */
+ static int footerTop(List<CutSheet.Word> words,int height) {
+  int bottom=height;
+  for (CutSheet.Word word:words) {
+   String key=ProfileScanDetails.key(word.text);
+   if (word.confidence>=.55f && word.box.top>height*.60 &&
+       (key.contains("ORGADATA") || key.startsWith("SAYFA")))
+    bottom=Math.min(bottom,word.box.top);
+  }
+  return bottom;
+ }
+
+ /** Resolve a physical segment by measurement/position/profile independently
+  * of AI coordinates. Return a box only if a unique segment is supported,
+  * or the supplied box overlaps one matching physical label. */
+ static Piece physicalPiece(List<Piece> pieces,int length,String position,String code,int[] box) {
+  List<Piece> exact=new ArrayList<>(), byPosition=new ArrayList<>();
+  for (Piece p:pieces) {
+   if (p.length!=length || p.positionBox==null || p.position.isEmpty()) continue;
+   if (!position.isEmpty() && !position.equals(p.position)) continue;
+   if (position.isEmpty() && code.isEmpty()) continue;
+   if (!position.isEmpty()) byPosition.add(p);
+   if (code.isEmpty() || LogikalHeaders.sameCode(code,p.code) || p.continuation) exact.add(p);
+  }
+  List<Piece> candidates=exact.isEmpty()?byPosition:exact;
+  if (candidates.size()==1) return candidates.get(0);
+  Piece located=null;
+  for (Piece p:candidates) if (sameLocation(box,p.positionBox)) {
+   if (located!=null) return null;
+   located=p;
+  }
+  return located;
+ }
+
+ /** Correct a misread length only if TWO independently recognized physical
+  * readings agree at the same printed position, with the same exact profile. */
+ static Piece verifiedMeasureCorrection(List<Piece> first,List<Piece> second,int length,String position,String code,int[] box) {
+  if (box==null || position.isEmpty() || code.isEmpty()) return null;
+  Piece corrected=null;
+  for (Piece a:first) {
+   if (a.length==length || !position.equals(a.position) || !LogikalHeaders.sameCode(code,a.code)
+     || !sameLocation(box,a.positionBox)) continue;
+   for (Piece b:second) if (b.length==a.length && position.equals(b.position)
+     && LogikalHeaders.sameCode(a.code,b.code) && sameLocation(a.positionBox,b.positionBox)) {
+    if (corrected!=null) return null;
+    corrected=b;
+   }
+  }
+  return corrected;
  }
 
  /** Two passes refer to the same physical label only when their boxes overlap
@@ -231,6 +283,8 @@ final class LogikalLocalReader {
       || code.isEmpty() && position.isEmpty())) located.add(p);
   }
   if (located.size()==1) return located.get(0);
+  Piece physical=physicalPiece(pieces,length,position,code,box);
+  if (physical!=null && !physical.code.isEmpty()) return physical;
   // No reliable location: do not choose between distinct positions or profiles.
   List<Piece> pool=compatible;
   if (pool.isEmpty()) pool=byPosition;
@@ -291,8 +345,10 @@ final class LogikalLocalReader {
                            int length, String position, String code, int[] box) {
   if (box == null || box.length != 4 || box[0] < 0 || box[1] < 0
     || box[2] > 1000 || box[3] > 1000 || box[2] <= box[0] || box[3] <= box[1]) return null;
+  int footer=footerTop(words,height);
   CutSheet.Word anchor = null;
   for (CutSheet.Word w : words) {
+   if (w.box.bottom>=footer) continue;
    if (w.confidence < .55f || positionToken(w.text).isEmpty()
      || (!position.isEmpty() && !positionToken(w.text).equals(position))) continue;
    int y = w.box.y()*1000/height, x = w.box.x()*1000/width;
@@ -323,7 +379,15 @@ final class LogikalLocalReader {
   }
   if (measure == null) return null;
   int[] exact={anchor.box.top*1000/height,anchor.box.left*1000/width,anchor.box.bottom*1000/height,anchor.box.right*1000/width};
-  return new Piece(length,barQuantity(words,measure,anchor,width),positionToken(anchor.text),code,false,exact,
+  String actualCode="";
+  int lastY=-1;
+  for (LogikalHeaders.Header header:LogikalHeaders.read(words,height))
+   if (header.y<exact[0] && header.y>lastY) {lastY=header.y;actualCode=header.code;}
+  int lastMaker=-1;
+  for (CutSheet.Word w:words) if (ProfileScanDetails.key(w.text).startsWith("ASAS") && w.box.y()<anchor.box.y())
+   lastMaker=Math.max(lastMaker,w.box.top*1000/height);
+  if (lastMaker>lastY+8) actualCode="";
+  return new Piece(length,barQuantity(words,measure,anchor,width),positionToken(anchor.text),actualCode,false,exact,
     endAngle(words,measure,anchor,width,true),endAngle(words,measure,anchor,width,false));
  }
 
@@ -387,9 +451,10 @@ final class LogikalLocalReader {
    finalMaker=Math.max(finalMaker,word.box.top*1000/height);
   if (lastHeader!=null && finalMaker<=lastHeader.y+8)
    doc.lastHeaderCode=lastHeader.code;
+  int footer=footerTop(words,height);
   Set<CutSheet.Word> usedPositions = new HashSet<>();
   for (CutSheet.Word word : words) {
-   if (word.confidence < .65f) continue;
+   if (word.confidence < .65f || word.box.bottom>=footer) continue;
    String token = clean(word.text);
    Matcher piece = PIECE.matcher(token);
    if (!piece.matches() && LENGTH.matcher(token).matches()) {
@@ -411,7 +476,7 @@ final class LogikalLocalReader {
    CutSheet.Word position = null;
    int h = Math.max(4, word.box.height());
    for (CutSheet.Word candidate : words) {
-    if (usedPositions.contains(candidate) || candidate.confidence < .65f
+    if (usedPositions.contains(candidate) || candidate.box.bottom>=footer || candidate.confidence < .65f
       || positionToken(candidate.text).isEmpty()) continue;
     int dy = word.box.y() - candidate.box.y();
     if (dy < h * .55 || dy > h * 4 || candidate.box.x() > word.box.x() + h) continue;
