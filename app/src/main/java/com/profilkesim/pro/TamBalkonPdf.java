@@ -211,6 +211,15 @@ final class TamBalkonPdf {
    y = cells(MARGIN, y, 9, true, new int[]{547}, bars + " çubuk · " + pieces + " parça · 5 mm / kesim");
    y = cells(MARGIN, y, 8, false, new int[]{547}, "Net " + ShopDimensions.mm((int) net) + " mm · Testere "
     + ShopDimensions.mm(pieces * TamBalkon.KERF) + " mm · Kalan " + ShopDimensions.mm((int) remaining) + " mm");
+   OptimizationStockUsage usage=new OptimizationStockUsage();
+   for(TemaCutBatch.Result result:batches.values()) for(TemaCutBatch.Profile profile:result.profiles.values()) {
+    String code=TamBalkon.profileCode(profile.key);
+    String name=profileName(code);
+    List<CutPacking.Bar> layouts=new ArrayList<>();
+    for(TemaCutBatch.Bar bar:profile.bars) layouts.add(bar.layout);
+    usage.add(code,name+" · "+profile.label,layouts);
+   }
+   materialSummary(usage, TamBalkon.KERF);
    for (Map.Entry<Integer, TemaCutBatch.Result> batch : batches.entrySet()) {
     for (TemaCutBatch.Profile profile : batch.getValue().profiles.values()) {
      int index = 0;
@@ -230,6 +239,9 @@ final class TamBalkonPdf {
    y = cells(MARGIN, y, 8, true, new int[]{547}, source);
    int bars = 0, pieces = 0;
    long remaining = 0, net = 0;
+   OptimizationStockUsage usage=new OptimizationStockUsage();
+   for(Map.Entry<MainActivity.ProfileCutPlan,List<CutPacking.Bar>> entry:plans.entrySet())
+    usage.add(entry.getKey().code,entry.getKey().name,entry.getValue());
    for (List<CutPacking.Bar> group : plans.values()) {
     bars += group.size();
     for (CutPacking.Bar bar : group) {
@@ -241,6 +253,7 @@ final class TamBalkonPdf {
    y = cells(MARGIN, y, 8, false, new int[]{547}, bars + " çubuk · " + pieces + " parça · Net "
     + decimalLength(net) + " mm · Testere " + decimalLength((long) pieces * kerf)
     + " mm · Kalan " + decimalLength(remaining) + " mm");
+   materialSummary(usage,kerf);
    for (Map.Entry<MainActivity.ProfileCutPlan, List<CutPacking.Bar>> entry : plans.entrySet()) {
     MainActivity.ProfileCutPlan plan = entry.getKey();
     int index = 0;
@@ -248,24 +261,56 @@ final class TamBalkonPdf {
     for (CutPacking.Bar bar : entry.getValue()) {
      if (y > 640) {
       optimizationPage(true, kerf);
-      photoGroup(plan);
-     } else if (index == 0) photoGroup(plan);
+      photoGroup(plan,entry.getValue().size());
+     } else if (index == 0) photoGroup(plan,entry.getValue().size());
      List<TemaCutBatch.Piece> barPieces = details.get(bar);
-     stockBar(bar, barPieces, ++index, kerf, () -> photoGroup(plan));
+     stockBar(bar, barPieces, ++index, kerf, () -> photoGroup(plan,entry.getValue().size()));
     }
    }
+  }
+
+  String profileName(String code) {
+   for(TamBalkon.Profile row:TamBalkon.PROFILES) if(row.code.equals(code))return row.name;
+   return "";
+  }
+
+  private static final int[] MATERIAL_COLS={99,196,86,67,99};
+
+  void materialHeader() {
+   y+=6;
+   y=cells(MARGIN,y,10,true,new int[]{547},"GEREKLİ PROFİL / STOK BOYU ÖZETİ");
+   y=cells(MARGIN,y,8,true,MATERIAL_COLS,"Profil kodu","Profil adı / renk","Stok boyu (mm)","Boy adedi","Toplam stok (m)");
+  }
+
+  /** Repeat the material table heading on continuation pages; measure wrapped
+   * cell height before painting so lengthy profile names cannot clip. */
+  void materialSummary(OptimizationStockUsage usage,int kerf) {
+   materialHeader();
+   for(OptimizationStockUsage.Row row:usage.rows) {
+    String[] values={row.code.isEmpty()?"Belirtilmedi":row.code,row.name.isEmpty()?"Belirtilmedi":row.name,
+     ShopDimensions.mm(row.stock),Integer.toString(row.bars),OptimizationStockUsage.metres(row.totalStock())};
+    pen.setTypeface(normal);pen.setTextSize(8);
+    int lines=1;
+    for(int i=0;i<values.length;i++)lines=Math.max(lines,wrap(values[i],MATERIAL_COLS[i]-7).size());
+    float required=Math.max(14,lines*10+4);
+    if(y+required>PAGE_HEIGHT-MARGIN-22){optimizationPage(true,kerf);materialHeader();}
+    y=cells(MARGIN,y,8,false,MATERIAL_COLS,values);
+   }
+   if(y+28>PAGE_HEIGHT-MARGIN-22){optimizationPage(true,kerf);materialHeader();}
+   y=cells(MARGIN,y,9,true,new int[]{381,67,99},"GENEL TOPLAM",usage.totalBars+" boy",OptimizationStockUsage.metres(usage.totalStock));
+   y+=8;
   }
 
   String decimalLength(long tenths) {
    return java.math.BigDecimal.valueOf(tenths, 1).stripTrailingZeros().toPlainString().replace('.', ',');
   }
 
-  void photoGroup(MainActivity.ProfileCutPlan plan) {
+  void photoGroup(MainActivity.ProfileCutPlan plan,int barCount) {
    y += 6;
    float top = y;
    y = cells(78, MARGIN, y, 9, true, new int[]{110, 104, 234, 99}, "",
     plan.code.isEmpty() ? "Kod · Belirtilmedi" : "Kod · " + plan.code,
-    plan.name.isEmpty() ? "Profil adı · Belirtilmedi" : plan.name, "Stok " + ShopDimensions.mm(plan.stock) + " mm");
+    plan.name.isEmpty() ? "Profil adı · Belirtilmedi" : plan.name, barCount + " boy × " + ShopDimensions.mm(plan.stock) + " mm");
    if (plan.icon != null && !plan.icon.isRecycled()) {
     float scale = Math.min(100f / plan.icon.getWidth(), 68f / plan.icon.getHeight());
     float w = plan.icon.getWidth() * scale, h = plan.icon.getHeight() * scale;
@@ -311,13 +356,10 @@ final class TamBalkonPdf {
   void group(TemaCutBatch.Profile profile, int stock) {
    y += 5;
    String code = TamBalkon.profileCode(profile.key);
-   String name = "";
-   for (TamBalkon.Profile row : TamBalkon.PROFILES) {
-    if (row.code.equals(code)) { name = row.name; break; }
-   }
+   String name = profileName(code);
    float top = y;
    y = cells(27, MARGIN, y, 8.5f, true, new int[]{60, 487}, "",
-    profile.label + " · " + name + " · Stok " + stock + " mm");
+    profile.label + " · " + name + " · " + profile.bars.size() + " boy × " + stock + " mm");
    TamBalkonSections.draw(canvas, code, MARGIN + 6, top + 3, 48, y - top - 6, INK);
   }
 
