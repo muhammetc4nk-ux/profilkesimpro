@@ -651,7 +651,12 @@ final class CutPhotoReader {
   List<CutSheet.Word> merged=LogikalLocalReader.stitch(tiled,base);
   LogikalLocalReader.Report report=LogikalLocalReader.read(merged,w,h);
   LogikalLocalReader.mergeDocument(report.document,LogikalLocalReader.document(base));
-  List<LogikalLocalReader.Piece> local=report.pieces;
+  List<LogikalLocalReader.Piece> located=new ArrayList<>(report.pieces);
+  for (MainActivity.CutRow row:rows) if (needsLogikalDetail(row)) {
+   for (LogikalLocalReader.Piece p:LogikalLocalReader.locateByPrintedLength(merged,w,h,row.length,row.position,row.code))
+    if (located.stream().noneMatch(q->LogikalLocalReader.sameLocation(q.positionBox,p.positionBox))) located.add(p);
+  }
+  List<LogikalLocalReader.Piece> local=readEndpointCrops(image,merged,located,model);
   int footer=LogikalLocalReader.footerTop(merged,h)*1000/h;
   List<LogikalLocalReader.Piece> available=new ArrayList<>(local);
   List<LogikalLocalReader.Piece> plainPieces=LogikalLocalReader.read(base,w,h).pieces;
@@ -698,7 +703,7 @@ final class CutPhotoReader {
     if (needsLogikalDetail(row)) {
      LogikalLocalReader.Piece evidence=LogikalLocalReader.measuredEvidence(local,row.length,row.position,row.code,null);
      if (evidence!=null) applyMeasuredEvidence(row,new LogikalLocalReader.Piece(evidence.length,-1,evidence.position,evidence.code,
-       evidence.continuation,null,evidence.leftAngle,evidence.rightAngle));
+       evidence.continuation,null,evidence.leftAngle,evidence.rightAngle,evidence.leftOutline,evidence.rightOutline));
     }
    }
   }
@@ -727,6 +732,7 @@ final class CutPhotoReader {
     MainActivity.CutRow row=new MainActivity.CutRow(p.code,"",p.length,p.quantity,null);
     row.logikal=true;row.localPartial=true;row.position=p.position;row.positionBox=p.positionBox;row.sourceVerified=true;
     row.leftAngle=p.leftAngle;row.rightAngle=p.rightAngle;row.continuation=p.continuation;
+    row.leftAngleFromOutline=p.leftOutline;row.rightAngleFromOutline=p.rightOutline;
     row.reportRef=report.document.reference;row.reportPage=report.document.page;row.reportPages=report.document.pages;
     row.reportLastCode=report.document.lastHeaderCode;
     if (!p.code.isEmpty()) row.manufacturer="ASAŞ";
@@ -759,6 +765,46 @@ final class CutPhotoReader {
 
  }
 
+ /** Dedicated endpoint OCR: broad tiles still leave tiny zero/degree glyphs
+  * unreadable; cut the left and right label into separate small images. */
+ private static List<LogikalLocalReader.Piece> readEndpointCrops(Bitmap image,List<CutSheet.Word> words,
+   List<LogikalLocalReader.Piece> pieces,TextRecognizer model) throws InterruptedException {
+  if (pieces.isEmpty() || pieces.stream().noneMatch(p->p.leftAngle.isEmpty() || p.rightAngle.isEmpty())) return pieces;
+  int w=image.getWidth(),h=image.getHeight();
+  long deadline=android.os.SystemClock.elapsedRealtime()+45000;
+  Bitmap ink=inkContrast(image);
+  List<LogikalLocalReader.Piece> result=new ArrayList<>();
+  int attempts=0;
+  try {
+   for (LogikalLocalReader.Piece p:pieces) {
+    String left=p.leftAngle,right=p.rightAngle;
+    boolean leftOutline=false,rightOutline=false;
+    for (boolean isLeft:new boolean[]{true,false}) {
+     if (!(isLeft?left:right).isEmpty()) continue;
+     LogikalLocalReader.EndRegion end=LogikalLocalReader.endpointRegion(words,w,h,p,isLeft);
+     if (end==null || !valid(end.angle,image)) continue;
+     String angle="";boolean conflict=false;
+     if (android.os.SystemClock.elapsedRealtime()<deadline && attempts<40) {
+     attempts++;
+     CutSheet.Bounds b=end.angle;
+     float scale=Math.max(2f,Math.min(12f,600f/Math.max(b.right-b.left,b.height())));
+     String raw=LogikalLocalReader.angleFromCrop(extract(image,pixels(image),null,b,scale,model));
+     String enhanced="";
+     if (android.os.SystemClock.elapsedRealtime()<deadline)
+      enhanced=LogikalLocalReader.angleFromCrop(extract(ink,pixels(ink),null,b,scale,model));
+     angle=recoveredAngle(raw,enhanced);
+     conflict=!raw.isEmpty()&&!enhanced.isEmpty()&&angle.isEmpty();
+     }
+     boolean outline=!conflict && angle.isEmpty() && LogikalLocalReader.squareEnd(pixels(ink),w,h,end,isLeft);
+     if (outline) angle="90";
+     if (isLeft) {left=angle;leftOutline=outline;}else {right=angle;rightOutline=outline;}
+    }
+    result.add(new LogikalLocalReader.Piece(p.length,p.quantity,p.position,p.code,p.continuation,p.positionBox,left,right,leftOutline,rightOutline));
+   }
+   return result;
+  } finally {ink.recycle();}
+ }
+
  private static void applyMeasuredEvidence(MainActivity.CutRow row,LogikalLocalReader.Piece match) {
   if (match==null) return;
   if (!match.position.isEmpty() && (row.position.isEmpty() || match.positionBox!=null && !row.position.equals(match.position))) {
@@ -772,19 +818,25 @@ final class CutPhotoReader {
   }
   if (match.positionBox!=null) row.positionBox=match.positionBox;
   else if (row.leftAngle.isEmpty() || row.rightAngle.isEmpty())
-   row.readNote=(row.readNote+" Aynı profil/poz/ölçüdeki tekrarların yazılı açıları karşılaştırıldı; kesmeden önce doğrulayın.").trim();
+   row.readNote=(row.readNote+" Aynı profil/poz/ölçüdeki tekrarların uçları karşılaştırıldı; kesmeden önce doğrulayın.").trim();
   if (row.qty<=0 && match.quantity>0) row.qty=match.quantity;
   // Each end must be printed independently. Never mirror the other end.
-  if (match.positionBox!=null && ((!match.leftAngle.isEmpty() && !row.leftAngle.isEmpty() && !sameAngle(match.leftAngle,row.leftAngle))
-      || (!match.rightAngle.isEmpty() && !row.rightAngle.isEmpty() && !sameAngle(match.rightAngle,row.rightAngle))))
+  if (match.positionBox!=null && ((!match.leftOutline && !match.leftAngle.isEmpty() && !row.leftAngle.isEmpty() && !sameAngle(match.leftAngle,row.leftAngle))
+      || (!match.rightOutline && !match.rightAngle.isEmpty() && !row.rightAngle.isEmpty() && !sameAngle(match.rightAngle,row.rightAngle))))
    row.readNote=(row.readNote+" Yazılı açı ile ilk okuma farklı; kaynak uç etiketini kontrol edin.").trim();
-  if (row.leftAngle.isEmpty() || row.leftAngleFromOutline || match.positionBox!=null) applyPrintedEnd(row,true,match.leftAngle);
-  if (row.rightAngle.isEmpty() || row.rightAngleFromOutline || match.positionBox!=null) applyPrintedEnd(row,false,match.rightAngle);
+  if (row.leftAngle.isEmpty() || row.leftAngleFromOutline || match.positionBox!=null) applyEndpoint(row,true,match.leftAngle,match.leftOutline);
+  if (row.rightAngle.isEmpty() || row.rightAngleFromOutline || match.positionBox!=null) applyEndpoint(row,false,match.rightAngle,match.rightOutline);
  }
 
  private static boolean sameAngle(String a,String b) {
   try {return new java.math.BigDecimal(a.replace(',','.')).compareTo(new java.math.BigDecimal(b.replace(',','.')))==0;}
   catch (NumberFormatException invalid) {return a.equals(b);}
+ }
+
+ private static void applyEndpoint(MainActivity.CutRow row,boolean left,String angle,boolean outline) {
+  if (!outline) {applyPrintedEnd(row,left,angle);return;}
+  if (left && row.leftAngle.isEmpty()) {row.leftAngle=angle;row.leftAngleFromOutline=true;}
+  if (!left && row.rightAngle.isEmpty()) {row.rightAngle=angle;row.rightAngleFromOutline=true;}
  }
 
  private static void applyPrintedEnd(MainActivity.CutRow row, boolean left, String angle) {

@@ -231,4 +231,44 @@ public class LogikalLocalReaderTest {
   assertNull(LogikalLocalReader.physicalPiece(pieces,14850,"001","T64F07",new int[]{900,200,910,220}));
   assertEquals(350,LogikalLocalReader.physicalPiece(pieces,14850,"001","T64F07",pieces.get(1).positionBox).positionBox[1]);
  }
+
+ @Test public void tinyZeroDegreeRecognitionAcceptsKnownPhotographicConfusions() {
+  for (String raw:Arrays.asList("(0%)","(0*)","{0*)","(O%)","(0°)"))
+   assertEquals("0",LogikalLocalReader.angleToken(raw));
+  assertEquals("",LogikalLocalReader.angleToken("0%"));
+  assertEquals("",LogikalLocalReader.angleToken("45*"));
+  assertEquals("",LogikalLocalReader.angleFromCrop(Arrays.asList(w("(0%)",0,0,20),w("45",40,0,20))));
+  assertEquals("0",LogikalLocalReader.angleFromCrop(Arrays.asList(w("(",0,0,5),w("0",6,0,5),w("°)",12,0,10))));
+ }
+ @Test public void findsLengthWithDegreeLikeReferenceSuffixAndMissingBox() {
+  List<CutSheet.Word> words=Arrays.asList(w("ORGADATA",10,10,70),
+   w("Asas",20,40,35),w("25G37",60,40,65),w("003",100,80,20),w("1x",25,100,20),
+   w("2394’(2)",180,100,75),w("004",410,80,20),w("2203*",(int)480,100,50));
+  List<LogikalLocalReader.Piece> pieces=LogikalLocalReader.locateByPrintedLength(words,1000,1000,22030,"004","25G37");
+  assertEquals(1,pieces.size());assertEquals("004",pieces.get(0).position);
+  assertEquals(1,LogikalLocalReader.locateByPrintedLength(words,1000,1000,23940,"003","25G37").size());
+  assertTrue(LogikalLocalReader.locateByPrintedLength(words,1000,1000,23940,"003","25G12").isEmpty());
+ }
+ @Test public void isolatedEndCropsAvoidLengthAndNextPosition() {
+  List<CutSheet.Word> words=Arrays.asList(w("ORGADATA",10,10,70),w("Asas",20,40,35),w("25G12",60,40,55),w("001",100,80,20),
+   w("2427(1)",190,100,60),w("002",410,80,20),w("1161(4)",480,100,70));
+  LogikalLocalReader.Piece p=LogikalLocalReader.read(words,1000,1000).pieces.get(0);
+  LogikalLocalReader.EndRegion l=LogikalLocalReader.endpointRegion(words,1000,1000,p,true);
+  LogikalLocalReader.EndRegion r=LogikalLocalReader.endpointRegion(words,1000,1000,p,false);
+  assertTrue(l.angle.right<190);assertTrue(r.angle.left>=250);assertTrue(r.angle.right<410);
+ }
+ @Test public void squareOutlineRequiresBothArmsAndNoVisibleAngleLabel() {
+  int[][] data=new int[80][100];
+  for(int[] line:data)Arrays.fill(line,255);
+  for(int y=20;y<=30;y++)data[y][20]=0;
+  for(int x=20;x<50;x++){data[20][x]=0;data[30][x]=0;}
+  CutTableGrid.Pixels pixels=(y,row)->System.arraycopy(data[y],0,row,0,100);
+  LogikalLocalReader.EndRegion region=new LogikalLocalReader.EndRegion(new CutSheet.Bounds(12,32,38,46),new CutSheet.Bounds(12,15,33,35));
+  assertTrue(LogikalLocalReader.squareEnd(pixels,100,80,region,true));
+  for(int y=34;y<44;y++)for(int x=20;x<25;x++)data[y][x]=0;
+  assertFalse(LogikalLocalReader.squareEnd(pixels,100,80,region,true));
+  for(int y=34;y<44;y++)Arrays.fill(data[y],255);
+  for(int y=21;y<30;y++){data[y][20]=255;data[y][20+y-20]=0;}
+  assertFalse(LogikalLocalReader.squareEnd(pixels,100,80,region,true));
+ }
 }

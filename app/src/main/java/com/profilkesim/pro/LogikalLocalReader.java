@@ -10,8 +10,8 @@ import java.util.regex.Pattern;
 
 /** Conservative local reader for printed LogiKal bars, not a generic number extractor. */
 final class LogikalLocalReader {
- private static final Pattern PIECE = Pattern.compile("([0-9]{2,5}(?:[.,][0-9])?)\\*?\\s*\\(([0-9]{1,3})\\)");
- private static final Pattern LENGTH = Pattern.compile("[0-9]{2,5}(?:[.,][0-9])?\\*?");
+ private static final Pattern PIECE = Pattern.compile("([0-9]{2,5}(?:[.,][0-9])?)[\\*'’′°º]?\\s*\\(([0-9]{1,3})\\)");
+ private static final Pattern LENGTH = Pattern.compile("[0-9]{2,5}(?:[.,][0-9])?[\\*'’′°º]?");
  private static final Pattern POSITION = Pattern.compile("[0-9]{3}");
  private static final Pattern REPEAT = Pattern.compile("([1-9][0-9]?)\\s*[xX×]");
  private LogikalLocalReader() {}
@@ -24,9 +24,13 @@ final class LogikalLocalReader {
  static final class Piece {
   final int length, quantity;
   final String position, code, leftAngle, rightAngle;
-  final boolean continuation;
+  final boolean continuation, leftOutline, rightOutline;
   final int[] positionBox;
   Piece(int length, int quantity, String position, String code, boolean continuation, int[] box, String leftAngle, String rightAngle) {
+   this(length,quantity,position,code,continuation,box,leftAngle,rightAngle,false,false);
+  }
+  Piece(int length,int quantity,String position,String code,boolean continuation,int[] box,String leftAngle,String rightAngle,boolean leftOutline,boolean rightOutline) {
+   this.leftOutline=leftOutline;this.rightOutline=rightOutline;
    this.length = length; this.quantity = quantity; this.position = position; this.code = code;
    this.continuation = continuation; this.positionBox = box;
    this.leftAngle = leftAngle; this.rightAngle = rightAngle;
@@ -115,9 +119,11 @@ final class LogikalLocalReader {
  // LogiKal prints end-angle labels beneath each bar; do not read length-line
  // numbers, reference indices, stock totals or angles belonging to the adjoining bar.
  static String angleToken(String raw) {
-  String text = clean(raw).replace('−', '-');
-  boolean explicit=text.startsWith("(") || text.endsWith(")") || text.contains("°") || text.contains("º");
+  String text = clean(raw).replace('−','-').replace('{','(').replace('}',')');
+  boolean bracketed=text.startsWith("(") || text.endsWith(")");
+  boolean explicit=bracketed || text.contains("°") || text.contains("º");
   text=text.replaceFirst("^\\(","").replaceFirst("\\)$","");
+  if (bracketed) text=text.replaceFirst("[*%′'’]$","");
   if (explicit && text.matches("[Oo][°º]?")) text="0";
   if (text.endsWith("°") || text.endsWith("º")) text=text.substring(0,text.length()-1);
   if (!text.matches("[+-]?[0-9]{1,2}(?:[.,][0-9]{1,2})?")) return "";
@@ -291,19 +297,21 @@ final class LogikalLocalReader {
   if (pool.isEmpty() || code.isEmpty() && position.isEmpty()) return null;
   Piece first=pool.get(0);
   String left="",right="";
-  boolean leftConflict=false,rightConflict=false;
+  boolean leftConflict=false,rightConflict=false,allLeftOutline=true,allRightOutline=true;
   for (Piece p:pool) {
    if (!LogikalHeaders.sameCode(first.code,p.code) || !first.position.equals(p.position)) return null;
-   if (!p.leftAngle.isEmpty()) {
+   allLeftOutline &= p.leftOutline && p.leftAngle.equals("90");
+   allRightOutline &= p.rightOutline && p.rightAngle.equals("90");
+   if (!p.leftAngle.isEmpty() && !p.leftOutline) {
     if (!left.isEmpty() && !left.equals(p.leftAngle)) leftConflict=true;
     left=p.leftAngle;
    }
-   if (!p.rightAngle.isEmpty()) {
+   if (!p.rightAngle.isEmpty() && !p.rightOutline) {
     if (!right.isEmpty() && !right.equals(p.rightAngle)) rightConflict=true;
     right=p.rightAngle;
    }
   }
-  return new Piece(length,-1,first.position,first.code,false,null,leftConflict?"":left,rightConflict?"":right);
+  return new Piece(length,-1,first.position,first.code,false,null,leftConflict?"":allLeftOutline?"90":left,rightConflict?"":allRightOutline?"90":right,allLeftOutline,allRightOutline);
  }
 
  /** Score horizontal, upright report evidence rather than relying on page aspect alone. */
@@ -370,7 +378,7 @@ final class LogikalLocalReader {
    int dy = w.box.y()-anchor.box.y();
    if (dy < h*.4 || dy > h*4) continue;
    Matcher m=PIECE.matcher(clean(w.text));
-   String text=m.matches()?m.group(1):clean(w.text).replace("*","");
+   String text=m.matches()?m.group(1):clean(w.text).replaceFirst("[*'’′°º]$","");
    if (!LENGTH.matcher(text).matches()) continue;
    try { if (ShopDimensions.tenths(text,"Kesim") != length) continue; }
    catch (IllegalArgumentException invalid) { continue; }
@@ -389,6 +397,138 @@ final class LogikalLocalReader {
   if (lastMaker>lastY+8) actualCode="";
   return new Piece(length,barQuantity(words,measure,anchor,width),positionToken(anchor.text),actualCode,false,exact,
     endAngle(words,measure,anchor,width,true),endAngle(words,measure,anchor,width,false));
+ }
+
+ /** Locate an existing read row by actual position and length, never a guessed AI box. */
+ static List<Piece> locateByPrintedLength(List<CutSheet.Word> words,int width,int height,int length,String position,String code) {
+  List<Piece> result=new ArrayList<>();
+  if (position.isEmpty() || code.isEmpty()) return result;
+  for (CutSheet.Word w:words) {
+   if (w.confidence<.65f || !positionToken(w.text).equals(position)) continue;
+   int[] b={w.box.top*1000/height,w.box.left*1000/width,w.box.bottom*1000/height,w.box.right*1000/width};
+   Piece p=focusedPiece(words,width,height,length,position,code,b);
+   if (p!=null && LogikalHeaders.sameCode(code,p.code) && result.stream().noneMatch(q->sameLocation(q.positionBox,p.positionBox))) result.add(p);
+  }
+  return result;
+ }
+
+ /** Isolated endpoint crops, in source pixels. They exclude the length/reference
+  * line and stop before the next physical segment or following bar. */
+ static final class EndRegion {
+  final CutSheet.Bounds angle, outline;
+  EndRegion(CutSheet.Bounds angle,CutSheet.Bounds outline) {this.angle=angle;this.outline=outline;}
+ }
+ static EndRegion endpointRegion(List<CutSheet.Word> words,int width,int height,Piece p,boolean left) {
+  if (p.positionBox==null) return null;
+  CutSheet.Word anchor=null,measure=null;
+  int footer=footerTop(words,height);
+  for (CutSheet.Word w:words) {
+   if (w.confidence<.55f || !positionToken(w.text).equals(p.position) || w.box.bottom>=footer) continue;
+   int[] q={w.box.top*1000/height,w.box.left*1000/width,w.box.bottom*1000/height,w.box.right*1000/width};
+   if (sameLocation(p.positionBox,q)) {
+    if (anchor!=null && Math.abs(anchor.box.y()-w.box.y())>Math.max(2,w.box.height())) return null;
+    if (anchor==null || w.confidence>anchor.confidence) anchor=w;
+   }
+  }
+  if (anchor==null) return null;
+  int h=Math.max(3,anchor.box.height());
+  int next=width,nextBar=footer;
+  CutSheet.Word neighbor=null;
+  for (CutSheet.Word w:words) {
+   if (w==anchor || w.confidence<.55f || positionToken(w.text).isEmpty()) continue;
+   int dx=w.box.x()-anchor.box.x(),dy=w.box.y()-anchor.box.y();
+   if (dx>h*2 && Math.abs(dy)<=h+Math.abs(dx)*.045 && w.box.left<next) {next=w.box.left;neighbor=w;}
+   if (dy>h*2 && Math.abs(dx)<h*3) nextBar=Math.min(nextBar,w.box.top);
+  }
+  for (CutSheet.Word w:words) {
+   if (w.confidence<.55f || w.box.x()<=anchor.box.x() || w.box.x()>=next || w.box.bottom>=footer) continue;
+   if (w.box.x()-anchor.box.x()>width/3 || w.box.y()-anchor.box.y()<h*.35 || w.box.y()-anchor.box.y()>h*4) continue;
+   Matcher m=PIECE.matcher(clean(w.text));
+   String number=m.matches()?m.group(1):clean(w.text).replaceFirst("[*'’′°º]$","");
+   if (!LENGTH.matcher(number).matches()) continue;
+   try {if (ShopDimensions.tenths(number,"Kesim")!=p.length) continue;}catch(IllegalArgumentException bad){continue;}
+   if (measure!=null && Math.abs(measure.box.x()-w.box.x())>h*2) return null;
+   if (measure==null || w.confidence>measure.confidence) measure=w;
+  }
+  if (measure==null) return null;
+  h=Math.max(h,measure.box.height());
+  // Position text is near the left end; the measure is printed at the middle.
+  // When a second segment is present, its label gives an independent upper bound.
+  int edgeLeft=Math.max(0,anchor.box.left-h);
+  int estimatedRight=2*measure.box.x()-edgeLeft;
+  int edgeRight=neighbor==null?Math.min(width-1,estimatedRight):Math.min(next-h,estimatedRight+h*2);
+  if (edgeRight-edgeLeft<h*5 || edgeRight<measure.box.right) return null;
+  int x=left?edgeLeft:edgeRight;
+  double slope=neighbor==null?0:Math.max(-.06,Math.min(.06,(double)(neighbor.box.y()-anchor.box.y())/(neighbor.box.x()-anchor.box.x())));
+  int endY=measure.box.y()+(int)Math.round(slope*(x-measure.box.x()));
+  int x1=left?Math.max(0,x-h):Math.max(measure.box.right,edgeRight-h*6);
+  int x2=left?Math.min(measure.box.left,anchor.box.right+h*2):Math.min(next-h/3,edgeRight+h*2);
+  int y1=Math.max(0,endY+Math.max(1,h/2)),y2=Math.min(nextBar,Math.min(footer,endY+h*4));
+  if (x2-x1<3 || y2-y1<3) return null;
+  int ox1=Math.max(0,x-h*3),ox2=Math.min(width,x+h*3);
+  int oy1=Math.max(0,endY-h*2),oy2=Math.min(footer,endY+h*2);
+  return new EndRegion(new CutSheet.Bounds(x1,y1,x2,y2),new CutSheet.Bounds(ox1,oy1,ox2,oy2));
+ }
+ /** Positive evidence of a square end: two parallel arms extending inward
+  * from the same vertical stroke. Never use a profile-code default. A diagonal,
+  * text glyph, missing line, or potentially printed angle is not sufficient. */
+ static boolean squareEnd(CutTableGrid.Pixels pixels,int width,int height,EndRegion end,boolean left) {
+  CutSheet.Bounds b=end.outline,a=end.angle;
+  int x0=Math.max(1,b.left),x1=Math.min(width-2,b.right),y0=Math.max(1,b.top),y1=Math.min(height-2,b.bottom);
+  int arm=Math.max(5,Math.min(12,(x1-x0)/3));
+  if (x1-x0<8 || y1-y0<5) return false;
+  int startX=Math.max(0,x0-arm-2),stopX=Math.min(width,x1+arm+2);
+  int startY=Math.max(0,y0-2),stopY=Math.min(height,y1+3);
+  boolean[][] dark=new boolean[stopY-startY][stopX-startX];int[] line=new int[width];
+  for(int y=startY;y<stopY;y++){pixels.readRow(y,line);for(int x=startX;x<stopX;x++)dark[y-startY][x-startX]=(line[x]&255)<180;}
+  int dir=left?1:-1;
+  for(int x=x0+1;x<x1-1;x++) for(int top=y0;top<y1-4;top++) for(int bottom=top+4;bottom<=Math.min(y1,top+14);bottom++) {
+   if (x+dir*arm<startX || x+dir*arm>=stopX) continue;
+   if (vertical(dark,x-startX,top-startY,bottom-startY)<.85) continue;
+   int upper=0,lower=0;
+   for(int i=1;i<=arm;i++){
+    int xx=x+dir*i-startX;
+    if(dark[top-startY][xx]||dark[top-startY-1][xx]||dark[top-startY+1][xx])upper++;
+    if(dark[bottom-startY][xx]||dark[bottom-startY-1][xx]||dark[bottom-startY+1][xx])lower++;
+   }
+   if(upper<arm*.85||lower<arm*.85)continue;
+   // A printed label below the outline must be read, not replaced by 90°.
+   int labelTop=Math.max(bottom+2,a.top),labelBottom=Math.min(a.bottom,height);
+   int count=0,area=0;
+   for(int y=labelTop;y<labelBottom;y++){pixels.readRow(y,line);for(int xx=a.left;xx<a.right;xx++){area++;if((line[xx]&255)<180)count++;}}
+   if(area>0 && count>area*.055)continue;
+   return true;
+  }
+  return false;
+ }
+ private static double vertical(boolean[][] dark,int x,int top,int bottom) {
+  int count=0;for(int y=top;y<=bottom;y++)if(dark[y][x])count++;
+  return (double)count/(bottom-top+1);
+ }
+
+ /** A micro-crop is only allowed to supply a unique printed value. */
+ static String angleFromCrop(List<CutSheet.Word> words) {
+  String found="";
+  for (CutSheet.Word word:words) {
+   if (word.confidence<.45f) continue;
+   String value=angleToken(word.text);
+   if (value.isEmpty()) continue;
+   if (!found.isEmpty() && !found.equals(value)) return "";
+   found=value;
+  }
+  // MLKit may split "(" "0" "°)" into separate elements; combine only
+  // on one line and only when the combined token is itself valid.
+  if (found.isEmpty() && words.size()<=4 && !words.isEmpty()) {
+   List<CutSheet.Word> ordered=new ArrayList<>(words);
+   ordered.sort(Comparator.comparingInt(w->w.box.left));
+   StringBuilder joined=new StringBuilder();
+   for (CutSheet.Word w:ordered) {
+    if (w.confidence<.45f || !sameLine(w,ordered.get(0))) return "";
+    joined.append(w.text);
+   }
+   found=angleToken(joined.toString());
+  }
+  return found;
  }
 
  /** Stitch the overlapping OCR tiles in original image coordinates. */
@@ -467,6 +607,7 @@ final class LogikalLocalReader {
     }
    }
    if (!piece.matches()) continue;
+   if (piece.group(1).length()<3 && (token.contains("°") || token.contains("º"))) continue;
    int length;
    try { length = ShopDimensions.tenths(piece.group(1), "Kesim"); }
    catch (IllegalArgumentException invalid) { continue; }
