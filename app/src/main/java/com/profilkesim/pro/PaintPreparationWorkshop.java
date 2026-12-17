@@ -77,10 +77,11 @@ final class PaintPreparationWorkshop {
   LinearLayout mode=card();
   check(mode,"Aynı ham profil boyunda farklı renkleri birleştir (az fire)",mix,b->{mix=b;save();});
   a.button("Elimizdeki malzemeler · "+inventory.size()+" stok kaydı",this::showInventory);
+  a.button("Belgelerden müşteri listeleri oluştur (çoklu fotoğraf / PDF)",()->a.openPaintCutReview(this::importDocuments,this::show));
   a.button("+ Müşteri / sistem listesi ekle",()->metadata(null));
   for(PaintCutPlan.Order o:orders) {
    LinearLayout c=card();
-   label(c,o.customer,19); label(c,o.brand+" · "+o.system+" · Renk "+o.color,15);
+   label(c,o.customer.isEmpty()?"Müşteri adı eksik":o.customer,19); label(c,(o.brand.isEmpty()?"Marka eksik":o.brand)+" · "+(o.system.isEmpty()?"Sistem eksik":o.system)+" · Renk "+(o.color.isEmpty()?"eksik":o.color),15);
    int count=0; for(PaintCutPlan.Row r:o.rows) count+=r.qty;
    label(c,o.rows.size()+" profil satırı · "+count+" parça",14);
    check(c,"Toplu plana dahil et",o.included,b->{o.included=b;save();});
@@ -114,6 +115,7 @@ final class PaintPreparationWorkshop {
   a.note(o.brand+" · "+o.system+" · Renk "+o.color);
   a.button("Müşteri, sistem ve renk bilgilerini düzenle",()->metadata(o));
   a.button("Fotoğraf / PDF tara ve profil satırlarını ekle",()->a.openPaintCutReview(photos->importRows(o,photos),()->detail(o)));
+  a.button("+ Toplu elle ölçü gir (tek profil)",()->bulkRows(o));
   a.button("+ Elle profil ekle",()->editRow(o,null));
   for(PaintCutPlan.Row r:o.rows) {
    LinearLayout c=card();
@@ -124,6 +126,32 @@ final class PaintPreparationWorkshop {
    a.button(c,"Satırı kaldır",()->{o.rows.remove(r);save();detail(o);});
   }
   a.button("Listelere dön",this::show);
+ }
+ private void bulkRows(PaintCutPlan.Order o) {
+  a.page("Toplu boyama kesimleri");a.pageBack=()->detail(o);
+  EditText code=a.input("Tüm kesimlerin profil kodu","");
+  EditText name=a.input("Profil adı (isteğe bağlı)","");
+  EditText stock=a.input("Ham stok boyu (mm)","6000");
+  EditText text=a.input("Her satıra net ölçü × adet","");
+  text.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+  text.setGravity(android.view.Gravity.TOP);text.setLayoutParams(new LinearLayout.LayoutParams(-1,a.dp(170)));
+  text.setHint("1200 x 4\n850 x 2\n1000");
+  a.note("Tek profil için çok sayıda ölçü yazabilir veya Excel'den yapıştırabilirsiniz. 50 mm boyama payı otomatik eklenir.");
+  a.button("Tüm ölçüleri kaydet",()->{
+   try {
+    String profile=PaintCutPlan.required(value(code),"Profil kodu");
+    int raw=ShopDimensions.tenths(value(stock),"Stok boyu");
+    List<PaintCutPlan.Row> added=new ArrayList<>();
+    for(ManualCutInput.Cut cut:ManualCutInput.parse(value(text))){
+     if(!cut.left.equals("0")||!cut.right.equals("0"))throw new IllegalArgumentException("Boyama hazırlığında yalnızca net ölçü ve adet girin.");
+     PaintCutPlan.Row row=new PaintCutPlan.Row(profile,value(name),cut.length,cut.quantity,raw);
+     PaintCutPlan.validate(row);added.add(row);
+    }
+    if(added.isEmpty())throw new IllegalArgumentException("En az bir ölçü girin.");
+    o.rows.addAll(added);save();detail(o);
+   }catch(IllegalArgumentException error){toast(error.getMessage());}
+  });
+  a.button("Vazgeç",()->detail(o));
  }
  private void editRow(PaintCutPlan.Order o,PaintCutPlan.Row old) {
   a.page("Boyama kesim ölçüsü"); a.pageBack=()->detail(o);
@@ -145,21 +173,38 @@ final class PaintPreparationWorkshop {
   });
   a.button("Vazgeç",()->detail(o));
  }
- private void importRows(PaintCutPlan.Order o,Map<Integer,List<MainActivity.CutRow>> photos) {
+ private List<PaintCutPlan.Row> convertRows(List<MainActivity.CutRow> rows) {
   List<PaintCutPlan.Row> added=new ArrayList<>();
-  for(List<MainActivity.CutRow> rows:photos.values()) for(MainActivity.CutRow row:rows) {
-   if(row.draft==null) continue;
-   int qty=MainActivity.cutNumber(row.draft[1],"Adet");
-   if(qty==0) continue;
+  for(MainActivity.CutRow row:rows) {
+   if(row.draft==null)continue;
+   int qty=MainActivity.cutNumber(row.draft[1],"Adet");if(qty==0)continue;
    int net=ShopDimensions.tenths(row.draft[0],"Net ölçü");
    PaintCutPlan.Row r=new PaintCutPlan.Row(row.code.trim(),row.name,net,qty,6000*ShopDimensions.PER_MM);
-   // Allow stocks longer than 6000 to be corrected after importing.
    PaintCutPlan.required(r.code,"Profil kodu");
-   if(net<=0 || qty<=0 || qty>1000 || r.code.matches("[0-9]{3}")) throw new IllegalArgumentException("Profil kodunu, ölçüsünü ve adedi doğrulayın: "+r.code);
+   if(net<=0||qty<=0||qty>1000||r.code.matches("[0-9]{3}"))throw new IllegalArgumentException("Profil kodunu, ölçüsünü ve adedi doğrulayın: "+r.code);
    added.add(r);
   }
-  if(added.isEmpty()) throw new IllegalArgumentException("Aktarılacak pozitif adetli profil bulunamadı.");
+  return added;
+ }
+ private void importRows(PaintCutPlan.Order o,Map<Integer,List<MainActivity.CutRow>> photos) {
+  List<PaintCutPlan.Row> added=new ArrayList<>();
+  for(List<MainActivity.CutRow> rows:photos.values())added.addAll(convertRows(rows));
+  if(added.isEmpty())throw new IllegalArgumentException("Aktarılacak pozitif adetli profil bulunamadı.");
   o.rows.addAll(added);save();detail(o);
+ }
+ private void importDocuments(Map<Integer,List<MainActivity.CutRow>> photos) {
+  List<PaintCutPlan.Order> created=new ArrayList<>();
+  for(List<MainActivity.CutRow> rows:photos.values()){
+   List<PaintCutPlan.Row> cuts=convertRows(rows);
+   if(cuts.isEmpty())continue;
+   MainActivity.CutRow first=rows.get(0);
+   PaintCutPlan.Order o=new PaintCutPlan.Order();
+   o.customer=first.paintCustomer;o.brand=first.manufacturer;o.system=first.system;o.color=first.paintColor;
+   o.rows.addAll(cuts);created.add(o);
+  }
+  if(created.isEmpty())throw new IllegalArgumentException("Aktarılacak profil satırı bulunamadı.");
+  orders.addAll(created);save();show();
+  toast(created.size()+" ayrı belge listesi oluşturuldu. Müşteri, sistem ve renk bilgilerini kontrol edin.");
  }
  private void showInventory() {
   a.page("Elimizdeki malzemeler");a.pageBack=this::show;
