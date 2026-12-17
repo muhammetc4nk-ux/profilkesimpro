@@ -108,7 +108,7 @@ final class PieceInventoryWorkshop {
   a.page("Stok ve Raf Yönetimi");a.pageBack=back;
   if(!readable){a.note("Mevcut kayıtlar okunamadı. Veri kaybını önlemek için değişiklik yapılamıyor.");a.button("Geri dön",back);return;}
   long stock=0,cut=0;for(PieceInventory item:items){if(item.cut)cut+=item.quantity;else stock+=item.quantity;}
-  a.note("Firma: "+session.name);a.button("Firma İmalat ve Kesim Arşivi",()->new CompanyArchiveWorkshop(a,()->a.openPieceInventory(back)).open());a.button("Ortak stoğu yenile",()->a.openPieceInventory(back));
+  a.note("Firma: "+session.name);a.button("Firma ve stok paylaşımı",()->new CompanyMembershipWorkshop(a,back).open());a.button("Firma İmalat ve Kesim Arşivi",()->new CompanyArchiveWorkshop(a,()->a.openPieceInventory(back)).open());a.button("Ortak stoğu yenile",()->a.openPieceInventory(back));
   long unknown=0;for(PieceInventory item:items)if(!item.cut&&ProfileIdentity.unknown(item.profile))unknown+=item.quantity;
   a.note(stock+" mevcut parça · "+cut+" kesilen parça · "+racks().size()+" raf");
   a.button("Akıllı Kesim Takibi",()->a.openSmartCutStation(this));

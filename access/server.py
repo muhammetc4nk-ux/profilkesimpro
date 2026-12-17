@@ -2205,8 +2205,9 @@ class Request(BaseHTTPRequestHandler):
             form = f'<form class="plan-form" action="/admin" method="post">{platform}<input type="hidden" name="email" value="{email}">'
             stock_form=(f'<details><summary>Stok firması yetkisi</summary>{form}'
                         f'<label>Onaylı stok firması<input name="stock_company" maxlength="100" value="{esc(row["stock_company"] or "")}" placeholder="Örn. Temiz İş Mimarlık"></label>'
-                        '<p>Yalnızca yönetici tarafından atanır. Aynı firma adı aynı stok alanını açar.</p>'
+                        '<p>Firma sahibi uygulamadan çalışan davet edebilir. Yönetici eski üyelikleri veya sahipliği gerektiğinde düzenler.</p>'
                         '<button name="action" value="stock_assign">Firma üyeliğini kaydet</button>'
+                        '<button class="access-secondary" name="action" value="stock_owner" formnovalidate>Bu hesabı firma sahibi yap</button>'
                         '<button class="access-danger" name="action" value="stock_revoke" formnovalidate>Stok yetkisini kaldır</button></form></details>')
             if row['email'] == self.app.owner:
                 blocks.append(f'<section class="account"><strong>{email}</strong>'
@@ -3240,6 +3241,9 @@ class Request(BaseHTTPRequestHandler):
         if path == '/api/company-archive':
             company_stock.archive_api(self)
             return
+        if path == '/api/company-membership':
+            company_stock.membership_api(self)
+            return
         if path == '/api/company-stock':
             company_stock.api(self)
             return
@@ -3303,6 +3307,9 @@ class Request(BaseHTTPRequestHandler):
                 elif action == 'stock_assign':
                     with self.app.db(serialize=True) as db:
                         company_stock.assign(db,email,form.get('stock_company',''))
+                elif action == 'stock_owner':
+                    with self.app.db(serialize=True) as db:
+                        company_stock.appoint_owner(db,email)
                 elif action == 'stock_revoke':
                     with self.app.db(serialize=True) as db:
                         company_stock.revoke(db,email)

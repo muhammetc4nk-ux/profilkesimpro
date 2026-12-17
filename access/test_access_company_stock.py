@@ -119,3 +119,64 @@ class CompanyStockTests(unittest.TestCase):
         records=stock.archive_action(self.db,"b",query)[1]["records"]
         self.assertEqual(len(records),2)
         self.assertTrue(any(r["data"]["status"]=="Kesildi" and r["data"]["length"]==20000 for r in records))
+
+
+    def test_self_service_company_creation_invitation_and_revocation(self):
+        accounts=("owner@gmail.com","worker@gmail.com","outside@gmail.com","new@gmail.com")
+        self.db.executemany("INSERT INTO accounts VALUES (?)",[(v,) for v in accounts])
+        owner,worker,outside,new=accounts
+        action=stock.membership_action
+        status,response=action(self.db,owner,{"action":"create","name":"Atölye Özel"})
+        self.assertEqual(status,200)
+        company=response["firm"]["id"]
+        self.assertTrue(response["firm"]["owner"])
+        self.assertEqual(action(self.db,outside,{"action":"create","name":"ATÖLYE ÖZEL"})[0],409)
+        self.assertIsNone(stock.membership(self.db,outside))
+        self.assertEqual(action(self.db,outside,{"action":"invite","company":company,"email":new})[0],403)
+        invite={"action":"invite","company":company,"email":"Wor.Ker+Atolye@googlemail.com"}
+        self.assertEqual(action(self.db,owner,invite)[0],200)
+        self.assertIsNone(stock.membership(self.db,worker))
+        self.assertEqual(action(self.db,outside,{"action":"accept","company":company})[0],403)
+        self.assertEqual(action(self.db,worker,{"action":"status"})[1]["invitations"][0]["id"],company)
+        self.assertEqual(action(self.db,worker,{"action":"accept","company":company})[0],200)
+        self.assertEqual(stock.membership(self.db,worker)["id"],company)
+        self.assertFalse(action(self.db,worker,{"action":"status"})[1]["firm"]["owner"])
+        self.assertNotIn("members",action(self.db,worker,{"action":"status"})[1]["firm"])
+        self.assertEqual(action(self.db,worker,{"action":"invite","company":company,"email":new})[0],403)
+        self.assertEqual(stock.archive_action(self.db,worker,{"action":"list","kind":"cut"})[0],200)
+        self.assertEqual(action(self.db,owner,{"action":"remove","company":company,"email":worker})[0],200)
+        self.assertIsNone(stock.membership(self.db,worker))
+        self.assertEqual(stock.archive_action(self.db,worker,{"action":"list","kind":"cut"})[0],403)
+        self.assertEqual(stock.update(self.db,worker,company,0,stock.EMPTY)[0],403)
+        self.assertEqual(action(self.db,worker,{"action":"accept","company":company})[0],403)
+        self.assertEqual(action(self.db,owner,{"action":"leave","company":company})[0],409)
+        self.assertEqual(action(self.db,owner,{"action":"invite","company":company,"email":new})[0],200)
+        self.assertEqual(action(self.db,owner,{"action":"cancel_invite","company":company,"email":new})[0],200)
+        self.assertEqual(action(self.db,new,{"action":"accept","company":company})[0],403)
+
+    def test_existing_firm_requires_leaving_before_accept(self):
+        self.db.executemany("INSERT INTO accounts VALUES (?)",[(v,) for v in ("one@gmail.com","two@gmail.com","worker@gmail.com")])
+        action=stock.membership_action
+        one,two,worker="one@gmail.com","two@gmail.com","worker@gmail.com"
+        first=action(self.db,one,{"action":"create","name":"One"})[1]["firm"]["id"]
+        second=action(self.db,two,{"action":"create","name":"Two"})[1]["firm"]["id"]
+        action(self.db,one,{"action":"invite","company":first,"email":worker})
+        action(self.db,worker,{"action":"accept","company":first})
+        action(self.db,two,{"action":"invite","company":second,"email":worker})
+        self.assertEqual(action(self.db,worker,{"action":"accept","company":second})[0],409)
+        self.assertEqual(stock.membership(self.db,worker)["id"],first)
+        self.assertEqual(action(self.db,worker,{"action":"leave","company":first})[0],200)
+        self.assertEqual(action(self.db,worker,{"action":"accept","company":second})[0],200)
+        self.assertEqual(stock.membership(self.db,worker)["id"],second)
+
+    def test_legacy_ownership_and_admin_reassignment(self):
+        company=stock.membership(self.db,"a")["id"]
+        self.db.execute("DELETE FROM stock_company_owners WHERE company=?",(company,))
+        self.assertFalse(stock.management_status(self.db,"a")["firm"]["owner"])
+        self.assertFalse(stock.management_status(self.db,"b")["firm"]["owner"])
+        stock.appoint_owner(self.db,"a")
+        self.assertTrue(stock.management_status(self.db,"a")["firm"]["owner"])
+        stock.revoke(self.db,"a")
+        self.assertFalse(stock.management_status(self.db,"b")["firm"]["owner"])
+        stock.appoint_owner(self.db,"b")
+        self.assertTrue(stock.management_status(self.db,"b")["firm"]["owner"])

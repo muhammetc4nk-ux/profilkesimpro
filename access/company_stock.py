@@ -1,5 +1,4 @@
-"""Company stock membership is explicitly assigned by the system administrator.
-   The authenticated account, never the submitted firm name, determines the stock scope."""
+"""Private firm stock. An authenticated member or accepted owner invitation determines scope."""
 import json
 import re
 import unicodedata
@@ -20,6 +19,13 @@ SCHEMA = (
     """CREATE TABLE IF NOT EXISTS stock_company_members (
        email TEXT PRIMARY KEY REFERENCES accounts(email) ON DELETE CASCADE,
        company TEXT NOT NULL REFERENCES stock_companies(id))""",
+    """CREATE TABLE IF NOT EXISTS stock_company_owners (
+       company TEXT PRIMARY KEY REFERENCES stock_companies(id),
+       email TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS stock_company_invites (
+       company TEXT NOT NULL REFERENCES stock_companies(id), email TEXT NOT NULL,
+       created BIGINT NOT NULL, PRIMARY KEY(company,email))""",
+    "CREATE INDEX IF NOT EXISTS stock_company_invite_email ON stock_company_invites(email)",
 )
 MAX_BYTES = 12 * 1024 * 1024
 EMPTY = {"pieces": [], "number_sequence": 0, "racks": [], "remnants": {}, "raw": []}
@@ -34,11 +40,13 @@ def assign(db, email, name):
     if not db.execute("SELECT email FROM accounts WHERE email=?", (email,)).fetchone():
         raise ValueError("Önce hesap kayıt olmalı.")
     key = name_key(clean)
+    fresh_id=uuid.uuid4().hex
     db.execute("""INSERT INTO stock_companies(id,name,name_key,revision,payload) VALUES(?,?,?,0,?)
-                  ON CONFLICT(name_key) DO NOTHING""", (uuid.uuid4().hex, clean, key, json.dumps(EMPTY)))
+                  ON CONFLICT(name_key) DO NOTHING""", (fresh_id, clean, key, json.dumps(EMPTY)))
     company = db.execute("SELECT id FROM stock_companies WHERE name_key=?", (key,)).fetchone()["id"]
     db.execute("""INSERT INTO stock_company_members(email,company) VALUES(?,?)
                   ON CONFLICT(email) DO UPDATE SET company=excluded.company""", (email, company))
+    if company==fresh_id:db.execute("INSERT INTO stock_company_owners(company,email) VALUES(?,?)",(company,email))
 
 def revoke(db, email):
     db.execute("DELETE FROM stock_company_members WHERE email=?", (email,))
@@ -291,3 +299,128 @@ def archive_api(request):
         request.reply(status,body,"application/json; charset=utf-8",cookies=cookies,account=email)
     except (ValueError,TypeError,KeyError,RecursionError,OSError):
         request.reply(400)
+
+
+# Company membership management is deliberately separate from stock reads/writes.
+# A matching name is not proof of employment; only an explicit invitation grants access.
+def company_owner(db, company):
+    row=db.execute("SELECT o.email FROM stock_company_owners o JOIN stock_company_members m ON m.email=o.email AND m.company=o.company WHERE o.company=?",(company,)).fetchone()
+    return row["email"] if row else None
+
+def appoint_owner(db,email):
+    row=membership(db,email)
+    if row is None:raise ValueError("Önce firma üyeliği tanımlayın.")
+    db.execute("INSERT INTO stock_company_owners(company,email) VALUES(?,?) ON CONFLICT(company) DO UPDATE SET email=excluded.email",(row["id"],email))
+    # Invitations created by a previous owner must be re-issued by the new owner.
+    db.execute("DELETE FROM stock_company_invites WHERE company=?",(row["id"],))
+
+def management_status(db,email):
+    row=membership(db,email)
+    firm=None
+    if row is not None:
+        company=row["id"]
+        owner=company_owner(db,company)
+        # Legacy stock: only its sole existing member may obtain ownership automatically.
+        if owner is None and not db.execute("SELECT email FROM stock_company_owners WHERE company=?",(company,)).fetchone():
+            members=db.execute("SELECT email FROM stock_company_members WHERE company=?",(company,)).fetchall()
+            if len(members)==1 and members[0]["email"]==email:
+                appoint_owner(db,email);owner=email
+        firm={"id":company,"name":row["name"],"owner":owner==email,"managed":owner is not None}
+        if owner==email:
+            firm["members"]=[r["email"] for r in db.execute("SELECT email FROM stock_company_members WHERE company=? ORDER BY email",(company,)).fetchall()]
+            firm["pending"]=[r["email"] for r in db.execute("SELECT email FROM stock_company_invites WHERE company=? ORDER BY email",(company,)).fetchall()]
+    invitations=[{"id":r["id"],"name":r["name"]} for r in db.execute("""SELECT c.id,c.name FROM stock_company_invites i
+                   JOIN stock_companies c ON c.id=i.company JOIN stock_company_owners o ON o.company=c.id
+                   JOIN stock_company_members m ON m.company=c.id AND m.email=o.email
+                   WHERE i.email=? ORDER BY c.name""",(email,)).fetchall()]
+    return {"firm":firm,"invitations":invitations}
+
+def invitation_email(value):
+    if not isinstance(value,str):raise ValueError("Giriş Gmail adresini yazın.")
+    target=value.strip().lower()
+    # Match server.canonical_gmail so dots, aliases and googlemail resolve to login identity.
+    if len(target)>254 or not re.fullmatch(r"[a-z0-9.]+(?:\+[a-z0-9._-]+)?@(?:gmail|googlemail)\.com",target):
+        raise ValueError("Geçerli bir Gmail adresi yazın.")
+    local=target.split("@",1)[0].split("+",1)[0].replace(".","")
+    if not local:raise ValueError("Geçerli bir Gmail adresi yazın.")
+    return local+"@gmail.com"
+
+def membership_action(db,email,data):
+    action=data.get("action")
+    if action=="status":return 200,management_status(db,email)
+    row=membership(db,email)
+    if action=="create":
+        if row is not None:return 409,{"error":"Zaten bir firma stoğuna üyesiniz."}
+        raw=data.get("name")
+        if not isinstance(raw,str):raise ValueError("Firma adını yazın.")
+        clean=" ".join(raw.split())
+        if not 1<=len(clean)<=100:raise ValueError("Firma adı 1–100 karakter olmalı.")
+        key=name_key(clean)
+        if db.execute("SELECT id FROM stock_companies WHERE name_key=?",(key,)).fetchone():
+            return 409,{"error":"Bu firma adı zaten kayıtlı. Firma sahibinden e-posta daveti isteyin veya farklı bir ad seçin."}
+        company=uuid.uuid4().hex
+        db.execute("INSERT INTO stock_companies(id,name,name_key,revision,payload) VALUES(?,?,?,0,?)",(company,clean,key,json.dumps(EMPTY)))
+        db.execute("INSERT INTO stock_company_members(email,company) VALUES(?,?)",(email,company))
+        db.execute("INSERT INTO stock_company_owners(company,email) VALUES(?,?)",(company,email))
+        return 200,management_status(db,email)
+    company=data.get("company")
+    if not text(company,32,True):raise ValueError("Firma seçilmedi.")
+    if action in ("accept","decline"):
+        invite=db.execute("""SELECT i.email FROM stock_company_invites i
+                    JOIN stock_company_owners o ON o.company=i.company
+                    JOIN stock_company_members m ON m.company=i.company AND m.email=o.email
+                    WHERE i.company=? AND i.email=?""",(company,email)).fetchone()
+        if invite is None:return 403,{"error":"Bu davet yok veya geri çekilmiş."}
+        if action=="accept":
+            if row is not None and row["id"]!=company:return 409,{"error":"Önce mevcut firma üyeliğinizden ayrılın. Stoklar birleştirilmez."}
+            if row is None:db.execute("INSERT INTO stock_company_members(email,company) VALUES(?,?)",(email,company))
+        db.execute("DELETE FROM stock_company_invites WHERE company=? AND email=?",(company,email))
+        return 200,management_status(db,email)
+    if row is None or row["id"]!=company:return 403,{"error":"Bu firma için yetkiniz yok."}
+    owner=company_owner(db,company)
+    if action=="leave":
+        if owner==email:return 409,{"error":"Firma sahibi ayrılmadan önce yöneticiye sahiplik devri yaptırmalıdır."}
+        db.execute("DELETE FROM stock_company_members WHERE email=? AND company=?",(email,company))
+        return 200,management_status(db,email)
+    if owner!=email:return 403,{"error":"Yalnızca firma sahibi paylaşım yapabilir."}
+    target=invitation_email(data.get("email"))
+    if target==email:return 409,{"error":"Kendi firma yetkinizi değiştiremezsiniz."}
+    if action=="invite":
+        if db.execute("SELECT email FROM stock_company_members WHERE email=? AND company=?",(target,company)).fetchone():
+            return 409,{"error":"Bu kişi zaten firma üyesi."}
+        count=db.execute("SELECT COUNT(*) AS n FROM stock_company_invites WHERE company=?",(company,)).fetchone()["n"]
+        if count>=200 and not db.execute("SELECT email FROM stock_company_invites WHERE company=? AND email=?",(company,target)).fetchone():
+            return 409,{"error":"Bekleyen davet sınırına ulaşıldı."}
+        db.execute("INSERT INTO stock_company_invites(company,email,created) VALUES(?,?,?) ON CONFLICT(company,email) DO NOTHING",(company,target,now_ms()))
+    elif action=="remove":
+        db.execute("DELETE FROM stock_company_members WHERE company=? AND email=?",(company,target))
+        db.execute("DELETE FROM stock_company_invites WHERE company=? AND email=?",(company,target))
+    elif action=="cancel_invite":
+        db.execute("DELETE FROM stock_company_invites WHERE company=? AND email=?",(company,target))
+    else:raise ValueError("Geçersiz firma işlemi.")
+    return 200,management_status(db,email)
+
+def membership_api(request):
+    request.close_connection=True
+    email,cookies=request.authenticated()
+    if not email:request.reply(401);return
+    if request.headers.get("Origin")!=request.app.origin or request.headers.get("X-ProfilX-Account")!=email:
+        request.reply(403);return
+    if not request.app.history_available:request.reply(503);return
+    size=request.headers.get("Content-Length","")
+    if not size.isdecimal() or len(size)>5 or request.headers.get("Transfer-Encoding") or request.headers.get_content_type()!="application/json":
+        request.reply(400);return
+    size=int(size)
+    if not 2<=size<=8192:request.reply(413);return
+    request.connection.settimeout(20)
+    try:
+        raw=request.rfile.read(size)
+        if len(raw)!=size:raise ValueError("Eksik istek.")
+        data=json.loads(raw)
+        if not isinstance(data,dict):raise ValueError("Geçersiz istek.")
+        # All membership actions are serialized, including ownerless legacy migration.
+        with request.app.db(serialize=True) as db:
+            status,result=membership_action(db,email,data)
+    except (ValueError,TypeError,KeyError,RecursionError,OSError) as error:
+        status,result=400,{"error":str(error)[:200] or "Geçersiz firma işlemi."}
+    request.reply(status,json.dumps(result,ensure_ascii=False).encode(),"application/json; charset=utf-8",cookies=cookies,account=email)

@@ -82,7 +82,7 @@ public class MainActivity extends Activity {
    button("Geri dön",back);return;
   }
   page("Firma stoğu yükleniyor");pageBack=back;note("Ortak stok sunucudan alınıyor…");LinearLayout target=body;
-  companyStock.load(account,session->{if(body==target)new PieceInventoryWorkshop(this,back,account,session).show();},error->{if(body==target){page("Firma stoğu");pageBack=back;note(error);button("Tekrar dene",()->openPieceInventory(back));button("Geri dön",back);}});
+  companyStock.load(account,session->{if(body==target)new PieceInventoryWorkshop(this,back,account,session).show();},error->{if(body==target){if(error.startsWith("Firma stok yetkiniz")){new CompanyMembershipWorkshop(this,back).open();return;}page("Firma stoğu");pageBack=back;note(error);button("Firma oluştur / davetler",()->new CompanyMembershipWorkshop(this,back).open());button("Tekrar dene",()->openPieceInventory(back));button("Geri dön",back);}});
  }
  private final Map<TemaCatalog.Series, TemaWorkshop> temaWorkshops = new java.util.EnumMap<>(TemaCatalog.Series.class);
  private final PhotoReview generalReview = new PhotoReview("Fotoğraflardan kesim listesi", null, null, null);
