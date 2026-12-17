@@ -300,7 +300,7 @@ final class PaintPreparationWorkshop {
   boolean[] selected=new boolean[choices.size()];
   for(int i=0;i<choices.size();i++){
    PaintCutPlan.Reuse reuse=choices.get(i);
-   StringBuilder label=new StringBuilder(reuse.group.brand+" · "+reuse.group.system+" · "+reuse.group.code+" · "+ShopDimensions.mm(reuse.item.length)+" mm · Mevcut renk: "+reuse.item.color+(reuse.item.rack.isEmpty()?"":" · Raf: "+reuse.item.rack));
+   StringBuilder label=new StringBuilder(reuse.group.brand+" · "+reuse.group.system+" · "+reuse.group.code+" · "+ShopDimensions.mm(reuse.item.length)+" mm · Mevcut renk: "+reuse.item.color+(reuse.item.number.isEmpty()?"":" · Etiket: "+reuse.item.number)+(reuse.item.rack.isEmpty()?"":" · Raf: "+reuse.item.rack));
    for(PaintCutPlan.Piece piece:reuse.pieces)label.append("\n").append(ShopDimensions.mm(piece.cut)).append(" mm · ").append(piece.label);
    label.append("\nFire: 0 mm · ").append(reuse.kerf==0?"Kesim gerekmez":"5 mm/kesim testere payı dahil");
    labels[i]=label.toString();
@@ -331,8 +331,9 @@ final class PaintPreparationWorkshop {
     List<MainActivity.ProfileCutPlan> plans=new ArrayList<>();
     int oldBars=0,newBars=0;long oldLength=0,newLength=0,coloredLength=0;
     for(PaintCutPlan.Reuse reuse:accepted){
-     MainActivity.ProfileCutPlan p=new MainActivity.ProfileCutPlan(reuse.group.code,reuse.group.name+" · ELDEKİ RENKLİ PARÇA · Mevcut renk: "+reuse.item.color+(reuse.item.rack.isEmpty()?"":" · Raf: "+reuse.item.rack),reuse.item.length,null);
+     MainActivity.ProfileCutPlan p=new MainActivity.ProfileCutPlan(reuse.group.code,reuse.group.name+" · ELDEKİ RENKLİ PARÇA · Mevcut renk: "+reuse.item.color+(reuse.item.number.isEmpty()?"":" · Etiket: "+reuse.item.number)+(reuse.item.rack.isEmpty()?"":" · Raf: "+reuse.item.rack),reuse.item.length,null);
      p.kerfOverride=reuse.kerf;
+     p.stockBrand=reuse.item.brand;p.stockSystem=reuse.item.system;p.stockName=reuse.item.name;p.stockColor=reuse.item.color;
      p.fixedBars=java.util.Collections.singletonList(reuse.bar());
      for(PaintCutPlan.Piece piece:reuse.pieces){
       p.pieces.add(piece.cut);
@@ -346,6 +347,7 @@ final class PaintPreparationWorkshop {
      String material=stock==null?"YENİ STOK":"ELDEKİ STOK"+(stock.note.isEmpty()?"":" · Not: "+stock.note);
      MainActivity.ProfileCutPlan p=new MainActivity.ProfileCutPlan(group.code,group.name+" · "+material,allocation.length(),null);
      p.fixedBars=allocation.bars;
+     p.stockBrand=group.brand;p.stockSystem=group.system;p.stockName=group.name;p.stockColor="HAM / Boyasız";p.existingRaw=stock!=null;
      for(PaintCutPlan.Piece piece:allocation.pieces) {
       p.pieces.add(piece.cut);
       p.details.add(new TemaCutBatch.Piece(piece.label,piece.cut,"Net "+ShopDimensions.mm(piece.net)+" + 50 mm boyama"));

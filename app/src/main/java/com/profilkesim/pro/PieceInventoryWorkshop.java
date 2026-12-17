@@ -33,7 +33,7 @@ final class PieceInventoryWorkshop {
    for(int i=0;i<data.length();i++){
     JSONObject row=data.getJSONObject(i);
     String legacy=UUID.nameUUIDFromBytes(("legacy-"+i+"-"+row.toString()).getBytes(StandardCharsets.UTF_8)).toString();
-    items.add(new PieceInventory(row.getString("profile"),row.getString("color"),row.getInt("length"),row.getInt("quantity"),row.optString("id",legacy),row.optBoolean("cut",false),row.optString("brand",""),row.optString("system",""),row.optString("name",""),row.optString("rack","")));
+    items.add(new PieceInventory(row.getString("profile"),row.getString("color"),row.getInt("length"),row.getInt("quantity"),row.optString("id",legacy),row.optBoolean("cut",false),row.optString("brand",""),row.optString("system",""),row.optString("name",""),row.optString("rack",""),row.optString("number","")));
    }
   }catch(JSONException|IllegalArgumentException error){readable=false;items.clear();}
  }
@@ -53,13 +53,17 @@ final class PieceInventoryWorkshop {
   }
   return save(PieceInventory.consume(items,used));
  }
- private boolean save(List<PieceInventory> next) {
+ private boolean save(List<PieceInventory> next) {return save(next,null,null);}
+ private boolean save(List<PieceInventory> next,String source,String remnantId) {
   try{
+   StockNumbering.Result numbered=StockNumbering.assign(next,prefs.getInt("number_sequence",0));next=numbered.items;
    JSONArray data=new JSONArray();
-   for(PieceInventory item:next)data.put(new JSONObject().put("profile",item.profile).put("color",item.color).put("length",item.length).put("quantity",item.quantity).put("id",item.id).put("cut",item.cut).put("brand",item.brand).put("system",item.system).put("name",item.name).put("rack",item.rack));
-   if(!prefs.edit().putString("pieces",data.toString()).commit())throw new IllegalStateException();
+   for(PieceInventory item:next)data.put(new JSONObject().put("profile",item.profile).put("color",item.color).put("length",item.length).put("quantity",item.quantity).put("id",item.id).put("cut",item.cut).put("brand",item.brand).put("system",item.system).put("name",item.name).put("rack",item.rack).put("number",item.number));
+   SharedPreferences.Editor editor=prefs.edit().putString("pieces",data.toString()).putInt("number_sequence",numbered.last);
+   if(source!=null){String number="";for(PieceInventory item:next)if(item.id.equals(remnantId))number=item.number;if(number.isEmpty())throw new IllegalStateException();editor.putString("remnant:"+source,number);}
+   if(!editor.commit())throw new IllegalStateException();
    items=next;return true;
-  }catch(JSONException|IllegalStateException error){toast("Kayıt güncellenemedi. Tekrar deneyin.");return false;}
+  }catch(JSONException|IllegalStateException|IllegalArgumentException error){toast("Kayıt güncellenemedi. "+(error.getMessage()==null?"Tekrar deneyin.":error.getMessage()));return false;}
  }
  private void toast(String text){Toast.makeText(a,text,Toast.LENGTH_LONG).show();}
  private String value(EditText field){return field.getText().toString();}
@@ -68,11 +72,11 @@ final class PieceInventoryWorkshop {
  private int inventoryPage=0;
  void stationBack(){hub();}
  PieceInventory stationLookup(String payload){
-  if(!account.equals(a.historyAccount())||!payload.startsWith(StockQr.PIECE))return null;
+  if(!account.equals(a.historyAccount()))return null;
   PieceInventoryWorkshop latest=new PieceInventoryWorkshop(a,back,account);
   if(!latest.readable)return null;
-  String id=payload.substring(StockQr.PIECE.length());
-  for(PieceInventory item:latest.items)if(!item.cut&&item.id.equals(id))return item;return null;
+  String id=payload.startsWith(StockQr.PIECE)?payload.substring(StockQr.PIECE.length()):"";String number=StockNumbering.manual(payload);
+  for(PieceInventory item:latest.items)if(!item.cut&&(!id.isEmpty()&&item.id.equals(id)||!number.isEmpty()&&item.number.equals(number)))return item;return null;
  }
  boolean stationConfirm(PieceInventory selected,int amount){
   if(!account.equals(a.historyAccount())||amount<=0)return false;
@@ -90,7 +94,8 @@ final class PieceInventoryWorkshop {
   a.note(stock+" mevcut parça · "+cut+" kesilen parça · "+racks().size()+" raf");
   a.button("Akıllı Kesim Takibi",()->a.openSmartCutStation(this));
   a.button("Hızlı stok girişi",this::bulk);
-  a.button("QR kod okut",this::scanMenu);
+  a.button("Numara / QR okut",this::scanMenu);
+  a.button("Sayım · tüm mevcut parçaları numaralandır",this::numberExisting);
   a.button("Mevcut parçalar ("+stock+")",()->{rackFilter="";show(false);});
   a.button("Raflar ve A4 QR etiketleri",this::rackMenu);
   a.button("Kesilen parçalar ("+cut+")",()->{rackFilter="";show(true);});
@@ -129,11 +134,11 @@ final class PieceInventoryWorkshop {
   String term=query.trim().toLowerCase(new Locale("tr","TR"));
   for(PieceInventory item:items){
    if(item.cut!=cutTab||(!rackFilter.isEmpty()&&!rackFilter.equals(item.rack)))continue;
-   if(!term.isEmpty()&&!(item.profile+" "+item.color+" "+item.brand+" "+item.system+" "+item.name+" "+item.rack+" "+ShopDimensions.mm(item.length)).toLowerCase(new Locale("tr","TR")).contains(term))continue;
+   if(!term.isEmpty()&&!(item.number+" "+item.profile+" "+item.color+" "+item.brand+" "+item.system+" "+item.name+" "+item.rack+" "+ShopDimensions.mm(item.length)).toLowerCase(new Locale("tr","TR")).contains(term))continue;
    count++;quantity+=item.quantity;
    if(count<=inventoryPage*50||count>(inventoryPage+1)*50)continue;
    LinearLayout card=a.planCard(list,0xff14243b,0xff26455e,0xff578c9e);
-   a.planLabel(card,item.profile+" · "+item.name,18,0xffe0f5ff);
+   a.planLabel(card,(item.number.isEmpty()?"Numara yok":item.number)+" · "+item.profile+" · "+item.name,18,0xffe0f5ff);
    a.planLabel(card,item.system.isEmpty()?"Sistem doğrulanmalı · Otomatik önerilmez":item.brand+" · "+item.system,14,0xffdff5ff);
    a.planLabel(card,"Renk: "+item.color,15,0xfff7d7a1);
    a.planLabel(card,ShopDimensions.mm(item.length)+" mm · "+item.quantity+" adet",17,0xff85e6b8);
@@ -207,9 +212,11 @@ final class PieceInventoryWorkshop {
    try{
     PieceInventory item=PieceInventory.parse(value(profile),value(color),value(length),value(quantity));
     List<PieceInventory> next=new ArrayList<>(items);
-    PieceInventory typed=new PieceInventory(item.profile,item.color,item.length,item.quantity,old==null?item.id:old.id,false,PaintCutPlan.required(value(brand),"Marka"),PaintCutPlan.required(value(system),"Sistem"),value(name).trim(),value(rack));
-    if(old==null)next.add(typed);else next.set(next.indexOf(old),typed);
-    if(save(next))show();
+    PieceInventory typed=new PieceInventory(item.profile,item.color,item.length,item.quantity,old==null?item.id:old.id,false,PaintCutPlan.required(value(brand),"Marka"),PaintCutPlan.required(value(system),"Sistem"),value(name).trim(),value(rack),old==null?"":old.number);
+    if(old!=null&&!old.number.isEmpty()&&item.quantity!=1)throw new IllegalArgumentException("Numaralı parçanın adedi 1 olmalı; yeni parçaları ayrı ekleyin.");
+    List<PieceInventory> added=old==null?StockNumbering.individualize(java.util.Collections.singletonList(typed)):java.util.Collections.singletonList(typed);
+    if(old==null)next.addAll(added);else next.set(next.indexOf(old),typed);
+    if(save(next))numberList(findAdded(added),0);
    }catch(IllegalArgumentException error){toast(error.getMessage());}
   });
   a.button("Vazgeç",this::show);
@@ -249,26 +256,28 @@ final class PieceInventoryWorkshop {
   List<StockQr.Label> labels=new ArrayList<>();for(PieceInventory item:items)if(!item.cut&&(rack.isEmpty()||rack.equals(item.rack)))labels.add(StockQr.label(item));StockQr.print(a,labels);
  }
  private void scanMenu(){
-  a.page("QR kod okut");a.pageBack=this::hub;
-  a.note("Tek etiketi yakın ve net çekin. Raf QR kodu rafı, parça QR kodu stok detayını açar.");
-  a.button("Kamera ile QR okut",()->a.captureProjectPhoto(this::readQr));
-  a.button("Galeriden QR fotoğrafı seç",()->a.pickGeminiPhoto(this::readQr));
+  a.page("Numara / QR okut");a.pageBack=this::hub;
+  a.note("Parçaya yazılan P0001 gibi numarayı veya QR kodunu net çekin.");
+  EditText number=a.input("Parça numarası (ör. P0042)","");
+  a.button("Numarayı aç",()->openQr(StockNumbering.manual(value(number))));
+  a.button("Kamera ile numara / QR oku",()->a.captureProjectPhoto(this::readQr));
+  a.button("Galeriden etiket fotoğrafı seç",()->a.pickGeminiPhoto(this::readQr));
   a.button("Geri dön",this::hub);
  }
  private void readQr(android.net.Uri uri){
-  new Thread(()->{try{String label=StockQr.read(a,uri);a.runOnUiThread(()->openQr(label));}catch(Exception e){a.runOnUiThread(()->toast("QR okunamadı. Etiketi yakından, net ve tek başına çekin."));}},"stock-qr-read").start();
+  new Thread(()->{try{String label=StockQr.read(a,uri);a.runOnUiThread(()->openQr(label));}catch(Exception e){a.runOnUiThread(()->readNumberPhoto(uri));}},"stock-qr-read").start();
  }
  private void openQr(String label){
   if(label.startsWith(StockQr.RACK)){
    String rack=android.net.Uri.decode(label.substring(StockQr.RACK.length()));
    if(!racks().contains(rack)){toast("Bu raf kayıtlı değil.");return;}rackFilter=rack;show(false);return;
   }
-  if(!label.startsWith(StockQr.PIECE)){toast("Bu bir OptiProfil stok QR kodu değil.");return;}
-  String id=label.substring(StockQr.PIECE.length());for(PieceInventory item:items)if(item.id.equals(id)){pieceDetail(item);return;}toast("Bu parça kayıtlı değil veya kayıt silinmiş.");
+  String id=label.startsWith(StockQr.PIECE)?label.substring(StockQr.PIECE.length()):"";String num=StockNumbering.manual(label);
+  for(PieceInventory item:items)if((!id.isEmpty()&&item.id.equals(id))||(!num.isEmpty()&&item.number.equals(num))){pieceDetail(item);return;}toast("Numara / QR mevcut kayıtlarda bulunamadı.");
  }
  private void pieceDetail(PieceInventory item){
-  a.page("QR · Parça bilgisi");a.pageBack=this::hub;
-  a.note(item.profile+" · "+item.name+"\n"+item.brand+" · "+item.system+"\n"+ShopDimensions.mm(item.length)+" mm × "+item.quantity+" adet · "+item.color+"\nRaf: "+(item.rack.isEmpty()?"Belirtilmedi":item.rack));
+  a.page("Parça "+item.number);a.pageBack=this::hub;
+  a.note((item.number.isEmpty()?"Numarasız":item.number)+" · "+item.profile+" · "+item.name+"\n"+item.brand+" · "+item.system+"\n"+ShopDimensions.mm(item.length)+" mm × "+item.quantity+" adet · "+item.color+"\nRaf: "+(item.rack.isEmpty()?"Belirtilmedi":item.rack));
   a.note(item.cut?"KESİLDİ · Arşivde":"MEVCUT · Kullanılabilir");
   if(item.cut)a.button("Kesildi işaretini geri al",()->restore(item));
   else{a.button("Kesildi olarak işaretle",()->{if(item.quantity==1)markCut(item,1);else chooseCutQuantity(item);});a.button("Bilgileri / rafı düzenle",()->edit(item));a.button("QR etiketi oluştur",()->StockQr.print(a,java.util.Collections.singletonList(StockQr.label(item))));}
@@ -283,7 +292,7 @@ final class PieceInventoryWorkshop {
   a.note("Aynı profil ve renk için her satıra mm × adet girin. Ölçü tek başınaysa 1 adet kabul edilir.");
   EditText data=a.input("1250 x 3\n2400 x 2","");
   data.setSingleLine(false);data.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);data.setMinLines(4);
-  android.widget.CheckBox separate=new android.widget.CheckBox(a);separate.setText("Her parçanın QR kodu ayrı olsun");a.body.addView(separate);
+  android.widget.CheckBox separate=new android.widget.CheckBox(a);separate.setText("Her fiziksel parçaya ayrı numara");separate.setChecked(true);separate.setEnabled(false);a.body.addView(separate);
   a.button("Sesle ölçü ekle",()->a.openStockSpeech(words->{String normalized=words.toLowerCase(Locale.ROOT).replace(" milimetre","").replace(" mm","").replace(" adet","\n").replace(" çarpı "," x ").trim();append(data,normalized);toast("Ses metnini kontrol edin; kaydetmeden düzeltilebilir.");}));
   a.button("Fotoğraftan ölçü listesi oku",()->new AlertDialog.Builder(a).setTitle("Stok listesini tara").setItems(new String[]{"Kamera","Galeri"},(d,w)->{if(w==0)a.captureProjectPhoto(uri->ocr(uri,data));else a.pickGeminiPhoto(uri->ocr(uri,data));}).show());
   a.button("Kontrol et ve kaydet",()->{try{
@@ -304,14 +313,14 @@ final class PieceInventoryWorkshop {
  private void confirmBatch(List<PieceInventory> added){
   long count=0;for(PieceInventory item:added)count+=item.quantity;
   new AlertDialog.Builder(a).setTitle("Stok kaydını onayla").setMessage(added.size()+" stok kaydı · "+count+" parça eklenecek. Mevcut kayıtlar değişmez.")
-   .setNegativeButton("Kontrole dön",null).setPositiveButton("Kaydet",(d,w)->{List<PieceInventory> next=new ArrayList<>(items);next.addAll(added);if(save(next)){toast("Stok kaydedildi.");hub();}}).show();
+   .setNegativeButton("Kontrole dön",null).setPositiveButton("Kaydet",(d,w)->{List<PieceInventory> next=new ArrayList<>(items);next.addAll(added);if(save(next)){toast("Stok kaydedildi.");numberList(findAdded(added),0);}}).show();
  }
  private void tableImport(){
   a.page("Excel / CSV toplu aktar");a.pageBack=this::hub;
   a.note("Excel'den 8 sütunu kopyalayın veya UTF-8 noktalı virgülle ayrılmış CSV seçin. Sıra: Marka;Sistem;Kod;Ad;Renk;Boy(mm);Adet;Raf. İlk satır başlık olabilir.");
   EditText data=a.input("Marka;Sistem;Kod;Ad;Renk;Boy(mm);Adet;Raf","");
   data.setSingleLine(false);data.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);data.setMinLines(5);
-  android.widget.CheckBox separate=new android.widget.CheckBox(a);separate.setText("Her parçanın QR kodu ayrı olsun");a.body.addView(separate);
+  android.widget.CheckBox separate=new android.widget.CheckBox(a);separate.setText("Her fiziksel parçaya ayrı numara");separate.setChecked(true);separate.setEnabled(false);a.body.addView(separate);
   a.button("CSV / TSV dosyası seç",()->a.openStockImport(uri->{
    try(java.io.InputStream in=a.getContentResolver().openInputStream(uri);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
     if(in==null)throw new java.io.IOException();byte[] buffer=new byte[4096];int n;
@@ -321,5 +330,44 @@ final class PieceInventoryWorkshop {
   }));
   a.button("Kontrol et ve kaydet",()->{try{confirmBatch(StockEntryParser.table(value(data),separate.isChecked()));}catch(IllegalArgumentException e){toast(e.getMessage());}});
   a.button("Geri dön",this::hub);
+ }
+ private List<PieceInventory> findAdded(List<PieceInventory> added){
+  java.util.Set<String> ids=new java.util.HashSet<>();for(PieceInventory i:added)ids.add(i.id);
+  List<PieceInventory> result=new ArrayList<>();for(PieceInventory i:items)if(ids.contains(i.id))result.add(i);return result;
+ }
+ private void numberExisting(){
+  int unnumbered=0;long qty=0;for(PieceInventory i:items)if(!i.cut){qty+=i.quantity;if(i.number.isEmpty()||i.quantity>1)unnumbered++;}
+  final int pending=unnumbered;
+  new AlertDialog.Builder(a).setTitle("Fiziksel sayımı onayla").setMessage(qty+" mevcut parça · "+pending+" numarasız/toplu kayıt. Gerçek adedi kontrol ettiyseniz her parçaya kalıcı numara verilecek. Eski grup QR etiketi ilk parçayı temsil eder; diğerlerine yeni numaraları yazın.")
+   .setNegativeButton("Vazgeç",null).setPositiveButton("Numaraları hazırla",(d,w)->{try{if(save(StockNumbering.individualize(items))){List<PieceInventory> active=snapshot();numberList(active,0);}}catch(IllegalArgumentException e){toast(e.getMessage());}}).show();
+ }
+ private void numberList(List<PieceInventory> numbered,int page){
+  a.page("Numaralı stok etiketleri");a.pageBack=this::hub;
+  a.note("Parçanın üzerine aşağıdaki numarayı kalemle yazın. QR çıktısı zorunlu değildir.");
+  int start=page*50,end=Math.min(numbered.size(),start+50);
+  a.note(numbered.isEmpty()?"Numaralandırılacak parça bulunamadı.":(start+1)+"–"+end+" / "+numbered.size()+" parça");
+  for(int i=start;i<end;i++){
+   PieceInventory item=numbered.get(i);LinearLayout card=a.planCard(a.body,0xff14243b,0xff26455e,0xff578c9e);
+   a.planLabel(card,item.number.isEmpty()?"Numara yok":item.number,25,0xff85e6b8);
+   a.planLabel(card,item.profile+" · "+item.name+" · "+ShopDimensions.mm(item.length)+" mm · "+item.color+" · "+item.rack,14,0xffdff5ff);
+  }
+  if(page>0)a.button("Önceki",()->numberList(numbered,page-1));if(end<numbered.size())a.button("Sonraki",()->numberList(numbered,page+1));
+  a.button("Stok menüsüne dön",this::hub);
+ }
+ private void readNumberPhoto(android.net.Uri uri){
+  try{
+   com.google.mlkit.vision.common.InputImage image=com.google.mlkit.vision.common.InputImage.fromFilePath(a,uri);
+   com.google.mlkit.vision.text.TextRecognizer reader=com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
+   reader.process(image).addOnSuccessListener(result->{String num=StockNumbering.fromText(result.getText());if(num.isEmpty())toast("Tek bir stok numarası okunamadı. Elle girin veya yeniden çekin.");else openQr(num);}).addOnFailureListener(e->toast("Numara okunamadı. Elle girin.")).addOnCompleteListener(done->reader.close());
+  }catch(Exception e){toast("Etiket açılamadı.");}
+ }
+ String remnantLabel(String source){return prefs.getString("remnant:"+source,"");}
+ String addRemnant(String source,String brand,String system,String code,String name,String color,String rack,int length){
+  if(!account.equals(a.historyAccount())||!readable)throw new IllegalStateException("Stok erişimi yok.");
+  String existing=remnantLabel(source);if(!existing.isEmpty())return existing;
+  PieceInventory item=new PieceInventory(PaintCutPlan.required(code,"Profil kodu"),PaintCutPlan.required(color,"Renk"),length,1,UUID.randomUUID().toString(),false,PaintCutPlan.required(brand,"Marka"),PaintCutPlan.required(system,"Sistem"),name,rack);
+  List<PieceInventory> next=new ArrayList<>(items);next.add(item);
+  if(!save(next,source,item.id))throw new IllegalStateException("Artan parça kaydedilemedi.");
+  return remnantLabel(source);
  }
 }
