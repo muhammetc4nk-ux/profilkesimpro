@@ -33,6 +33,19 @@ final class PieceInventory {
   if(!remaining.isEmpty())throw new IllegalArgumentException("Stok kaydı değişmiş. Optimizasyonu tekrar başlatın.");
   return next;
  }
+ /** Restore only a specifically selected archived lot; never silently reuse depleted stock. */
+ static java.util.List<PieceInventory> restore(java.util.List<PieceInventory> items,String id){
+  java.util.List<PieceInventory> next=new java.util.ArrayList<>();
+  boolean restored=false;
+  for(PieceInventory item:items){
+   if(item.id.equals(id)&&item.cut&&!restored){
+    next.add(new PieceInventory(item.profile,item.color,item.length,item.quantity));
+    restored=true;
+   }else next.add(item);
+  }
+  if(!restored)throw new IllegalArgumentException("Kesilen parça kaydı bulunamadı.");
+  return next;
+ }
  static PieceInventory parse(String profile,String color,String length,String quantity) {
   int qty;
   try {qty=Integer.parseInt(quantity.trim());}

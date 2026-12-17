@@ -62,45 +62,90 @@ final class PieceInventoryWorkshop {
  }
  private void toast(String text){Toast.makeText(a,text,Toast.LENGTH_LONG).show();}
  private String value(EditText field){return field.getText().toString();}
- void show(){
+ void show(){show(false);}
+ private void show(boolean cutTab){
   a.page("Elimizdeki Parça Malzemeler");a.pageBack=back;
-  a.note("Boyanmış veya renkli hazır profil parçalarını kaydedin. Boyaya hazırlıktaki ham stoktan ayrı tutulur; firesiz eşleşmeler onayınızla kullanılır. Kullanılan adetler Kesildi olarak tutulur ve tekrar önerilmez. Kayıtlar bu cihazda hesabınıza özel saklanır.");
   if(!readable){a.note("Mevcut kayıtlar okunamadı. Veri kaybını önlemek için değişiklik yapılamıyor.");a.button("Geri dön",back);return;}
-  a.button("+ Parça malzeme ekle",()->edit(null));
+  long available=0,cut=0;for(PieceInventory item:items){if(item.cut)cut+=item.quantity;else available+=item.quantity;}
+  LinearLayout tabs=new LinearLayout(a);tabs.setOrientation(LinearLayout.HORIZONTAL);a.body.addView(tabs);
+  android.widget.Button current=a.button(tabs,"Mevcut ("+available+")",()->show(false));
+  android.widget.Button archive=a.button(tabs,"Kesilen ("+cut+")",()->show(true));
+  for(android.widget.Button button:new android.widget.Button[]{current,archive}){
+   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,a.dp(58),1f);lp.setMargins(a.dp(3),a.dp(4),a.dp(3),a.dp(4));button.setLayoutParams(lp);
+  }
+  current.setEnabled(cutTab);archive.setEnabled(!cutTab);
+  a.note(cutTab?"Kesilen parçalar arşivi. Bunlar optimizasyonda tekrar önerilmez.":"Mevcut parçalar. Kullanılan adedi Kesildi olarak işaretleyin; kalan adet burada kalır.");
+  if(!cutTab)a.button("+ Parça malzeme ekle",()->edit(null));
   EditText search=a.input("Profil adı veya renk ile ara","");
   search.setSingleLine(true);
   TextView summary=a.planLabel(a.body,"",15,0xffdff5ff);
   LinearLayout list=new LinearLayout(a);list.setOrientation(LinearLayout.VERTICAL);a.body.addView(list);
-  render(list,summary,"");
+  render(list,summary,"",cutTab);
   search.addTextChangedListener(new TextWatcher(){
    @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
-   @Override public void onTextChanged(CharSequence s,int start,int before,int count){render(list,summary,s.toString());}
+   @Override public void onTextChanged(CharSequence s,int start,int before,int count){render(list,summary,s.toString(),cutTab);}
    @Override public void afterTextChanged(Editable s){}
   });
   a.button("Geri dön",back);
  }
- private void render(LinearLayout list,TextView summary,String query){
-  list.removeAllViews();long quantity=0,cutQuantity=0;int count=0;
+ private void render(LinearLayout list,TextView summary,String query,boolean cutTab){
+  list.removeAllViews();long quantity=0;int count=0;
   String term=query.trim().toLowerCase(new Locale("tr","TR"));
   for(PieceInventory item:items){
+   if(item.cut!=cutTab)continue;
    if(!term.isEmpty()&&!(item.profile+" "+item.color).toLowerCase(new Locale("tr","TR")).contains(term))continue;
-   count++;if(item.cut)cutQuantity+=item.quantity;else quantity+=item.quantity;
+   count++;quantity+=item.quantity;
    LinearLayout card=a.planCard(list,0xff14243b,0xff26455e,0xff578c9e);
    a.planLabel(card,item.profile,18,0xffe0f5ff);
    a.planLabel(card,"Renk: "+item.color,15,0xfff7d7a1);
-   a.planLabel(card,ShopDimensions.mm(item.length)+" mm × "+item.quantity+" adet",17,0xff85e6b8);
-   a.planLabel(card,item.cut?"KESİLDİ · Kullanıldı, tekrar önerilmez":"MEVCUT · Kullanılabilir",15,item.cut?0xfff7b4a5:0xff85e6b8);
-   if(!item.cut)a.button(card,"Düzenle",()->edit(item));
-   a.button(card,"Sil",()->new AlertDialog.Builder(a)
+   a.planLabel(card,ShopDimensions.mm(item.length)+" mm · "+item.quantity+" adet",17,0xff85e6b8);
+   if(cutTab){
+    a.planLabel(card,"KESİLDİ · Arşiv",14,0xfff7b4a5);
+    a.button(card,"Yanlış işaretlendi · Geri al",()->restore(item));
+   }else{
+    a.button(card,item.quantity==1?"Kesildi olarak işaretle":"1 adet kesildi",()->markCut(item,1));
+    if(item.quantity>1)a.button(card,"Kesilen adedi seç (1–"+item.quantity+")",()->chooseCutQuantity(item));
+    a.button(card,"Düzenle",()->edit(item));
+   }
+   a.button(card,cutTab?"Arşiv kaydını sil":"Stok kaydını sil",()->new AlertDialog.Builder(a)
     .setTitle("Parça kaydını sil")
     .setMessage(item.profile+" · "+item.color+" · "+ShopDimensions.mm(item.length)+" mm × "+item.quantity+" adet silinsin mi?")
     .setNegativeButton("Vazgeç",null).setPositiveButton("Sil",(d,w)->{
      List<PieceInventory> next=new ArrayList<>(items);next.remove(item);
-     if(save(next))show();
+     if(save(next))show(cutTab);
     }).show());
   }
-  summary.setText(count+" kayıt · "+quantity+" mevcut adet · "+cutQuantity+" kesildi");
-  if(count==0)a.planLabel(list,items.isEmpty()?"Henüz parça malzeme eklenmedi.":"Aramanıza uyan parça bulunamadı.",14,0xffc9e6f3);
+  summary.setText(count+" kayıt · "+quantity+(cutTab?" kesilen adet":" mevcut adet"));
+  if(count==0)a.planLabel(list,term.isEmpty()?(cutTab?"Henüz kesilen parça yok.":"Mevcut parça yok."):"Aramanıza uyan parça bulunamadı.",14,0xffc9e6f3);
+ }
+ private void markCut(PieceInventory item,int amount){
+  try{
+   if(save(PieceInventory.consume(items,java.util.Collections.singletonMap(item.id,amount)))){
+    toast(amount+" adet Kesilen parçalar bölümüne taşındı.");show(false);
+   }
+  }catch(IllegalArgumentException error){toast(error.getMessage());}
+ }
+ private void chooseCutQuantity(PieceInventory item){
+  EditText amount=new EditText(a);amount.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);amount.setText("1");
+  amount.setSelectAllOnFocus(true);
+  AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Kaç adet kesildi?")
+   .setMessage(item.profile+" · "+item.color+" · "+ShopDimensions.mm(item.length)+" mm · Mevcut: "+item.quantity+" adet")
+   .setView(amount).setNegativeButton("Vazgeç",null)
+   .setNeutralButton("Tümü", (d,w)-> markCut(item,item.quantity))
+   .setPositiveButton("İşaretle",null).create();
+  dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+   try{int n=Integer.parseInt(value(amount).trim());if(n<1||n>item.quantity)throw new NumberFormatException();dialog.dismiss();markCut(item,n);}
+   catch(NumberFormatException error){amount.setError("1 ile "+item.quantity+" arasında adet girin.");}
+  }));
+  dialog.show();
+ }
+ private void restore(PieceInventory item){
+  new AlertDialog.Builder(a).setTitle("Kesildi işaretini geri al?")
+   .setMessage("Yalnızca yanlışlıkla işaretlenen, fiziksel olarak hâlâ mevcut "+item.quantity+" adet parçayı stok listesine döndürün. Tekrar önerilebilir.")
+   .setNegativeButton("Vazgeç",null).setPositiveButton("Mevcut stoğa geri al",(d,w)->{
+    try{if(save(PieceInventory.restore(items,item.id))){toast("Parçalar mevcut stoğa geri alındı.");show(true);}}
+    catch(IllegalArgumentException error){toast(error.getMessage());}
+   }).show();
  }
  private void edit(PieceInventory old){
   a.page(old==null?"Parça malzeme ekle":"Parça malzemeyi düzenle");a.pageBack=this::show;
