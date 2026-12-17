@@ -18,12 +18,14 @@ final class PaintPreparationWorkshop {
  private final List<PaintCutPlan.Order> orders = new ArrayList<>();
  private final List<PaintCutPlan.Stock> inventory = new ArrayList<>();
  private boolean mix;
+ private int defaultStock;
  PaintPreparationWorkshop(MainActivity activity) {
   a=activity;
   String account=a.historyAccount();
   String scope=java.util.UUID.nameUUIDFromBytes((account==null?"local":account).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
   prefs=a.getSharedPreferences("paint_preparation_v1_"+scope,0);
   mix=prefs.getBoolean("mix",true);
+  defaultStock=StockPresets.normalize(prefs.getInt("default_stock_mm",6000));
   try {
    JSONArray saved=new JSONArray(prefs.getString("orders","[]"));
    for(int i=0;i<saved.length();i++) {
@@ -60,7 +62,7 @@ final class PaintPreparationWorkshop {
    }
    JSONArray stocks=new JSONArray();
    for(PaintCutPlan.Stock s:inventory) stocks.put(new JSONObject().put("brand",s.brand).put("code",s.code).put("length",s.length).put("qty",s.qty).put("note",s.note).put("available",s.available));
-   prefs.edit().putString("orders",all.toString()).putString("inventory",stocks.toString()).putBoolean("mix",mix).apply();
+   prefs.edit().putString("orders",all.toString()).putString("inventory",stocks.toString()).putBoolean("mix",mix).putInt("default_stock_mm",defaultStock).apply();
   } catch(org.json.JSONException error) { toast("Liste kaydedilemedi."); }
  }
  private void toast(String message) { Toast.makeText(a,message,Toast.LENGTH_LONG).show(); }
@@ -76,6 +78,18 @@ final class PaintPreparationWorkshop {
   a.note("50 mm boyama payı / parça · 5 mm testere payı / kesim. Ölçüleri boyama payı eklemeden girin.");
   LinearLayout mode=card();
   check(mode,"Aynı ham profil boyunda farklı renkleri birleştir (az fire)",mix,b->{mix=b;save();});
+  label(mode,"Tüm listelerin yeni ham stok boyu",17);
+  label(mode,"Varsayılan: "+defaultStock+" mm · Eldeki gerçek stok boyları değişmez.",14);
+  LinearLayout presetRow=new LinearLayout(a);presetRow.setOrientation(LinearLayout.HORIZONTAL);mode.addView(presetRow);
+  for(int mm:new int[]{6000,7000}){
+   android.widget.Button choose=a.button(presetRow,mm+" mm",()->{
+    defaultStock=mm;
+    int changed=PaintCutPlan.applyStockPreset(orders,mm);
+    save();show();
+    toast(changed+" profil satırına "+mm+" mm ham stok boyu uygulandı.");
+   });
+   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,a.dp(54),1);p.setMargins(a.dp(3),a.dp(4),a.dp(3),a.dp(4));choose.setLayoutParams(p);
+  }
   a.button("Elimizdeki ham malzemeler · "+inventory.size()+" stok kaydı",this::showInventory);
   a.button("Elimizdeki Parça Malzemeler",()->a.openPieceInventory(this::show));
   a.button("Belgelerden müşteri listeleri oluştur (çoklu fotoğraf / PDF)",()->a.openPaintCutReview(this::importDocuments,this::show));
@@ -132,7 +146,7 @@ final class PaintPreparationWorkshop {
   a.page("Toplu boyama kesimleri");a.pageBack=()->detail(o);
   EditText code=a.input("Tüm kesimlerin profil kodu","");
   EditText name=a.input("Profil adı (isteğe bağlı)","");
-  EditText stock=a.input("Ham stok boyu (mm)","6000");
+  EditText stock=a.input("Ham stok boyu (mm)",String.valueOf(defaultStock));
   EditText text=a.input("Her satıra net ölçü × adet","");
   text.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
   text.setGravity(android.view.Gravity.TOP);text.setLayoutParams(new LinearLayout.LayoutParams(-1,a.dp(170)));
@@ -160,7 +174,7 @@ final class PaintPreparationWorkshop {
   EditText name=a.input("Profil adı",old==null?"":old.name);
   EditText net=a.input("Net ölçü (mm) · boyama payı hariç",old==null?"":ShopDimensions.mm(old.net));
   EditText qty=a.input("Kesim adedi",old==null?"1":String.valueOf(old.qty));
-  EditText stock=a.input("Ham stok boyu (mm)",old==null?"6000":ShopDimensions.mm(old.stock));
+  EditText stock=a.input("Ham stok boyu (mm)",old==null?String.valueOf(defaultStock):ShopDimensions.mm(old.stock));
   for(EditText field:new EditText[]{net,stock}) field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
   qty.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
   a.note("Kesim ölçüsüne otomatik 50 mm eklenir. Testere payı ayrıca 5 mm düşülür.");
@@ -180,7 +194,7 @@ final class PaintPreparationWorkshop {
    if(row.draft==null)continue;
    int qty=MainActivity.cutNumber(row.draft[1],"Adet");if(qty==0)continue;
    int net=ShopDimensions.tenths(row.draft[0],"Net ölçü");
-   PaintCutPlan.Row r=new PaintCutPlan.Row(row.code.trim(),row.name,net,qty,6000*ShopDimensions.PER_MM);
+   PaintCutPlan.Row r=new PaintCutPlan.Row(row.code.trim(),row.name,net,qty,defaultStock*ShopDimensions.PER_MM);
    PaintCutPlan.required(r.code,"Profil kodu");
    if(net<=0||qty<=0||qty>1000||r.code.matches("[0-9]{3}"))throw new IllegalArgumentException("Profil kodunu, ölçüsünü ve adedi doğrulayın: "+r.code);
    added.add(r);
