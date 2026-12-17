@@ -651,12 +651,12 @@ final class CutPhotoReader {
   List<CutSheet.Word> merged=LogikalLocalReader.stitch(tiled,base);
   LogikalLocalReader.Report report=LogikalLocalReader.read(merged,w,h);
   LogikalLocalReader.mergeDocument(report.document,LogikalLocalReader.document(base));
-  List<LogikalLocalReader.Piece> located=new ArrayList<>(report.pieces);
+  List<LogikalLocalReader.Piece> locatedPieces=new ArrayList<>(report.pieces);
   for (MainActivity.CutRow row:rows) if (needsLogikalDetail(row)) {
    for (LogikalLocalReader.Piece p:LogikalLocalReader.locateByPrintedLength(merged,w,h,row.length,row.position,row.code))
-    if (located.stream().noneMatch(q->LogikalLocalReader.sameLocation(q.positionBox,p.positionBox))) located.add(p);
+    if (locatedPieces.stream().noneMatch(q->LogikalLocalReader.sameLocation(q.positionBox,p.positionBox))) locatedPieces.add(p);
   }
-  List<LogikalLocalReader.Piece> local=readEndpointCrops(image,merged,located,model);
+  List<LogikalLocalReader.Piece> local=readEndpointCrops(image,merged,locatedPieces,model);
   int footer=LogikalLocalReader.footerTop(merged,h)*1000/h;
   List<LogikalLocalReader.Piece> available=new ArrayList<>(local);
   List<LogikalLocalReader.Piece> plainPieces=LogikalLocalReader.read(base,w,h).pieces;
