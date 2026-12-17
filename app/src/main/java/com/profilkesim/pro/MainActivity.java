@@ -58,6 +58,17 @@ public class MainActivity extends Activity {
   pendingStockSpeech=callback;
   try{startActivityForResult(new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE,"tr-TR").putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT,"Ölçü ve adet söyleyin"),STOCK_SPEECH);}catch(RuntimeException e){pendingStockSpeech=null;Toast.makeText(this,"Bu cihazda ses tanıma kullanılamıyor.",Toast.LENGTH_LONG).show();}
  }
+ private SmartCutStation smartCutStation;
+ private static final int SMART_CUT_MIC=7543;
+ void openSmartCutStation(PieceInventoryWorkshop stock){
+  page("Akıllı Kesim Takibi");
+  smartCutStation=new SmartCutStation(this,stock);
+  smartCutStation.show();
+  WorkshopMusic.leaveForeground();
+  smartCutStation.resume();
+ }
+ void requestSmartCutMic(){if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},SMART_CUT_MIC);else if(smartCutStation!=null)smartCutStation.micPermission(true);}
+ private void closeSmartCutStation(){if(smartCutStation!=null){SmartCutStation old=smartCutStation;smartCutStation=null;old.close();if(screenResumed)WorkshopMusic.enterForeground(this);}}
  private void openPieceInventory() { openPieceInventory(this::home); }
  void openPieceInventory(Runnable back) {
   String account=historyAccount();
@@ -204,6 +215,7 @@ public class MainActivity extends Activity {
  }
 
  void page(String title, boolean home) {
+  closeSmartCutStation();
   if (compositeWorkspace != null) {
    root.removeView(compositeWorkspace);
    compositeWorkspace.destroy();
@@ -604,6 +616,7 @@ public class MainActivity extends Activity {
   openingIntroShown = true;
   updateMusicButton();
   screenResumed = true;
+  if(smartCutStation!=null){WorkshopMusic.leaveForeground();smartCutStation.resume();}
   clock.refresh();
   updateHomeClock();
   boolean motion = InterfaceMotion.enabled(this);
@@ -616,6 +629,7 @@ public class MainActivity extends Activity {
   if (backdrop != null) backdrop.setActive(screenResumed && InterfaceMotion.enabled(this) && AccessGate.isUnlocked(this));
  }
  @Override protected void onPause() {
+  if(smartCutStation!=null)smartCutStation.pause();
   WorkshopMusic.leaveForeground();
   AccessGate.pause(this);
   screenResumed = false;
@@ -632,6 +646,7 @@ public class MainActivity extends Activity {
   super.onStop();
  }
  @Override protected void onDestroy() {
+  closeSmartCutStation();
   if (activeGeminiBatch != null) activeGeminiBatch.stop();
   AccessGate.destroy(this);
   if (historySync != null) historySync.close();
@@ -2033,6 +2048,7 @@ public class MainActivity extends Activity {
 
  @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
   super.onRequestPermissionsResult(request, permissions, results);
+  if(request==SMART_CUT_MIC){if(smartCutStation!=null)smartCutStation.micPermission(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED);return;}
   if (request == PHONE_CONTACTS_PERMISSION) {
    if (phoneContacts != null) phoneContacts.permissionResult(results.length > 0
     && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);

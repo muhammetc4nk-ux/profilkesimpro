@@ -19,12 +19,13 @@ import org.json.JSONObject;
 
 final class PieceInventoryWorkshop {
  private final MainActivity a;
+ private final String account;
  private final Runnable back;
  private final SharedPreferences prefs;
  private List<PieceInventory> items=new ArrayList<>();
  private boolean readable=true;
  PieceInventoryWorkshop(MainActivity activity,Runnable back,String account) {
-  a=activity;this.back=back;
+  a=activity;this.back=back;this.account=account;
   String scope=UUID.nameUUIDFromBytes(account.getBytes(StandardCharsets.UTF_8)).toString();
   prefs=a.getSharedPreferences("colored_piece_inventory_v1_"+scope,0);
   try {
@@ -65,11 +66,29 @@ final class PieceInventoryWorkshop {
  void show(){hub();}
  private String rackFilter="";
  private int inventoryPage=0;
+ void stationBack(){hub();}
+ PieceInventory stationLookup(String payload){
+  if(!account.equals(a.historyAccount())||!payload.startsWith(StockQr.PIECE))return null;
+  PieceInventoryWorkshop latest=new PieceInventoryWorkshop(a,back,account);
+  if(!latest.readable)return null;
+  String id=payload.substring(StockQr.PIECE.length());
+  for(PieceInventory item:latest.items)if(!item.cut&&item.id.equals(id))return item;return null;
+ }
+ boolean stationConfirm(PieceInventory selected,int amount){
+  if(!account.equals(a.historyAccount())||amount<=0)return false;
+  PieceInventoryWorkshop latest=new PieceInventoryWorkshop(a,back,account);
+  if(!latest.readable)return false;
+  for(PieceInventory current:latest.items)if(current.id.equals(selected.id)&&!current.cut){
+   if(current.quantity<amount||current.length!=selected.length||!current.profile.equals(selected.profile)||!current.color.equals(selected.color)||!current.system.equals(selected.system)||!current.brand.equals(selected.brand))return false;
+   try{if(latest.save(PieceInventory.consume(latest.items,java.util.Collections.singletonMap(current.id,amount)))){items=latest.items;return true;}}catch(IllegalArgumentException ignored){}return false;
+  }return false;
+ }
  private void hub(){
   a.page("Stok ve Raf Yönetimi");a.pageBack=back;
   if(!readable){a.note("Mevcut kayıtlar okunamadı. Veri kaybını önlemek için değişiklik yapılamıyor.");a.button("Geri dön",back);return;}
   long stock=0,cut=0;for(PieceInventory item:items){if(item.cut)cut+=item.quantity;else stock+=item.quantity;}
   a.note(stock+" mevcut parça · "+cut+" kesilen parça · "+racks().size()+" raf");
+  a.button("Akıllı Kesim Takibi",()->a.openSmartCutStation(this));
   a.button("Hızlı stok girişi",this::bulk);
   a.button("QR kod okut",this::scanMenu);
   a.button("Mevcut parçalar ("+stock+")",()->{rackFilter="";show(false);});
