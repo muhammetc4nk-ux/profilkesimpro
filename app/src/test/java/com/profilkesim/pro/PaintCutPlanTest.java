@@ -89,4 +89,39 @@ public class PaintCutPlanTest {
   assertEquals(1,plan.size());assertNull(plan.get(0).stock);
   assertEquals(20550,plan.get(0).bars.get(0).used);
  }
+ @Test public void colouredExactPiecesIgnoreColourAndNeedNoSaw(){
+  PaintCutPlan.Order a=order("A","7039","B15082",20000,2);
+  List<PaintCutPlan.Group> groups=PaintCutPlan.combine(Collections.singletonList(a),true);
+  PieceInventory red=new PieceInventory("b15082","Kırmızı",20500,1);
+  List<PaintCutPlan.Reuse> choices=PaintCutPlan.proposeReuse(groups,Collections.singletonList(red));
+  assertEquals(1,choices.size());assertEquals(0,choices.get(0).kerf);
+  assertEquals(0,choices.get(0).bar().remaining());
+  assertTrue(choices.get(0).pieces.get(0).label.contains("7039"));
+  assertEquals(1,PaintCutPlan.remainingAfterReuse(groups,choices).get(0).pieces.size());
+  assertEquals(2,PaintCutPlan.remainingAfterReuse(groups,Collections.emptyList()).get(0).pieces.size());
+  assertEquals(2,groups.get(0).pieces.size());assertEquals(1,red.quantity);
+ }
+ @Test public void colouredRemnantCanBeCutOnlyWhenFullyUsedIncludingSaw(){
+  PaintCutPlan.Order a=order("A","7039","B15082",10000,1),b=order("B","7016","B15082",15000,1);
+  List<PaintCutPlan.Group> groups=PaintCutPlan.combine(Arrays.asList(a,b),true);
+  List<PieceInventory> inventory=Arrays.asList(
+   new PieceInventory("B15083","Mavi",26100,1),
+   new PieceInventory("B15082","Siyah",26101,1),
+   new PieceInventory("B15082","Beyaz",26100,1));
+  List<PaintCutPlan.Reuse> choices=PaintCutPlan.proposeReuse(groups,inventory);
+  assertEquals(1,choices.size());assertEquals("Beyaz",choices.get(0).item.color);
+  assertEquals(PaintCutPlan.KERF,choices.get(0).kerf);
+  assertEquals(2,choices.get(0).pieces.size());assertEquals(0,choices.get(0).bar().remaining());
+  assertTrue(PaintCutPlan.remainingAfterReuse(groups,choices).isEmpty());
+  assertTrue(PaintCutPlan.allocate(PaintCutPlan.remainingAfterReuse(groups,choices),Collections.emptyList()).isEmpty());
+  assertEquals(2,PaintCutPlan.remainingAfterReuse(groups,Collections.emptyList()).get(0).pieces.size());
+ }
+ @Test public void ambiguousBrandAndUnavailableQuantityCannotBeReusedTwice(){
+  PaintCutPlan.Order a=order("A","7039","B15082",10000,1),b=order("B","7016","B15082",10000,1);
+  PieceInventory item=new PieceInventory("B15082","Beyaz",10500,1);
+  List<PaintCutPlan.Group> groups=PaintCutPlan.combine(Arrays.asList(a,b),false);
+  assertEquals(1,PaintCutPlan.proposeReuse(groups,Collections.singletonList(item)).size());
+  b.brand="Başka marka";
+  assertTrue(PaintCutPlan.proposeReuse(PaintCutPlan.combine(Arrays.asList(a,b),true),Collections.singletonList(item)).isEmpty());
+ }
 }

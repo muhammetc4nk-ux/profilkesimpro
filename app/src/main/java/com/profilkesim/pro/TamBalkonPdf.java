@@ -240,20 +240,21 @@ final class TamBalkonPdf {
    optimizationPage(false, kerf);
    y = cells(MARGIN, y, 8, true, new int[]{547}, source);
    int bars = 0, pieces = 0;
-   long remaining = 0, net = 0;
+   long remaining = 0, net = 0, saw=0;
    OptimizationStockUsage usage=new OptimizationStockUsage();
    for(Map.Entry<MainActivity.ProfileCutPlan,List<CutPacking.Bar>> entry:plans.entrySet())
     usage.add(entry.getKey().code,entry.getKey().name,entry.getValue());
-   for (List<CutPacking.Bar> group : plans.values()) {
-    bars += group.size();
-    for (CutPacking.Bar bar : group) {
+   for (Map.Entry<MainActivity.ProfileCutPlan,List<CutPacking.Bar>> entry : plans.entrySet()) {
+    bars += entry.getValue().size();
+    for (CutPacking.Bar bar : entry.getValue()) {
      pieces += bar.pieces.size();
      remaining += bar.remaining();
-     net += bar.used - (long) kerf * bar.pieces.size();
+     long barSaw=(long)entry.getKey().effectiveKerf(kerf)*bar.pieces.size();
+     saw+=barSaw;net += bar.used - barSaw;
     }
    }
    y = cells(MARGIN, y, 8, false, new int[]{547}, bars + " çubuk · " + pieces + " parça · " + (paintPreparation ? "Boyama dahil kesim " : "Net ")
-    + decimalLength(net) + " mm · Testere " + decimalLength((long) pieces * kerf)
+    + decimalLength(net) + " mm · Testere " + decimalLength(saw)
     + " mm · Kalan " + decimalLength(remaining) + " mm");
    if(paintPreparation) y=cells(MARGIN,y,8,false,new int[]{547},"Net imalat: "+decimalLength(net-(long)pieces*PaintCutPlan.ALLOWANCE)+" mm · Toplam boyama payı: "+decimalLength((long)pieces*PaintCutPlan.ALLOWANCE)+" mm · Parçaları müşteri ve renk koduyla etiketleyin.");
    materialSummary(usage,kerf);
@@ -267,7 +268,7 @@ final class TamBalkonPdf {
       photoGroup(plan,entry.getValue().size());
      } else if (index == 0) photoGroup(plan,entry.getValue().size());
      List<TemaCutBatch.Piece> barPieces = details.get(bar);
-     stockBar(bar, barPieces, ++index, kerf, () -> photoGroup(plan,entry.getValue().size()));
+     stockBar(bar, barPieces, ++index, plan.effectiveKerf(kerf), () -> photoGroup(plan,entry.getValue().size()));
     }
    }
   }

@@ -3720,6 +3720,8 @@ public class MainActivity extends Activity {
   final List<TemaCutBatch.Piece> details = new ArrayList<>();
   Bitmap icon;
   List<CutPacking.Bar> fixedBars; // finite inventory allocation already packed
+  int kerfOverride=-1; // prepared pieces may need no saw cut
+  int effectiveKerf(int fallback){return kerfOverride<0?fallback:kerfOverride;}
 
   Map<CutPacking.Bar, List<TemaCutBatch.Piece>> detailsFor(List<CutPacking.Bar> bars) {
    Map<Integer, ArrayDeque<TemaCutBatch.Piece>> queues = new HashMap<>();
@@ -4361,6 +4363,7 @@ public class MainActivity extends Activity {
   List<ProfileCutPlan> profiles = new ArrayList<>();
   for (android.os.Bundle item : saved) {
    ProfileCutPlan plan = new ProfileCutPlan(item.getString("code"), item.getString("name"), item.getInt("stock"), null);
+   plan.kerfOverride=item.getInt("kerfOverride",-1);
    for (int piece : item.getIntArray("pieces")) plan.pieces.add(piece);
    String[] positions = item.getStringArray("positions"), ends = item.getStringArray("ends");
    if (positions != null && ends != null && positions.length == plan.pieces.size() && ends.length == positions.length)
@@ -4397,6 +4400,7 @@ public class MainActivity extends Activity {
    item.putString("code", profile.code);
    item.putString("name", profile.name);
    item.putInt("stock", profile.stock);
+   item.putInt("kerfOverride",profile.kerfOverride);
    int[] pieces = new int[profile.pieces.size()];
    for (int i = 0; i < pieces.length; i++) pieces[i] = profile.pieces.get(i);
    item.putIntArray("pieces", pieces);
@@ -4492,7 +4496,7 @@ public class MainActivity extends Activity {
   };
   int allBars = 0, allPieces = 0;
   int firstBar = resultPage * 16, endBar = firstBar + 16;
-  long remaining = 0, net = 0;
+  long remaining = 0, net = 0, actualSaw=0;
   int commonLength = profiles.iterator().next().stock;
   for (ProfileCutPlan plan : profiles) {
    if (commonLength != plan.stock) commonLength = 0;
@@ -4510,9 +4514,11 @@ public class MainActivity extends Activity {
     CutPacking.Bar bar = bars.get(i);
     int waste = plan.stock - bar.used;
     remaining += waste;
-    net += bar.used - (long) kerf * bar.pieces.size();
+    int barKerf=plan.effectiveKerf(kerf);
+    long saw=(long)barKerf*bar.pieces.size();actualSaw+=saw;
+    net += bar.used - saw;
     if (group != null && allBars >= firstBar && allBars < endBar) {
-     LinearLayout card=planBar(group, i + 1, bar.pieces, plan.stock, kerf, waste, false, ShopDimensions.PER_MM, details.get(bar));
+     LinearLayout card=planBar(group, i + 1, bar.pieces, plan.stock, barKerf, waste, false, ShopDimensions.PER_MM, details.get(bar));
      planLabel(card,"Kesim takibi",15,0xffdff5ff);
      for(CutProgress.Row row:tracked.get(bar)){
       String label=ShopDimensions.mm(Integer.parseInt(row.identity.get(1)))+" mm · "+row.identity.get(2)+(row.identity.get(3).isEmpty()?"":" · "+row.identity.get(3));
@@ -4545,7 +4551,7 @@ public class MainActivity extends Activity {
   note(source);
   note("Yeşil: kesilecek parça · Kırmızı: kalan fire · Sarı: testere payı");
   if (source.startsWith(PaintCutPlan.TITLE)) note("Net imalat: " + formatMm(net-(long)allPieces*PaintCutPlan.ALLOWANCE,ShopDimensions.PER_MM) + " mm · Toplam boyama payı: " + formatMm((long)allPieces*PaintCutPlan.ALLOWANCE,ShopDimensions.PER_MM) + " mm. Kesim çubukları boyama payı dahil ölçüdür.");
-  planSummary(commonLength, kerf, allBars, allPieces, net, remaining, ShopDimensions.PER_MM);
+  planSummary(commonLength, kerf, allBars, allPieces, net, remaining, ShopDimensions.PER_MM,actualSaw);
   TextView trackingSummary=planLabel(body,"",19,0xff85e6b8);
   updates.add(()->trackingSummary.setText((tracker.done()==tracker.total()?"Kesim tamamlandı":"Kesim takibi")+" · "+tracker.done()+"/"+tracker.total()+" adet · Kalan "+(tracker.total()-tracker.done())));
   refresh.run();
@@ -4697,14 +4703,17 @@ public class MainActivity extends Activity {
  }
 
  void planSummary(int length, int kerf, int bars, int count, long net, long remaining, int unitsPerMm) {
+  planSummary(length,kerf,bars,count,net,remaining,unitsPerMm,(long)kerf*count);
+ }
+
+ void planSummary(int length,int kerf,int bars,int count,long net,long remaining,int unitsPerMm,long sawUsed){
   LinearLayout card = planCard(body, 0xff10233e, 0xff17485a, 0xff46dfdb);
   planLabel(card, bars + " stok profili  ·  " + count + " parça", 23, Color.WHITE)
    .setTypeface(null, Typeface.BOLD);
   String stockLabel = length > 0 ? "Stok " + formatMm(length, unitsPerMm) + " mm" : "Karma stok boyları";
-  planLabel(card, stockLabel + "  ·  Testere payı " + formatMm(kerf, unitsPerMm) + " mm/kesim", 14, 0xffd2e8f4);
+  planLabel(card, stockLabel + "  ·  Testere payı " + formatMm(kerf, unitsPerMm) + " mm/kesim"+(sawUsed!=(long)kerf*count?" (hazır parçada 0)":""), 14, 0xffd2e8f4);
   planLabel(card, "Kesim " + formatMm(net, unitsPerMm) + " mm", 16, 0xff6af5c0);
   planLabel(card, "Kalan " + formatMm(remaining, unitsPerMm) + " mm", 16, 0xffff8c9d);
-  long sawUsed = (long) kerf * count;
   if (kerf > 0) planLabel(card, "Toplam testere payı " + formatMm(sawUsed, unitsPerMm) + " mm", 14, KERF_GOLD);
   long stockTotal = net + remaining + sawUsed;
   if (stockTotal > 0) planLabel(card, String.format(new Locale("tr", "TR"), "Kalan stok %% %.1f", 100d * remaining / stockTotal), 14, 0xffb4e3e3);
@@ -4741,7 +4750,7 @@ public class MainActivity extends Activity {
     sizes.append(']');
    }
   }
-  planLabel(card, "Kesilecek (mm)  " + sizes, 14, 0xff6af5c0);
+  planLabel(card, (kerf==0?"Hazır parça (mm)  ":"Kesilecek (mm)  ") + sizes, 14, 0xff6af5c0);
   planLabel(card, "Kalan  " + formatMm(remaining, unitsPerMm) + " mm", 15, 0xffff8c9d);
   if (animated) {
    reveal(card, Math.min(160, number * 35));

@@ -129,6 +129,104 @@ final class PaintCutPlan {
   return chosen;
  }
 
+ /** Coloured remnants are separate from raw stock; only zero-remainder matches are proposed. */
+ static final class Reuse {
+  final Group group;
+  final PieceInventory item;
+  final List<Piece> pieces;
+  final int kerf;
+  Reuse(Group group,PieceInventory item,List<Piece> pieces,int kerf){
+   this.group=group;this.item=item;this.pieces=pieces;this.kerf=kerf;
+  }
+  CutPacking.Bar bar(){
+   CutPacking.Bar bar=new CutPacking.Bar(item.length);
+   for(Piece piece:pieces){bar.pieces.add(piece.cut);bar.used+=piece.cut+kerf;}
+   return bar;
+  }
+ }
+ static List<Reuse> proposeReuse(List<Group> groups,List<PieceInventory> items){
+  Map<Group,List<Piece>> pending=new LinkedHashMap<>();
+  for(Group group:groups){
+   List<Piece> sorted=new ArrayList<>(group.pieces);
+   sorted.sort(java.util.Comparator.comparingInt((Piece p)->p.cut).reversed());
+   pending.put(group,sorted);
+  }
+  List<Reuse> result=new ArrayList<>();
+  // Prefer already cut exact pieces first, then exact combinations including saw allowance.
+  Map<PieceInventory,Integer> counts=new java.util.IdentityHashMap<>();
+  for(int pass=0;pass<2;pass++)for(PieceInventory item:items){
+   String code=key(item.profile);
+   java.util.Set<String> brands=new java.util.HashSet<>();
+   for(Group g:groups)if(g.code.equals(code))brands.add(g.brand);
+   if(brands.size()!=1)continue; // Inventory does not record a brand; ambiguous codes require verification.
+   for(Map.Entry<Group,List<Piece>> entry:pending.entrySet()){
+    if(!entry.getKey().code.equals(code))continue;
+    List<Piece> left=entry.getValue();
+    while(counts.getOrDefault(item,0)<item.quantity&&!left.isEmpty()){
+     List<Piece> chosen=new ArrayList<>();
+     if(pass==0){
+      for(Piece p:left)if(p.cut==item.length){chosen.add(p);break;}
+     }else{
+      chosen=exactReuseFit(left,item.length);
+     }
+     if(chosen.isEmpty())break;
+     result.add(new Reuse(entry.getKey(),item,chosen,pass==0?0:KERF));
+     left.removeAll(chosen);
+     counts.put(item,counts.getOrDefault(item,0)+1);
+    }
+   }
+  }
+  return result;
+ }
+ private static List<Piece> exactReuseFit(List<Piece> pieces,int capacity){
+  // Quick exact one/two-piece match, followed by bounded subset search.
+  Map<Integer,Piece> seen=new java.util.HashMap<>();
+  for(Piece p:pieces){
+   int needed=p.cut+KERF;
+   if(needed==capacity)return java.util.Collections.singletonList(p);
+   Piece other=seen.get(capacity-needed);
+   if(other!=null)return java.util.Arrays.asList(other,p);
+   if(needed<capacity)seen.putIfAbsent(needed,p);
+  }
+  List<Piece> greedy=fit(pieces,capacity);
+  long used=0;for(Piece p:greedy)used+=(long)p.cut+KERF;
+  if(used==capacity)return greedy;
+  if(pieces.size()<=13)return java.util.Collections.emptyList();
+  // Sparse subset sums with a work bound to avoid hanging on very large lists.
+  final class Node {
+   final Piece piece; final Node previous;
+   Node(Piece piece,Node previous){this.piece=piece;this.previous=previous;}
+  }
+  Map<Integer,Node> sums=new LinkedHashMap<>();
+  sums.put(0,null);
+  int budget=150000;
+  for(Piece p:pieces){
+   int need=p.cut+KERF;if(need>=capacity)continue;
+   for(int sum:new ArrayList<>(sums.keySet())){
+    if(--budget<0)return java.util.Collections.emptyList();
+    int next=sum+need;if(next>capacity||sums.containsKey(next))continue;
+    Node node=new Node(p,sums.get(sum));
+    if(next==capacity){
+     List<Piece> chosen=new ArrayList<>();
+     for(Node n=node;n!=null;n=n.previous)chosen.add(n.piece);
+     return chosen;
+    }
+    sums.put(next,node);
+   }
+  }
+  return java.util.Collections.emptyList();
+ }
+ static List<Group> remainingAfterReuse(List<Group> groups,List<Reuse> accepted){
+  List<Group> result=new ArrayList<>();
+  for(Group g:groups){
+   Group copy=new Group(g.code,g.name,g.brand,g.stock);
+   copy.pieces.addAll(g.pieces);
+   for(Reuse reuse:accepted)if(reuse.group==g)copy.pieces.removeAll(reuse.pieces);
+   if(!copy.pieces.isEmpty())result.add(copy);
+  }
+  return result;
+ }
+
  static String key(String value) { return value.trim().toUpperCase(Locale.ROOT).replaceAll("\\s+", " "); }
  static String required(String value,String label) {
   String v=value.trim();
