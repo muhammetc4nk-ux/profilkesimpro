@@ -245,7 +245,7 @@ final class PaintPreparationWorkshop {
  void showInventoryFrom(Runnable back){inventoryBack=back;showInventory();}
  private void showInventory() {
   a.page("Firma ham boy stokları");a.pageBack=inventoryBack;a.note("Ortak stok yükleniyor…");LinearLayout target=a.body;
-  a.companyStock().load(a.historyAccount(),session->{if(a.body==target){loadRaw(session);showInventoryLoaded();}},error->{if(a.body==target){a.note(error);a.button("Tekrar dene",this::showInventory);a.button("Geri dön",inventoryBack);}});
+  a.companyStock().load(a.historyAccount(),session->{if(a.body==target){loadRaw(session);showInventoryLoaded();}},error->{if(a.body==target){a.note(error);a.button("Firma oluştur / davetler",()->new CompanyMembershipWorkshop(a,inventoryBack).open());a.button("Tekrar dene",this::showInventory);a.button("Geri dön",inventoryBack);}});
  }
  private void showInventoryLoaded(){
   a.page("Ham boy stokları");a.pageBack=inventoryBack;a.note("Firma: "+inventorySession.name);
@@ -298,7 +298,7 @@ final class PaintPreparationWorkshop {
  private String[] archiveDocs(){List<String> docs=new ArrayList<>();for(PaintCutPlan.Order o:orders)if(o.included)docs.addAll(o.archiveDocuments);return ArchiveDocuments.bounded(docs);}
  private void optimize() {
   a.page("Firma stok kontrolü");a.pageBack=this::show;a.note("Ortak stok yükleniyor…");LinearLayout target=a.body;
-  a.companyStock().load(a.historyAccount(),session->{if(a.body==target){loadRaw(session);optimizeLoaded();}},error->{if(a.body==target){a.note(error);a.button("Stok kullanmadan optimize et",()->{inventory.clear();inventorySession=null;optimizeLoaded();});a.button("Tekrar dene",this::optimize);a.button("Geri dön",this::show);}});
+  a.companyStock().load(a.historyAccount(),session->{if(a.body==target){loadRaw(session);optimizeLoaded();}},error->{if(a.body==target){a.note(error);a.button("Firma oluştur / davetler",()->new CompanyMembershipWorkshop(a,this::show).open());a.button("Stok kullanmadan optimize et",()->{inventory.clear();inventorySession=null;optimizeLoaded();});a.button("Tekrar dene",this::optimize);a.button("Geri dön",this::show);}});
  }
  private void optimizeLoaded(){optimizeLoaded(true);}
  private void optimizeLoaded(boolean checkUnknown){
