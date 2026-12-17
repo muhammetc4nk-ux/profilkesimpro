@@ -625,6 +625,33 @@ final class CutPhotoReader {
     float zoom=Math.max(1f,Math.min(7f,3000f/Math.max(region.right,region.height())));
     tiled=LogikalLocalReader.stitch(tiled,extract(contrastView,detailPixels,null,region,zoom,model));
    }
+   // Re-read uncertain group headers at line resolution, before spending
+   // the remaining budget on bar endpoints. A code and its right-side name
+   // are recognized separately and merged in original coordinates.
+   List<CutSheet.Word> headingWords=LogikalLocalReader.stitch(tiled,base);
+   List<Integer> headingYs=new ArrayList<>();
+   List<LogikalHeaders.Header> knownHeadings=LogikalHeaders.read(headingWords,h);
+   for (CutSheet.Word word:headingWords) if (ProfileScanDetails.key(word.text).startsWith("ASAS")) {
+    int y=word.box.y()*1000/h;
+    if(LogikalHeaders.near(knownHeadings,y).isEmpty() && headingYs.stream().noneMatch(old->Math.abs(old-y)<12))headingYs.add(y);
+   }
+   for (MainActivity.CutRow row:rows) if(row.code.isEmpty() && row.groupTop>=0) {
+    int y=row.groupTop+5;
+    if(LogikalHeaders.near(knownHeadings,y).isEmpty() && headingYs.stream().noneMatch(old->Math.abs(old-y)<18))headingYs.add(y);
+   }
+   long headerStart=android.os.SystemClock.elapsedRealtime(),headerDeadline=headerStart+24000;
+   if(rows.stream().anyMatch(row->row.code.isEmpty())) for(int y:headingYs) {
+    if(android.os.SystemClock.elapsedRealtime()>headerDeadline)break;
+    int top=Math.max(0,h*(y-15)/1000),bottom=Math.min(h,h*(y+22)/1000);
+    if(bottom-top<5)continue;
+    for(int[] col:new int[][]{{0,48},{45,100}}) {
+     if(android.os.SystemClock.elapsedRealtime()>headerDeadline)break;
+     CutSheet.Bounds region=new CutSheet.Bounds(w*col[0]/100,top,w*col[1]/100,bottom);
+     float zoom=Math.max(1f,Math.min(8f,2800f/Math.max(region.right-region.left,region.height())));
+     tiled=LogikalLocalReader.stitch(tiled,extract(image,pixels(image),null,region,zoom,model));
+    }
+   }
+   detailDeadline+=android.os.SystemClock.elapsedRealtime()-headerStart;
    List<Integer> visited=new ArrayList<>();
    for (MainActivity.CutRow row:rows) {
     if (android.os.SystemClock.elapsedRealtime()>detailDeadline || visited.size()>=12) break;
@@ -662,6 +689,7 @@ final class CutPhotoReader {
   List<LogikalLocalReader.Piece> plainPieces=LogikalLocalReader.read(base,w,h).pieces;
   List<LogikalLocalReader.Piece> zoomPieces=LogikalLocalReader.read(tiled,w,h).pieces;
   List<int[]> claimed=new ArrayList<>();
+  List<LogikalHeaders.Header> verifiedHeadings=LogikalHeaders.read(merged,h);
   for (MainActivity.CutRow row:rows) {
    if (row.reportRef.isEmpty()) row.reportRef=report.document.reference;
    if (row.reportPage<1 && report.document.page>0) {row.reportPage=report.document.page;row.reportPages=report.document.pages;}
@@ -671,6 +699,14 @@ final class CutPhotoReader {
     for (CutSheet.Word word:merged) if (ProfileScanDetails.key(word.text).startsWith("ASAS")
       && word.box.y()*1000/h<row.positionBox[0]) {headingBefore=true;break;}
     if (!headingBefore) row.continuation=true;
+   }
+   if(row.code.isEmpty() && !row.continuation) {
+    String recovered=LogikalLocalReader.recoverProfileCode(local,row.length,row.position,row.groupTop,row.groupBottom,verifiedHeadings);
+    if(!recovered.isEmpty()) {
+     row.code=recovered;row.name="";row.manufacturer="ASAŞ";row.icon=null;row.sectionBox=null;
+     row.readNote=row.readNote.replace("Profil grup başlığı doğrulanamadı; kodu ve adı kontrol edin.","").trim();
+     row.readNote=(row.readNote+" Profil kodu aynı ölçü/poz ve belge başlığından eşleşti; kontrol edin.").trim();
+    }
    }
    boolean hadVerified=row.sourceVerified;
    int[] oldBox=row.positionBox;
@@ -814,7 +850,7 @@ final class CutPhotoReader {
   if (!match.code.isEmpty() && !LogikalHeaders.sameCode(row.code,match.code)) {
    row.continuation=false;
    row.code=match.code;row.name="";row.manufacturer="ASAŞ";row.icon=null;row.sectionBox=null;
-   row.readNote=(row.readNote+" Profil kodu aynı ölçü/poz başlığından doğrulandı.").trim();
+   row.readNote=(row.readNote.replace("Profil grup başlığı doğrulanamadı; kodu ve adı kontrol edin.","")+" Profil kodu aynı ölçü/poz başlığından doğrulandı.").trim();
   }
   if (match.positionBox!=null) row.positionBox=match.positionBox;
   else if (row.leftAngle.isEmpty() || row.rightAngle.isEmpty())
