@@ -4,11 +4,19 @@ import json
 import re
 import unicodedata
 import uuid
+import time
+import base64
+import binascii
 
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS stock_companies (
        id TEXT PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE,
        revision BIGINT NOT NULL DEFAULT 0, payload TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS company_archive (
+       company TEXT NOT NULL REFERENCES stock_companies(id), id TEXT NOT NULL,
+       kind TEXT NOT NULL, created BIGINT NOT NULL, payload TEXT NOT NULL,
+       deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(company,id))""",
+    "CREATE INDEX IF NOT EXISTS company_archive_recent ON company_archive(company,kind,deleted,created DESC,id DESC)",
     """CREATE TABLE IF NOT EXISTS stock_company_members (
        email TEXT PRIMARY KEY REFERENCES accounts(email) ON DELETE CASCADE,
        company TEXT NOT NULL REFERENCES stock_companies(id))""",
@@ -105,7 +113,8 @@ def remnant_minimum(doc,item):
 def snapshot(row):
     return {"company":row["id"], "name":row["name"], "revision":row["revision"], "stock":json.loads(row["payload"])}
 
-def update(db, email, company, revision, document):
+def update(db, email, company, revision, document, reason="stock"):
+    if reason not in ("stock","cut","restore","allocation"):raise ValueError("stock reason")
     row=membership(db,email)
     if row is None or row["id"]!=company:
         return 403,None
@@ -140,6 +149,7 @@ def update(db, email, company, revision, document):
     if len(payload.encode())>MAX_BYTES: raise ValueError("stock too large")
     changed=db.execute("UPDATE stock_companies SET payload=?,revision=revision+1 WHERE id=? AND revision=?",(payload,company,revision))
     if not changed.rowcount: return 409,snapshot(membership(db,email))
+    archive_stock_changes(db,company,old,document,reason)
     return 200,snapshot(membership(db,email))
 
 def api(request):
@@ -167,7 +177,116 @@ def api(request):
             elif data["action"]=="read":status,result=200,snapshot(row)
             else:
                 if not text(data.get("company"),32,True) or not integer(data.get("revision"),0,2**53-1):raise ValueError("revision")
-                status,result=update(db,email,data["company"],data["revision"],data["stock"])
+                status,result=update(db,email,data["company"],data["revision"],data["stock"],data.get("reason","stock"))
+        body=json.dumps(result,ensure_ascii=False).encode() if result is not None else b""
+        request.reply(status,body,"application/json; charset=utf-8",cookies=cookies,account=email)
+    except (ValueError,TypeError,KeyError,RecursionError,OSError):
+        request.reply(400)
+
+# Permanent, independently deletable firm archive. Tombstones prevent an offline retry
+# recreating a record the firm intentionally removed.
+def now_ms():
+    return int(time.time()*1000)
+
+def archive_insert(db, company, event_id, kind, created, data):
+    db.execute("""INSERT INTO company_archive(company,id,kind,created,payload)
+                  VALUES(?,?,?,?,?) ON CONFLICT(company,id) DO NOTHING""",
+               (company,event_id,kind,created,json.dumps(data,ensure_ascii=False,separators=(",",":"))))
+
+def archive_stock_changes(db,company,old,new,reason):
+    if reason=="allocation":return
+    previous={p["id"]:p for p in old["pieces"]}
+    for p in new["pieces"]:
+        prior=previous.get(p["id"])
+        is_cut=p["cut"] and (prior is not None and not prior["cut"] or reason=="cut" and prior is None)
+        restored=reason=="restore" and prior is not None and prior["cut"] and not p["cut"]
+        if not is_cut and not restored:continue
+        data={"name":p["name"] or p["profile"],"code":p["profile"],"brand":p["brand"],
+              "system":p["system"],"color":p["color"],"length":p["length"],"quantity":p["quantity"],
+              "number":p["number"],"rack":p["rack"],"source":"Firma stok / raf", "status":"Geri alındı" if restored else "Kesildi"}
+        archive_insert(db,company,"stock:"+uuid.uuid4().hex,"cut",now_ms(),data)
+
+def validate_archive_event(event):
+    if not isinstance(event,dict) or set(event)!={"id","kind","created","data"}:raise ValueError("archive event")
+    event_id,kind,created,data=(event[k] for k in ("id","kind","created","data"))
+    if not text(event_id,160,True) or kind not in ("cut","production") or not integer(created,946684800000,now_ms()+300000) or not isinstance(data,dict):
+        raise ValueError("archive identity")
+    allowed={"name","code","brand","system","color","length","quantity","number","rack","source","status","plan","total","documents","details","position"}
+    if not set(data)<=allowed:raise ValueError("archive fields")
+    for key,value in data.items():
+        if key=="documents":
+            if kind!="production" or not isinstance(value,list) or len(value)>40:raise ValueError("archive documents")
+            if sum(len(x) if isinstance(x,str) else 2000001 for x in value)>1800000:raise ValueError("archive image limit")
+            for image in value:
+                try:
+                    if not isinstance(image,str) or not 1<=len(image)<=300000:raise ValueError("archive image")
+                    decoded=base64.b64decode(image,validate=True)
+                    if not decoded.startswith(b"\xff\xd8") or not decoded.endswith(b"\xff\xd9"):raise ValueError("archive jpeg")
+                except (ValueError,binascii.Error):raise ValueError("archive image")
+        elif key in ("length","quantity","total"):
+            if not integer(value,1,1000000):raise ValueError("archive dimensions")
+        elif not text(value,12000 if key=="details" else 3000):raise ValueError("archive text")
+    if not text(data.get("name"),3000,True):raise ValueError("archive name")
+    if kind=="cut" and ("length" not in data or "quantity" not in data):raise ValueError("archive cut")
+    if kind=="production" and ("total" not in data or not event_id.startswith("production:")):raise ValueError("archive production")
+    return event_id,kind,created,data
+
+def archive_action(db,email,request):
+    row=membership(db,email)
+    if row is None:return 403,None
+    company=row["id"]
+    action=request.get("action")
+    if action=="write":
+        if request.get("company")!=company:return 403,None
+        events=request.get("events")
+        if not isinstance(events,list) or not 1<=len(events)<=800:raise ValueError("archive batch")
+        for event in events:
+            eid,kind,created,data=validate_archive_event(event)
+            archive_insert(db,company,eid,kind,created,data)
+        return 200,{"ok":True}
+    if action=="list":
+        kind=request.get("kind")
+        offset=request.get("offset",0)
+        if kind not in ("cut","production") or not integer(offset,0,100000000):raise ValueError("archive list")
+        records=db.execute("""SELECT id,kind,created,payload FROM company_archive WHERE company=? AND kind=? AND deleted=0
+                      ORDER BY created DESC,id DESC LIMIT 26 OFFSET ?""",(company,kind,offset)).fetchall()
+        result=[]
+        for rec in records[:25]:
+            data=json.loads(rec["payload"]);docs=data.pop("documents",[]);data["document_count"]=len(docs)
+            result.append({"id":rec["id"],"kind":rec["kind"],"created":rec["created"],"data":data})
+        return 200,{"company":company,"name":row["name"],"records":result,"more":len(records)>25}
+    if action in ("detail","delete"):
+        if request.get("company")!=company:return 403,None
+        eid=request.get("id")
+        if not text(eid,160,True):raise ValueError("archive id")
+        rec=db.execute("SELECT id,kind,created,payload FROM company_archive WHERE company=? AND id=? AND deleted=0",(company,eid)).fetchone()
+        if rec is None:return 404,None
+        if action=="delete":
+            db.execute("UPDATE company_archive SET deleted=1,payload='{}' WHERE company=? AND id=?",(company,eid))
+            return 200,{"ok":True}
+        return 200,{"id":rec["id"],"kind":rec["kind"],"created":rec["created"],"data":json.loads(rec["payload"])}
+    raise ValueError("archive action")
+
+def archive_api(request):
+    request.close_connection=True
+    email,cookies=request.authenticated()
+    if not email:request.reply(401);return
+    if request.headers.get("Origin")!=request.app.origin or request.headers.get("X-ProfilX-Account")!=email:
+        request.reply(403);return
+    if not request.app.history_available:request.reply(503);return
+    size=request.headers.get("Content-Length","")
+    if not size.isdecimal() or len(size)>8 or request.headers.get("Transfer-Encoding") or request.headers.get_content_type()!="application/json":
+        request.reply(400);return
+    size=int(size)
+    if not 2<=size<=4*1024*1024:request.reply(413);return
+    request.connection.settimeout(20)
+    try:
+        raw=request.rfile.read(size)
+        if len(raw)!=size:raise ValueError("body")
+        data=json.loads(raw)
+        if not isinstance(data,dict):raise ValueError("archive request")
+        with request.app.db(serialize=data.get("action") in ("write","delete")) as db:
+            status,result=archive_action(db,email,data)
         body=json.dumps(result,ensure_ascii=False).encode() if result is not None else b""
         request.reply(status,body,"application/json; charset=utf-8",cookies=cookies,account=email)
     except (ValueError,TypeError,KeyError,RecursionError,OSError):

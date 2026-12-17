@@ -24,12 +24,15 @@ final class CompanyStockSync {
  }
  void clear(){++generation;current=null;}
  Session current(){return current!=null&&current.account.equals(a.historyAccount())?current:null;}
- void load(String account,Consumer<Session> success,Consumer<String> failure){request(account,null,null,success,failure);}
+ void load(String account,Consumer<Session> success,Consumer<String> failure){request(account,null,null,"stock",success,failure);}
  void save(Session base,JSONObject doc,Consumer<Session> success,Consumer<String> failure){
-  if(base==null){failure.accept("Firma stok yetkiniz yok.");return;}
-  request(base.account,base,doc,success,failure);
+  save(base,doc,"stock",success,failure);
  }
- private void request(String account,Session base,JSONObject doc,Consumer<Session> success,Consumer<String> failure){
+ void save(Session base,JSONObject doc,String reason,Consumer<Session> success,Consumer<String> failure){
+  if(base==null){failure.accept("Firma stok yetkiniz yok.");return;}
+  request(base.account,base,doc,reason,success,failure);
+ }
+ private void request(String account,Session base,JSONObject doc,String reason,Consumer<Session> success,Consumer<String> failure){
   if(account==null||!account.equals(a.historyAccount())){failure.accept("Stok için giriş yapın.");return;}
   String endpoint=BuildConfig.ACCESS_ORIGIN+"/api/company-stock";
   String cookie=CookieManager.getInstance().getCookie(endpoint);
@@ -37,7 +40,7 @@ final class CompanyStockSync {
   final byte[] bytes;
   try{
    JSONObject req=new JSONObject().put("action",base==null?"read":"write");
-   if(base!=null)req.put("company",base.company).put("revision",base.revision).put("stock",doc);
+   if(base!=null)req.put("company",base.company).put("revision",base.revision).put("stock",doc).put("reason",reason);
    bytes=req.toString().getBytes(StandardCharsets.UTF_8);
   }catch(Exception error){failure.accept("Stok isteği hazırlanamadı.");return;}
   int token=generation;

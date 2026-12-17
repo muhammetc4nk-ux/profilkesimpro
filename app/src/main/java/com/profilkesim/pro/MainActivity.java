@@ -71,6 +71,8 @@ public class MainActivity extends Activity {
  private void closeSmartCutStation(){if(smartCutStation!=null){SmartCutStation old=smartCutStation;smartCutStation=null;old.close();if(screenResumed)WorkshopMusic.enterForeground(this);}}
  private final CompanyStockSync companyStock=new CompanyStockSync(this);
  CompanyStockSync companyStock(){return companyStock;}
+ private final CompanyArchiveSync companyArchive=new CompanyArchiveSync(this);
+ CompanyArchiveSync companyArchive(){return companyArchive;}
  private void openPieceInventory() { openPieceInventory(this::home); }
  void openPieceInventory(Runnable back) {
   String account=historyAccount();
@@ -690,9 +692,9 @@ public class MainActivity extends Activity {
   HistorySync sync = historySync();
   String current = sync.account();
   if (current != null && !current.equals(account)) home();
-  if (!java.util.Objects.equals(current,account)) {paintPreparation=null;companyStock.clear();}
+  if (!java.util.Objects.equals(current,account)) {paintPreparation=null;companyStock.clear();companyArchive.clear();}
   sync.bind(account);
-  if (account != null) openPendingFeedback();
+  if (account != null) {openPendingFeedback();companyArchive.flush();}
  }
 
  @Override protected void onNewIntent(Intent intent) {
@@ -1977,7 +1979,8 @@ public class MainActivity extends Activity {
   if (back != null) back.run();
  }
 
- private void releaseTemaCutReview() {
+ private String archiveDocument(int number){return ArchiveDocuments.capture(this,photoReview.photoSources.get(number));}
+ void releaseTemaCutReview() {
   if (photoReview.back == null) return;
   for (Uri source : photoReview.photoSources.values()) CutDocumentPages.deleteRendered(this, source);
   photoReview = generalReview;
@@ -3752,6 +3755,7 @@ public class MainActivity extends Activity {
   final List<TemaCutBatch.Piece> details = new ArrayList<>();
   Bitmap icon;
   String stockBrand="",stockSystem="",stockName="",stockColor="";
+  String[] archiveDocs=new String[0];
   boolean existingRaw;
   List<CutPacking.Bar> fixedBars; // finite inventory allocation already packed
   int kerfOverride=-1; // prepared pieces may need no saw cut
@@ -4399,6 +4403,7 @@ public class MainActivity extends Activity {
  }
 
  void showPhotoOptimization(Collection<ProfileCutPlan> profiles, int kerf, String source) {
+  if(!profiles.isEmpty()&&source.endsWith("kaynaktan birleşik kesim planı")){List<String> docs=new ArrayList<>();for(int number:photoReview.detected.keySet())docs.add(archiveDocument(number));profiles.iterator().next().archiveDocs=ArchiveDocuments.bounded(docs);}
   renderPhotoOptimization(profiles, kerf, source, null);
  }
 
@@ -4466,13 +4471,17 @@ public class MainActivity extends Activity {
    item.putParcelableArrayList("packedBars",savedBars);
    saved.add(item);
   }
+  List<String> docs=new ArrayList<>();for(ProfileCutPlan profile:profiles)docs.addAll(Arrays.asList(profile.archiveDocs));
+  data.putStringArray("archiveDocuments",ArchiveDocuments.bounded(docs));
   data.putParcelableArrayList("profiles", saved);
   data.putInt("kerf", kerf);
   data.putString("source", source);
   return data;
  }
 
- void showPaintOptimization(Collection<ProfileCutPlan> profiles, int kerf, String source, Runnable back) {
+ void showPaintOptimization(Collection<ProfileCutPlan> profiles, int kerf, String source, Runnable back) {showPaintOptimization(profiles,kerf,source,back,new String[0]);}
+ void showPaintOptimization(Collection<ProfileCutPlan> profiles, int kerf, String source, Runnable back,String[] docs) {
+  if(!profiles.isEmpty())profiles.iterator().next().archiveDocs=docs;
   renderPhotoOptimization(profiles,kerf,source,back);
  }
 
@@ -4558,7 +4567,7 @@ public class MainActivity extends Activity {
  private static Collection<ProfileCutPlan> applyNormalStock(Collection<ProfileCutPlan> plans,List<NormalStockChoice> choices,int kerf){
   List<ProfileCutPlan> result=new ArrayList<>();
   for(ProfileCutPlan p:plans){
-   ProfileCutPlan fresh=new ProfileCutPlan(p.code,p.name,p.stock,p.icon);fresh.stockBrand=p.stockBrand;fresh.stockSystem=p.stockSystem;fresh.stockName=p.stockName;fresh.stockColor=p.stockColor;fresh.kerfOverride=p.kerfOverride;
+   ProfileCutPlan fresh=new ProfileCutPlan(p.code,p.name,p.stock,p.icon);fresh.archiveDocs=p.archiveDocs;fresh.stockBrand=p.stockBrand;fresh.stockSystem=p.stockSystem;fresh.stockName=p.stockName;fresh.stockColor=p.stockColor;fresh.kerfOverride=p.kerfOverride;
    Map<Integer,PieceInventory> used=new HashMap<>();
    for(NormalStockChoice ch:choices)if(ch.plan==p)used.put(ch.index,ch.item);
    if(used.isEmpty()){result.add(p);continue;}
@@ -4566,7 +4575,7 @@ public class MainActivity extends Activity {
     int cut=p.pieces.get(i);PieceInventory item=used.get(i);
     if(item==null){fresh.pieces.add(cut);if(p.details.size()==p.pieces.size())fresh.details.add(p.details.get(i));continue;}
     ProfileCutPlan reused=new ProfileCutPlan(p.code,p.name+" · ELDEKİ "+item.number+" · Raf "+item.rack,item.length,p.icon);
-    reused.stockBrand=item.brand;reused.stockSystem=item.system;reused.stockName=item.name;reused.stockColor=item.color;reused.kerfOverride=item.length==cut?0:kerf;
+    reused.archiveDocs=p.archiveDocs;reused.stockBrand=item.brand;reused.stockSystem=item.system;reused.stockName=item.name;reused.stockColor=item.color;reused.kerfOverride=item.length==cut?0:kerf;
     reused.pieces.add(cut);if(p.details.size()==p.pieces.size())reused.details.add(p.details.get(i));
     CutPacking.Bar bar=new CutPacking.Bar(item.length);bar.pieces.add(cut);bar.used=cut+reused.kerfOverride;reused.fixedBars=Collections.singletonList(bar);result.add(reused);
    }
@@ -4633,10 +4642,10 @@ public class MainActivity extends Activity {
   List<Runnable> updates=new ArrayList<>();
   Runnable refresh=()->{for(Runnable update:updates)update.run();};
   java.util.function.BiConsumer<CutProgress.Row,Integer> change=(row,count)->{
-   int previous=row.done;tracker.change(row,count);
+   int before=tracker.done();int previous=row.done;tracker.change(row,count);
    if(!tracking.edit().putString(entry.id,tracker.state()).commit()){
     tracker.change(row,previous);Toast.makeText(this,"Kesim durumu kaydedilemedi.",Toast.LENGTH_LONG).show();
-   }
+   }else archiveCutChanges(entry,profiles,tracker,Collections.singletonMap(row,previous),before,source);
    refresh.run();
   };
   int allBars = 0, allPieces = 0;
@@ -4673,8 +4682,10 @@ public class MainActivity extends Activity {
      Runnable offerRemnant=()->{boolean completed=true;for(CutProgress.Row row:barRows)if(row.done!=row.total)completed=false;if(completed&&waste>0&&remnants.label(remnantKey).isEmpty())remnants.offer(plan,remnantKey,bar.stock,waste,refresh,()->{for(CutProgress.Row row:barRows)if(row.done!=row.total)return false;return true;});};
      Button all=button(card,"Bu çubuğu tamamla",()->{
       boolean reset=true;for(CutProgress.Row row:barRows)if(row.done!=row.total)reset=false;
+      int before=tracker.done();Map<CutProgress.Row,Integer> previous=new LinkedHashMap<>();for(CutProgress.Row row:barRows)previous.put(row,row.done);
       String old=tracker.state();for(CutProgress.Row row:barRows)tracker.change(row,reset?0:row.total);
       if(!tracking.edit().putString(entry.id,tracker.state()).commit()){tracker.restore(old);Toast.makeText(this,"Kesim durumu kaydedilemedi.",Toast.LENGTH_LONG).show();}
+      else archiveCutChanges(entry,profiles,tracker,previous,before,source);
       refresh.run();
       boolean completed=true;for(CutProgress.Row row:barRows)if(row.done!=row.total)completed=false;
       if(!reset&&completed)offerRemnant.run();
@@ -4738,6 +4749,9 @@ public class MainActivity extends Activity {
   if(account!=null){LinearLayout target=body;companyStock.load(account,session->{if(body==target)refresh.run();},error->{});}
  }
 
+ private void archiveCutChanges(OperationHistory entry,Collection<ProfileCutPlan> profiles,CutProgress tracker,Map<CutProgress.Row,Integer> previous,int before,String source){
+  try{companyArchive.record(CompanyArchiveRecords.events(entry,profiles,tracker,previous,before,source));}catch(Exception e){Toast.makeText(this,"Firma arşiv kaydı hazırlanamadı.",Toast.LENGTH_LONG).show();}
+ }
  private void exportPhotoOptimization(String source, Map<ProfileCutPlan, List<CutPacking.Bar>> plans, int kerf) {
   if (preparingTemaPdf || pendingTemaPdf != null) {
    pdfMessage("Önce açık PDF kaydetme işlemini tamamlayın.");
