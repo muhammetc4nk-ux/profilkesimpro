@@ -226,6 +226,11 @@ const ProfilXDesktop=(()=>{
    const stocks=field(grid,'Ham stok boyları (mm)',saved.stocks||'6000','text');
    const kerf=field(grid,'Testere payı (mm)',saved.kerf??5);
    const photo=field(parent,'Kesim listesi fotoğrafı','','file');photo.accept='image/*';photo.multiple=true;
+   const common=field(parent,'Ortak profil adı / kodu (elle girilen tüm kesimler)','','text');
+   const batch=el(el(parent,'label','Toplu ölçüler · ölçü × adet [sol açı sağ açı]'),'textarea');
+   batch.rows=5;batch.placeholder='1200 x 4\n850 x 2\n1000 x 1 45 0';
+   el(parent,'p','Her satıra bir ölçü yazın veya Excel’den yapıştırın. Adet yazılmazsa 1, açılar yazılmazsa 0° kabul edilir.');
+   const batchActions=el(parent,'div');
    const rows=el(parent,'div'),fields=[],out=el(parent,'div'),notice=status(parent);
    let nextPosition=1;
    const add=(code='',length='',quantity=1,position=null,left='',right='',name='',icon='',meta={})=>{
@@ -233,9 +238,26 @@ const ProfilXDesktop=(()=>{
     if(icon){const preview=el(row,'img');preview.src=icon;preview.alt='Profil kesiti';preview.style.cssText='display:block;max-width:100%;height:160px;object-fit:contain;background:white';}
     const inputs=[field(row,'Profil kodu veya adı',code,'text'),field(row,'Kesim boyu (mm)',length),field(row,'Adet',quantity),field(row,'Poz',position===null?'Poz '+nextPosition++:position,'text'),field(row,'Sol kesim açısı (°)',left),field(row,'Sağ kesim açısı (°)',right),field(row,'Profil adı',name,'text')];
     inputs.icon=icon;inputs.meta=meta;fields.push(inputs);
+    if(meta.manual){inputs[0].parentElement.style.display="none";inputs[6].parentElement.style.display="none";inputs[4].value=left||'0';inputs[5].value=right||'0';}
     button(row,'Kaldır',()=>{row.remove();fields.splice(fields.indexOf(inputs),1);});
    };
-   (saved.rows?.length?saved.rows:[[]]).forEach(row=>add(...row));
+   (saved.rows||[]).forEach(row=>add(...row));
+   button(batchActions,'Toplu ölçüleri ekle',()=>{
+    try{
+     if(!common.value.trim())throw Error('Ortak profil adını veya kodunu girin.');
+     const parsed=batch.value.split(/[\r\n;]+/).filter(line=>line.trim()).map((line,i)=>{
+      const p=line.trim().replace(/\s*[x×*]\s*/gi,' ').split(/\s+/);
+      if(p.length>4)throw Error((i+1)+'. satır: ölçü × adet [sol açı sağ açı]');
+      const l=number(p[0],.1,30000,'Kesim boyu'),q=number(p[1]??'1',1,1000,'Adet',true);
+      const a=number((p[2]??'0').replace('°',''),-90,90,'Sol açı'),b=number((p[3]??'0').replace('°',''),-90,90,'Sağ açı');
+      return [l,q,a,b];
+     });
+     if(!parsed.length)throw Error('En az bir ölçü girin.');
+     if(parsed.reduce((n,r)=>n+r[1],0)>3000)throw Error('Bir planda en fazla 3000 parça kullanılabilir.');
+     parsed.forEach(([l,q,a,b])=>add(common.value.trim(),l,q,null,a,b,'','',{manual:true}));
+     batch.value='';notice.textContent=parsed.length+' ölçü satırı eklendi.';
+    }catch(error){notice.textContent=error.message;}
+   });
    const read=button(parent,'Yapay zekâ ile fotoğrafı tara',async()=>{
     const files=[...photo.files];
     if(!files.length){notice.textContent='Fotoğraf seçin.';return;}
@@ -250,21 +272,28 @@ const ProfilXDesktop=(()=>{
     }catch(error){notice.textContent=error.message;}
     finally{read.disabled=false;}
    });
-   button(parent,'Kesim satırı ekle',()=>add());
+   button(parent,'Tek ölçü ekle',()=>{
+    if(!common.value.trim()){notice.textContent='Önce ortak profil adını girin.';return;}
+    add(common.value.trim(),'',1,null,0,0,'','',{manual:true});
+   });
    button(parent,'Optimizasyon yap',()=>{
     out.replaceChildren();
     try{
      const stockValues=[...new Set(stocks.value.split(';').map(value=>number(value,.1,30000,'Ham stok')))];
-     const angle=input=>input.value.trim()===''?'':number(input.value,-90,90,'Kesim açısı');
+     const angle=(input,manual)=>input.value.trim()===''?(manual?0:''):number(input.value,-90,90,'Kesim açısı');
      const material=fields.filter(([code,length,,,,,name])=>code.value.trim()||length.value.trim()||name.value.trim()).map(inputs=>{
       const [code,length,quantity,position,left,right,name]=inputs;
+      if(inputs.meta?.manual){
+       if(!common.value.trim())throw Error('Ortak profil adını veya kodunu girin.');
+       code.value=common.value.trim();
+      }
       if(!code.value.trim()&&!name.value.trim())throw Error('Her kesim için profil kodu veya adı girin.');
       if(inputs.meta?.logikal&&(!code.value.trim()||/^\d{3}$/.test(code.value.trim())))throw Error('LogiKal satırlarında gerçek profil kodu girin, 003 gibi değerler poz numarasıdır.');
       const raw=position.value.trim(),match=raw.match(/^(?:poz\s*[:.-]?\s*)?(\d{1,3})$/i);
       if(inputs.meta?.logikal&&!match)throw Error('Belgedeki poz numarasını girin (001, 002, 003…).');
       const entry=catalogEntry({...inputs.meta,code:code.value,name:name.value});
       const pos=inputs.meta?.logikal?match[1].padStart(3,'0'):raw;
-      return {code:code.value.trim()||name.value.trim(),name:[name.value.trim(),entry?.system].filter(Boolean).join(' · '),catalogCode:entry?.code,icon:entry?.icon||(!inputs.meta?.catalogCode?inputs.icon:''),l:number(length.value,.1,30000,'Kesim boyu'),qty:number(quantity.value,1,1000,'Adet',true),position:pos,left:angle(left),right:angle(right)};
+      return {code:code.value.trim()||name.value.trim(),name:[name.value.trim(),entry?.system].filter(Boolean).join(' · '),catalogCode:entry?.code,icon:entry?.icon||(!inputs.meta?.catalogCode?inputs.icon:''),l:number(length.value,.1,30000,'Kesim boyu'),qty:number(quantity.value,1,1000,'Adet',true),position:pos,left:angle(left,inputs.meta?.manual),right:angle(right,inputs.meta?.manual)};
      });
      if(!material.length)throw Error('En az bir kesim satırı girin.');
      if(material.reduce((sum,part)=>sum+part.qty,0)>3000)throw Error('Bir planda en fazla 3000 parça kullanılabilir.');

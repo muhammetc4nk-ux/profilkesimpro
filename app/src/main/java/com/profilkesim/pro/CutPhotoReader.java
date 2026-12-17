@@ -39,6 +39,7 @@ final class CutPhotoReader {
   final List<RectF> highlights;
   final DrawingDimensions drawing;
   String failure = "";
+  PaintDocumentReader.Header paintHeader;
 
   Result(List<MainActivity.CutRow> rows, Bitmap original, Bitmap preview, List<RectF> highlights) {
    this(rows, original, preview, highlights, null);
@@ -98,6 +99,121 @@ final class CutPhotoReader {
   else if (row.quantityConflict) cut.readNote = "Kesim adedi taramalarda farklı çıktı. Belgeden doğrula.";
   else if (row.sharedIdentity) cut.readNote = "Kod birleşik hücreden okundu. Bu alt satırın ölçüsünü ve adedini kontrol et.";
   return cut;
+ }
+
+ /** Upright, multi-pass OCR dedicated to the painting document intake. */
+ static Result scanPaintDocument(Bitmap image, TextRecognizer recognizer) throws InterruptedException {
+  if(image==null)return null;
+  int longest=Math.max(image.getWidth(),image.getHeight());
+  float scale=Math.min(2f,2400f/longest);
+  Bitmap probe=Bitmap.createScaledBitmap(image,Math.max(1,Math.round(image.getWidth()*scale)),Math.max(1,Math.round(image.getHeight()*scale)),true),bestImage=probe;
+  Words bestWords=null;int best=-1;
+  try {
+   for(int turn=0;turn<4;turn++){
+    Bitmap oriented=turn==0?probe:rotate(probe,turn*90);
+    Words raw=words(InputImage.fromBitmap(oriented,0),0,0,1,recognizer);
+    int score=PaintDocumentReader.orientationScore(raw.elements,oriented.getWidth(),oriented.getHeight());
+    if(score>best){if(bestImage!=probe&&bestImage!=oriented)bestImage.recycle();bestImage=oriented;bestWords=raw;best=score;}
+    else if(oriented!=probe)oriented.recycle();
+   }
+   if(bestWords==null)return null;
+   // Faint print can defeat raw orientation detection; contrast-check all four directions.
+   if(best<100){
+    for(int turn=0;turn<4;turn++){
+     Bitmap oriented=turn==0?probe:rotate(probe,turn*90);
+     Bitmap contrast=localContrast(oriented,true);
+     Words read;
+     try{read=words(InputImage.fromBitmap(contrast,0),0,0,1,recognizer);}finally{contrast.recycle();}
+     int score=PaintDocumentReader.orientationScore(read.elements,oriented.getWidth(),oriented.getHeight());
+     if(score>best){if(bestImage!=probe&&bestImage!=oriented)bestImage.recycle();bestImage=oriented;bestWords=read;best=score;}
+     else if(oriented!=probe)oriented.recycle();
+    }
+   }
+   float skew=bestWords.angle();
+   if(skew!=0){
+    Bitmap straight=rotate(bestImage,-skew);
+    Words read=words(InputImage.fromBitmap(straight,0),0,0,1,recognizer);
+    if(PaintDocumentReader.orientationScore(read.elements,straight.getWidth(),straight.getHeight())>=best){
+     if(bestImage!=probe)bestImage.recycle();bestImage=straight;bestWords=read;
+    }else straight.recycle();
+   }
+   PaintDocumentReader.Scan scan=PaintDocumentReader.parse(bestWords.elements,bestImage.getWidth(),bestImage.getHeight());
+   Bitmap clear=localContrast(bestImage,true);
+   Words enhanced;
+   try{enhanced=words(InputImage.fromBitmap(clear,0),0,0,1,recognizer);}finally{clear.recycle();}
+   PaintDocumentReader.Scan second=PaintDocumentReader.parse(enhanced.elements,bestImage.getWidth(),bestImage.getHeight());
+   if(!scan.header.recognized()&&!second.header.recognized()){
+    if(scan.header.brand.isEmpty()&&second.header.brand.isEmpty())return null;
+    Result missing=new Result(Collections.emptyList(),thumbnail(bestImage,2000),thumbnail(bestImage,840),Collections.emptyList());
+    missing.paintHeader=scan.header.brand.isEmpty()?second.header:scan.header;
+    missing.failure="Albert Genau belgesi algılandı, profil tablosu başlıkları okunamadı. Profil tablosunun yakın çekimini veya PDF dosyasını ekleyin.";
+    return missing;
+   }
+   PaintDocumentReader.Header header=scan.header.recognized()?scan.header:second.header;
+   PaintDocumentReader.Header other=scan.header.recognized()?second.header:scan.header;
+   if(header.customer.isEmpty())header.customer=other.customer;
+   if(header.color.isEmpty())header.color=other.color;
+   else if(!other.color.isEmpty()&&!header.color.equals(other.color))header.color="";
+   if(header.system.isEmpty())header.system=other.system;
+   // Prefer the perspective-corrected six-column form, including merged pair rows.
+   Result form=null;
+   if(header.form){
+    CutSheet.Bounds caption=CutSheet.cuttingCaption(bestWords.elements);
+    if(caption==null)caption=CutSheet.unitFormHeading(bestWords.elements);
+    if(caption==null)caption=CutSheet.cuttingCaption(enhanced.elements);
+    if(caption==null)caption=CutSheet.unitFormHeading(enhanced.elements);
+    if(caption!=null)form=scanUnitForm(bestImage,thumbnail(bestImage,2000),caption,0,recognizer);
+   }
+   List<CutSheet.Row> merged=new ArrayList<>();
+   // Preserve independently found codes and rows; conflicting values require review.
+   for(CutSheet.Row row:scan.rows)merged.add(row);
+   for(CutSheet.Row row:second.rows){
+    CutSheet.Row match=null;
+    for(CutSheet.Row a:merged)if(a.code.equals(row.code)&&Math.abs(a.identity.y()-row.identity.y())<=Math.max(a.identity.height(),row.identity.height())*2){match=a;break;}
+    if(match==null)merged.add(row);
+    else{
+     int length=agreement(match.length,row.length),qty=agreement(match.quantity,row.quantity);
+     CutSheet.Row joined=new CutSheet.Row(match.name.isEmpty()?row.name:match.name,match.code,length,qty,match.identity);
+     joined.lengthConflict=match.length>=0&&row.length>=0&&length<0;
+     joined.quantityConflict=match.quantity>=0&&row.quantity>=0&&qty<0;
+     joined.lengthCell=match.lengthCell;joined.quantityCell=match.quantityCell;
+     merged.set(merged.indexOf(match),joined);
+    }
+   }
+   merged.sort(java.util.Comparator.comparingInt(r->r.identity.y()));
+   Result result=form!=null&&form.rows.size()>=merged.size()?form:result(new Candidate(merged,null),thumbnail(bestImage,2000),bestImage,recognizer);
+   if(form!=null&&result==form){
+    java.util.Map<String,Integer> known=new java.util.HashMap<>();
+    for(MainActivity.CutRow row:result.rows){
+     known.put(row.code,known.getOrDefault(row.code,0)+1);
+     CutSheet.Row independent=null;int matches=0;
+     for(CutSheet.Row r:merged)if(r.code.equals(row.code)){independent=r;matches++;}
+     if(matches==1&&independent!=null){
+      if(independent.length>=0&&row.length>=0&&independent.length!=row.length){row.length=-1;row.readNote=(row.readNote+" Ölçü okumaları uyuşmadı.").trim();}
+      if(independent.quantity>=0&&row.qty>=0&&independent.quantity!=row.qty){row.qty=-1;row.readNote=(row.readNote+" Adet okumaları uyuşmadı.").trim();}
+     }
+    }
+    List<CutSheet.Row> missing=new ArrayList<>();
+    for(CutSheet.Row row:merged){
+     int count=known.getOrDefault(row.code,0);
+     if(count>0)known.put(row.code,count-1);else missing.add(row);
+    }
+    if(!missing.isEmpty()){
+     Result supplemental=result(new Candidate(missing,null),result.original,bestImage,recognizer);
+     for(MainActivity.CutRow row:supplemental.rows){row.readNote=(row.readNote+" Ek okumada bulunan satır; belgeden kontrol edin.").trim();result.rows.add(row);}
+    }
+   }
+   result.paintHeader=header;
+   for(MainActivity.CutRow row:result.rows){
+    row.manufacturer=header.brand;row.system=header.system;row.paintCustomer=header.customer;row.paintColor=header.color;
+    if(header.report)row.readNote=(row.readNote+" İş emri: dış/iç uzunluk farklıysa büyük ölçü seçilir; belgeden doğrulayın.").trim();
+   }
+   if(result.rows.isEmpty())result.failure="Profil kesim tablosu okunamadı. Yakın çekim veya PDF ile tekrar tara.";
+   return result;
+  }finally{
+   // Result may retain the upright bitmap as its source/preview; do not recycle it here.
+   if(probe!=image&&probe!=bestImage)probe.recycle();
+  }
  }
 
  static Result scan(Bitmap original, InputImage file, RectF crop, TextRecognizer recognizer) throws InterruptedException {
