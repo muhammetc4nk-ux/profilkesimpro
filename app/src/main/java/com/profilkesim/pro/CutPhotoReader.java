@@ -40,6 +40,7 @@ final class CutPhotoReader {
   final DrawingDimensions drawing;
   String failure = "";
   PaintDocumentReader.Header paintHeader;
+  final java.util.Set<MainActivity.CutRow> verifiedPaintLengths=new java.util.HashSet<>(), verifiedPaintQuantities=new java.util.HashSet<>();
 
   Result(List<MainActivity.CutRow> rows, Bitmap original, Bitmap preview, List<RectF> highlights) {
    this(rows, original, preview, highlights, null);
@@ -121,7 +122,7 @@ final class CutPhotoReader {
    if(best<100){
     for(int turn=0;turn<4;turn++){
      Bitmap oriented=turn==0?probe:rotate(probe,turn*90);
-     Bitmap contrast=localContrast(oriented,true);
+     Bitmap contrast=localContrast(oriented,false);
      Words read;
      try{read=words(InputImage.fromBitmap(contrast,0),0,0,1,recognizer);}finally{contrast.recycle();}
      int score=PaintDocumentReader.orientationScore(read.elements,oriented.getWidth(),oriented.getHeight());
@@ -130,7 +131,7 @@ final class CutPhotoReader {
     }
    }
    float skew=bestWords.angle();
-   if(skew!=0){
+   if(skew!=0&&!PaintDocumentReader.header(bestWords.elements,bestImage.getWidth(),bestImage.getHeight()).form){
     Bitmap straight=rotate(bestImage,-skew);
     Words read=words(InputImage.fromBitmap(straight,0),0,0,1,recognizer);
     if(PaintDocumentReader.orientationScore(read.elements,straight.getWidth(),straight.getHeight())>=best){
@@ -138,7 +139,7 @@ final class CutPhotoReader {
     }else straight.recycle();
    }
    PaintDocumentReader.Scan scan=PaintDocumentReader.parse(bestWords.elements,bestImage.getWidth(),bestImage.getHeight());
-   Bitmap clear=localContrast(bestImage,true);
+   Bitmap clear=localContrast(bestImage,false);
    Words enhanced;
    try{enhanced=words(InputImage.fromBitmap(clear,0),0,0,1,recognizer);}finally{clear.recycle();}
    PaintDocumentReader.Scan second=PaintDocumentReader.parse(enhanced.elements,bestImage.getWidth(),bestImage.getHeight());
@@ -168,6 +169,17 @@ final class CutPhotoReader {
      List<CutSheet.Word> rawMargin=extract(bestImage,pixels(bestImage),null,margin,1.3f,recognizer);
      String color=PaintDocumentReader.readColor(rawMargin,h);
      if(!color.isEmpty())colors.add(color);
+     if(margin.right-margin.left<h/2){
+      Bitmap strip=Bitmap.createBitmap(bestImage,margin.left,margin.top,margin.right-margin.left,margin.height());
+      try{
+       for(int angle:new int[]{90,270}){
+        Bitmap turned=rotate(strip,angle);
+        try{String side=PaintDocumentReader.readColor(words(InputImage.fromBitmap(turned,0),0,0,1,recognizer).elements,turned.getHeight());
+         if(!side.isEmpty())colors.add(side);
+        }finally{turned.recycle();}
+       }
+      }finally{if(strip!=bestImage)strip.recycle();}
+     }
     }
     if(colors.size()==1)header.color=colors.iterator().next();
    }
@@ -178,7 +190,7 @@ final class CutPhotoReader {
     if(caption==null)caption=CutSheet.unitFormHeading(bestWords.elements);
     if(caption==null)caption=CutSheet.cuttingCaption(enhanced.elements);
     if(caption==null)caption=CutSheet.unitFormHeading(enhanced.elements);
-    if(caption!=null)form=scanUnitForm(bestImage,thumbnail(bestImage,2000),caption,0,recognizer);
+    if(caption!=null)form=scanUnitForm(bestImage,thumbnail(bestImage,2000),caption,0,recognizer,scan.rows.size()>=second.rows.size()?bestWords.elements:enhanced.elements);
    }
    List<CutSheet.Row> merged=new ArrayList<>();
    // Preserve independently found codes and rows; conflicting values require review.
@@ -208,11 +220,13 @@ final class CutPhotoReader {
      if(formCounts.getOrDefault(row.code,0)!=1||independentCounts.getOrDefault(row.code,0)!=1)continue;
      for(MainActivity.CutRow otherRow:independently.rows)if(otherRow.code.equals(row.code)){
       int length=agreement(row.length,otherRow.length),quantity=agreement(row.qty,otherRow.qty);
-      if(row.length>=0&&otherRow.length>=0&&length<0)row.readNote=(row.readNote+" Ölçü okumaları uyuşmadı.").trim();
-      if(row.qty>=0&&otherRow.qty>=0&&quantity<0)row.readNote=(row.readNote+" Adet okumaları uyuşmadı.").trim();
+      if(form.verifiedPaintLengths.contains(row))length=row.length;
+      if(form.verifiedPaintQuantities.contains(row))quantity=row.qty;
+      if(!form.verifiedPaintLengths.contains(row)&&row.length>=0&&otherRow.length>=0&&length<0)row.readNote=(row.readNote+" Ölçü okumaları uyuşmadı.").trim();
+      if(!form.verifiedPaintQuantities.contains(row)&&row.qty>=0&&otherRow.qty>=0&&quantity<0)row.readNote=(row.readNote+" Adet okumaları uyuşmadı.").trim();
       // A conflict in either pass must stay unresolved.
-      if(!row.readNote.contains("Ölçü okumaları uyuşmadı")&&!row.readNote.contains("Kesim ölçüsü taramalarda farklı")&&!row.readNote.contains("Ölçü ve adet taramalarda")&&!otherRow.readNote.contains("Kesim ölçüsü taramalarda farklı")&&!otherRow.readNote.contains("Ölçü ve adet taramalarda"))row.length=length;else row.length=-1;
-      if(!row.readNote.contains("Adet okumaları uyuşmadı")&&!row.readNote.contains("Kesim adedi taramalarda farklı")&&!row.readNote.contains("Ölçü ve adet taramalarda")&&!otherRow.readNote.contains("Kesim adedi taramalarda farklı")&&!otherRow.readNote.contains("Ölçü ve adet taramalarda"))row.qty=quantity;else row.qty=-1;
+      if(!form.verifiedPaintLengths.contains(row)){if(!row.readNote.contains("Ölçü okumaları uyuşmadı")&&!row.readNote.contains("Kesim ölçüsü taramalarda farklı")&&!row.readNote.contains("Ölçü ve adet taramalarda")&&!otherRow.readNote.contains("Kesim ölçüsü taramalarda farklı")&&!otherRow.readNote.contains("Ölçü ve adet taramalarda"))row.length=length;else row.length=-1;}
+      if(!form.verifiedPaintQuantities.contains(row)){if(!row.readNote.contains("Adet okumaları uyuşmadı")&&!row.readNote.contains("Kesim adedi taramalarda farklı")&&!row.readNote.contains("Ölçü ve adet taramalarda")&&!otherRow.readNote.contains("Kesim adedi taramalarda farklı")&&!otherRow.readNote.contains("Ölçü ve adet taramalarda"))row.qty=quantity;else row.qty=-1;}
       break;
      }
     }
@@ -236,7 +250,7 @@ final class CutPhotoReader {
 
  private static Result paintResult(List<CutSheet.Row> rows,Bitmap image,TextRecognizer recognizer) throws InterruptedException {
   Result result=result(new Candidate(rows,null),thumbnail(image,2000),image,recognizer);
-  Bitmap contrast=localContrast(image,true);
+  Bitmap contrast=localContrast(image,false);
   try{
    CutTableGrid.Pixels pixels=pixels(contrast);
    for(int i=0;i<rows.size();i++){
@@ -336,6 +350,11 @@ final class CutPhotoReader {
 
  private static Result scanUnitForm(Bitmap image, Bitmap thumb, CutSheet.Bounds caption, int previousRows,
                                    TextRecognizer recognizer) throws InterruptedException {
+  return scanUnitForm(image,thumb,caption,previousRows,recognizer,null);
+ }
+
+ private static Result scanUnitForm(Bitmap image,Bitmap thumb,CutSheet.Bounds caption,int previousRows,
+                                    TextRecognizer recognizer,List<CutSheet.Word> paintWords)throws InterruptedException {
   float scale = Math.min(1f, Math.min(610f / image.getWidth(), 1450f / image.getHeight()));
   Bitmap small = Bitmap.createScaledBitmap(image, Math.max(1, Math.round(image.getWidth() * scale)),
    Math.max(1, Math.round(image.getHeight() * scale)), true);
@@ -359,20 +378,20 @@ final class CutPhotoReader {
    x[i] = Math.max(0, Math.min(width, Math.round(point[0])));
    if (i > 0 && x[i] - x[i - 1] < 18) return null;
   }
-  List<Integer> bandEdges = new ArrayList<>();
+  List<Integer> bandEdges = new ArrayList<>(), bandIndices = new ArrayList<>();
   for (int i = 1; i < layout.rows.size(); i++) {
    float[] point = {layout.rowSampleX / scale, layout.rows.get(i).position / scale};
    mapping.mapPoints(point);
    int y = Math.round(point[1]);
-   if (y > 0 && y < height && (bandEdges.isEmpty() || y - bandEdges.get(bandEdges.size() - 1) >= 15)) bandEdges.add(y);
+   if (y > 0 && y < height - 8 && (bandEdges.isEmpty() || y - bandEdges.get(bandEdges.size() - 1) >= 15)) {bandEdges.add(y);bandIndices.add(i);}
   }
   if (bandEdges.size() < 4) return null;
-  bandEdges.add(height);
+  bandEdges.add(height); bandIndices.add(layout.rows.size()-1);
   Bitmap form = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
   Canvas flat = new Canvas(form);
   flat.drawColor(Color.WHITE);
   flat.drawBitmap(image, mapping, FILTER);
-  Bitmap cleaned = localContrast(form, true);
+  Bitmap cleaned = localContrast(form, false);
   try {
    Canvas clean = new Canvas(cleaned);
    Paint eraser = new Paint();
@@ -383,36 +402,116 @@ final class CutPhotoReader {
    List<CutSheet.Word> unitLength = formColumn(cleaned, pixels, x, 3, bodyTop, recognizer);
    List<CutSheet.Word> unitCount = formColumn(cleaned, pixels, x, 5, bodyTop, recognizer);
    if (unitHits(unitLength, "MM") < 2 || unitHits(unitCount, "ADET") < 2) {
-    form.recycle();
-    return null;
+    // The already recognized Albert form has a known six-column schema. Allow
+    // the original page's unit words to validate a faint rectified unit column.
+    if(paintWords==null || unitHits(paintWords,"MM")<2 || unitHits(paintWords,"ADET")<2){
+     form.recycle();
+     return null;
+    }
    }
    List<CutSheet.Word> data = new ArrayList<>();
    for (int field : new int[]{1, 2, 4}) data.addAll(formColumn(cleaned, pixels, x, field, bodyTop, recognizer));
-   List<CutSheet.Row> rows = CutSheet.readUnitForm(data, x, bandEdges, pixels(form), width);
+   boolean[] shared=null;
+   if(paintWords!=null){
+    // OCR on the original page often recognizes a code that the narrow column
+    // misses. Project only explicit codes into their physical row, never numbers.
+    for(CutSheet.Word word:paintWords){
+     if(!word.text.trim().matches("(?i)B[0-9]{5}(?:[-–—:].*)?"))continue;
+     RectF box=new RectF(word.box.left,word.box.top,word.box.right,word.box.bottom);
+     mapping.mapRect(box);
+     int cy=Math.round(box.centerY());
+     if(box.centerX()<=x[1]||box.centerX()>=x[2])continue;
+     for(int j=1;j<bandEdges.size();j++)if(cy>bandEdges.get(j-1)&&cy<bandEdges.get(j)){
+      boolean hasCode=false;
+      for(CutSheet.Word w:data)if(w.box.y()>bandEdges.get(j-1)&&w.box.y()<bandEdges.get(j)
+       &&w.box.x()>x[1]&&w.box.x()<x[2]&&w.text.matches("(?i).*B[0-9]{5}.*")){hasCode=true;break;}
+      if(!hasCode)data.add(new CutSheet.Word(word.text,new CutSheet.Bounds(Math.max(x[1]+1,Math.round(box.left)),Math.round(box.top),Math.min(x[2]-1,Math.round(box.right)),Math.round(box.bottom)),word.confidence));
+      break;
+     }
+    }
+    shared=new boolean[bandEdges.size()];
+    for(int j=1;j+1<bandEdges.size();j++)shared[j]=layout.sharedName(grey,bandIndices.get(j));
+   }
+   List<CutSheet.Row> rows = CutSheet.readUnitForm(data, x, bandEdges, pixels(form), width,shared);
    if (rows.size() <= previousRows || rows.size() < 2) {
     form.recycle();
     return null;
    }
    List<MainActivity.CutRow> cuts = new ArrayList<>();
    List<RectF> highlights = new ArrayList<>();
+   java.util.Set<MainActivity.CutRow> verifiedLengths=new java.util.HashSet<>(),verifiedQty=new java.util.HashSet<>();
    for (CutSheet.Row row : rows) {
-    int length = row.length >= 0 ? row.length : retryFormNumber(cleaned, pixels, row.lengthCell, false, recognizer);
-    int quantity = row.quantity >= 0 ? row.quantity : retryFormNumber(cleaned, pixels, row.quantityCell, true, recognizer);
-    if(length<0)length=retryFormNumber(form,pixels(form),row.lengthCell,false,recognizer);
-    if(quantity<0)quantity=retryFormNumber(form,pixels(form),row.quantityCell,true,recognizer);
+    int length=row.length,quantity=row.quantity;
+    boolean preciseLength=false,preciseQty=false;
+    int band=-1;
+    if(row.lengthCell!=null){
+     int cy=row.lengthCell.y();
+     for(int j=1;j<bandEdges.size();j++)if(cy>bandEdges.get(j-1)&&cy<bandEdges.get(j)
+        &&bandIndices.get(j)==bandIndices.get(j-1)+1){band=bandIndices.get(j-1);break;}
+    }
+    if(paintWords!=null&&band>=1&&band+1<layout.rows.size()){
+     int l=readPrecisePaintCell(image,layout.cell(band,2),scale,false,recognizer,length>=0);
+     int q=readPrecisePaintCell(image,layout.cell(band,4),scale,true,recognizer,quantity>=0);
+     // A cell with a verified zero glyph is independent of the full-page OCR.
+     if(l>=0){preciseLength=true;length=l==0?0:agreement(length,l);}
+     if(q>=0){preciseQty=true;quantity=q==0?0:agreement(quantity,q);}
+     if(length<0&&preciseLength)row.lengthConflict=true;
+     if(quantity<0&&preciseQty)row.quantityConflict=true;
+    }
+    if(length<0&&!row.lengthConflict)length=retryFormNumber(cleaned,pixels,row.lengthCell,false,recognizer);
+    if(quantity<0&&!row.quantityConflict)quantity=retryFormNumber(cleaned,pixels,row.quantityCell,true,recognizer);
+    if(length<0&&!row.lengthConflict)length=retryFormNumber(form,pixels(form),row.lengthCell,false,recognizer);
+    if(quantity<0&&!row.quantityConflict)quantity=retryFormNumber(form,pixels(form),row.quantityCell,true,recognizer);
     Bitmap icon = valid(row.section, form) ? thumbnail(Bitmap.createBitmap(form, row.section.left, row.section.top,
      row.section.right - row.section.left, row.section.height()), 720) : null;
     if (icon != null) highlights.add(normalized(row.section, form));
     if (valid(row.lengthCell, form)) highlights.add(normalized(row.lengthCell, form));
     if (valid(row.quantityCell, form)) highlights.add(normalized(row.quantityCell, form));
-    cuts.add(cutRow(row, length, quantity, icon));
+    MainActivity.CutRow cut=cutRow(row,length,quantity,icon);
+    if(preciseLength)verifiedLengths.add(cut);if(preciseQty)verifiedQty.add(cut);
+    cuts.add(cut);
    }
    Bitmap preview = thumbnail(form, 840);
    if (preview != form) form.recycle();
-   return new Result(cuts, thumb, preview, highlights);
+   Result result=new Result(cuts,thumb,preview,highlights);
+   result.verifiedPaintLengths.addAll(verifiedLengths);result.verifiedPaintQuantities.addAll(verifiedQty);
+   return result;
   } finally {
    cleaned.recycle();
   }
+ }
+
+ private static int readPrecisePaintCell(Bitmap image,float[] bounds,float layoutScale,boolean quantity,
+                                         TextRecognizer recognizer,boolean alreadyRead)throws InterruptedException {
+  for(int i=0;i<bounds.length;i++)bounds[i]/=layoutScale;
+  // Remove the four table rules before magnifying the digits. The numeric glyph
+  // is centered in the cell, with ample whitespace to either side.
+  float[] inside=new float[8];
+  float[][] uv={{.12f,.15f},{.88f,.15f},{.88f,.85f},{.12f,.85f}};
+  for(int i=0;i<4;i++){
+   float u=uv[i][0],v=uv[i][1];
+   for(int k=0;k<2;k++)inside[i*2+k]=(1-v)*((1-u)*bounds[k]+u*bounds[2+k])+v*((1-u)*bounds[6+k]+u*bounds[4+k]);
+  }
+  int w=220,h=Math.max(80,Math.min(260,Math.round(w * (float)Math.hypot(inside[6]-inside[0],inside[7]-inside[1])/(float)Math.max(1,Math.hypot(inside[2]-inside[0],inside[3]-inside[1])))));
+  Matrix transform=new Matrix();
+  if(!transform.setPolyToPoly(inside,0,new float[]{0,0,w,0,w,h,0,h},0,4))return -1;
+  Bitmap patch=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+  try{
+   Canvas canvas=new Canvas(patch);canvas.drawColor(Color.WHITE);canvas.drawBitmap(image,transform,FILTER);
+   int[][] grey=greyRows(patch,false);
+   // A valid printed zero is detected even if the text recognizer omits it.
+   boolean zero=PaintCellInk.zero(grey);
+   if(zero)return 0;
+   if(alreadyRead)return -1;
+   int found=-1;
+   for(int strength:new int[]{3,5}){
+    int[][] ink=PaintCellInk.normalize(grey,strength);
+    for(int y=0;y<h;y++)patch.setPixels(ink[y],0,w,0,y,w,1);
+    int value=CutSheet.number(words(InputImage.fromBitmap(patch,0),0,0,1,recognizer).elements,quantity);
+    if(value>=0){if(found>=0&&found!=value)return -1;found=value;}
+   }
+   return found;
+  }finally{patch.recycle();}
  }
 
  private static List<CutSheet.Word> formColumn(Bitmap image, CutTableGrid.Pixels pixels, int[] x, int field,

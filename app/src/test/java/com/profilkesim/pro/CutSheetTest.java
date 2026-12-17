@@ -290,6 +290,19 @@ public final class CutSheetTest {
   assertFalse(rows.get(2).sharedIdentity);
  }
 
+ @Test public void keepsSecondPhysicalRowEvenWhenItsNumbersWereNotRecognized() {
+  List<CutSheet.Word> photo = Arrays.asList(
+   word("B15092 Tek ray profili",265,146),word("0",465,146),word("0",622,146),
+   word("B15091 Kapak profili",265,239),word("0",465,239),word("0",622,239));
+  List<CutSheet.Row> rows=CutSheet.readUnitForm(photo,new int[]{0,140,422,510,565,680,765},
+    Arrays.asList(122,170,215,260),null,0,new boolean[]{false,true,false,false});
+  assertEquals(3,rows.size());
+  assertEquals("B15092",rows.get(1).code);
+  assertEquals(-1,rows.get(1).length);
+  assertEquals(-1,rows.get(1).quantity);
+  assertTrue(rows.get(1).sharedIdentity);
+ }
+
  @Test public void locatesAnUnclearCutHeadingUsingThePrintedColumnLabels() {
   List<CutSheet.Word> words = Arrays.asList(
    word("CAM", 250, 65), word("ÖLÇÜ", 457, 64), word("MİKTAR", 612, 64), word("BİRİM", 715, 64),

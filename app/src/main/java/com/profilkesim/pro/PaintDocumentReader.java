@@ -42,7 +42,7 @@ final class PaintDocumentReader {
   StringBuilder all=new StringBuilder();
   for(CutSheet.Word w:words)all.append(' ').append(w.text);
   String text=key(all.toString());
-  boolean albert=text.contains("ALBERTGENAU")||text.contains("ALBERT GENAU")||text.contains("SLIDEMASTER");
+  boolean albert=text.contains("ALBERTGENAU")||text.contains("ALBERT GENAU")||text.contains("SLIDEMASTER")||text.contains("SLIDE MASTER");
   int codeCount=0;for(CutSheet.Word w:words)if(isCode(w))codeCount++;
   if(!albert&&codeCount<2)return h;
   h.brand="Albert Genau";
@@ -50,7 +50,7 @@ final class PaintDocumentReader {
    if(w.box.y()>height*.48)continue;
    String raw=join(line(words,w,Math.max(w.box.height()*2, height/100)));
    String k=key(raw);
-   if(k.contains("SLIDEMASTER")){
+   if(k.contains("SLIDEMASTER")||k.contains("SLIDE MASTER")){
     if(k.contains("FLAT")&&k.contains("TWIN"))h.system="SlideMaster Flat Twin (eşiksiz)";
     else if(k.contains("TWIN")&&h.system.isEmpty())h.system=k.contains("BALUMAX")||k.contains("BALUMAY")?"SlideMaster Twin / BaluMax Twin":"SlideMaster Twin";
    }

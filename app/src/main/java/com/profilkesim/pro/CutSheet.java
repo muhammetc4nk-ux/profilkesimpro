@@ -379,6 +379,11 @@ final class CutSheet {
 
  static List<Row> readUnitForm(List<Word> words, int[] x, List<Integer> bandEdges,
                                CutTableGrid.Pixels pixels, int width) {
+  return readUnitForm(words,x,bandEdges,pixels,width,null);
+ }
+
+ static List<Row> readUnitForm(List<Word> words,int[] x,List<Integer> bandEdges,
+                               CutTableGrid.Pixels pixels,int width,boolean[] sharedRows) {
   List<Row> rows = new ArrayList<>();
   List<Column> columns = new ArrayList<>();
   columns.add(selectedColumn(Field.NAME, (x[1] + x[2]) / 2, 12, "PROFIL"));
@@ -389,7 +394,8 @@ final class CutSheet {
   for (int i = 1; i < x.length - 1; i++) rules.add(x[i]);
   CutTableGrid grid = new CutTableGrid(x[0], x[6], bandEdges.get(bandEdges.size() - 1), rules);
   boolean[] joinsPrevious = new boolean[bandEdges.size()];
-  if (pixels != null) {
+  if(sharedRows!=null)joinsPrevious=sharedRows;
+  else if (pixels != null) {
    int[] colors = new int[width];
    for (int band = 1; band + 1 < bandEdges.size(); band++) {
     int boundary = bandEdges.get(band);
@@ -409,7 +415,7 @@ final class CutSheet {
    for (Line line : linesFrom(names)) sorted.addAll(line.words);
    sorted.addAll(values);
    Row row = header.readRow(sorted, grid);
-   if ((row == null || row.code.isEmpty()) && !values.isEmpty()) {
+   if (row == null || row.code.isEmpty()) {
     int first = band, last = band;
     while (first > 1 && joinsPrevious[first - 1]) first--;
     while (last + 1 < bandEdges.size() && joinsPrevious[last]) last++;
@@ -425,8 +431,7 @@ final class CutSheet {
      if (code.find() && !code.find()) {
       combined.addAll(values);
       Row withIdentity = header.readRow(combined, grid);
-      if (withIdentity != null && !withIdentity.code.isEmpty()
-        && (withIdentity.length >= 0 || withIdentity.quantity >= 0)) {
+      if (withIdentity != null && !withIdentity.code.isEmpty()) {
        row = withIdentity;
        row.sharedIdentity = true;
       }
