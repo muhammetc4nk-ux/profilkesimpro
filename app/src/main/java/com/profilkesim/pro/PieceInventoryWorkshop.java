@@ -109,6 +109,7 @@ final class PieceInventoryWorkshop {
   a.note(stock+" mevcut parça · "+cut+" kesilen parça · "+racks().size()+" raf");
   a.button("Akıllı Kesim Takibi",()->a.openSmartCutStation(this));
   if(unknown>0)a.button("Kod doğrulaması bekleyenler ("+unknown+")",this::unknownList);
+  a.button("Profil bazlı kalan parça sınırları",()->new RemnantRuleWorkshop(a,()->a.openPieceInventory(back)).open());
   a.button("Hızlı stok girişi",this::bulk);
   a.button("Numara / QR okut",this::scanMenu);
   a.button("Sayım · tüm mevcut parçaları numaralandır",this::numberExisting);

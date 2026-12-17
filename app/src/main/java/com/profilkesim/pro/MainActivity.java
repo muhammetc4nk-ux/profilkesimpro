@@ -4652,6 +4652,9 @@ public class MainActivity extends Activity {
     profileHeading(group, ProfileScanDetails.title(plan.code, plan.name), null);
     addProfilePreview(group, plan.icon);
     planLabel(group, bars.size() + " boy × " + ShopDimensions.mm(plan.stock) + " mm  ·  " + plan.pieces.size() + " parça", 14, 0xffd2e8f4);
+    TextView minimumLabel=planLabel(group,"",14,0xff85e6b8);
+    updates.add(()->minimumLabel.setText("Etiket için minimum kalan: "+ShopDimensions.mm(remnants.minimum(plan))+" mm"));
+    button(group,"Bu profilin minimum kalan boyunu ayarla",()->remnants.settings(plan,()->renderPackedPhotoOptimization(profiles,kerf,source,back,packed,resultPage,entry)));
    }
    allPieces += plan.pieces.size();
    Map<CutPacking.Bar, List<TemaCutBatch.Piece>> details = group == null ? Collections.emptyMap() : plan.detailsFor(bars);
@@ -4667,22 +4670,23 @@ public class MainActivity extends Activity {
      List<CutProgress.Row> barRows=tracked.get(bar);
      final String remnantKey=entry.id+":"+allBars;
      TextView barStatus=planLabel(card,"",16,0xffdff5ff);
+     Runnable offerRemnant=()->{boolean completed=true;for(CutProgress.Row row:barRows)if(row.done!=row.total)completed=false;if(completed&&waste>0&&remnants.label(remnantKey).isEmpty())remnants.offer(plan,remnantKey,bar.stock,waste,refresh,()->{for(CutProgress.Row row:barRows)if(row.done!=row.total)return false;return true;});};
      Button all=button(card,"Bu çubuğu tamamla",()->{
       boolean reset=true;for(CutProgress.Row row:barRows)if(row.done!=row.total)reset=false;
       String old=tracker.state();for(CutProgress.Row row:barRows)tracker.change(row,reset?0:row.total);
       if(!tracking.edit().putString(entry.id,tracker.state()).commit()){tracker.restore(old);Toast.makeText(this,"Kesim durumu kaydedilemedi.",Toast.LENGTH_LONG).show();}
       refresh.run();
       boolean completed=true;for(CutProgress.Row row:barRows)if(row.done!=row.total)completed=false;
-      if(!reset&&completed&&waste>=remnants.minimum()&&remnants.label(remnantKey).isEmpty())remnants.confirm(plan,remnantKey,bar.stock,waste,refresh);
+      if(!reset&&completed)offerRemnant.run();
      });
      TextView leftover=planLabel(card,"",15,0xff85e6b8);
-     Button register=button(card,"Kalan parçaya numara ver",()->remnants.confirm(plan,remnantKey,bar.stock,waste,refresh));
-     updates.add(()->{int done=0,total=0;for(CutProgress.Row row:barRows){done+=row.done;total+=row.total;}String number=remnants.label(remnantKey);boolean locked=!number.isEmpty();barStatus.setText("Bu çubuk: "+done+"/"+total+" parça kesildi");all.setText(locked?"✓ Çubuk tamamlandı · Stok kaydedildi":done==total?"✓ Çubuk tamamlandı · Geri al":"Bu çubuğu tamamla");all.setEnabled(!locked);leftover.setText(locked?"Artan parça: "+number+" · numarayı üzerine yazın":waste>0?"Planlanan kalan: "+ShopDimensions.mm(waste)+" mm":"Artan parça yok");register.setVisibility(waste>0&&!locked&&done==total?View.VISIBLE:View.GONE);});
+     Button register=button(card,"Gerçek kalan boyu kontrol et",()->remnants.confirm(plan,remnantKey,bar.stock,waste,refresh));
+     updates.add(()->{int done=0,total=0;for(CutProgress.Row row:barRows){done+=row.done;total+=row.total;}String number=remnants.label(remnantKey);boolean locked=!number.isEmpty();barStatus.setText("Bu çubuk: "+done+"/"+total+" parça kesildi");all.setText(locked?"✓ Çubuk tamamlandı · Stok kaydedildi":done==total?"✓ Çubuk tamamlandı · Geri al":"Bu çubuğu tamamla");all.setEnabled(!locked);leftover.setText(locked?"Artan parça: "+number+" · numarayı üzerine yazın":waste>0?"Planlanan kalan: "+ShopDimensions.mm(waste)+" mm · "+(RemnantRules.eligible(waste,remnants.minimum(plan))?"Etiket uygun":"Sınır altında · Etiket yok"):"Artan parça yok");register.setVisibility(waste>0&&!locked&&done==total?View.VISIBLE:View.GONE);register.setText(RemnantRules.eligible(waste,remnants.minimum(plan))?"Kalan parçaya numara ver":"Gerçek kalan boyu kontrol et");});
      for(CutProgress.Row row:barRows){
       String label=ShopDimensions.mm(Integer.parseInt(row.identity.get(1)))+" mm · "+row.identity.get(2)+(row.identity.get(3).isEmpty()?"":" · "+row.identity.get(3));
       planLabel(card,label,13,0xffdff5ff);
       if(row.total==1){
-       Button done=button(card,"Kesildi olarak işaretle",()->change.accept(row,row.done==0?1:0));
+       Button done=button(card,"Kesildi olarak işaretle",()->{boolean complete=row.done==0;change.accept(row,complete?1:0);if(complete)offerRemnant.run();});
        updates.add(()->{done.setText(row.done==1?"✓ Kesildi · Geri al":"Kesildi olarak işaretle");done.setEnabled(remnants.label(remnantKey).isEmpty());});
       }else{
        TextView status=planLabel(card,"",14,0xff6af5c0);
@@ -4690,7 +4694,7 @@ public class MainActivity extends Activity {
        Button minus=new Button(this),plus=new Button(this);
        for(Button b:new Button[]{minus,plus}){WorkshopActions.style(this,b,WorkshopActions.Tone.NAVIGATION);controls.addView(b,new LinearLayout.LayoutParams(0,dp(52),1f));}
        minus.setText("−1 geri al");plus.setText("+1 kesildi");
-       minus.setOnClickListener(v->change.accept(row,row.done-1));plus.setOnClickListener(v->change.accept(row,row.done+1));
+       minus.setOnClickListener(v->change.accept(row,row.done-1));plus.setOnClickListener(v->{change.accept(row,row.done+1);offerRemnant.run();});
        updates.add(()->{status.setText(row.done+"/"+row.total+" adet kesildi");minus.setEnabled(row.done>0&&remnants.label(remnantKey).isEmpty());plus.setEnabled(row.done<row.total&&remnants.label(remnantKey).isEmpty());});
       }
      }
@@ -4709,7 +4713,7 @@ public class MainActivity extends Activity {
   updates.add(()->trackingSummary.setText((tracker.done()==tracker.total()?"Kesim tamamlandı":"Kesim takibi")+" · "+tracker.done()+"/"+tracker.total()+" adet · Kalan "+(tracker.total()-tracker.done())));
   refresh.run();
   note("Her parçayı ayrı işaretleyin veya çubuğu tek seferde tamamlayın. Artan parça, ölçüyü doğruladığınızda numaralandırılır. Takip bu cihazda Geçmiş'teki plana bağlı saklanır.");
-  button("Artan parça kayıt sınırı · "+ShopDimensions.mm(remnants.minimum())+" mm",()->remnants.settings(()->renderPackedPhotoOptimization(profiles,kerf,source,back,packed,resultPage,entry)));
+  button("Firma · Profil bazlı kalan parça sınırları",()->remnants.settings(()->renderPackedPhotoOptimization(profiles,kerf,source,back,packed,resultPage,entry)));
   if (back == null) {
    EditText folder = input("Klasör adı (isteğe bağlı)", entry.folder);
    folder.setSingleLine(true);

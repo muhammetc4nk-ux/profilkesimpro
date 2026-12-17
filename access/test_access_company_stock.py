@@ -58,3 +58,25 @@ class CompanyStockTests(unittest.TestCase):
         doc["pieces"][0]["profile"]="B15082"
         self.assertEqual(stock.update(self.db,"b",a["company"],1,doc)[0],200)
         self.assertEqual(stock.snapshot(stock.membership(self.db,"a"))["stock"]["pieces"][0]["number"],"P0001")
+
+    def test_profile_remnant_minimums(self):
+        a=stock.snapshot(stock.membership(self.db,"a"));doc=copy.deepcopy(a["stock"])
+        doc["minimums"]={"DEFAULT":3000,"ALBERT\x1fTWIN\x1fCODE\x1fB15082":5000,"ALBERT\x1fTWIN\x1fCODE\x1fB15083":15000,"ALBERT\x1fFLAT\x1fNAME\x1fKASA ALT":12000}
+        self.assertEqual(stock.update(self.db,"a",a["company"],0,doc)[0],200)
+        self.assertEqual(stock.snapshot(stock.membership(self.db,"b"))["stock"]["minimums"],doc["minimums"])
+        self.assertNotIn("minimums",stock.snapshot(stock.membership(self.db,"c"))["stock"])
+        row=dict(id="r1",profile="B15082",color="RAL",length=4999,quantity=1,cut=False,brand="Albert",system="Twin",name="Kasa alt",rack="",number="P0001")
+        doc["pieces"].append(row);doc["number_sequence"]=1;doc["remnants"]["plan1"]="P0001"
+        with self.assertRaises(ValueError):stock.update(self.db,"a",a["company"],1,doc)
+        row["length"]=5000
+        self.assertEqual(stock.update(self.db,"a",a["company"],1,doc)[0],200)
+        second=dict(row,id="r2",profile="B15083",length=14999,number="P0002")
+        doc["pieces"].append(second);doc["number_sequence"]=2;doc["remnants"]["plan2"]="P0002"
+        with self.assertRaises(ValueError):stock.update(self.db,"a",a["company"],2,doc)
+        second["length"]=15000
+        self.assertEqual(stock.update(self.db,"b",a["company"],2,doc)[0],200)
+        self.assertEqual(stock.remnant_minimum(doc,dict(row,system="Flat")),12000)
+        self.assertEqual(stock.remnant_minimum(doc,dict(row,system="Other")),3000)
+        without_rules=copy.deepcopy(doc);del without_rules["minimums"]
+        status,snapshot=stock.update(self.db,"a",a["company"],3,without_rules)
+        self.assertEqual(status,200);self.assertEqual(snapshot["stock"]["minimums"],doc["minimums"])
