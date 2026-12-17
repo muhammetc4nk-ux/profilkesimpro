@@ -3,7 +3,7 @@ package com.profilkesim.pro;
 /** A piece inventory lot is already cut to length and has a recorded colour.
  * It stays separate from raw stock and may be proposed for approved zero-waste reuse. */
 final class PieceInventory {
- final String profile, color, id, brand, system, name;
+ final String profile, color, id, brand, system, name, rack;
  final int length, quantity;
  final boolean cut;
 
@@ -14,7 +14,11 @@ final class PieceInventory {
   this(profile,color,length,quantity,id,cut,"","","");
  }
  PieceInventory(String profile,String color,int length,int quantity,String id,boolean cut,String brand,String system,String name){
-  this.brand=brand;this.system=system;this.name=name;
+  this(profile,color,length,quantity,id,cut,brand,system,name,"");
+ }
+ PieceInventory(String profile,String color,int length,int quantity,String id,boolean cut,String brand,String system,String name,String rack){
+  this.brand=brand;this.system=system;this.name=name;this.rack=rack==null?"":rack.trim();
+  if(this.rack.length()>60)throw new IllegalArgumentException("Raf adı en fazla 60 karakter olabilir.");
   this.id=required(id,"Stok kimliği");this.cut=cut;
   this.profile=required(profile,"Profil adı");
   this.color=required(color,"Renk");
@@ -31,8 +35,8 @@ final class PieceInventory {
    if(amount==null||item.cut){next.add(item);continue;}
    if(amount<=0||amount>item.quantity)throw new IllegalArgumentException("Stok adedi değişmiş. Optimizasyonu tekrar başlatın.");
    remaining.remove(item.id);
-   if(amount<item.quantity)next.add(new PieceInventory(item.profile,item.color,item.length,item.quantity-amount,item.id,false,item.brand,item.system,item.name));
-   next.add(new PieceInventory(item.profile,item.color,item.length,amount,java.util.UUID.randomUUID().toString(),true,item.brand,item.system,item.name));
+   if(amount<item.quantity)next.add(new PieceInventory(item.profile,item.color,item.length,item.quantity-amount,item.id,false,item.brand,item.system,item.name,item.rack));
+   next.add(new PieceInventory(item.profile,item.color,item.length,amount,amount==item.quantity?item.id:java.util.UUID.randomUUID().toString(),true,item.brand,item.system,item.name,item.rack));
   }
   if(!remaining.isEmpty())throw new IllegalArgumentException("Stok kaydı değişmiş. Optimizasyonu tekrar başlatın.");
   return next;
@@ -43,7 +47,7 @@ final class PieceInventory {
   boolean restored=false;
   for(PieceInventory item:items){
    if(item.id.equals(id)&&item.cut&&!restored){
-    next.add(new PieceInventory(item.profile,item.color,item.length,item.quantity,java.util.UUID.randomUUID().toString(),false,item.brand,item.system,item.name));
+    next.add(new PieceInventory(item.profile,item.color,item.length,item.quantity,item.id,false,item.brand,item.system,item.name,item.rack));
     restored=true;
    }else next.add(item);
   }
