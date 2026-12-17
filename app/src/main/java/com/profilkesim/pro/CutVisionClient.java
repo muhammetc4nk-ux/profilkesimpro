@@ -96,6 +96,11 @@ final class CutVisionClient {
    if (!proposal.isNull("right_angle")) row.rightAngle = proposal.optString("right_angle", "");
    row.leftAngleFromOutline = "square_outline".equals(proposal.optString("left_end_evidence")) && !row.leftAngle.isEmpty();
    row.rightAngleFromOutline = "square_outline".equals(proposal.optString("right_end_evidence")) && !row.rightAngle.isEmpty();
+   // The workshop uses the saw's zero setting for a confirmed square cut.
+   // Convert only explicitly inferred outline evidence, never a printed 90°.
+   if (row.leftAngleFromOutline) row.leftAngle="0";
+   if (row.rightAngleFromOutline) row.rightAngle="0";
+   row.readNote=row.readNote.replace("90°: düz uç çiziminden; kesmeden önce doğrulayın.","0°: düz uç çiziminden; kesmeden önce doğrulayın.");
    rows.add(row);
   }
   JSONObject drawing = report.optJSONObject("drawing");
