@@ -46,7 +46,7 @@ def integer(value, low, high):
     return type(value) is int and low <= value <= high
 
 def validate(doc):
-    if not isinstance(doc, dict) or set(doc) != set(EMPTY):
+    if not isinstance(doc, dict) or not set(EMPTY) <= set(doc) <= set(EMPTY) | {"minimums"}:
         raise ValueError("stock format")
     if not integer(doc["number_sequence"], 0, 999999999):
         raise ValueError("sequence")
@@ -65,6 +65,7 @@ def validate(doc):
             raise ValueError("piece dimensions")
         for key,limit in (("brand",100),("system",100),("name",500),("rack",60)):
             if not text(item[key],limit): raise ValueError("piece metadata")
+        if item["profile"].strip().upper()=="@UNKNOWN" and not text(item["name"],100,True): raise ValueError("unknown profile requires name")
         ids.add(item["id"])
         n=item["number"]
         if not isinstance(n,str): raise ValueError("number")
@@ -82,7 +83,24 @@ def validate(doc):
             raise ValueError("raw format")
         if not all(text(item[k],100,k in ("brand","code")) for k in ("brand","system","name","code","note")) or not integer(item["length"],1,1000000) or not integer(item["qty"],1,1000) or type(item["available"]) is not bool:
             raise ValueError("raw stock")
+    minimums=doc.get("minimums",{})
+    if not isinstance(minimums,dict) or len(minimums)>4000: raise ValueError("remnant minimums")
+    for key,value in minimums.items():
+        if not isinstance(key,str) or not integer(value,1,1000000): raise ValueError("remnant minimum")
+        if key=="DEFAULT":continue
+        parts=key.split(chr(31))
+        if len(parts)!=4 or parts[2] not in ("CODE","NAME") or not all(text(parts[i],100,True) for i in (0,1,3)): raise ValueError("remnant profile key")
     return doc
+
+def rule_part(value):
+    return " ".join(value.split()).upper()
+
+def remnant_minimum(doc,item):
+    rules=doc.get("minimums",{})
+    unknown=not item["profile"].strip() or item["profile"].strip().upper()=="@UNKNOWN"
+    key=chr(31).join((rule_part(item["brand"]),rule_part(item["system"]),"NAME" if unknown else "CODE",rule_part(item["name"] if unknown else item["profile"])))
+    name_key=chr(31).join((rule_part(item["brand"]),rule_part(item["system"]),"NAME",rule_part(item["name"])))
+    return rules.get(key,rules.get(name_key,rules.get("DEFAULT",3000)))
 
 def snapshot(row):
     return {"company":row["id"], "name":row["name"], "revision":row["revision"], "stock":json.loads(row["payload"])}
@@ -93,8 +111,9 @@ def update(db, email, company, revision, document):
         return 403,None
     if row["revision"]!=revision:
         return 409,snapshot(row)
-    validate(document)
     old=json.loads(row["payload"])
+    if isinstance(document,dict) and "minimums" not in document and "minimums" in old:document["minimums"]=old["minimums"]
+    validate(document)
     if document["number_sequence"]<old["number_sequence"]:
         raise ValueError("sequence cannot decrease")
     old_numbers={i["id"]:i["number"] for i in old["pieces"] if i["number"]}
@@ -110,10 +129,12 @@ def update(db, email, company, revision, document):
     for key,value in old["remnants"].items():
         if document["remnants"].get(key)!=value:
             raise ValueError("remnant cannot change")
-    active_numbers={i["number"] for i in document["pieces"] if i["number"]}
+    active_numbers={i["number"]:i for i in document["pieces"] if i["number"]}
     for key,value in document["remnants"].items():
         if key not in old["remnants"] and (value not in active_numbers or int(value[1:])<=old["number_sequence"]):
             raise ValueError("new remnant must reference newly numbered stock")
+        if key not in old["remnants"] and (active_numbers[value]["cut"] or active_numbers[value]["length"]<remnant_minimum(document,active_numbers[value])):
+            raise ValueError("remnant below company profile minimum")
     # Compare revision inside the serialized database transaction.
     payload=json.dumps(document,ensure_ascii=False,separators=(",",":"))
     if len(payload.encode())>MAX_BYTES: raise ValueError("stock too large")

@@ -24,6 +24,7 @@ final class PaintCutPlan {
  }
  static final class Group {
   final String code, name, brand, system;
+  String profileName="";
   final int stock;
   final List<Piece> pieces = new ArrayList<>();
   Group(String code,String name,String brand,String system,int stock) { this.code=code; this.name=name; this.brand=brand; this.system=system; this.stock=stock; }
@@ -219,14 +220,14 @@ final class PaintCutPlan {
   List<Group> result=new ArrayList<>();
   for(Group g:groups){
    Group copy=new Group(g.code,g.name,g.brand,g.system,g.stock);
-   copy.pieces.addAll(g.pieces);
+   copy.profileName=g.profileName;copy.pieces.addAll(g.pieces);
    for(Reuse reuse:accepted)if(reuse.group==g)copy.pieces.removeAll(reuse.pieces);
    if(!copy.pieces.isEmpty())result.add(copy);
   }
   return result;
  }
 
- static boolean matches(Group g,String brand,String system,String code){return !key(brand).isEmpty()&&!key(system).isEmpty()&&g.brand.equals(key(brand))&&g.system.equals(key(system))&&g.code.equals(key(code));}
+ static boolean matches(Group g,String brand,String system,String code){return !ProfileIdentity.unknown(code)&&!ProfileIdentity.unknown(g.code)&&!key(brand).isEmpty()&&!key(system).isEmpty()&&g.brand.equals(key(brand))&&g.system.equals(key(system))&&g.code.equals(key(code));}
  static String key(String value) { return value.trim().toUpperCase(Locale.ROOT).replaceAll("\\s+", " "); }
  static String required(String value,String label) {
   String v=value.trim();
@@ -242,7 +243,7 @@ final class PaintCutPlan {
   return count;
  }
  static void validate(Row row) {
-  required(row.code,"Profil kodu");
+  required(row.code,"Profil kodu");if(ProfileIdentity.unknown(row.code))throw new IllegalArgumentException("Kesim planındaki profil kodu doğrulanmalı.");
   if(row.code.trim().matches("[0-9]{3}")) throw new IllegalArgumentException("Poz yerine gerçek profil kodunu girin.");
   if(row.net<=0 || row.qty<=0 || row.qty>1000 || row.stock<=0) throw new IllegalArgumentException("Ölçü, adet ve stok boyunu kontrol edin.");
   if((long)row.net+ALLOWANCE+KERF>row.stock) throw new IllegalArgumentException(row.code+" · "+ShopDimensions.mm(row.net)+" mm + 50 mm boyama + 5 mm testere stoğa sığmıyor.");
@@ -261,6 +262,7 @@ final class PaintCutPlan {
     // Keep physical system variants separate even when their printed codes coincide.
     List<String> id=java.util.Arrays.asList(key(o.brand),key(o.system),key(r.code),String.valueOf(r.stock),mixColors?"":key(o.color));
     Group g=groups.computeIfAbsent(id,k->new Group(key(r.code),o.brand+" · "+o.system+" · "+(r.name.trim().isEmpty()?r.code:r.name)+(mixColors?" · Ham profil":" · Renk "+o.color),key(o.brand),key(o.system),r.stock));
+    g.profileName=r.name;
     String label=o.customer+" · "+o.system+" · Renk "+o.color;
     for(int i=0;i<r.qty;i++) g.pieces.add(new Piece(label,r.net));
    }

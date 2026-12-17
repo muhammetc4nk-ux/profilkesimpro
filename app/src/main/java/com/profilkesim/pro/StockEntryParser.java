@@ -11,7 +11,7 @@ final class StockEntryParser {
    String[] cols=line.trim().split("(?i)\\s*[x×*;\\t]\\s*|\\s+",-1);
    if(cols.length<1||cols.length>2)throw new IllegalArgumentException(number+". satır: ölçü x adet biçimini kullanın.");
    try{
-    PieceInventory item=PieceInventory.parse(code,color,cols[0],cols.length==1?"1":cols[1]);
+    PieceInventory item=PieceInventory.parse(ProfileIdentity.code(code,name),color,cols[0],cols.length==1?"1":cols[1]);
     if(item.quantity>MAX_PIECES-total)throw new IllegalArgumentException("Toplam en fazla "+MAX_PIECES+" parça girin.");
     total+=item.quantity;
     if(separate){for(int i=0;i<item.quantity;i++)result.add(new PieceInventory(item.profile,item.color,item.length,1,UUID.randomUUID().toString(),false,brand,system,name,rack));}
@@ -29,7 +29,7 @@ final class StockEntryParser {
    String[] fields=line.split(line.contains("\t")?"\t":";",-1);
    if(fields.length!=8)throw new IllegalArgumentException(row+". satır: Marka;Sistem;Kod;Ad;Renk;Boy(mm);Adet;Raf biçimini kullanın.");
    try{
-    List<PieceInventory> items=parse(PaintCutPlan.required(fields[0],"Marka"),PaintCutPlan.required(fields[1],"Sistem"),PaintCutPlan.required(fields[2],"Profil kodu"),fields[3].trim(),fields[4].trim(),fields[7].trim(),fields[5].trim()+" x "+fields[6].trim(),separate);
+    List<PieceInventory> items=parse(PaintCutPlan.required(fields[0],"Marka"),PaintCutPlan.required(fields[1],"Sistem"),fields[2].trim(),fields[3].trim(),fields[4].trim(),fields[7].trim(),fields[5].trim()+" x "+fields[6].trim(),separate);
     for(PieceInventory item:items){if(item.quantity>MAX_PIECES-total)throw new IllegalArgumentException("En fazla "+MAX_PIECES+" parça.");total+=item.quantity;}
     result.addAll(items);
    }catch(IllegalArgumentException e){throw new IllegalArgumentException(row+". satır: "+e.getMessage());}

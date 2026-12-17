@@ -4301,12 +4301,14 @@ public class MainActivity extends Activity {
     int quantity = cutNumber(row.draft[1], context + " kesim adedi");
     if (quantity == 0) continue;
     int size = ShopDimensions.tenths(row.draft[0], context + " kesim ölçüsü");
-    String key = profileStockKey(row);
-    int stock = ShopDimensions.tenths(stocks.get(key), label + " stok boyu");
+    String stockKey = profileStockKey(row);
+    String key = stockKey+"|"+PaintCutPlan.key(row.manufacturer)+"|"+PaintCutPlan.key(row.system)+"|"+PaintCutPlan.key(row.paintColor);
+    int stock = ShopDimensions.tenths(stocks.get(stockKey), label + " stok boyu");
     validateCut(size, quantity, stock, context);
     ProfileCutPlan plan = plans.get(key);
     if (plan == null) {
      plan = new ProfileCutPlan(row.code, row.name, stock, row.icon);
+     plan.stockBrand=row.manufacturer;plan.stockSystem=row.system;plan.stockName=row.name;plan.stockColor=row.paintColor;
      if (!row.system.isEmpty()) plan.name = (row.name + " · " + row.system).trim();
      plans.put(key, plan);
     } else {
@@ -4475,9 +4477,104 @@ public class MainActivity extends Activity {
  }
 
  private void renderPhotoOptimization(Collection<ProfileCutPlan> profiles, int kerf, String source, Runnable back) {
+  if(!source.startsWith(PaintCutPlan.TITLE)&&historyAccount()!=null&&profiles.stream().anyMatch(p->!p.stockBrand.isEmpty()&&!p.stockSystem.isEmpty()&&!p.stockColor.isEmpty()&&!ProfileIdentity.unknown(p.code))){
+   reviewNormalStock(profiles,kerf,source,back);return;
+  }
   renderPhotoOptimization(profiles,kerf,source,back,null);
  }
- private void renderPhotoOptimization(Collection<ProfileCutPlan> profiles, int kerf, String source, Runnable back,OperationHistory savedEntry) {
+
+ private static final class NormalStockChoice {
+  final ProfileCutPlan plan;final int index;final PieceInventory item;
+  NormalStockChoice(ProfileCutPlan p,int i,PieceInventory v){plan=p;index=i;item=v;}
+ }
+ private void reviewNormalStock(Collection<ProfileCutPlan> profiles,int kerf,String source,Runnable back){reviewNormalStock(profiles,kerf,source,back,"");}
+ private void reviewNormalStock(Collection<ProfileCutPlan> profiles,int kerf,String source,Runnable back,String folderName){
+  page("Firma stoğu kontrol ediliyor");pageBack=back==null?this::showDetected:back;note("Aynı marka, sistem, kod ve renkteki uygun parçalar aranıyor…");
+  LinearLayout target=body;String account=historyAccount();
+  companyStock.load(account,session->{
+   if(body!=target)return;
+   PieceInventoryWorkshop workshop=new PieceInventoryWorkshop(this,()->{},account,session);
+   List<PieceInventory> active;try{active=workshop.snapshot();}catch(RuntimeException e){note(e.getMessage());button("Stok kullanmadan devam et",()->renderPhotoOptimization(profiles,kerf,source,back,null,folderName));return;}List<NormalStockChoice> choices=new ArrayList<>();
+   List<NormalStockChoice> unidentified=new ArrayList<>();
+   for(PieceInventory item:active){
+    if(!ProfileIdentity.unknown(item.profile))continue;
+    for(ProfileCutPlan plan:profiles){
+     if(ProfileIdentity.unknown(plan.code)||plan.stockBrand.isEmpty()||plan.stockSystem.isEmpty()||plan.stockColor.isEmpty()||
+      !PaintCutPlan.key(item.brand).equals(PaintCutPlan.key(plan.stockBrand))||!PaintCutPlan.key(item.system).equals(PaintCutPlan.key(plan.stockSystem))||
+      !PaintCutPlan.key(item.color).equals(PaintCutPlan.key(plan.stockColor))||ProfileIdentity.nameScore(item.name,plan.stockName)<35)continue;
+     for(int i=0;i<plan.pieces.size();i++)if(item.length==plan.pieces.get(i)||item.length>=plan.pieces.get(i)+kerf){unidentified.add(new NormalStockChoice(plan,i,item));break;}
+     if(unidentified.size()>=50)break;
+    }
+    if(unidentified.size()>=50)break;
+   }
+   // One physical stock part per requested cut; prefer exact then shortest usable length.
+   Map<List<String>,List<PieceInventory>> byProfile=new HashMap<>();
+   for(PieceInventory item:active)if(!ProfileIdentity.unknown(item.profile))byProfile.computeIfAbsent(Arrays.asList(PaintCutPlan.key(item.brand),PaintCutPlan.key(item.system),PaintCutPlan.key(item.profile),PaintCutPlan.key(item.color)),k->new ArrayList<>()).add(item);
+   for(List<PieceInventory> lot:byProfile.values())lot.sort(java.util.Comparator.comparingInt(v->v.length));
+   Map<String,Integer> used=new HashMap<>();
+   for(ProfileCutPlan plan:profiles){
+    if(plan.stockBrand.isEmpty()||plan.stockSystem.isEmpty()||plan.stockColor.isEmpty()||ProfileIdentity.unknown(plan.code))continue;
+    List<PieceInventory> ordered=byProfile.getOrDefault(Arrays.asList(PaintCutPlan.key(plan.stockBrand),PaintCutPlan.key(plan.stockSystem),PaintCutPlan.key(plan.code),PaintCutPlan.key(plan.stockColor)),Collections.emptyList());
+    if(ordered.isEmpty())continue;
+    for(int index=0;index<plan.pieces.size()&&choices.size()<300;index++){
+     int cut=plan.pieces.get(index);
+     for(PieceInventory item:ordered){
+      if(used.getOrDefault(item.id,0)>=item.quantity||!(item.length==cut||item.length>=cut+kerf))continue;
+      choices.add(new NormalStockChoice(plan,index,item));used.merge(item.id,1,Integer::sum);break;
+     }
+    }
+   }
+   if(choices.isEmpty()&&unidentified.isEmpty()){renderPhotoOptimization(profiles,kerf,source,back,null,folderName);return;}
+   page("Elinizde kullanılabilir parçalar var");pageBack=back==null?this::showDetected:back;
+   note("Aynı marka, sistem, kod ve renk doğrulandı. Kullanacağınız parçaları seçin; artan boyu kesim takibinden kaydedebilirsiniz.");
+   if(!unidentified.isEmpty()){
+    note("Kod doğrulaması gereken olası parçalar: "+unidentified.size());
+    for(NormalStockChoice ch:unidentified){
+     LinearLayout card=planCard(body,0xff14243b,0xff26455e,0xff578c9e);
+     planLabel(card,ch.item.number+" · "+ch.item.name+" · "+ShopDimensions.mm(ch.item.length)+" mm · Raf "+ch.item.rack,15,0xffdff5ff);
+     button(card,"Olası kod: "+ch.plan.code+" · doğrula",()->new AlertDialog.Builder(this).setTitle("Gerçek kesiti kontrol edin")
+      .setMessage(ch.item.number+" parçası "+ch.plan.code+" · "+ch.plan.stockName+" ile fiziksel olarak aynı mı? Firma stoğuna doğrulanmış kod kaydedilecek.")
+      .setNegativeButton("Hayır",null).setPositiveButton("Doğruladım",(d,w)->workshop.confirmIdentity(ch.item,ch.plan.code,ok->reviewNormalStock(profiles,kerf,source,back,folderName))).show());
+    }
+   }
+   String[] labels=new String[choices.size()];boolean[] selected=new boolean[choices.size()];
+   for(int i=0;i<choices.size();i++){
+    NormalStockChoice ch=choices.get(i);int cut=ch.plan.pieces.get(ch.index);
+    labels[i]=ch.item.number+" · "+ch.item.name+" · "+ch.item.profile+" · "+ch.item.color+" · Raf "+ch.item.rack+"\n"+ShopDimensions.mm(ch.item.length)+" mm → "+ShopDimensions.mm(cut)+" mm";
+   }
+   if(!choices.isEmpty())button("Stoktan kullanılacak parçaları seç",()->new AlertDialog.Builder(this).setTitle("Mevcut parçaları seç").setMultiChoiceItems(labels,selected,(d,i,b)->selected[i]=b)
+    .setNegativeButton("Vazgeç",null).setPositiveButton("Seçilenleri kullan",(d,w)->{
+      List<NormalStockChoice> accepted=new ArrayList<>();for(int i=0;i<selected.length;i++)if(selected[i])accepted.add(choices.get(i));
+      if(accepted.isEmpty()){renderPhotoOptimization(profiles,kerf,source,back,null,folderName);return;}
+      new AlertDialog.Builder(this).setTitle("Firma stoğundan düşülsün mü?").setMessage("Seçilen "+accepted.size()+" parça kesim planına alınacak ve ortak stokta kesilen olarak işaretlenecek. Fiziksel parçaların kesitini, kesim açılarını ve gerçek ölçüsünü kontrol edin.")
+       .setNegativeButton("Vazgeç",null).setPositiveButton("Onayla",(x,y)->{
+         List<PieceInventory> selectedItems=new ArrayList<>();for(NormalStockChoice ch:accepted)selectedItems.add(ch.item);
+         try{workshop.consumeItems(selectedItems,ok->{if(ok)renderPhotoOptimization(applyNormalStock(profiles,accepted,kerf),kerf,source+" · Ortak stok kullanıldı",back,null,folderName);else reviewNormalStock(profiles,kerf,source,back,folderName);});}catch(RuntimeException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}
+       }).show();
+    }).show());
+   button("Yeni boydan kes · stok kullanma",()->renderPhotoOptimization(profiles,kerf,source,back,null,folderName));
+  },error->{if(body==target){note(error);button("Stok kullanmadan devam et",()->renderPhotoOptimization(profiles,kerf,source,back,null,folderName));button("Tekrar dene",()->reviewNormalStock(profiles,kerf,source,back,folderName));}});
+ }
+ private static Collection<ProfileCutPlan> applyNormalStock(Collection<ProfileCutPlan> plans,List<NormalStockChoice> choices,int kerf){
+  List<ProfileCutPlan> result=new ArrayList<>();
+  for(ProfileCutPlan p:plans){
+   ProfileCutPlan fresh=new ProfileCutPlan(p.code,p.name,p.stock,p.icon);fresh.stockBrand=p.stockBrand;fresh.stockSystem=p.stockSystem;fresh.stockName=p.stockName;fresh.stockColor=p.stockColor;fresh.kerfOverride=p.kerfOverride;
+   Map<Integer,PieceInventory> used=new HashMap<>();
+   for(NormalStockChoice ch:choices)if(ch.plan==p)used.put(ch.index,ch.item);
+   if(used.isEmpty()){result.add(p);continue;}
+   for(int i=0;i<p.pieces.size();i++){
+    int cut=p.pieces.get(i);PieceInventory item=used.get(i);
+    if(item==null){fresh.pieces.add(cut);if(p.details.size()==p.pieces.size())fresh.details.add(p.details.get(i));continue;}
+    ProfileCutPlan reused=new ProfileCutPlan(p.code,p.name+" · ELDEKİ "+item.number+" · Raf "+item.rack,item.length,p.icon);
+    reused.stockBrand=item.brand;reused.stockSystem=item.system;reused.stockName=item.name;reused.stockColor=item.color;reused.kerfOverride=item.length==cut?0:kerf;
+    reused.pieces.add(cut);if(p.details.size()==p.pieces.size())reused.details.add(p.details.get(i));
+    CutPacking.Bar bar=new CutPacking.Bar(item.length);bar.pieces.add(cut);bar.used=cut+reused.kerfOverride;reused.fixedBars=Collections.singletonList(bar);result.add(reused);
+   }
+   if(!fresh.pieces.isEmpty())result.add(fresh);
+  }return result;
+ }
+ private void renderPhotoOptimization(Collection<ProfileCutPlan> profiles, int kerf, String source, Runnable back,OperationHistory savedEntry) {renderPhotoOptimization(profiles,kerf,source,back,savedEntry,"");}
+ private void renderPhotoOptimization(Collection<ProfileCutPlan> profiles, int kerf, String source, Runnable back,OperationHistory savedEntry,String folderName) {
   page("Kesim optimizasyonu hazırlanıyor");
   compactCutReview = true;
   pageBack = back == null ? this::showDetected : back;
@@ -4491,7 +4588,9 @@ public class MainActivity extends Activity {
     for (ProfileCutPlan plan : profiles) packed.put(plan, plan.pack(kerf));
     runOnUiThread(() -> {
      if (isFinishing() || isDestroyed() || body != target) return;
-     renderPackedPhotoOptimization(profiles, kerf, source, back, packed, 0, savedEntry);
+     OperationHistory targetEntry=savedEntry;
+     if(targetEntry==null&&!folderName.isEmpty()){targetEntry=saveOptimizationHistory(profiles,kerf,source,false,packed);renameSavedOperation(targetEntry,folderName);}
+     renderPackedPhotoOptimization(profiles, kerf, source, back, packed, 0, targetEntry);
     });
    } catch (RuntimeException error) {
     runOnUiThread(() -> {
@@ -4553,6 +4652,9 @@ public class MainActivity extends Activity {
     profileHeading(group, ProfileScanDetails.title(plan.code, plan.name), null);
     addProfilePreview(group, plan.icon);
     planLabel(group, bars.size() + " boy × " + ShopDimensions.mm(plan.stock) + " mm  ·  " + plan.pieces.size() + " parça", 14, 0xffd2e8f4);
+    TextView minimumLabel=planLabel(group,"",14,0xff85e6b8);
+    updates.add(()->minimumLabel.setText("Etiket için minimum kalan: "+ShopDimensions.mm(remnants.minimum(plan))+" mm"));
+    button(group,"Bu profilin minimum kalan boyunu ayarla",()->remnants.settings(plan,()->renderPackedPhotoOptimization(profiles,kerf,source,back,packed,resultPage,entry)));
    }
    allPieces += plan.pieces.size();
    Map<CutPacking.Bar, List<TemaCutBatch.Piece>> details = group == null ? Collections.emptyMap() : plan.detailsFor(bars);
@@ -4568,22 +4670,23 @@ public class MainActivity extends Activity {
      List<CutProgress.Row> barRows=tracked.get(bar);
      final String remnantKey=entry.id+":"+allBars;
      TextView barStatus=planLabel(card,"",16,0xffdff5ff);
+     Runnable offerRemnant=()->{boolean completed=true;for(CutProgress.Row row:barRows)if(row.done!=row.total)completed=false;if(completed&&waste>0&&remnants.label(remnantKey).isEmpty())remnants.offer(plan,remnantKey,bar.stock,waste,refresh,()->{for(CutProgress.Row row:barRows)if(row.done!=row.total)return false;return true;});};
      Button all=button(card,"Bu çubuğu tamamla",()->{
       boolean reset=true;for(CutProgress.Row row:barRows)if(row.done!=row.total)reset=false;
       String old=tracker.state();for(CutProgress.Row row:barRows)tracker.change(row,reset?0:row.total);
       if(!tracking.edit().putString(entry.id,tracker.state()).commit()){tracker.restore(old);Toast.makeText(this,"Kesim durumu kaydedilemedi.",Toast.LENGTH_LONG).show();}
       refresh.run();
       boolean completed=true;for(CutProgress.Row row:barRows)if(row.done!=row.total)completed=false;
-      if(!reset&&completed&&waste>=remnants.minimum()&&remnants.label(remnantKey).isEmpty())remnants.confirm(plan,remnantKey,bar.stock,waste,refresh);
+      if(!reset&&completed)offerRemnant.run();
      });
      TextView leftover=planLabel(card,"",15,0xff85e6b8);
-     Button register=button(card,"Kalan parçaya numara ver",()->remnants.confirm(plan,remnantKey,bar.stock,waste,refresh));
-     updates.add(()->{int done=0,total=0;for(CutProgress.Row row:barRows){done+=row.done;total+=row.total;}String number=remnants.label(remnantKey);boolean locked=!number.isEmpty();barStatus.setText("Bu çubuk: "+done+"/"+total+" parça kesildi");all.setText(locked?"✓ Çubuk tamamlandı · Stok kaydedildi":done==total?"✓ Çubuk tamamlandı · Geri al":"Bu çubuğu tamamla");all.setEnabled(!locked);leftover.setText(locked?"Artan parça: "+number+" · numarayı üzerine yazın":waste>0?"Planlanan kalan: "+ShopDimensions.mm(waste)+" mm":"Artan parça yok");register.setVisibility(waste>0&&!locked&&done==total?View.VISIBLE:View.GONE);});
+     Button register=button(card,"Gerçek kalan boyu kontrol et",()->remnants.confirm(plan,remnantKey,bar.stock,waste,refresh));
+     updates.add(()->{int done=0,total=0;for(CutProgress.Row row:barRows){done+=row.done;total+=row.total;}String number=remnants.label(remnantKey);boolean locked=!number.isEmpty();barStatus.setText("Bu çubuk: "+done+"/"+total+" parça kesildi");all.setText(locked?"✓ Çubuk tamamlandı · Stok kaydedildi":done==total?"✓ Çubuk tamamlandı · Geri al":"Bu çubuğu tamamla");all.setEnabled(!locked);leftover.setText(locked?"Artan parça: "+number+" · numarayı üzerine yazın":waste>0?"Planlanan kalan: "+ShopDimensions.mm(waste)+" mm · "+(RemnantRules.eligible(waste,remnants.minimum(plan))?"Etiket uygun":"Sınır altında · Etiket yok"):"Artan parça yok");register.setVisibility(waste>0&&!locked&&done==total?View.VISIBLE:View.GONE);register.setText(RemnantRules.eligible(waste,remnants.minimum(plan))?"Kalan parçaya numara ver":"Gerçek kalan boyu kontrol et");});
      for(CutProgress.Row row:barRows){
       String label=ShopDimensions.mm(Integer.parseInt(row.identity.get(1)))+" mm · "+row.identity.get(2)+(row.identity.get(3).isEmpty()?"":" · "+row.identity.get(3));
       planLabel(card,label,13,0xffdff5ff);
       if(row.total==1){
-       Button done=button(card,"Kesildi olarak işaretle",()->change.accept(row,row.done==0?1:0));
+       Button done=button(card,"Kesildi olarak işaretle",()->{boolean complete=row.done==0;change.accept(row,complete?1:0);if(complete)offerRemnant.run();});
        updates.add(()->{done.setText(row.done==1?"✓ Kesildi · Geri al":"Kesildi olarak işaretle");done.setEnabled(remnants.label(remnantKey).isEmpty());});
       }else{
        TextView status=planLabel(card,"",14,0xff6af5c0);
@@ -4591,7 +4694,7 @@ public class MainActivity extends Activity {
        Button minus=new Button(this),plus=new Button(this);
        for(Button b:new Button[]{minus,plus}){WorkshopActions.style(this,b,WorkshopActions.Tone.NAVIGATION);controls.addView(b,new LinearLayout.LayoutParams(0,dp(52),1f));}
        minus.setText("−1 geri al");plus.setText("+1 kesildi");
-       minus.setOnClickListener(v->change.accept(row,row.done-1));plus.setOnClickListener(v->change.accept(row,row.done+1));
+       minus.setOnClickListener(v->change.accept(row,row.done-1));plus.setOnClickListener(v->{change.accept(row,row.done+1);offerRemnant.run();});
        updates.add(()->{status.setText(row.done+"/"+row.total+" adet kesildi");minus.setEnabled(row.done>0&&remnants.label(remnantKey).isEmpty());plus.setEnabled(row.done<row.total&&remnants.label(remnantKey).isEmpty());});
       }
      }
@@ -4610,7 +4713,7 @@ public class MainActivity extends Activity {
   updates.add(()->trackingSummary.setText((tracker.done()==tracker.total()?"Kesim tamamlandı":"Kesim takibi")+" · "+tracker.done()+"/"+tracker.total()+" adet · Kalan "+(tracker.total()-tracker.done())));
   refresh.run();
   note("Her parçayı ayrı işaretleyin veya çubuğu tek seferde tamamlayın. Artan parça, ölçüyü doğruladığınızda numaralandırılır. Takip bu cihazda Geçmiş'teki plana bağlı saklanır.");
-  button("Artan parça kayıt sınırı · "+ShopDimensions.mm(remnants.minimum())+" mm",()->remnants.settings(()->renderPackedPhotoOptimization(profiles,kerf,source,back,packed,resultPage,entry)));
+  button("Firma · Profil bazlı kalan parça sınırları",()->remnants.settings(()->renderPackedPhotoOptimization(profiles,kerf,source,back,packed,resultPage,entry)));
   if (back == null) {
    EditText folder = input("Klasör adı (isteğe bağlı)", entry.folder);
    folder.setSingleLine(true);
@@ -4947,6 +5050,9 @@ public class MainActivity extends Activity {
   button("Fotoğrafla tara", () -> showPhotoActions(generalReview, this::opt));
   EditText profileName = input("PROFİL İSMİ", "");
   profileName.setSingleLine(true);
+  note("Firma stoğundan parça önermek için marka, sistem, kod ve renk bilgilerini doldurun veya profili geçmişten seçin. Boş bırakılırsa normal yeni boy hesabı yapılır.");
+  EditText stockBrand=input("Marka (stok kontrolü için)",""),stockSystem=input("Sistem (eşikli / eşiksiz)",""),stockCode=input("Profil kodu",""),stockColor=input("Renk","");
+  button("Katalog / geçmiş / firma stoğundan profil seç",()->PaintProfileHistory.chooseStock(this,stockBrand,stockSystem,stockCode,profileName,null));
   note("Her satıra ölçü × adet girin. Stok boylarını noktalı virgülle ayırabilirsiniz. Testere payı her kesimde stok boyundan düşülür.");
   EditText stock = input("HAM PROFİL BOYU (mm)", String.valueOf(optimizationStockPreset()));
   LinearLayout presetRow=new LinearLayout(this);presetRow.setOrientation(LinearLayout.HORIZONTAL);body.addView(presetRow);
@@ -5006,12 +5112,15 @@ public class MainActivity extends Activity {
     String folderName = folder.getText().toString().trim();
     if (folderName.isEmpty()) folderName = profileName.getText().toString();
     String name=profileName.getText().toString().trim();
+    String code=stockCode.getText().toString().trim(),brand=stockBrand.getText().toString().trim(),system=stockSystem.getText().toString().trim(),color=stockColor.getText().toString().trim();
+    boolean checkStock=!ProfileIdentity.unknown(code)&&!brand.isEmpty()&&!system.isEmpty()&&!color.isEmpty()&&historyAccount()!=null;
     Map<Integer,ProfileCutPlan> byStock=new LinkedHashMap<>();
     for(CutPacking.Bar bar:bars){
-     ProfileCutPlan plan=byStock.computeIfAbsent(bar.stock,length->{ProfileCutPlan p=new ProfileCutPlan(name,name.isEmpty()?"Profil":name,length,null);p.fixedBars=new ArrayList<>();return p;});
+     ProfileCutPlan plan=byStock.computeIfAbsent(bar.stock,length->{ProfileCutPlan p=new ProfileCutPlan(code.isEmpty()?name:code,name.isEmpty()?"Profil":name,length,null);p.stockBrand=brand;p.stockSystem=system;p.stockColor=color;p.stockName=name;p.fixedBars=new ArrayList<>();return p;});
      plan.fixedBars.add(bar);plan.pieces.addAll(bar.pieces);
     }
     List<ProfileCutPlan> plans=new ArrayList<>(byStock.values());
+    if(checkStock){reviewNormalStock(plans,saw,"Manuel kesim optimizasyonu",this::opt,folderName);return;}
     Map<ProfileCutPlan,List<CutPacking.Bar>> packed=new LinkedHashMap<>();for(ProfileCutPlan plan:plans)packed.put(plan,plan.fixedBars);
     OperationHistory saved=saveOptimizationHistory(plans,saw,"Manuel kesim optimizasyonu",false,packed);
     if(!folderName.isEmpty())renameSavedOperation(saved,folderName);

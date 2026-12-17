@@ -23,6 +23,7 @@ final class OptimizationCatalog {
   new Entry("25G37", "Cam Çıtası", "RST116 / RWT64"),
   new Entry("25G14", "Cam Çıtası", "RST116 / RWT64")
  };
+ static Entry[] entries(){return ENTRIES.clone();}
  static Entry find(String code, String manufacturer, String system, String name) {
   String key = ProfileScanDetails.key(code), maker = ProfileScanDetails.key(manufacturer);
   if (key.startsWith("ASAS")) {key = key.substring(4); maker = "ASAS";}

@@ -298,7 +298,8 @@ final class PaintPreparationWorkshop {
   a.page("Firma stok kontrolü");a.pageBack=this::show;a.note("Ortak stok yükleniyor…");LinearLayout target=a.body;
   a.companyStock().load(a.historyAccount(),session->{if(a.body==target){loadRaw(session);optimizeLoaded();}},error->{if(a.body==target){a.note(error);a.button("Stok kullanmadan optimize et",()->{inventory.clear();inventorySession=null;optimizeLoaded();});a.button("Tekrar dene",this::optimize);a.button("Geri dön",this::show);}});
  }
- private void optimizeLoaded(){
+ private void optimizeLoaded(){optimizeLoaded(true);}
+ private void optimizeLoaded(boolean checkUnknown){
   final List<PaintCutPlan.Group> groups;
   final List<PieceInventory> colored;
   try {
@@ -306,6 +307,7 @@ final class PaintPreparationWorkshop {
    String account=a.historyAccount();
    colored=inventorySession==null?new ArrayList<>():new PieceInventoryWorkshop(a,this::show,account,inventorySession).snapshot();
   }catch(RuntimeException error){toast(error.getMessage());return;}
+  if(checkUnknown&&inventorySession!=null){List<ProfileIdentity.Candidate> candidates=ProfileIdentity.candidates(groups,colored);if(!candidates.isEmpty()){reviewUnknown(candidates);return;}}
   List<PaintCutPlan.Stock> stocks=new ArrayList<>();
   for(PaintCutPlan.Stock s:inventory){PaintCutPlan.Stock copy=new PaintCutPlan.Stock(s.brand,s.system,s.code,s.name,s.length,s.qty,s.note);copy.available=s.available;stocks.add(copy);}
   boolean mixed=mix;
@@ -322,6 +324,24 @@ final class PaintPreparationWorkshop {
     });
    }catch(RuntimeException error){a.runOnUiThread(()->{if(!a.isFinishing()&&!a.isDestroyed()&&a.body==target){toast(error.getMessage());show();}});}
   },"paint-piece-check").start();
+ }
+ private void reviewUnknown(List<ProfileIdentity.Candidate> candidates){
+  a.page("Stokta kodu bilinmeyen parçalar");a.pageBack=this::show;
+  a.note("Benzer isimli, aynı marka ve sistemde uygun boylu stok bulundu. Sadece gerçek kesitini doğrulayabildiğiniz parçaları eşleştirin; isim benzerliği yeterli değildir.");
+  int limit=Math.min(candidates.size(),50);
+  for(int i=0;i<limit;i++){
+   ProfileIdentity.Candidate candidate=candidates.get(i);PieceInventory item=candidate.item;PaintCutPlan.Group group=candidate.group;
+   LinearLayout panel=card();label(panel,item.number+" · "+item.name,18);
+   label(panel,item.brand+" · "+item.system+" · "+ShopDimensions.mm(item.length)+" mm · "+item.color+" · Raf "+item.rack,14);
+   label(panel,"Olası eşleşme: "+group.code+" · "+group.profileName,16);
+   a.button(panel,"Kesiti doğrula ve kodu kaydet",()->new AlertDialog.Builder(a).setTitle("Profil kodu "+group.code+" doğru mu?")
+    .setMessage("Fiziksel "+item.number+" parçasının kesiti, marka ve sistemi belgedeki "+group.code+" profiliyle tamamen aynı mı? Doğrulanırsa ortak firma stoğunda kalıcı güncellenir.")
+    .setNegativeButton("Hayır",null).setPositiveButton("Evet, doğruladım",(d,w)->{
+     new PieceInventoryWorkshop(a,this::show,a.historyAccount(),inventorySession).confirmIdentity(item,group.code,ok->{if(ok)optimize();else show();});
+    }).show());
+  }
+  if(candidates.size()>limit)a.note("İlk 50 aday gösteriliyor. Diğerlerini stokta Kod doğrulaması bekleyenler bölümünden inceleyin.");
+  a.button("Doğrulamadan devam et",()->optimizeLoaded(false));a.button("Geri dön",this::show);
  }
  private void reviewReuse(List<PaintCutPlan.Group> groups,List<PaintCutPlan.Stock> stocks,boolean mixed,List<PaintCutPlan.Reuse> choices){
   a.page("Elinizde kullanılabilir parça var");a.pageBack=this::show;

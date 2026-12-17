@@ -192,7 +192,7 @@ final class SmartCutStation {
  private void alert(){try{if(tone==null)tone=new ToneGenerator(AudioManager.STREAM_MUSIC,100);tone.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD,500);}catch(RuntimeException ignored){}}
  private void update(){
   if(status==null)return;
-  selection.setText(selected==null?"Numara / QR bekleniyor":selected.number+" · "+selected.profile+" · "+selected.name+"\n"+selected.system+" · "+selected.color+"\n"+ShopDimensions.mm(selected.length)+" mm × "+selected.quantity+" adet · Raf: "+(selected.rack.isEmpty()?"Belirtilmedi":selected.rack));
+  selection.setText(selected==null?"Numara / QR bekleniyor":selected.number+" · "+ProfileIdentity.display(selected.profile)+" · "+selected.name+"\n"+selected.system+" · "+selected.color+"\n"+ShopDimensions.mm(selected.length)+" mm × "+selected.quantity+" adet · Raf: "+(selected.rack.isEmpty()?"Belirtilmedi":selected.rack));
   String label=calibration!=0?"Kalibrasyon sürüyor":pending?"Kesim sesi algılandı. Stok düşümü için onay bekleniyor.":cycle?(latched==null?"UYARI: QR okutulmadan yüksek ses algılandı!":"Kesim sesi algılanıyor…"):audio==null?"Mikrofon kapalı":detector==null?"Önce ses kalibrasyonu yapın":selected==null?"Hazır · Numara veya QR gösterin":"Hazır · Kesim sesi bekleniyor";
   status.setText(label);status.setTextColor(cycle&&latched==null?0xffff8090:pending?0xffffd18b:0xffdff5ff);
   counts.setText("Onaylanan: "+confirmed+" · QR olmadan / onaysız algılanan: "+warnings);
@@ -202,7 +202,7 @@ final class SmartCutStation {
   if(!pending||latched==null||cycle||confirmBusy)return;
   PieceInventory item=latched;
   EditText qty=new EditText(a);qty.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);qty.setText("1");
-  AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Gerçekten kaç parça kullanıldı?").setMessage(item.number+" · "+item.profile+" · "+ShopDimensions.mm(item.length)+" mm · Mevcut "+item.quantity+" adet. Ses tek başına kesim kanıtı değildir.").setView(qty).setNegativeButton("Vazgeç",null).setPositiveButton("Stoğu düş",null).create();
+  AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Gerçekten kaç parça kullanıldı?").setMessage(item.number+" · "+ProfileIdentity.display(item.profile)+" · "+ShopDimensions.mm(item.length)+" mm · Mevcut "+item.quantity+" adet. Ses tek başına kesim kanıtı değildir.").setView(qty).setNegativeButton("Vazgeç",null).setPositiveButton("Stoğu düş",null).create();
   dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
    int amount;try{amount=Integer.parseInt(qty.getText().toString().trim());if(amount<1||amount>item.quantity)throw new NumberFormatException();}catch(NumberFormatException e){qty.setError("1 ile "+item.quantity+" arasında adet girin.");return;}
    confirmBusy=true;dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);update();
