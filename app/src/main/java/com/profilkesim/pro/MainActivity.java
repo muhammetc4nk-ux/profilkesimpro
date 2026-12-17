@@ -1979,8 +1979,8 @@ public class MainActivity extends Activity {
   if (back != null) back.run();
  }
 
- private String archiveDocument(int number){return ArchiveDocuments.capture(this,photoReview.photoSources.get(number));}
- void releaseTemaCutReview() {
+ String archiveDocument(int number){return ArchiveDocuments.capture(this,photoReview.photoSources.get(number));}
+ private void releaseTemaCutReview() {
   if (photoReview.back == null) return;
   for (Uri source : photoReview.photoSources.values()) CutDocumentPages.deleteRendered(this, source);
   photoReview = generalReview;

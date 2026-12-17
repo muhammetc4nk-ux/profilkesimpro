@@ -182,7 +182,7 @@ final class PaintPreparationWorkshop {
      PaintCutPlan.validate(row);added.add(row);
     }
     if(added.isEmpty())throw new IllegalArgumentException("En az bir ölçü girin.");
-    o.rows.addAll(added);List<String> docs=new ArrayList<>(o.archiveDocuments);for(int n:photos.keySet())docs.add(a.archiveDocument(n));o.archiveDocuments.clear();o.archiveDocuments.addAll(java.util.Arrays.asList(ArchiveDocuments.bounded(docs)));save();detail(o);
+    o.rows.addAll(added);save();detail(o);
    }catch(IllegalArgumentException error){toast(error.getMessage());}
   });
   a.button("Vazgeç",()->detail(o));
@@ -224,7 +224,7 @@ final class PaintPreparationWorkshop {
   List<PaintCutPlan.Row> added=new ArrayList<>();
   for(List<MainActivity.CutRow> rows:photos.values())added.addAll(convertRows(rows));
   if(added.isEmpty())throw new IllegalArgumentException("Aktarılacak pozitif adetli profil bulunamadı.");
-  o.rows.addAll(added);save();detail(o);
+  o.rows.addAll(added);List<String> docs=new ArrayList<>(o.archiveDocuments);for(int n:photos.keySet())docs.add(a.archiveDocument(n));o.archiveDocuments.clear();o.archiveDocuments.addAll(java.util.Arrays.asList(ArchiveDocuments.bounded(docs)));save();detail(o);
  }
  private void importDocuments(Map<Integer,List<MainActivity.CutRow>> photos) {
   List<PaintCutPlan.Order> created=new ArrayList<>();
