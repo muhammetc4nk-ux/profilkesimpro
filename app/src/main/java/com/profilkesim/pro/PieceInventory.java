@@ -1,7 +1,7 @@
 package com.profilkesim.pro;
 
 /** A piece inventory lot is already cut to length and has a recorded colour.
- * It is never shared with the unpainted stock used by the paint optimizer. */
+ * It stays separate from raw stock and may be proposed for approved zero-waste reuse. */
 final class PieceInventory {
  final String profile, color;
  final int length, quantity;

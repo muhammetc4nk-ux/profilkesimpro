@@ -35,6 +35,10 @@ final class PieceInventoryWorkshop {
    }
   }catch(JSONException|IllegalArgumentException error){readable=false;items.clear();}
  }
+ List<PieceInventory> snapshot(){
+  if(!readable)throw new IllegalStateException("Renkli parça kayıtları okunamadı.");
+  return new ArrayList<>(items);
+ }
  private boolean save(List<PieceInventory> next) {
   try{
    JSONArray data=new JSONArray();
@@ -47,7 +51,7 @@ final class PieceInventoryWorkshop {
  private String value(EditText field){return field.getText().toString();}
  void show(){
   a.page("Elimizdeki Parça Malzemeler");a.pageBack=back;
-  a.note("Boyanmış veya renkli hazır profil parçalarını kaydedin. Boyaya hazırlıktaki ham stoktan ayrı tutulur. Kayıtlar bu cihazda hesabınıza özel saklanır.");
+  a.note("Boyanmış veya renkli hazır profil parçalarını kaydedin. Boyaya hazırlıktaki ham stoktan ayrı tutulur; firesiz eşleşmeler onayınızla önerilir. Kayıtlar bu cihazda hesabınıza özel saklanır.");
   if(!readable){a.note("Mevcut kayıtlar okunamadı. Veri kaybını önlemek için değişiklik yapılamıyor.");a.button("Geri dön",back);return;}
   a.button("+ Parça malzeme ekle",()->edit(null));
   EditText search=a.input("Profil adı veya renk ile ara","");
