@@ -202,4 +202,33 @@ public class LogikalLocalReaderTest {
   LogikalLocalReader.Piece p=LogikalLocalReader.read(words,1000,1000).pieces.get(0);
   assertEquals(1,p.quantity);assertEquals("0",p.leftAngle);assertEquals("0",p.rightAngle);
  }
+ @Test public void uniquePhysicalSegmentReplacesWrongFooterBox() {
+  List<LogikalLocalReader.Piece> pieces=Arrays.asList(
+   new LogikalLocalReader.Piece(23770,1,"003","T116A06",false,new int[]{720,150,727,172},"0","0"),
+   new LogikalLocalReader.Piece(24010,1,"003","T116A09",false,new int[]{790,160,797,180},"0","0"));
+  LogikalLocalReader.Piece p=LogikalLocalReader.physicalPiece(pieces,23770,"003","T116A06",new int[]{940,130,950,150});
+  assertEquals(720,p.positionBox[0]);assertEquals("T116A06",p.code);
+  assertNull(LogikalLocalReader.physicalPiece(pieces,60000,"003","T116V02",new int[]{940,130,950,150}));
+ }
+ @Test public void footerNumbersCannotBecomeCutSegments() {
+  List<CutSheet.Word> words=Arrays.asList(w("Kesim",20,10,40),w("Optimizasyonu",70,10,100),
+   w("Asas",20,50,40),w("T116A09",70,50,80),w("003",120,80,30),w("1x",25,100,20),w("2401(3)",200,100,70),
+   w("ORGADATA",20,850,100),w("003",120,875,30),w("6000(1)",200,895,70));
+  LogikalLocalReader.Report r=LogikalLocalReader.read(words,1000,1000);
+  assertEquals(1,r.pieces.size());assertEquals(24010,r.pieces.get(0).length);
+ }
+ @Test public void oversizedMisreadMayBeCorrectedOnlyByTwoPhysicalReadings() {
+  LogikalLocalReader.Piece a=new LogikalLocalReader.Piece(24010,1,"004","T116V02",false,new int[]{400,150,410,170},"45","45");
+  LogikalLocalReader.Piece b=new LogikalLocalReader.Piece(24010,1,"004","T116V02",false,new int[]{401,151,411,171},"45","45");
+  assertEquals(24010,LogikalLocalReader.verifiedMeasureCorrection(Arrays.asList(a),Arrays.asList(b),240170,"004","T116V02",a.positionBox).length);
+  assertNull(LogikalLocalReader.verifiedMeasureCorrection(Arrays.asList(a),Arrays.asList(b),240170,"004","T116V02",new int[]{800,150,810,170}));
+  assertNull(LogikalLocalReader.verifiedMeasureCorrection(Arrays.asList(a),Arrays.asList(new LogikalLocalReader.Piece(24020,1,"004","T116V02",false,b.positionBox,"45","45")),240170,"004","T116V02",a.positionBox));
+ }
+ @Test public void repeatedPiecesWithoutReliableBoxAreNotMislocated() {
+  List<LogikalLocalReader.Piece> pieces=Arrays.asList(
+   new LogikalLocalReader.Piece(14850,1,"001","T64F07",false,new int[]{200,150,210,170},"45","45"),
+   new LogikalLocalReader.Piece(14850,1,"001","T64F07",false,new int[]{200,350,210,370},"45","45"));
+  assertNull(LogikalLocalReader.physicalPiece(pieces,14850,"001","T64F07",new int[]{900,200,910,220}));
+  assertEquals(350,LogikalLocalReader.physicalPiece(pieces,14850,"001","T64F07",pieces.get(1).positionBox).positionBox[1]);
+ }
 }
