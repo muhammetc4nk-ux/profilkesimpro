@@ -3808,20 +3808,29 @@ public class MainActivity extends Activity {
    LinearLayout presetRow=new LinearLayout(this);presetRow.setOrientation(LinearLayout.HORIZONTAL);body.addView(presetRow);
    TextView selected=text("Yeni profiller: "+photoReview.defaultStock+" mm",14);
    selected.setTextColor(0xffdff5ff);
+   EditText customStock=new EditText(this);
+   customStock.setText(String.valueOf(photoReview.defaultStock));
+   customStock.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+   customStock.setHint("Özel profil stok boyu (mm)");
+   java.util.function.IntConsumer applyLength=mm->{
+    StockPresets.require(mm);
+    String value=String.valueOf(mm);
+    photoReview.defaultStock=mm;
+    storeOptimizationStockPreset(mm);
+    StockPresets.apply(photoReview.stockDrafts,mm);
+    for(List<EditText> group:stocks.values())for(EditText field:group)
+     if(!value.contentEquals(field.getText()))field.setText(value);
+    customStock.setText(value);
+    selected.setText("Tüm profiller: "+mm+" mm");
+   };
    for(int mm:new int[]{6000,7000}){
-    Button choose=button(presetRow,mm+" mm",()->{
-     String value=String.valueOf(mm);
-     photoReview.defaultStock=mm;
-     storeOptimizationStockPreset(mm);
-     // All pages and all sources, including profiles hidden by pagination.
-     StockPresets.apply(photoReview.stockDrafts,mm);
-     for(List<EditText> group:stocks.values())for(EditText field:group)
-      if(!value.contentEquals(field.getText()))field.setText(value);
-     selected.setText("Tüm profiller: "+mm+" mm");
-    });
+    Button choose=button(presetRow,mm+" mm",()->applyLength.accept(mm));
     LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(54),1);p.setMargins(dp(3),dp(4),dp(3),dp(4));choose.setLayoutParams(p);
    }
    body.addView(selected);
+   planLabel(body,"Özel ham stok boyu (mm)",15,0xffdff5ff);
+   body.addView(customStock,new LinearLayout.LayoutParams(-1,dp(52)));
+   button("Özel boyu tüm profillere uygula",()->{try{applyLength.accept(StockPresets.parse(customStock.getText().toString()));}catch(IllegalArgumentException error){customStock.setError(error.getMessage());}});
    note("Hızlı elle giriş · Tek profil adı, çok sayıda ölçü");
    EditText commonProfile=input("TÜM ELLE GİRİLEN KESİMLERİN PROFİL ADI / KODU",photoReview.manualProfile);
    commonProfile.setSingleLine(true);
@@ -4919,6 +4928,7 @@ public class MainActivity extends Activity {
   button("Kesim planı oluştur", () -> {
    try {
     List<Integer> stocks = ShopDimensions.stocks(stock.getText().toString());
+    if(stocks.size()==1&&stocks.get(0)>0&&stocks.get(0)%ShopDimensions.PER_MM==0)storeOptimizationStockPreset(stocks.get(0)/ShopDimensions.PER_MM);
     int saw = ShopDimensions.tenths(kerf.getText().toString(), "Testere payı");
     List<Integer> pieces = new ArrayList<>();
     StringBuilder entries = new StringBuilder();
