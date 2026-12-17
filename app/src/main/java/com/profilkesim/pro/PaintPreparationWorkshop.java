@@ -76,7 +76,8 @@ final class PaintPreparationWorkshop {
   a.note("50 mm boyama payı / parça · 5 mm testere payı / kesim. Ölçüleri boyama payı eklemeden girin.");
   LinearLayout mode=card();
   check(mode,"Aynı ham profil boyunda farklı renkleri birleştir (az fire)",mix,b->{mix=b;save();});
-  a.button("Elimizdeki malzemeler · "+inventory.size()+" stok kaydı",this::showInventory);
+  a.button("Elimizdeki ham malzemeler · "+inventory.size()+" stok kaydı",this::showInventory);
+  a.button("Elimizdeki Parça Malzemeler",()->a.openPieceInventory(this::show));
   a.button("Belgelerden müşteri listeleri oluştur (çoklu fotoğraf / PDF)",()->a.openPaintCutReview(this::importDocuments,this::show));
   a.button("+ Müşteri / sistem listesi ekle",()->metadata(null));
   for(PaintCutPlan.Order o:orders) {

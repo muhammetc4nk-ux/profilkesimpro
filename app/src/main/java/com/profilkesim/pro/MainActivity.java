@@ -47,6 +47,16 @@ public class MainActivity extends Activity {
   if (paintPreparation == null) paintPreparation = new PaintPreparationWorkshop(this);
   paintPreparation.show();
  }
+ private void openPieceInventory() { openPieceInventory(this::home); }
+ void openPieceInventory(Runnable back) {
+  String account=historyAccount();
+  if(account==null){
+   page("Elimizdeki Parça Malzemeler");pageBack=back;
+   note("Malzeme kayıtlarını açmak için hesabınızla giriş yapın.");
+   button("Geri dön",back);return;
+  }
+  new PieceInventoryWorkshop(this,back,account).show();
+ }
  private final Map<TemaCatalog.Series, TemaWorkshop> temaWorkshops = new java.util.EnumMap<>(TemaCatalog.Series.class);
  private final PhotoReview generalReview = new PhotoReview("Fotoğraflardan kesim listesi", null, null, null);
  private final PhotoReview albertReview = new PhotoReview("Albert Genau İmalat Kesim Listesi", null, null, null);
@@ -1012,6 +1022,9 @@ public class MainActivity extends Activity {
   homeButton("Boyaya Hazırlanacak Malzemeler", android.R.drawable.ic_menu_sort_by_size,
    WorkshopActions.Tone.PRIMARY, 0xff85e6b8, this::openPaintPreparation);
 
+  homeButton("Elimizdeki Parça Malzemeler", android.R.drawable.ic_menu_agenda,
+   WorkshopActions.Tone.PRIMARY, 0xff91d5ff, this::openPieceInventory);
+
   planLabel(body, "İmalat klasörleri", 16, 0xffdff5ff);
   temaMenu(TemaCatalog.Series.ALDOKS);
   temaMenu(TemaCatalog.Series.C60);
@@ -1325,18 +1338,18 @@ public class MainActivity extends Activity {
   body.addView(results);
   String[] labels = {"Sistem çizimi yap ve imalat raporu al", "Aldox İmalat · Çizim yap", "C60 İmalat · Çizim yap", "ALDOX · Çizim fotoğrafı tara",
    "C60 · Çizim fotoğrafı tara", "Kesim Optimizasyonu Yap",
-   "Cam m² hesaplama", "Geçmiş", "Motor kumanda tanıtımları", "Albert Genau imalat", "Boyaya Hazırlanacak Malzemeler"};
+   "Cam m² hesaplama", "Geçmiş", "Motor kumanda tanıtımları", "Albert Genau imalat", "Boyaya Hazırlanacak Malzemeler", "Elimizdeki Parça Malzemeler"};
   String drawingKeywords = "kasa kanat profil açı derece 45 90 imalat pdf çizim tema asistal saray asaş etek";
   String scanKeywords = "fotoğrafla kağıt resim el yazısı eskiz ölçü al kamera tema asistal saray asaş";
   String[] keywords = {drawingKeywords + " aldoks al45 c60 rw60 ısı yalıtımlı doğrama pvc cam balkon sürme sineklik zip giyotin pergola tambalkon",
    drawingKeywords + " aldox aldoks al45", drawingKeywords + " c60 rw60",
    scanKeywords + " aldoks al45", scanKeywords + " rw60",
    "profil çubuk kompozit levha fotoğraf liste tarama kamera ocr fire stok testere hesap", "cam metrekare alan", "kayıt geçmiş işlem klasör arama",
-   "motor kumanda somfy mosel limit ayarı", "albert albertgenau bayi kesim listesi motor kumanda limit ayarı ayarları eski yeni güncel", "boyama boya ral ham profil müşteri renk optimizasyon"};
+   "motor kumanda somfy mosel limit ayarı", "albert albertgenau bayi kesim listesi motor kumanda limit ayarı ayarları eski yeni güncel", "boyama boya ral ham profil müşteri renk optimizasyon", "parça artık malzeme stok boy adet renk ral profil depo envanter"};
   Runnable[] routes = {this::openDrawingSetup, () -> openJoineryManufacturingFolder(TemaCatalog.Series.ALDOKS),
    () -> openJoineryManufacturingFolder(TemaCatalog.Series.C60), () -> openSearchTema(TemaCatalog.Series.ALDOKS, true),
    () -> openSearchTema(TemaCatalog.Series.C60, true), this::openOptimizationSetup,
-   this::glass, this::history, this::openMotorGuides, this::openDealerGate, this::openPaintPreparation};
+   this::glass, this::history, this::openMotorGuides, this::openDealerGate, this::openPaintPreparation, this::openPieceInventory};
   List<Runnable> matches = new ArrayList<>();
   search.addTextChangedListener(new android.text.TextWatcher() {
    @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
