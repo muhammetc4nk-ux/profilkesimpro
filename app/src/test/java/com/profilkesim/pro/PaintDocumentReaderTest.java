@@ -69,4 +69,24 @@ public class PaintDocumentReaderTest {
   line(900,"RAL",600,"7016",700);
   assertEquals("",PaintDocumentReader.readColor(words,1000));
  }
+ @Test public void secondPassWithoutHeadersStillLocatesEveryNumericCell(){
+  line(30,"ALBERTGENAU",30,"SLIDEMASTER",500,"TWIN",650);
+  line(400,"PROFİL",300,"KESİM",360,"ÖLÇÜLERİ",425);
+  line(440,"PROFİL",230,"ÖLÇÜ",630,"MİKTAR",820,"BİRİM",940);
+  List<CutSheet.Word> header=new ArrayList<>(words);words.clear();
+  line(500,"B15082--",145,"KASA",250,"3287",630,"2",830,"ADET",920);
+  line(550,"B15081--",145,"AYAR",250,"0",630,"ADET",920);
+  line(600,"B15091--",145,"ALT",250,"ADET",920);
+  PaintDocumentReader.Scan result=PaintDocumentReader.parse(words,header,1000,1200);
+  assertTrue(result.header.form);assertEquals(3,result.rows.size());
+  assertEquals(32870,result.rows.get(0).length);assertEquals(2,result.rows.get(0).quantity);
+  assertEquals(0,result.rows.get(1).length);assertEquals(-1,result.rows.get(1).quantity);
+  assertEquals(-1,result.rows.get(2).length);assertNotNull(result.rows.get(2).lengthCell);assertNotNull(result.rows.get(2).quantityCell);
+ }
+ @Test public void handwrittenColorWithColonAndSplitLetters(){
+  line(800,"RAL:7039",600);
+  assertEquals("7039",PaintDocumentReader.readColor(words,1000));
+  words.clear();line(800,"R",550,"A",570,"L",590,"9016",630);
+  assertEquals("9016",PaintDocumentReader.readColor(words,1000));
+ }
 }
