@@ -42,10 +42,16 @@ public class PieceInventoryTest {
   java.util.List<PieceInventory> restored=PieceInventory.restore(consumed,consumed.get(1).id);
   assertEquals(2,restored.size());assertFalse(restored.get(0).cut);assertFalse(restored.get(1).cut);
   assertEquals(3,restored.get(0).quantity);assertEquals(2,restored.get(1).quantity);
-  assertNotEquals(consumed.get(1).id,restored.get(1).id);
+  assertEquals(consumed.get(1).id,restored.get(1).id);
  }
  @Test(expected=IllegalArgumentException.class) public void cannotRestoreActiveStock(){
   PieceInventory a=PieceInventory.parse("B15082","9016","2050","1");
   PieceInventory.restore(java.util.Collections.singletonList(a),a.id);
+ }
+ @Test public void qrAndRackSurviveFullConsumptionAndRestore(){
+  PieceInventory a=new PieceInventory("B15082","7016",25000,2,"stable",false,"Albert","Twin","Kasa","A-2");
+  java.util.List<PieceInventory> archived=PieceInventory.consume(java.util.Collections.singletonList(a),java.util.Collections.singletonMap(a.id,2));
+  assertEquals(a.id,archived.get(0).id);assertEquals("A-2",archived.get(0).rack);assertTrue(archived.get(0).cut);
+  assertEquals(a.id,PieceInventory.restore(archived,a.id).get(0).id);
  }
 }

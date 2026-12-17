@@ -47,11 +47,22 @@ public class MainActivity extends Activity {
   if (paintPreparation == null) paintPreparation = new PaintPreparationWorkshop(this);
   paintPreparation.show();
  }
+ private static final int STOCK_IMPORT_FILE=7541, STOCK_SPEECH=7542;
+ private PhotoResult<Uri> pendingStockImport;
+ private PhotoResult<String> pendingStockSpeech;
+ void openStockImport(PhotoResult<Uri> callback){
+  pendingStockImport=callback;
+  try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),STOCK_IMPORT_FILE);}catch(RuntimeException e){pendingStockImport=null;Toast.makeText(this,"Dosya seçici açılamadı.",Toast.LENGTH_LONG).show();}
+ }
+ void openStockSpeech(PhotoResult<String> callback){
+  pendingStockSpeech=callback;
+  try{startActivityForResult(new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE,"tr-TR").putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT,"Ölçü ve adet söyleyin"),STOCK_SPEECH);}catch(RuntimeException e){pendingStockSpeech=null;Toast.makeText(this,"Bu cihazda ses tanıma kullanılamıyor.",Toast.LENGTH_LONG).show();}
+ }
  private void openPieceInventory() { openPieceInventory(this::home); }
  void openPieceInventory(Runnable back) {
   String account=historyAccount();
   if(account==null){
-   page("Elimizdeki Parça Malzemeler");pageBack=back;
+   page("Stok ve Raf Yönetimi");pageBack=back;
    note("Malzeme kayıtlarını açmak için hesabınızla giriş yapın.");
    button("Geri dön",back);return;
   }
@@ -1023,7 +1034,7 @@ public class MainActivity extends Activity {
   homeButton("Boyaya Hazırlanacak Malzemeler", android.R.drawable.ic_menu_sort_by_size,
    WorkshopActions.Tone.PRIMARY, 0xff85e6b8, this::openPaintPreparation);
 
-  homeButton("Elimizdeki Parça Malzemeler", android.R.drawable.ic_menu_agenda,
+  homeButton("Stok ve Raf Yönetimi", android.R.drawable.ic_menu_agenda,
    WorkshopActions.Tone.PRIMARY, 0xff91d5ff, this::openPieceInventory);
 
   planLabel(body, "İmalat klasörleri", 16, 0xffdff5ff);
@@ -1340,7 +1351,7 @@ public class MainActivity extends Activity {
   body.addView(results);
   String[] labels = {"Sistem çizimi yap ve imalat raporu al", "Aldox İmalat · Çizim yap", "C60 İmalat · Çizim yap", "ALDOX · Çizim fotoğrafı tara",
    "C60 · Çizim fotoğrafı tara", "Kesim Optimizasyonu Yap",
-   "Cam m² hesaplama", "Geçmiş", "Motor kumanda tanıtımları", "Albert Genau imalat", "Boyaya Hazırlanacak Malzemeler", "Elimizdeki Parça Malzemeler"};
+   "Cam m² hesaplama", "Geçmiş", "Motor kumanda tanıtımları", "Albert Genau imalat", "Boyaya Hazırlanacak Malzemeler", "Stok ve Raf Yönetimi"};
   String drawingKeywords = "kasa kanat profil açı derece 45 90 imalat pdf çizim tema asistal saray asaş etek";
   String scanKeywords = "fotoğrafla kağıt resim el yazısı eskiz ölçü al kamera tema asistal saray asaş";
   String[] keywords = {drawingKeywords + " aldoks al45 c60 rw60 ısı yalıtımlı doğrama pvc cam balkon sürme sineklik zip giyotin pergola tambalkon",
@@ -2406,6 +2417,8 @@ public class MainActivity extends Activity {
 
  @Override protected void onActivityResult(int request, int result, Intent data) {
   super.onActivityResult(request, result, data);
+  if (request==STOCK_IMPORT_FILE){PhotoResult<Uri> callback=pendingStockImport;pendingStockImport=null;if(callback!=null&&result==RESULT_OK&&data!=null&&data.getData()!=null)callback.accept(data.getData());return;}
+  if(request==STOCK_SPEECH){PhotoResult<String> callback=pendingStockSpeech;pendingStockSpeech=null;if(callback!=null&&result==RESULT_OK&&data!=null){ArrayList<String> words=data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);if(words!=null&&!words.isEmpty())callback.accept(words.get(0));}return;}
   if (AccessGate.onActivityResult(this, request, result, data)) return;
   if (request == SAVE_MEASURE_SVG) {
    Uri destination = data == null ? null : data.getData();
