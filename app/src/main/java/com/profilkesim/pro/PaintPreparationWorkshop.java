@@ -281,7 +281,7 @@ final class PaintPreparationWorkshop {
  }
  private void reviewReuse(List<PaintCutPlan.Group> groups,List<PaintCutPlan.Stock> stocks,boolean mixed,List<PaintCutPlan.Reuse> choices){
   a.page("Elinizde kullanılabilir parça var");a.pageBack=this::show;
-  a.note(choices.size()+" mevcut parça firesiz kullanılabilir. Mevcut renk farklı olsa da yeniden boyanabilir durumdaysa seçin. Profil kesiti ve markasının aynı olduğunu fiziksel olarak doğrulayın. Seçilmeyen parçalar plana alınmaz.");
+  a.note(choices.size()+" firesiz parça bulundu. Kullanılacakları seçin; onaylananlar otomatik Kesilen arşivine taşınır. Profil kesitini, markayı ve yeniden boyamaya uygunluğu doğrulayın.");
   // The dialog list is virtualized, including large inventories.
   String[] labels=new String[choices.size()];
   boolean[] selected=new boolean[choices.size()];
@@ -292,7 +292,7 @@ final class PaintPreparationWorkshop {
    label.append("\nFire: 0 mm · ").append(reuse.kerf==0?"Kesim gerekmez":"5 mm/kesim testere payı dahil");
    labels[i]=label.toString();
   }
-  a.button("Parçaları seç ve optimizasyon yap",()->new AlertDialog.Builder(a)
+  a.button("Parçaları tek tek seç",()->new AlertDialog.Builder(a)
    .setTitle("Elinde parça var, kullanmak istiyor musun?")
    .setMultiChoiceItems(labels,selected,(d,i,checked)->selected[i]=checked)
    .setPositiveButton("Seçilenleri kullan",(d,w)->{
@@ -301,17 +301,18 @@ final class PaintPreparationWorkshop {
     calculate(groups,stocks,mixed,accepted);
    }).setNegativeButton("Hiçbirini kullanma",(d,w)->calculate(groups,stocks,mixed,new ArrayList<>()))
    .setNeutralButton("Vazgeç",null).show());
-  a.button("Tümünü kullan (aynı profil / yeniden boyamaya uygun)",()->new AlertDialog.Builder(a)
+  a.button("Tümünü kullan",()->new AlertDialog.Builder(a)
    .setTitle("Tüm firesiz parçaları kullan?")
    .setMessage("Profil kesitleri ve yeniden boyamaya uygunluğu kontrol edildi mi? "+choices.size()+" parça kullanılacak.")
-   .setPositiveButton("Evet, kullan",(d,w)->calculate(groups,stocks,mixed,choices)).setNegativeButton("Vazgeç",null).show());
-  a.button("Kullanma · Yeni optimizasyon hesapla",()->calculate(groups,stocks,mixed,new ArrayList<>()));
+   .setPositiveButton("Evet, stoktan düş",(d,w)->calculate(groups,stocks,mixed,choices)).setNegativeButton("Vazgeç",null).show());
+  a.button("Hiçbirini kullanma",()->calculate(groups,stocks,mixed,new ArrayList<>()));
   a.button("Geri dön",this::show);
  }
  private void calculate(List<PaintCutPlan.Group> groups,List<PaintCutPlan.Stock> stocks,boolean mixed,List<PaintCutPlan.Reuse> accepted){
   a.page("Boyaya hazırlık · Stok optimizasyonu");a.pageBack=this::show;
   a.note("Seçiminize göre eldeki malzemeler ve gerekli yeni boylar hesaplanıyor…");
   LinearLayout target=a.body;
+  final String account=a.historyAccount();
   new Thread(()->{
    try {
     List<MainActivity.ProfileCutPlan> plans=new ArrayList<>();
@@ -343,8 +344,18 @@ final class PaintPreparationWorkshop {
     String source=PaintCutPlan.TITLE+" · 50 mm/parça · Testere 5 mm/kesim (hazır parçada 0) · "+(mixed?"Renkler aynı ham profilde birleştirildi":"Renkler ayrı ham boylarda")
      +" · Onaylı renkli parça: "+accepted.size()+" adet / "+OptimizationStockUsage.metres(coloredLength)
      +" · Eldeki stok: "+oldBars+" boy / "+OptimizationStockUsage.metres(oldLength)+" · Yeni gerekli stok: "+newBars+" boy / "+OptimizationStockUsage.metres(newLength)
-     +" · Stok kayıtları planla değişmez; kullanımdan sonra güncelleyin.";
-    a.runOnUiThread(()->{if(!a.isFinishing()&&!a.isDestroyed()&&a.body==target)a.showPaintOptimization(plans,PaintCutPlan.KERF,source,this::show);});
+     +" · Onaylı renkli parçalar stoktan düşüldü; ham stok kayıtlarını kullanım sonrası güncelleyin.";
+    a.runOnUiThread(()->{
+     if(a.isFinishing()||a.isDestroyed()||a.body!=target)return;
+     try{
+      if(!accepted.isEmpty()){
+       if(account==null||!account.equals(a.historyAccount()))throw new IllegalStateException("Hesap değişti; optimizasyonu yeniden başlatın.");
+       if(!new PieceInventoryWorkshop(a,this::show,account).consume(accepted)){show();return;}
+      }
+      if(!accepted.isEmpty())toast(accepted.size()+" adet eldeki parça Kesilen arşivine taşındı.");
+      a.showPaintOptimization(plans,PaintCutPlan.KERF,source,this::show);
+     }catch(RuntimeException error){toast(error.getMessage());show();}
+    });
    }catch(RuntimeException error){a.runOnUiThread(()->{if(!a.isFinishing()&&!a.isDestroyed()&&a.body==target){toast(error.getMessage());show();}});}
   },"paint-stock-optimization").start();
  }

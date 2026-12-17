@@ -155,6 +155,7 @@ final class PaintCutPlan {
   // Prefer already cut exact pieces first, then exact combinations including saw allowance.
   Map<PieceInventory,Integer> counts=new java.util.IdentityHashMap<>();
   for(int pass=0;pass<2;pass++)for(PieceInventory item:items){
+   if(item.cut)continue;
    String code=key(item.profile);
    java.util.Set<String> brands=new java.util.HashSet<>();
    for(Group g:groups)if(g.code.equals(code))brands.add(g.brand);

@@ -124,4 +124,11 @@ public class PaintCutPlanTest {
   b.brand="Başka marka";
   assertTrue(PaintCutPlan.proposeReuse(PaintCutPlan.combine(Arrays.asList(a,b),true),Collections.singletonList(item)).isEmpty());
  }
+ @Test public void archivedColoredPiecesAreNeverRecommended(){
+  PaintCutPlan.Order o=order("A","7039","B15082",20000,2);
+  PieceInventory lot=new PieceInventory("B15082","9016",20500,2);
+  List<PieceInventory> stock=PieceInventory.consume(Collections.singletonList(lot),Collections.singletonMap(lot.id,1));
+  List<PaintCutPlan.Reuse> choices=PaintCutPlan.proposeReuse(PaintCutPlan.combine(Collections.singletonList(o),true),stock);
+  assertEquals(1,choices.size());assertFalse(choices.get(0).item.cut);
+ }
 }

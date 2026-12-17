@@ -3,15 +3,48 @@ package com.profilkesim.pro;
 /** A piece inventory lot is already cut to length and has a recorded colour.
  * It stays separate from raw stock and may be proposed for approved zero-waste reuse. */
 final class PieceInventory {
- final String profile, color;
+ final String profile, color, id;
  final int length, quantity;
+ final boolean cut;
 
  PieceInventory(String profile, String color, int length, int quantity) {
+  this(profile,color,length,quantity,java.util.UUID.randomUUID().toString(),false);
+ }
+ PieceInventory(String profile,String color,int length,int quantity,String id,boolean cut) {
+  this.id=required(id,"Stok kimliği");this.cut=cut;
   this.profile=required(profile,"Profil adı");
   this.color=required(color,"Renk");
   if(length<=0||length>ShopDimensions.MAX_TENTHS)throw new IllegalArgumentException("Geçerli bir pozitif parça boyu girin.");
   if(quantity<=0)throw new IllegalArgumentException("Adet en az 1 olmalı.");
   this.length=length;this.quantity=quantity;
+ }
+ /** Split a lot without deleting the consumed history. Reject stale/overdrawn approvals. */
+ static java.util.List<PieceInventory> consume(java.util.List<PieceInventory> items,java.util.Map<String,Integer> used){
+  java.util.List<PieceInventory> next=new java.util.ArrayList<>();
+  java.util.Map<String,Integer> remaining=new java.util.HashMap<>(used);
+  for(PieceInventory item:items){
+   Integer amount=remaining.get(item.id);
+   if(amount==null||item.cut){next.add(item);continue;}
+   if(amount<=0||amount>item.quantity)throw new IllegalArgumentException("Stok adedi değişmiş. Optimizasyonu tekrar başlatın.");
+   remaining.remove(item.id);
+   if(amount<item.quantity)next.add(new PieceInventory(item.profile,item.color,item.length,item.quantity-amount,item.id,false));
+   next.add(new PieceInventory(item.profile,item.color,item.length,amount,java.util.UUID.randomUUID().toString(),true));
+  }
+  if(!remaining.isEmpty())throw new IllegalArgumentException("Stok kaydı değişmiş. Optimizasyonu tekrar başlatın.");
+  return next;
+ }
+ /** Restore only a specifically selected archived lot; never silently reuse depleted stock. */
+ static java.util.List<PieceInventory> restore(java.util.List<PieceInventory> items,String id){
+  java.util.List<PieceInventory> next=new java.util.ArrayList<>();
+  boolean restored=false;
+  for(PieceInventory item:items){
+   if(item.id.equals(id)&&item.cut&&!restored){
+    next.add(new PieceInventory(item.profile,item.color,item.length,item.quantity));
+    restored=true;
+   }else next.add(item);
+  }
+  if(!restored)throw new IllegalArgumentException("Kesilen parça kaydı bulunamadı.");
+  return next;
  }
  static PieceInventory parse(String profile,String color,String length,String quantity) {
   int qty;

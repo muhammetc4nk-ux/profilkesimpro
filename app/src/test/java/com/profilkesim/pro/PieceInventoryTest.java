@@ -19,4 +19,33 @@ public class PieceInventoryTest {
  @Test(expected=IllegalArgumentException.class) public void rejectsZeroQuantity(){PieceInventory.parse("Kasa","RAL 7016","500","0");}
  @Test(expected=IllegalArgumentException.class) public void rejectsFractionalQuantity(){PieceInventory.parse("Kasa","RAL 7016","500","1,5");}
  @Test(expected=IllegalArgumentException.class) public void rejectsNegativeLength(){PieceInventory.parse("Kasa","RAL 7016","-500","1");}
+ @Test public void usedQuantityIsArchivedAndRemainingQuantityStaysAvailable(){
+  PieceInventory a=PieceInventory.parse("B15082","9016","2050","5");
+  java.util.List<PieceInventory> result=PieceInventory.consume(java.util.Collections.singletonList(a),java.util.Collections.singletonMap(a.id,2));
+  assertEquals(2,result.size());assertFalse(result.get(0).cut);assertEquals(3,result.get(0).quantity);
+  assertEquals(a.id,result.get(0).id);assertTrue(result.get(1).cut);assertEquals(2,result.get(1).quantity);
+  java.util.List<PieceInventory> second=PieceInventory.consume(result,java.util.Collections.singletonMap(a.id,3));
+  assertEquals(2,second.size());assertTrue(second.get(0).cut);assertTrue(second.get(1).cut);
+ }
+ @Test(expected=IllegalArgumentException.class) public void rejectsStaleOrOverdrawnApproval(){
+  PieceInventory a=PieceInventory.parse("B15082","9016","2050","1");
+  PieceInventory.consume(java.util.Collections.singletonList(a),java.util.Collections.singletonMap(a.id,2));
+ }
+ @Test(expected=IllegalArgumentException.class) public void consumedStockCannotBeConsumedAgain(){
+  PieceInventory a=PieceInventory.parse("B15082","9016","2050","1");
+  java.util.List<PieceInventory> archived=PieceInventory.consume(java.util.Collections.singletonList(a),java.util.Collections.singletonMap(a.id,1));
+  PieceInventory.consume(archived,java.util.Collections.singletonMap(archived.get(0).id,1));
+ }
+ @Test public void explicitRestoreReturnsOnlyTheArchivedLot(){
+  PieceInventory a=PieceInventory.parse("B15082","9016","2050","5");
+  java.util.List<PieceInventory> consumed=PieceInventory.consume(java.util.Collections.singletonList(a),java.util.Collections.singletonMap(a.id,2));
+  java.util.List<PieceInventory> restored=PieceInventory.restore(consumed,consumed.get(1).id);
+  assertEquals(2,restored.size());assertFalse(restored.get(0).cut);assertFalse(restored.get(1).cut);
+  assertEquals(3,restored.get(0).quantity);assertEquals(2,restored.get(1).quantity);
+  assertNotEquals(consumed.get(1).id,restored.get(1).id);
+ }
+ @Test(expected=IllegalArgumentException.class) public void cannotRestoreActiveStock(){
+  PieceInventory a=PieceInventory.parse("B15082","9016","2050","1");
+  PieceInventory.restore(java.util.Collections.singletonList(a),a.id);
+ }
 }
