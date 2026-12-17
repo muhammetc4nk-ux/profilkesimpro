@@ -33,7 +33,7 @@ final class StockQr {
   final String payload,code,name,detail,location;
   Label(String payload,String code,String name,String detail,String location){this.payload=payload;this.code=code;this.name=name;this.detail=detail;this.location=location;}
  }
- static Label label(PieceInventory item){return new Label(piece(item.id),item.profile,item.name,ShopDimensions.mm(item.length)+" mm · "+item.color,"Raf: "+(item.rack.isEmpty()?"Belirtilmedi":item.rack));}
+ static Label label(PieceInventory item){return new Label(piece(item.id),(item.number.isEmpty()?item.profile:item.number+" · "+item.profile),item.name,ShopDimensions.mm(item.length)+" mm · "+item.color,"Raf: "+(item.rack.isEmpty()?"Belirtilmedi":item.rack));}
  static Label rackLabel(String rack){return new Label(rack(rack),"RAF "+rack,"Stok konumu","","Raf QR kodu");}
  static void print(MainActivity a,List<Label> labels){
   if(labels.isEmpty()){android.widget.Toast.makeText(a,"Etiketlenecek kayıt yok.",android.widget.Toast.LENGTH_LONG).show();return;}
