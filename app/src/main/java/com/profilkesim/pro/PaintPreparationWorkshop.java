@@ -1,0 +1,231 @@
+package com.profilkesim.pro;
+
+import android.app.AlertDialog;
+import android.content.SharedPreferences;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.Toast;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+final class PaintPreparationWorkshop {
+ private final MainActivity a;
+ private final SharedPreferences prefs;
+ private final List<PaintCutPlan.Order> orders = new ArrayList<>();
+ private final List<PaintCutPlan.Stock> inventory = new ArrayList<>();
+ private boolean mix;
+ PaintPreparationWorkshop(MainActivity activity) {
+  a=activity;
+  String account=a.historyAccount();
+  String scope=java.util.UUID.nameUUIDFromBytes((account==null?"local":account).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+  prefs=a.getSharedPreferences("paint_preparation_v1_"+scope,0);
+  mix=prefs.getBoolean("mix",true);
+  try {
+   JSONArray saved=new JSONArray(prefs.getString("orders","[]"));
+   for(int i=0;i<saved.length();i++) {
+    JSONObject j=saved.getJSONObject(i);
+    PaintCutPlan.Order o=new PaintCutPlan.Order();
+    o.customer=j.getString("customer"); o.brand=j.getString("brand"); o.system=j.getString("system"); o.color=j.getString("color");
+    o.included=j.optBoolean("included",true);
+    JSONArray rows=j.getJSONArray("rows");
+    for(int k=0;k<rows.length();k++) {
+     JSONObject r=rows.getJSONObject(k);
+     o.rows.add(new PaintCutPlan.Row(r.getString("code"),r.getString("name"),r.getInt("net"),r.getInt("qty"),r.getInt("stock")));
+    }
+    orders.add(o);
+   }
+  } catch(org.json.JSONException error) { toast("Boyaya hazırlık listelerinin bir bölümü okunamadı."); }
+  try {
+   JSONArray saved=new JSONArray(prefs.getString("inventory","[]"));
+   for(int i=0;i<saved.length();i++) {
+    JSONObject j=saved.getJSONObject(i);
+    PaintCutPlan.Stock stock=new PaintCutPlan.Stock(j.getString("brand"),j.getString("code"),j.getInt("length"),j.getInt("qty"),j.optString("note",""));
+    stock.available=j.optBoolean("available",true);inventory.add(stock);
+   }
+  }catch(org.json.JSONException error){toast("Eldeki stok kayıtlarının bir bölümü okunamadı.");}
+ }
+ private void save() {
+  try {
+   JSONArray all=new JSONArray();
+   for(PaintCutPlan.Order o:orders) {
+    JSONObject j=new JSONObject();
+    j.put("customer",o.customer).put("brand",o.brand).put("system",o.system).put("color",o.color).put("included",o.included);
+    JSONArray rows=new JSONArray();
+    for(PaintCutPlan.Row r:o.rows) rows.put(new JSONObject().put("code",r.code).put("name",r.name).put("net",r.net).put("qty",r.qty).put("stock",r.stock));
+    j.put("rows",rows); all.put(j);
+   }
+   JSONArray stocks=new JSONArray();
+   for(PaintCutPlan.Stock s:inventory) stocks.put(new JSONObject().put("brand",s.brand).put("code",s.code).put("length",s.length).put("qty",s.qty).put("note",s.note).put("available",s.available));
+   prefs.edit().putString("orders",all.toString()).putString("inventory",stocks.toString()).putBoolean("mix",mix).apply();
+  } catch(org.json.JSONException error) { toast("Liste kaydedilemedi."); }
+ }
+ private void toast(String message) { Toast.makeText(a,message,Toast.LENGTH_LONG).show(); }
+ private String value(EditText e) { return e.getText().toString().trim(); }
+ private LinearLayout card() { return a.planCard(a.body,0xff14243b,0xff26455e,0xff578c9e); }
+ private void label(LinearLayout card,String value,int size) { a.planLabel(card,value,size,0xffe0f5ff); }
+ private void check(LinearLayout card,String label,boolean checked,java.util.function.Consumer<Boolean> listener) {
+  CheckBox c=new CheckBox(a); c.setText(label); c.setTextColor(0xffeafaff); c.setButtonTintList(android.content.res.ColorStateList.valueOf(0xff5af4ca)); c.setChecked(checked);
+  c.setOnCheckedChangeListener((v,b)->listener.accept(b)); card.addView(c);
+ }
+ void show() {
+  a.page("Boyaya hazırlanacak malzemeler"); a.pageBack=a::home;
+  a.note("50 mm boyama payı / parça · 5 mm testere payı / kesim. Ölçüleri boyama payı eklemeden girin.");
+  LinearLayout mode=card();
+  check(mode,"Aynı ham profil boyunda farklı renkleri birleştir (az fire)",mix,b->{mix=b;save();});
+  a.button("Elimizdeki malzemeler · "+inventory.size()+" stok kaydı",this::showInventory);
+  a.button("+ Müşteri / sistem listesi ekle",()->metadata(null));
+  for(PaintCutPlan.Order o:orders) {
+   LinearLayout c=card();
+   label(c,o.customer,19); label(c,o.brand+" · "+o.system+" · Renk "+o.color,15);
+   int count=0; for(PaintCutPlan.Row r:o.rows) count+=r.qty;
+   label(c,o.rows.size()+" profil satırı · "+count+" parça",14);
+   check(c,"Toplu plana dahil et",o.included,b->{o.included=b;save();});
+   a.button(c,"Listeyi aç / düzenle",()->detail(o));
+   a.button(c,"Listeyi sil",()->new AlertDialog.Builder(a).setMessage(o.customer+" · "+o.system+" listesi silinsin mi?")
+    .setNegativeButton("Vazgeç",null).setPositiveButton("Sil",(d,w)->{orders.remove(o);save();show();}).show());
+  }
+  a.button("Seçili listeleri optimize et",this::optimize);
+  a.button("Ana menü",a::home);
+ }
+ private void metadata(PaintCutPlan.Order existing) {
+  PaintCutPlan.Order o=existing==null?new PaintCutPlan.Order():existing;
+  a.page(existing==null?"Yeni müşteri / sistem listesi":"Liste bilgilerini düzenle"); a.pageBack=existing==null?this::show:()->detail(o);
+  EditText customer=a.input("Müşteri adı / proje",o.customer);
+  EditText brand=a.input("Profil markası (örn. Albert Genau)",o.brand);
+  EditText system=a.input("Sistem (örn. SlideMaster Twin)",o.system);
+  EditText color=a.input("Renk kodu / adı (örn. 7039)",o.color);
+  if(existing==null) a.note("Her müşteri ve her farklı renkli sistem için ayrı liste açın.");
+  a.button("Kaydet ve kesim listesine geç",()->{
+   try {
+    String c=PaintCutPlan.required(value(customer),"Müşteri"),b=PaintCutPlan.required(value(brand),"Marka"),s=PaintCutPlan.required(value(system),"Sistem"),r=PaintCutPlan.required(value(color),"Renk kodu");
+    o.customer=c; o.brand=b; o.system=s; o.color=r;
+    if(existing==null) orders.add(o);
+    save();detail(o);
+   } catch(IllegalArgumentException error) {toast(error.getMessage());}
+  });
+  a.button("Geri dön",a.pageBack);
+ }
+ private void detail(PaintCutPlan.Order o) {
+  a.page(o.customer+" · Boyaya hazırlık"); a.pageBack=this::show;
+  a.note(o.brand+" · "+o.system+" · Renk "+o.color);
+  a.button("Müşteri, sistem ve renk bilgilerini düzenle",()->metadata(o));
+  a.button("Fotoğraf / PDF tara ve profil satırlarını ekle",()->a.openPaintCutReview(photos->importRows(o,photos),()->detail(o)));
+  a.button("+ Elle profil ekle",()->editRow(o,null));
+  for(PaintCutPlan.Row r:o.rows) {
+   LinearLayout c=card();
+   label(c,r.code+" · "+r.name,17);
+   label(c,ShopDimensions.mm(r.net)+" mm + 50 mm = "+ShopDimensions.mm(r.net+PaintCutPlan.ALLOWANCE)+" mm × "+r.qty+" adet",15);
+   label(c,"Ham stok: "+ShopDimensions.mm(r.stock)+" mm · Renk "+o.color,14);
+   a.button(c,"Düzenle",()->editRow(o,r));
+   a.button(c,"Satırı kaldır",()->{o.rows.remove(r);save();detail(o);});
+  }
+  a.button("Listelere dön",this::show);
+ }
+ private void editRow(PaintCutPlan.Order o,PaintCutPlan.Row old) {
+  a.page("Boyama kesim ölçüsü"); a.pageBack=()->detail(o);
+  EditText code=a.input("Profil kodu",old==null?"":old.code);
+  EditText name=a.input("Profil adı",old==null?"":old.name);
+  EditText net=a.input("Net ölçü (mm) · boyama payı hariç",old==null?"":ShopDimensions.mm(old.net));
+  EditText qty=a.input("Kesim adedi",old==null?"1":String.valueOf(old.qty));
+  EditText stock=a.input("Ham stok boyu (mm)",old==null?"6000":ShopDimensions.mm(old.stock));
+  for(EditText field:new EditText[]{net,stock}) field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+  qty.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+  a.note("Kesim ölçüsüne otomatik 50 mm eklenir. Testere payı ayrıca 5 mm düşülür.");
+  a.button("Satırı kaydet",()->{
+   try {
+    PaintCutPlan.Row r=new PaintCutPlan.Row(value(code),value(name),ShopDimensions.tenths(value(net),"Net ölçü"),MainActivity.cutNumber(value(qty),"Adet"),ShopDimensions.tenths(value(stock),"Stok boyu"));
+    PaintCutPlan.validate(r);
+    if(old==null) o.rows.add(r); else o.rows.set(o.rows.indexOf(old),r);
+    save();detail(o);
+   } catch(IllegalArgumentException error){toast(error.getMessage());}
+  });
+  a.button("Vazgeç",()->detail(o));
+ }
+ private void importRows(PaintCutPlan.Order o,Map<Integer,List<MainActivity.CutRow>> photos) {
+  List<PaintCutPlan.Row> added=new ArrayList<>();
+  for(List<MainActivity.CutRow> rows:photos.values()) for(MainActivity.CutRow row:rows) {
+   if(row.draft==null) continue;
+   int qty=MainActivity.cutNumber(row.draft[1],"Adet");
+   if(qty==0) continue;
+   int net=ShopDimensions.tenths(row.draft[0],"Net ölçü");
+   PaintCutPlan.Row r=new PaintCutPlan.Row(row.code.trim(),row.name,net,qty,6000*ShopDimensions.PER_MM);
+   // Allow stocks longer than 6000 to be corrected after importing.
+   PaintCutPlan.required(r.code,"Profil kodu");
+   if(net<=0 || qty<=0 || qty>1000 || r.code.matches("[0-9]{3}")) throw new IllegalArgumentException("Profil kodunu, ölçüsünü ve adedi doğrulayın: "+r.code);
+   added.add(r);
+  }
+  if(added.isEmpty()) throw new IllegalArgumentException("Aktarılacak pozitif adetli profil bulunamadı.");
+  o.rows.addAll(added);save();detail(o);
+ }
+ private void showInventory() {
+  a.page("Elimizdeki malzemeler");a.pageBack=this::show;
+  a.note("Sadece kullanılabilir, boyanmamış ham profil ve artık boyları girin. Optimizasyon marka ve profil kodu eşleşen mevcut stokları öncelikli kullanır. Kesim gerçekleşince stok adedini burada güncelleyin; plan hazırlamak stok düşmez.");
+  a.button("+ Eldeki malzeme ekle",()->editStock(null));
+  for(PaintCutPlan.Stock stock:inventory) {
+   LinearLayout c=card();label(c,stock.brand+" · "+stock.code,17);
+   label(c,ShopDimensions.mm(stock.length)+" mm × "+stock.qty+" boy",15);
+   if(!stock.note.isEmpty())label(c,"Not: "+stock.note,14);
+   check(c,"Kullanılabilir ham stok",stock.available,b->{stock.available=b;save();});
+   a.button(c,"Düzenle",()->editStock(stock));
+   a.button(c,"Kaldır",()->new AlertDialog.Builder(a).setMessage("Stok kaydı silinsin mi?").setNegativeButton("Vazgeç",null).setPositiveButton("Sil",(d,w)->{inventory.remove(stock);save();showInventory();}).show());
+  }
+  a.button("Boyaya hazırlık listelerine dön",this::show);
+ }
+ private void editStock(PaintCutPlan.Stock old) {
+  a.page("Eldeki ham profil kaydı");a.pageBack=this::showInventory;
+  EditText brand=a.input("Marka",old==null?"":old.brand);
+  EditText code=a.input("Profil kodu",old==null?"":old.code);
+  EditText length=a.input("Kullanılabilir uzunluk (mm)",old==null?"":ShopDimensions.mm(old.length));
+  EditText qty=a.input("Kaç boy / parça var?",old==null?"1":String.valueOf(old.qty));
+  EditText note=a.input("Not / raf / depo konumu",old==null?"":old.note);
+  length.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+  qty.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+  a.button("Stok kaydet",()->{
+   try {
+    PaintCutPlan.Stock s=new PaintCutPlan.Stock(value(brand),value(code),ShopDimensions.tenths(value(length),"Kullanılabilir uzunluk"),MainActivity.cutNumber(value(qty),"Adet"),value(note));
+    PaintCutPlan.validateStock(s);
+    if(old==null)inventory.add(s);else{s.available=old.available;inventory.set(inventory.indexOf(old),s);}
+    save();showInventory();
+   }catch(IllegalArgumentException error){toast(error.getMessage());}
+  });
+  a.button("Geri dön",this::showInventory);
+ }
+ private void optimize() {
+  final List<PaintCutPlan.Group> groups;
+  try {groups=PaintCutPlan.combine(orders,mix);}catch(IllegalArgumentException error){toast(error.getMessage());return;}
+  // Snapshot inventory and settings before starting a background calculation.
+  List<PaintCutPlan.Stock> stocks=new ArrayList<>();
+  for(PaintCutPlan.Stock s:inventory){PaintCutPlan.Stock copy=new PaintCutPlan.Stock(s.brand,s.code,s.length,s.qty,s.note);copy.available=s.available;stocks.add(copy);}
+  boolean mixed=mix;
+  a.page("Boyaya hazırlık · Stok optimizasyonu");a.pageBack=this::show;
+  a.note("Eldeki malzemeler ve gerekli yeni boylar hesaplanıyor…");
+  LinearLayout target=a.body;
+  new Thread(()->{
+   try {
+    List<MainActivity.ProfileCutPlan> plans=new ArrayList<>();
+    int oldBars=0,newBars=0;long oldLength=0,newLength=0;
+    for(PaintCutPlan.Allocation allocation:PaintCutPlan.allocate(groups,stocks)) {
+     PaintCutPlan.Group group=allocation.group;
+     PaintCutPlan.Stock stock=allocation.stock;
+     String material=stock==null?"YENİ STOK":"ELDEKİ STOK"+(stock.note.isEmpty()?"":" · Not: "+stock.note);
+     MainActivity.ProfileCutPlan p=new MainActivity.ProfileCutPlan(group.code,group.name+" · "+material,allocation.length(),null);
+     p.fixedBars=allocation.bars;
+     for(PaintCutPlan.Piece piece:allocation.pieces) {
+      p.pieces.add(piece.cut);
+      p.details.add(new TemaCutBatch.Piece(piece.label,piece.cut,"Net "+ShopDimensions.mm(piece.net)+" + 50 mm boyama"));
+     }
+     if(stock==null){newBars+=allocation.bars.size();newLength+=(long)allocation.length()*allocation.bars.size();}
+     else{oldBars+=allocation.bars.size();oldLength+=(long)allocation.length()*allocation.bars.size();}
+     plans.add(p);
+    }
+    String source=PaintCutPlan.TITLE+" · 50 mm/parça · Testere 5 mm/kesim · "+(mixed?"Renkler aynı ham profilde birleştirildi":"Renkler ayrı ham boylarda")
+     +" · Eldeki stok: "+oldBars+" boy / "+OptimizationStockUsage.metres(oldLength)+" · Yeni gerekli stok: "+newBars+" boy / "+OptimizationStockUsage.metres(newLength);
+    a.runOnUiThread(()->{if(!a.isFinishing()&&!a.isDestroyed()&&a.body==target)a.showPaintOptimization(plans,PaintCutPlan.KERF,source,this::show);});
+   }catch(RuntimeException error){a.runOnUiThread(()->{if(!a.isFinishing()&&!a.isDestroyed()&&a.body==target){toast(error.getMessage());show();}});}
+  },"paint-stock-optimization").start();
+ }
+}

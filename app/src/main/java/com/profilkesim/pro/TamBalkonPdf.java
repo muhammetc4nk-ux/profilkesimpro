@@ -42,7 +42,7 @@ final class TamBalkonPdf {
                             int kerf) throws IOException {
   PdfDocument document = new PdfDocument();
   try {
-   Writer writer = new Writer(document, "OptiProfil · KESİM OPTİMİZASYONU");
+   Writer writer = new Writer(document, source.startsWith(PaintCutPlan.TITLE) ? "OptiProfil · BOYAYA HAZIRLIK" : "OptiProfil · KESİM OPTİMİZASYONU");
    try { writer.photoOptimization(source, plans, kerf); }
    finally { writer.finish(); }
    document.writeTo(stream);
@@ -101,6 +101,7 @@ final class TamBalkonPdf {
   private Canvas canvas;
   private int number;
   private float y;
+  private boolean paintPreparation;
 
   Writer(PdfDocument document) { this(document, "ALBERT GENAU · TAM BALKON"); }
   Writer(PdfDocument document, String banner) { this.document = document; this.banner = banner; }
@@ -235,6 +236,7 @@ final class TamBalkonPdf {
   }
 
   void photoOptimization(String source, Map<MainActivity.ProfileCutPlan, List<CutPacking.Bar>> plans, int kerf) {
+   paintPreparation=source.startsWith(PaintCutPlan.TITLE);
    optimizationPage(false, kerf);
    y = cells(MARGIN, y, 8, true, new int[]{547}, source);
    int bars = 0, pieces = 0;
@@ -250,9 +252,10 @@ final class TamBalkonPdf {
      net += bar.used - (long) kerf * bar.pieces.size();
     }
    }
-   y = cells(MARGIN, y, 8, false, new int[]{547}, bars + " çubuk · " + pieces + " parça · Net "
+   y = cells(MARGIN, y, 8, false, new int[]{547}, bars + " çubuk · " + pieces + " parça · " + (paintPreparation ? "Boyama dahil kesim " : "Net ")
     + decimalLength(net) + " mm · Testere " + decimalLength((long) pieces * kerf)
     + " mm · Kalan " + decimalLength(remaining) + " mm");
+   if(paintPreparation) y=cells(MARGIN,y,8,false,new int[]{547},"Net imalat: "+decimalLength(net-(long)pieces*PaintCutPlan.ALLOWANCE)+" mm · Toplam boyama payı: "+decimalLength((long)pieces*PaintCutPlan.ALLOWANCE)+" mm · Parçaları müşteri ve renk koduyla etiketleyin.");
    materialSummary(usage,kerf);
    for (Map.Entry<MainActivity.ProfileCutPlan, List<CutPacking.Bar>> entry : plans.entrySet()) {
     MainActivity.ProfileCutPlan plan = entry.getKey();
@@ -325,7 +328,7 @@ final class TamBalkonPdf {
   }
 
   void optimizationPage(boolean continuation, int kerf) {
-   page(continuation ? "TOPLU KESİM OPTİMİZASYONU · Devam" : "TOPLU KESİM OPTİMİZASYONU");
+   page(paintPreparation ? (continuation ? "BOYAMA KESİM PLANI · Devam" : "BOYAMA KESİM PLANI") : continuation ? "TOPLU KESİM OPTİMİZASYONU · Devam" : "TOPLU KESİM OPTİMİZASYONU");
    paintLegend(MARGIN, y, CUT, "Kesilecek parça");
    paintLegend(MARGIN + 135, y, REMAIN, "Kalan profil");
    paintLegend(MARGIN + 270, y, KERF, "Testere payı · " + ShopDimensions.mm(kerf) + " mm");
@@ -389,6 +392,20 @@ final class TamBalkonPdf {
    pen.setStyle(Paint.Style.FILL);
    y = barTop + 18;
    cutNumber = 0;
+   if (paintPreparation) {
+    int[] widths={34,337,176};
+    y=cells(MARGIN,y,8,true,widths,"No","Müşteri · Sistem · Renk","Kesim / boyama payı");
+    for(TemaCutBatch.Piece piece:pieces) {
+     if(y>730) {
+      optimizationPage(true,kerf); repeatGroup.run();
+      y=cells(MARGIN,y,8,true,new int[]{547},"Çubuk "+number+" · parça listesi devamı");
+      y=cells(MARGIN,y,8,true,widths,"No","Müşteri · Sistem · Renk","Kesim / boyama payı");
+     }
+     y=cells(MARGIN,y,8,false,widths,String.valueOf(++cutNumber),piece.position,ShopDimensions.mm(piece.length)+" mm · "+piece.ends);
+    }
+    y+=6;
+    return;
+   }
    for (int start = 0; start < pieces.size(); start += 4) {
     if (y > 765) {
      optimizationPage(true, kerf);
