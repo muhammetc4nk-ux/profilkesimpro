@@ -4620,18 +4620,20 @@ public class MainActivity extends Activity {
   final OperationHistory entry=savedEntry==null?saveOptimizationHistory(profiles,kerf,source,back==null && photoReview==albertReview,packed):savedEntry;
   CutProgress tracker=new CutProgress();
   Map<CutPacking.Bar,List<CutProgress.Row>> tracked=new IdentityHashMap<>();
+  Map<CutPacking.Bar,List<CutProgress.Segment>> trackedSegments=new IdentityHashMap<>();
   int profileIndex=0;
   for(ProfileCutPlan plan:profiles){
    Map<CutPacking.Bar,List<TemaCutBatch.Piece>> details=plan.detailsFor(packed.get(plan));
    for(CutPacking.Bar bar:packed.get(plan)){
     Map<List<String>,Integer> grouped=new LinkedHashMap<>();
+    List<List<String>> keys=new ArrayList<>();
     for(TemaCutBatch.Piece piece:details.get(bar)){
      List<String> key=Arrays.asList(String.valueOf(profileIndex),String.valueOf(piece.length),piece.position,piece.ends);
-     grouped.put(key,grouped.getOrDefault(key,0)+1);
+     keys.add(key);grouped.put(key,grouped.getOrDefault(key,0)+1);
     }
     List<CutProgress.Row> rows=new ArrayList<>();
     for(Map.Entry<List<String>,Integer> item:grouped.entrySet())rows.add(tracker.add(item.getValue(),item.getKey()));
-    tracked.put(bar,rows);
+    tracked.put(bar,rows);trackedSegments.put(bar,CutProgress.segments(rows,keys));
    }
    profileIndex++;
   }
@@ -4641,13 +4643,14 @@ public class MainActivity extends Activity {
   StockRemnants remnants=new StockRemnants(this,account,entry.id);
   List<Runnable> updates=new ArrayList<>();
   Runnable refresh=()->{for(Runnable update:updates)update.run();};
-  java.util.function.BiConsumer<CutProgress.Row,Integer> change=(row,count)->{
-   int before=tracker.done();int previous=row.done;tracker.change(row,count);
+  java.util.function.BiConsumer<CutProgress.Row,Runnable> updateMark=(row,mutation)->{
+   int before=tracker.done(),previous=row.done;String old=tracker.state();mutation.run();
    if(!tracking.edit().putString(entry.id,tracker.state()).commit()){
-    tracker.change(row,previous);Toast.makeText(this,"Kesim durumu kaydedilemedi.",Toast.LENGTH_LONG).show();
+    tracker.restore(old);Toast.makeText(this,"Kesim durumu kaydedilemedi.",Toast.LENGTH_LONG).show();
    }else archiveCutChanges(entry,profiles,tracker,Collections.singletonMap(row,previous),before,source);
    refresh.run();
   };
+  java.util.function.BiConsumer<CutProgress.Row,Integer> change=(row,count)->updateMark.accept(row,()->tracker.change(row,count));
   int allBars = 0, allPieces = 0;
   int firstBar = resultPage * 16, endBar = firstBar + 16;
   long remaining = 0, net = 0, actualSaw=0;
@@ -4675,30 +4678,44 @@ public class MainActivity extends Activity {
     long saw=(long)barKerf*bar.pieces.size();actualSaw+=saw;
     net += bar.used - saw;
     if (group != null && allBars >= firstBar && allBars < endBar) {
-     LinearLayout card=planBar(group, i + 1, bar.pieces, plan.stock, barKerf, waste, false, ShopDimensions.PER_MM, details.get(bar));
+     StockBar graphic=new StockBar(bar.pieces,plan.stock,barKerf,ShopDimensions.PER_MM);
+     List<CutProgress.Segment> segments=trackedSegments.get(bar);
+     graphic.track(segments);
+     LinearLayout card=planBar(group,i+1,bar.pieces,plan.stock,barKerf,waste,false,ShopDimensions.PER_MM,details.get(bar),graphic);
      List<CutProgress.Row> barRows=tracked.get(bar);
      final String remnantKey=entry.id+":"+allBars;
      TextView barStatus=planLabel(card,"",16,0xffdff5ff);
      Runnable offerRemnant=()->{boolean completed=true;for(CutProgress.Row row:barRows)if(row.done!=row.total)completed=false;if(completed&&waste>0&&remnants.label(remnantKey).isEmpty())remnants.offer(plan,remnantKey,bar.stock,waste,refresh,()->{for(CutProgress.Row row:barRows)if(row.done!=row.total)return false;return true;});};
-     Button all=button(card,"Bu çubuğu tamamla",()->{
-      boolean reset=true;for(CutProgress.Row row:barRows)if(row.done!=row.total)reset=false;
+     graphic.onSegmentTap(index->{
+      if(!remnants.label(remnantKey).isEmpty())return;
+      CutProgress.Segment segment=segments.get(index);
+      boolean completing=!segment.marked();
+      updateMark.accept(segment.row,()->tracker.toggle(segment));
+      if(completing)offerRemnant.run();
+     });
+     java.util.function.Consumer<Boolean> setBar=reset->{
+      if(!remnants.label(remnantKey).isEmpty())return;
       int before=tracker.done();Map<CutProgress.Row,Integer> previous=new LinkedHashMap<>();for(CutProgress.Row row:barRows)previous.put(row,row.done);
       String old=tracker.state();for(CutProgress.Row row:barRows)tracker.change(row,reset?0:row.total);
       if(!tracking.edit().putString(entry.id,tracker.state()).commit()){tracker.restore(old);Toast.makeText(this,"Kesim durumu kaydedilemedi.",Toast.LENGTH_LONG).show();}
       else archiveCutChanges(entry,profiles,tracker,previous,before,source);
-      refresh.run();
+      refresh.run();if(!reset)offerRemnant.run();
+     };
+     Button all=button(card,"Çubuğun tamamını kesildi işaretle",()->{
       boolean completed=true;for(CutProgress.Row row:barRows)if(row.done!=row.total)completed=false;
-      if(!reset&&completed)offerRemnant.run();
+      if(completed)new AlertDialog.Builder(this).setTitle("Tüm işaretler geri alınsın mı?").setMessage("Yalnızca bu çubuktaki kesim işaretleri kaldırılır.").setNegativeButton("Vazgeç",null).setPositiveButton("Geri al",(dialog,which)->setBar.accept(true)).show();
+      else setBar.accept(false);
      });
      TextView leftover=planLabel(card,"",15,0xff85e6b8);
      Button register=button(card,"Gerçek kalan boyu kontrol et",()->remnants.confirm(plan,remnantKey,bar.stock,waste,refresh));
-     updates.add(()->{int done=0,total=0;for(CutProgress.Row row:barRows){done+=row.done;total+=row.total;}String number=remnants.label(remnantKey);boolean locked=!number.isEmpty();barStatus.setText("Bu çubuk: "+done+"/"+total+" parça kesildi");all.setText(locked?"✓ Çubuk tamamlandı · Stok kaydedildi":done==total?"✓ Çubuk tamamlandı · Geri al":"Bu çubuğu tamamla");all.setEnabled(!locked);leftover.setText(locked?"Artan parça: "+number+" · numarayı üzerine yazın":waste>0?"Planlanan kalan: "+ShopDimensions.mm(waste)+" mm · "+(RemnantRules.eligible(waste,remnants.minimum(plan))?"Etiket uygun":"Sınır altında · Etiket yok"):"Artan parça yok");register.setVisibility(waste>0&&!locked&&done==total?View.VISIBLE:View.GONE);register.setText(RemnantRules.eligible(waste,remnants.minimum(plan))?"Kalan parçaya numara ver":"Gerçek kalan boyu kontrol et");});
+     updates.add(()->{int done=0,total=0;for(CutProgress.Row row:barRows){done+=row.done;total+=row.total;}String number=remnants.label(remnantKey);boolean locked=!number.isEmpty();graphic.invalidate();graphic.setEnabled(!locked);barStatus.setText((done==total?"KESİM TAMAMLANDI":"KESİM TAKİBİ")+" · "+done+"/"+total+" · Kalan "+(total-done));barStatus.setTextColor(done==total?0xffff8c9d:0xffdff5ff);all.setText(locked?"✓ Çubuk tamamlandı · Stok kaydedildi":done==total?"Tüm kesim işaretlerini geri al":"Çubuğun tamamını kesildi işaretle");all.setEnabled(!locked);leftover.setText(locked?"Artan parça: "+number+" · numarayı üzerine yazın":waste>0?"Planlanan kalan: "+ShopDimensions.mm(waste)+" mm · "+(RemnantRules.eligible(waste,remnants.minimum(plan))?"Etiket uygun":"Sınır altında · Etiket yok"):"Artan parça yok");register.setVisibility(waste>0&&!locked&&done==total?View.VISIBLE:View.GONE);register.setText(RemnantRules.eligible(waste,remnants.minimum(plan))?"Kalan parçaya numara ver":"Gerçek kalan boyu kontrol et");});
      for(CutProgress.Row row:barRows){
       String label=ShopDimensions.mm(Integer.parseInt(row.identity.get(1)))+" mm · "+row.identity.get(2)+(row.identity.get(3).isEmpty()?"":" · "+row.identity.get(3));
-      planLabel(card,label,13,0xffdff5ff);
+      TextView cutLabel=planLabel(card,label,13,0xffdff5ff);
+      updates.add(()->{cutLabel.setText((row.done==row.total?"✓ KESİLDİ · ":"")+label);cutLabel.setTextColor(row.done==row.total?0xffff8c9d:0xffdff5ff);cutLabel.setPaintFlags(row.done==row.total?cutLabel.getPaintFlags()|Paint.STRIKE_THRU_TEXT_FLAG:cutLabel.getPaintFlags()&~Paint.STRIKE_THRU_TEXT_FLAG);});
       if(row.total==1){
        Button done=button(card,"Kesildi olarak işaretle",()->{boolean complete=row.done==0;change.accept(row,complete?1:0);if(complete)offerRemnant.run();});
-       updates.add(()->{done.setText(row.done==1?"✓ Kesildi · Geri al":"Kesildi olarak işaretle");done.setEnabled(remnants.label(remnantKey).isEmpty());});
+       updates.add(()->{done.setText(row.done==1?"✓ Kesildi · Geri al":"Kesildi olarak işaretle");done.setTextColor(row.done==1?0xffff8c9d:Color.WHITE);done.setEnabled(remnants.label(remnantKey).isEmpty());});
       }else{
        TextView status=planLabel(card,"",14,0xff6af5c0);
        LinearLayout controls=compactCutPair(card);
@@ -4706,7 +4723,7 @@ public class MainActivity extends Activity {
        for(Button b:new Button[]{minus,plus}){WorkshopActions.style(this,b,WorkshopActions.Tone.NAVIGATION);controls.addView(b,new LinearLayout.LayoutParams(0,dp(52),1f));}
        minus.setText("−1 geri al");plus.setText("+1 kesildi");
        minus.setOnClickListener(v->change.accept(row,row.done-1));plus.setOnClickListener(v->{change.accept(row,row.done+1);offerRemnant.run();});
-       updates.add(()->{status.setText(row.done+"/"+row.total+" adet kesildi");minus.setEnabled(row.done>0&&remnants.label(remnantKey).isEmpty());plus.setEnabled(row.done<row.total&&remnants.label(remnantKey).isEmpty());});
+       updates.add(()->{status.setText((row.done==row.total?"✓ KESİLDİ":row.done==0?"Bekliyor":"Kısmen kesildi")+" · "+row.done+"/"+row.total+" adet");status.setTextColor(row.done==row.total?0xffff8c9d:0xff6af5c0);minus.setEnabled(row.done>0&&remnants.label(remnantKey).isEmpty());plus.setEnabled(row.done<row.total&&remnants.label(remnantKey).isEmpty());});
       }
      }
     }
@@ -4723,7 +4740,7 @@ public class MainActivity extends Activity {
   TextView trackingSummary=planLabel(body,"",19,0xff85e6b8);
   updates.add(()->trackingSummary.setText((tracker.done()==tracker.total()?"Kesim tamamlandı":"Kesim takibi")+" · "+tracker.done()+"/"+tracker.total()+" adet · Kalan "+(tracker.total()-tracker.done())));
   refresh.run();
-  note("Her parçayı ayrı işaretleyin veya çubuğu tek seferde tamamlayın. Artan parça, ölçüyü doğruladığınızda numaralandırılır. Takip bu cihazda Geçmiş'teki plana bağlı saklanır.");
+  note("Kesim çubuğundaki bir parçaya dokunarak kesildi işaretleyin veya geri alın. Dar parçalar için aşağıdaki adet düğmelerini kullanın. Kırmızı çizik ve KESİLDİ ibaresi yalnızca işaretlenen parçaya aittir. Artan parça, ölçü doğrulanınca numaralandırılır. İşaretler Geçmiş’teki plana bağlı saklanır.");
   button("Firma · Profil bazlı kalan parça sınırları",()->remnants.settings(()->renderPackedPhotoOptimization(profiles,kerf,source,back,packed,resultPage,entry)));
   if (back == null) {
    EditText folder = input("Klasör adı (isteğe bağlı)", entry.folder);
@@ -4905,11 +4922,13 @@ public class MainActivity extends Activity {
 
  LinearLayout planBar(LinearLayout parent, int number, List<Integer> cuts, int length, int kerf,
               int remaining, boolean animated, int unitsPerMm, List<TemaCutBatch.Piece> positions) {
+  return planBar(parent,number,cuts,length,kerf,remaining,animated,unitsPerMm,positions,new StockBar(cuts,length,kerf,unitsPerMm));
+ }
+ private LinearLayout planBar(LinearLayout parent,int number,List<Integer> cuts,int length,int kerf,int remaining,boolean animated,int unitsPerMm,List<TemaCutBatch.Piece> positions,StockBar bar){
   LinearLayout card = planCard(parent, 0xff121c33, 0xff203453, 0xff557b9b);
   planLabel(card, "Stok profil " + number + "  ·  " + formatMm(length, unitsPerMm) + " mm", 17, Color.WHITE)
    .setTypeface(null, Typeface.BOLD);
-  StockBar bar = new StockBar(cuts, length, kerf, unitsPerMm);
-  LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(33));
+  LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(bar.tracked==null?33:52));
   params.setMargins(0, dp(9), 0, dp(9));
   card.addView(bar, params);
   StringBuilder sizes = new StringBuilder();
@@ -4947,6 +4966,10 @@ public class MainActivity extends Activity {
   private android.graphics.LinearGradient bevel;
   private float fill = 1f;
   private ValueAnimator animator;
+  private List<CutProgress.Segment> tracked;
+  private java.util.function.IntConsumer segmentTap;
+  private int pressedSegment=-1;
+  private float touchX,touchY;
 
   StockBar(List<Integer> cuts, int length, int kerf, int unitsPerMm) {
    super(MainActivity.this);
@@ -4957,6 +4980,27 @@ public class MainActivity extends Activity {
    setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
   }
 
+  void track(List<CutProgress.Segment> segments){if(segments.size()!=cuts.size())throw new IllegalArgumentException("Cut tracking mismatch");tracked=segments;}
+  void onSegmentTap(java.util.function.IntConsumer listener){segmentTap=listener;}
+  private int segmentAt(float x){
+   if(x<0||x>=getWidth()||getWidth()==0)return -1;float scale=getWidth()/(float)length;long offset=0;
+   for(int i=0;i<cuts.size();i++){int cut=cuts.get(i);if(x>=offset*scale&&x<(offset+cut)*scale)return cut*scale>=dp(24)?i:-1;offset+=cut+kerf;}return -1;
+  }
+  @Override public boolean onTouchEvent(android.view.MotionEvent event){
+   if(tracked==null||segmentTap==null||!isEnabled())return false;
+   switch(event.getActionMasked()){
+    case android.view.MotionEvent.ACTION_DOWN:
+     pressedSegment=segmentAt(event.getX());touchX=event.getX();touchY=event.getY();return pressedSegment>=0;
+    case android.view.MotionEvent.ACTION_MOVE:
+     int slop=android.view.ViewConfiguration.get(MainActivity.this).getScaledTouchSlop();
+     if(Math.abs(event.getX()-touchX)>slop||Math.abs(event.getY()-touchY)>slop)pressedSegment=-1;return true;
+    case android.view.MotionEvent.ACTION_UP:
+     int index=pressedSegment;pressedSegment=-1;
+     if(index>=0&&index==segmentAt(event.getX())){performClick();segmentTap.accept(index);}return true;
+    case android.view.MotionEvent.ACTION_CANCEL:pressedSegment=-1;return true;
+   }return false;
+  }
+  @Override public boolean performClick(){super.performClick();return true;}
   void animateFill() {
    if (!InterfaceMotion.enabled(MainActivity.this)) return;
    fill = 0f;
@@ -5015,7 +5059,28 @@ public class MainActivity extends Activity {
    paint.setShader(null);
    offset=0;
    paint.setColor(0xff082d25);paint.setTypeface(Typeface.DEFAULT_BOLD);paint.setTextAlign(android.graphics.Paint.Align.CENTER);
-   for(int cut:cuts){String label=formatMm(cut,unitsPerMm)+" mm";float width=cut*scale;paint.setTextSize(dp(13));if(paint.measureText(label)>width-dp(4))paint.setTextSize(dp(10));if(paint.measureText(label)<=width-dp(4))canvas.drawText(label,(offset+cut/2f)*scale,getHeight()/2f-(paint.ascent()+paint.descent())/2f,paint);offset+=cut+kerf;}
+   for(int i=0;i<cuts.size();i++){
+    int cut=cuts.get(i);float left=offset*scale,right=(offset+cut)*scale,width=right-left,center=(left+right)/2f;
+    boolean done=tracked!=null&&tracked.get(i).marked();
+    canvas.save();canvas.clipRect(left,0,right,getHeight());
+    if(done){
+     paint.setColor(0x981e293b);canvas.drawRect(left,0,right,getHeight(),paint);
+     // A dark backing keeps the red slash visible even on bright green.
+     paint.setStrokeWidth(dp(5));paint.setColor(0xff30101c);canvas.drawLine(left+dp(2),getHeight()-dp(3),right-dp(2),dp(3),paint);
+     paint.setStrokeWidth(dp(3));paint.setColor(0xffff3551);canvas.drawLine(left+dp(2),getHeight()-dp(3),right-dp(2),dp(3),paint);
+    }
+    String label=formatMm(cut,unitsPerMm)+" mm";paint.setColor(done?Color.WHITE:0xff082d25);paint.setTextSize(dp(13));
+    if(paint.measureText(label)>width-dp(4))paint.setTextSize(dp(10));
+    if(paint.measureText(label)>width-dp(4))label=formatMm(cut,unitsPerMm);
+    float y=done?getHeight()*.32f:getHeight()/2f;
+    if(paint.measureText(label)<=width-dp(4))canvas.drawText(label,center,y-(paint.ascent()+paint.descent())/2f,paint);
+    if(done){
+     String mark="KESİLDİ";paint.setTextSize(dp(11));if(paint.measureText(mark)>width-dp(4))paint.setTextSize(dp(9));
+     if(paint.measureText(mark)>width-dp(4))mark="✓";
+     paint.setColor(0xffffa5b0);if(paint.measureText(mark)<=width-dp(2))canvas.drawText(mark,center,getHeight()*.73f-(paint.ascent()+paint.descent())/2f,paint);
+    }
+    canvas.restore();offset+=cut+kerf;
+   }
    if (fill > 0f && fill < 1f) {
     float endpoint = getWidth() * fill;
     paint.setColor(0x64fbfff6);
