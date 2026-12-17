@@ -53,7 +53,7 @@ final class StockRemnants {
     new PieceInventoryWorkshop(a,()->{},account,session).addRemnant(source,values[0],values[1],values[2],values[3],values[4],values[5],measured,number->{
     if(number.isEmpty()){dialog.dismiss();return;}
     org.json.JSONArray meta=new org.json.JSONArray();for(String value:values)meta.put(value);prefs.edit().putString(metaKey,meta.toString()).apply();
-    dialog.dismiss();refresh.run();new AlertDialog.Builder(a).setTitle(number).setMessage("Bu numarayı kalan parçanın üzerine yazın. "+ShopDimensions.mm(measured)+" mm · "+ProfileIdentity.display(values[2])+" · "+values[4]).setNeutralButton("QR etiketi yazdır",(d,w)->printLabel(number)).setPositiveButton("Tamam",null).show();});
+    dialog.dismiss();refresh.run();new AlertDialog.Builder(a).setTitle(number).setMessage("Bu numarayı kalan parçanın üzerine yazın. "+ShopDimensions.mm(measured)+" mm · "+ProfileIdentity.display(values[2])+" · "+values[4]).setNeutralButton("QR etiketi yazdır",(printDialog,which)->printLabel(number)).setPositiveButton("Tamam",null).show();});
    }catch(RuntimeException error){dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);Toast.makeText(a,error.getMessage(),Toast.LENGTH_LONG).show();}
   }));dialog.show();
  }
