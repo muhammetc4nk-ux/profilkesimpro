@@ -31,6 +31,7 @@ from zoneinfo import ZoneInfo
 
 import support_whatsapp
 import company_chat
+import company_stock
 import chat_backup
 import chat_interaction
 import chat_push
@@ -1237,7 +1238,7 @@ class Access:
                    ON CONFLICT(email) DO UPDATE SET seen=excluded.seen WHERE excluded.seen>account_activity.seen''',
                 'CREATE TABLE IF NOT EXISTS limits (key TEXT PRIMARY KEY, time BIGINT NOT NULL, count INTEGER NOT NULL)',
             )
-            for statement in schema + company_chat.SCHEMA + chat_interaction.SCHEMA + chat_push.SCHEMA + chat_backup.SCHEMA:
+            for statement in schema + company_stock.SCHEMA + company_chat.SCHEMA + chat_interaction.SCHEMA + chat_push.SCHEMA + chat_backup.SCHEMA:
                 db.execute(statement)
             self.migrate_access_plan_dates(db)
             company_chat.backfill_directory(db)
@@ -2162,6 +2163,7 @@ class Request(BaseHTTPRequestHandler):
         with self.app.db() as db:
             rows = db.execute('''SELECT e.email,a.created,g.added,p.starts,p.ends,
                COALESCE(p.device_limit,1) AS device_limit,
+               (SELECT c.name FROM stock_company_members m JOIN stock_companies c ON c.id=m.company WHERE m.email=e.email) AS stock_company,
                (SELECT COUNT(*) FROM member_devices d WHERE d.email=e.email) AS devices
                FROM (SELECT email FROM accounts UNION SELECT email FROM approvals) e
                LEFT JOIN accounts a ON a.email=e.email LEFT JOIN approvals g ON g.email=e.email
@@ -2201,10 +2203,15 @@ class Request(BaseHTTPRequestHandler):
             email = esc(row['email'])
             joined = 'Kayıt doğrulandı' if row['created'] is not None else 'Kayıt bekleniyor'
             form = f'<form class="plan-form" action="/admin" method="post">{platform}<input type="hidden" name="email" value="{email}">'
+            stock_form=(f'<details><summary>Stok firması yetkisi</summary>{form}'
+                        f'<label>Onaylı stok firması<input name="stock_company" maxlength="100" value="{esc(row["stock_company"] or "")}" placeholder="Örn. Temiz İş Mimarlık"></label>'
+                        '<p>Yalnızca yönetici tarafından atanır. Aynı firma adı aynı stok alanını açar.</p>'
+                        '<button name="action" value="stock_assign">Firma üyeliğini kaydet</button>'
+                        '<button class="access-danger" name="action" value="stock_revoke" formnovalidate>Stok yetkisini kaldır</button></form></details>')
             if row['email'] == self.app.owner:
                 blocks.append(f'<section class="account"><strong>{email}</strong>'
                     f'<p class="subtle">Yönetici · {joined} · Süre ve cihaz sınırı yok</p>{form}'
-                    '<button class="access-secondary" name="action" value="reset">Tüm oturumları kapat</button></form></section>')
+                    '<button class="access-secondary" name="action" value="reset">Tüm oturumları kapat</button></form>'+stock_form+'</section>')
                 continue
             state = grant_status(row if row['added'] is not None else None, now)
             label = status_labels[state]
@@ -2228,7 +2235,7 @@ class Request(BaseHTTPRequestHandler):
                 '<button class="access-secondary" name="action" value="approve_lifetime" formnovalidate>'
                 'Süresiz erişim ver</button>'
                 '<button class="access-secondary" name="action" value="reset" formnovalidate>Cihazları sıfırla</button>'
-                f'{revoke}</form>'
+                f'{revoke}</form>{stock_form}'
                 f'<details><summary>Kaydı kalıcı olarak sil</summary>{form}'
                 '<p>Hesap ve sunucudaki verileri silinir. Kullanıcının yeniden kayıt olması gerekir.</p>'
                 '<label><input type="checkbox" name="confirm_delete" value="yes" required> Kalıcı silmeyi onaylıyorum</label>'
@@ -3230,6 +3237,9 @@ class Request(BaseHTTPRequestHandler):
         if approval:
             self.public_project_share(approval[1], write=True)
             return
+        if path == '/api/company-stock':
+            company_stock.api(self)
+            return
         if path == '/api/android-history':
             self.android_history()
             return
@@ -3287,6 +3297,12 @@ class Request(BaseHTTPRequestHandler):
                 elif action == 'approve_lifetime':
                     plan = (None, None, access_device_limit(form.get('device_limit', '')))
                     self.app.change_access(email, 'approve', plan)
+                elif action == 'stock_assign':
+                    with self.app.db(serialize=True) as db:
+                        company_stock.assign(db,email,form.get('stock_company',''))
+                elif action == 'stock_revoke':
+                    with self.app.db(serialize=True) as db:
+                        company_stock.revoke(db,email)
                 elif action == 'cancel_confirmation':
                     self.app.cancel_access_confirmation(self.cookie('session'), form.get('confirmation', ''))
                 elif action in ADMIN_CONFIRM_ACTIONS:

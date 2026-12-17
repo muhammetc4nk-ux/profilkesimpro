@@ -18,7 +18,7 @@ final class SmartCutStation {
  private final MainActivity a;
  private final PieceInventoryWorkshop stock;
  private final String account;
- private boolean closed,foreground,readySurface,decoding,pending,cycle;
+ private boolean closed,foreground,readySurface,decoding,pending,cycle,lookupBusy,confirmBusy;
  private volatile int generation;
  private int warnings,confirmed,calibration;
  private double idle=Double.NaN,threshold=Double.NaN;
@@ -129,11 +129,13 @@ final class SmartCutStation {
  }
  private void stopCamera(){Camera old=camera;camera=null;if(old!=null){try{old.setPreviewCallback(null);old.stopPreview();}catch(RuntimeException ignored){}try{old.release();}catch(RuntimeException ignored){}}}
  private void acceptQr(String payload){
-  if(closed||!foreground||cycle||pending||selected!=null)return;
+  if(closed||!foreground||cycle||pending||selected!=null||lookupBusy)return;
   if(!payload.startsWith(StockQr.PIECE)&&StockNumbering.manual(payload).isEmpty())return;
-  PieceInventory item=stock.stationLookup(payload);
-  if(item==null){long now=SystemClock.elapsedRealtime();if(!payload.equals(lastInvalid)||now-lastInvalidAt>5000){lastInvalid=payload;lastInvalidAt=now;message("Bu numara / QR mevcut stoğa ait değil veya malzeme kesilmiş.");}return;}
-  selected=item;update();
+  if(payload.equals(lastInvalid)&&SystemClock.elapsedRealtime()-lastInvalidAt<3000)return;
+  lookupBusy=true;stock.stationLookup(payload,item->{lookupBusy=false;if(closed||!foreground||cycle||pending||selected!=null)return;
+   if(item==null){lastInvalid=payload;lastInvalidAt=SystemClock.elapsedRealtime();message("Bu numara / QR firma stoğunda bulunamadı veya kesilmiş.");return;}
+   selected=item;update();
+  });
  }
  private void startAudio(){
   if(closed||!foreground||audio!=null||a.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)return;
@@ -194,17 +196,17 @@ final class SmartCutStation {
   String label=calibration!=0?"Kalibrasyon sürüyor":pending?"Kesim sesi algılandı. Stok düşümü için onay bekleniyor.":cycle?(latched==null?"UYARI: QR okutulmadan yüksek ses algılandı!":"Kesim sesi algılanıyor…"):audio==null?"Mikrofon kapalı":detector==null?"Önce ses kalibrasyonu yapın":selected==null?"Hazır · Numara veya QR gösterin":"Hazır · Kesim sesi bekleniyor";
   status.setText(label);status.setTextColor(cycle&&latched==null?0xffff8090:pending?0xffffd18b:0xffdff5ff);
   counts.setText("Onaylanan: "+confirmed+" · QR olmadan / onaysız algılanan: "+warnings);
-  confirm.setEnabled(pending&&latched!=null&&!cycle);reject.setEnabled(pending&&!cycle);clear.setEnabled(selected!=null&&!pending&&!cycle);
+  confirm.setEnabled(pending&&latched!=null&&!cycle&&!confirmBusy);reject.setEnabled(pending&&!cycle&&!confirmBusy);clear.setEnabled(selected!=null&&!pending&&!cycle);
  }
  private void confirm(){
-  if(!pending||latched==null||cycle)return;
+  if(!pending||latched==null||cycle||confirmBusy)return;
   PieceInventory item=latched;
   EditText qty=new EditText(a);qty.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);qty.setText("1");
   AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Gerçekten kaç parça kullanıldı?").setMessage(item.number+" · "+item.profile+" · "+ShopDimensions.mm(item.length)+" mm · Mevcut "+item.quantity+" adet. Ses tek başına kesim kanıtı değildir.").setView(qty).setNegativeButton("Vazgeç",null).setPositiveButton("Stoğu düş",null).create();
   dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
    int amount;try{amount=Integer.parseInt(qty.getText().toString().trim());if(amount<1||amount>item.quantity)throw new NumberFormatException();}catch(NumberFormatException e){qty.setError("1 ile "+item.quantity+" arasında adet girin.");return;}
-   if(stock.stationConfirm(item,amount)){confirmed+=amount;dialog.dismiss();pending=false;latched=null;selected=null;update();}
-   else{dialog.dismiss();pending=false;latched=null;selected=null;update();message("Stok değişmiş veya kayıt kullanılamıyor. QR'ı yeniden okutun.");}
+   confirmBusy=true;dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);update();
+   stock.stationConfirm(item,amount,ok->{confirmBusy=false;dialog.dismiss();if(closed)return;if(ok)confirmed+=amount;else message("Stok değişmiş veya kayıt kullanılamıyor. QR'ı yeniden okutun.");pending=false;latched=null;selected=null;update();});
   }));dialog.show();
  }
 }

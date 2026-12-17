@@ -69,6 +69,8 @@ public class MainActivity extends Activity {
  }
  void requestSmartCutMic(){if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},SMART_CUT_MIC);else if(smartCutStation!=null)smartCutStation.micPermission(true);}
  private void closeSmartCutStation(){if(smartCutStation!=null){SmartCutStation old=smartCutStation;smartCutStation=null;old.close();if(screenResumed)WorkshopMusic.enterForeground(this);}}
+ private final CompanyStockSync companyStock=new CompanyStockSync(this);
+ CompanyStockSync companyStock(){return companyStock;}
  private void openPieceInventory() { openPieceInventory(this::home); }
  void openPieceInventory(Runnable back) {
   String account=historyAccount();
@@ -77,7 +79,8 @@ public class MainActivity extends Activity {
    note("Malzeme kayıtlarını açmak için hesabınızla giriş yapın.");
    button("Geri dön",back);return;
   }
-  new PieceInventoryWorkshop(this,back,account).show();
+  page("Firma stoğu yükleniyor");pageBack=back;note("Ortak stok sunucudan alınıyor…");LinearLayout target=body;
+  companyStock.load(account,session->{if(body==target)new PieceInventoryWorkshop(this,back,account,session).show();},error->{if(body==target){page("Firma stoğu");pageBack=back;note(error);button("Tekrar dene",()->openPieceInventory(back));button("Geri dön",back);}});
  }
  private final Map<TemaCatalog.Series, TemaWorkshop> temaWorkshops = new java.util.EnumMap<>(TemaCatalog.Series.class);
  private final PhotoReview generalReview = new PhotoReview("Fotoğraflardan kesim listesi", null, null, null);
@@ -687,7 +690,7 @@ public class MainActivity extends Activity {
   HistorySync sync = historySync();
   String current = sync.account();
   if (current != null && !current.equals(account)) home();
-  if (!java.util.Objects.equals(current,account)) paintPreparation=null;
+  if (!java.util.Objects.equals(current,account)) {paintPreparation=null;companyStock.clear();}
   sync.bind(account);
   if (account != null) openPendingFeedback();
  }
@@ -4629,6 +4632,7 @@ public class MainActivity extends Activity {
    button("Klasöre dön", back);
   }
   button("Ana menü", this::home);
+  if(account!=null){LinearLayout target=body;companyStock.load(account,session->{if(body==target)refresh.run();},error->{});}
  }
 
  private void exportPhotoOptimization(String source, Map<ProfileCutPlan, List<CutPacking.Bar>> plans, int kerf) {

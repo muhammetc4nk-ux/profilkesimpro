@@ -24,12 +24,18 @@ final class PieceInventoryWorkshop {
  private final SharedPreferences prefs;
  private List<PieceInventory> items=new ArrayList<>();
  private boolean readable=true;
+ private CompanyStockSync.Session session;
+ private boolean saving;
  PieceInventoryWorkshop(MainActivity activity,Runnable back,String account) {
-  a=activity;this.back=back;this.account=account;
+  this(activity,back,account,activity.companyStock().current());
+ }
+ PieceInventoryWorkshop(MainActivity activity,Runnable back,String account,CompanyStockSync.Session session){
+  a=activity;this.back=back;this.account=account;this.session=session;
   String scope=UUID.nameUUIDFromBytes(account.getBytes(StandardCharsets.UTF_8)).toString();
   prefs=a.getSharedPreferences("colored_piece_inventory_v1_"+scope,0);
   try {
-   JSONArray data=new JSONArray(prefs.getString("pieces","[]"));
+   if(session==null||!account.equals(session.account))throw new IllegalArgumentException("Firma erişimi yok.");
+   JSONArray data=session.doc.getJSONArray("pieces");
    for(int i=0;i<data.length();i++){
     JSONObject row=data.getJSONObject(i);
     String legacy=UUID.nameUUIDFromBytes(("legacy-"+i+"-"+row.toString()).getBytes(StandardCharsets.UTF_8)).toString();
@@ -42,7 +48,7 @@ final class PieceInventoryWorkshop {
   List<PieceInventory> active=new ArrayList<>();for(PieceInventory item:items)if(!item.cut)active.add(item);
   return active;
  }
- boolean consume(List<PaintCutPlan.Reuse> accepted){
+ void consume(List<PaintCutPlan.Reuse> accepted,java.util.function.Consumer<Boolean> done){
   if(!readable)throw new IllegalStateException("Renkli stok kayıtları okunamadı.");
   java.util.Map<String,Integer> used=new java.util.HashMap<>();
   for(PaintCutPlan.Reuse reuse:accepted){
@@ -51,46 +57,51 @@ final class PieceInventoryWorkshop {
    if(!matches)throw new IllegalArgumentException("Stok bilgisi değişmiş. Optimizasyonu tekrar başlatın.");
    used.merge(reuse.item.id,1,Integer::sum);
   }
-  return save(PieceInventory.consume(items,used));
+  save(PieceInventory.consume(items,used),done);
  }
- private boolean save(List<PieceInventory> next) {return save(next,null,null);}
- private boolean save(List<PieceInventory> next,String source,String remnantId) {
+ private void save(List<PieceInventory> next,java.util.function.Consumer<Boolean> done){save(next,null,null,done);}
+ private void save(List<PieceInventory> next,String source,String remnantId,java.util.function.Consumer<Boolean> done){
+  if(saving){toast("Stok kaydı devam ediyor.");done.accept(false);return;}
   try{
-   StockNumbering.Result numbered=StockNumbering.assign(next,prefs.getInt("number_sequence",0));next=numbered.items;
+   StockNumbering.Result numbered=StockNumbering.assign(next,session.doc.getInt("number_sequence"));
    JSONArray data=new JSONArray();
-   for(PieceInventory item:next)data.put(new JSONObject().put("profile",item.profile).put("color",item.color).put("length",item.length).put("quantity",item.quantity).put("id",item.id).put("cut",item.cut).put("brand",item.brand).put("system",item.system).put("name",item.name).put("rack",item.rack).put("number",item.number));
-   SharedPreferences.Editor editor=prefs.edit().putString("pieces",data.toString()).putInt("number_sequence",numbered.last);
-   if(source!=null){String number="";for(PieceInventory item:next)if(item.id.equals(remnantId))number=item.number;if(number.isEmpty())throw new IllegalStateException();editor.putString("remnant:"+source,number);}
-   if(!editor.commit())throw new IllegalStateException();
-   items=next;return true;
-  }catch(JSONException|IllegalStateException|IllegalArgumentException error){toast("Kayıt güncellenemedi. "+(error.getMessage()==null?"Tekrar deneyin.":error.getMessage()));return false;}
+   for(PieceInventory item:numbered.items)data.put(new JSONObject().put("profile",item.profile).put("color",item.color).put("length",item.length).put("quantity",item.quantity).put("id",item.id).put("cut",item.cut).put("brand",item.brand).put("system",item.system).put("name",item.name).put("rack",item.rack).put("number",item.number));
+   JSONObject doc=new JSONObject(session.doc.toString()).put("pieces",data).put("number_sequence",numbered.last);
+   if(source!=null){String number="";for(PieceInventory item:numbered.items)if(item.id.equals(remnantId))number=item.number;if(number.isEmpty())throw new IllegalStateException();doc.getJSONObject("remnants").put(source,number);}
+   saving=true; LinearLayout target=a.body;a.companyStock().save(session,doc,result->{saving=false;session=result;items=numbered.items;if(a.body==target)done.accept(true);},error->{saving=false;toast(error);if(a.body==target)done.accept(false);});
+  }catch(Exception error){toast("Stok kaydedilemedi. "+(error.getMessage()==null?"Yenileyin.":error.getMessage()));done.accept(false);}
  }
  private void toast(String text){Toast.makeText(a,text,Toast.LENGTH_LONG).show();}
  private String value(EditText field){return field.getText().toString();}
  void show(){hub();}
  private String rackFilter="";
  private int inventoryPage=0;
- void stationBack(){hub();}
- PieceInventory stationLookup(String payload){
-  if(!account.equals(a.historyAccount()))return null;
-  PieceInventoryWorkshop latest=new PieceInventoryWorkshop(a,back,account);
-  if(!latest.readable)return null;
-  String id=payload.startsWith(StockQr.PIECE)?payload.substring(StockQr.PIECE.length()):"";String number=StockNumbering.manual(payload);
-  for(PieceInventory item:latest.items)if(!item.cut&&(!id.isEmpty()&&item.id.equals(id)||!number.isEmpty()&&item.number.equals(number)))return item;return null;
+ void stationBack(){a.openPieceInventory(back);}
+ void stationLookup(String payload,java.util.function.Consumer<PieceInventory> done){
+  if(!account.equals(a.historyAccount())){done.accept(null);return;}
+  a.companyStock().load(account,result->{
+   if(!result.company.equals(session.company)){done.accept(null);return;}
+   PieceInventoryWorkshop latest=new PieceInventoryWorkshop(a,back,account,result);
+   String id=payload.startsWith(StockQr.PIECE)?payload.substring(StockQr.PIECE.length()):"";String number=StockNumbering.manual(payload);
+   for(PieceInventory item:latest.items)if(!item.cut&&(!id.isEmpty()&&item.id.equals(id)||!number.isEmpty()&&item.number.equals(number))){done.accept(item);return;}done.accept(null);
+  },error->{toast(error);done.accept(null);});
  }
- boolean stationConfirm(PieceInventory selected,int amount){
-  if(!account.equals(a.historyAccount())||amount<=0)return false;
-  PieceInventoryWorkshop latest=new PieceInventoryWorkshop(a,back,account);
-  if(!latest.readable)return false;
-  for(PieceInventory current:latest.items)if(current.id.equals(selected.id)&&!current.cut){
-   if(current.quantity<amount||current.length!=selected.length||!current.profile.equals(selected.profile)||!current.color.equals(selected.color)||!current.system.equals(selected.system)||!current.brand.equals(selected.brand))return false;
-   try{if(latest.save(PieceInventory.consume(latest.items,java.util.Collections.singletonMap(current.id,amount)))){items=latest.items;return true;}}catch(IllegalArgumentException ignored){}return false;
-  }return false;
+ void stationConfirm(PieceInventory selected,int amount,java.util.function.Consumer<Boolean> done){
+  if(!account.equals(a.historyAccount())||amount<=0){done.accept(false);return;}
+  a.companyStock().load(account,result->{
+   if(!result.company.equals(session.company)){done.accept(false);return;}
+   PieceInventoryWorkshop latest=new PieceInventoryWorkshop(a,back,account,result);
+   for(PieceInventory current:latest.items)if(current.id.equals(selected.id)&&!current.cut){
+    if(current.quantity<amount||current.length!=selected.length||!current.profile.equals(selected.profile)||!current.color.equals(selected.color)||!current.system.equals(selected.system)||!current.brand.equals(selected.brand)){done.accept(false);return;}
+    try{latest.save(PieceInventory.consume(latest.items,java.util.Collections.singletonMap(current.id,amount)),done);}catch(IllegalArgumentException e){done.accept(false);}return;
+   }done.accept(false);
+  },error->{toast(error);done.accept(false);});
  }
  private void hub(){
   a.page("Stok ve Raf Yönetimi");a.pageBack=back;
   if(!readable){a.note("Mevcut kayıtlar okunamadı. Veri kaybını önlemek için değişiklik yapılamıyor.");a.button("Geri dön",back);return;}
   long stock=0,cut=0;for(PieceInventory item:items){if(item.cut)cut+=item.quantity;else stock+=item.quantity;}
+  a.note("Firma: "+session.name);a.button("Ortak stoğu yenile",()->a.openPieceInventory(back));
   a.note(stock+" mevcut parça · "+cut+" kesilen parça · "+racks().size()+" raf");
   a.button("Akıllı Kesim Takibi",()->a.openSmartCutStation(this));
   a.button("Hızlı stok girişi",this::bulk);
@@ -101,7 +112,26 @@ final class PieceInventoryWorkshop {
   a.button("Kesilen parçalar ("+cut+")",()->{rackFilter="";show(true);});
   a.button("Ham boy stokları",()->new PaintPreparationWorkshop(a).showInventoryFrom(this::hub));
   a.button("Excel / CSV toplu aktar",this::tableImport);
+  if(!prefs.getBoolean("company_stock_imported",false)&&!prefs.getString("pieces","[]").equals("[]"))a.button("Eski telefon stoğunu firmaya aktar",this::importLegacy);
   a.button("Geri dön",back);
+ }
+ private void importLegacy(){
+  new AlertDialog.Builder(a).setTitle("Eski stokları "+session.name+" firmasına aktar?")
+   .setMessage("Eski telefon kayıtları bu firmanın çalışanlarına açılır. Aktif parçaları sayarak doğrulayın; yeni ortak numaralar verilir, eski numaraları değiştirmeniz gerekir. Eski kayıtlar telefondan silinmez.")
+   .setNegativeButton("Vazgeç",null).setPositiveButton("Aktar",(d,w)->{
+    try{
+     JSONArray old=new JSONArray(prefs.getString("pieces","[]"));List<PieceInventory> next=new ArrayList<>(items);java.util.Set<String> ids=new java.util.HashSet<>();for(PieceInventory item:items)ids.add(item.id);
+     List<PieceInventory> added=new ArrayList<>();
+     for(int i=0;i<old.length();i++){
+      JSONObject row=old.getJSONObject(i);
+      String id=row.optString("id",UUID.nameUUIDFromBytes(("legacy-"+i+"-"+row.toString()).getBytes(StandardCharsets.UTF_8)).toString());
+      if(!ids.add(id))continue;
+      PieceInventory piece=new PieceInventory(row.getString("profile"),row.getString("color"),row.getInt("length"),row.getInt("quantity"),id,row.optBoolean("cut",false),row.optString("brand",""),row.optString("system",""),row.optString("name",""),row.optString("rack",""),"");
+      added.add(piece);
+     }
+     added=StockNumbering.individualize(added);next.addAll(added);save(next,ok->{if(ok){prefs.edit().putBoolean("company_stock_imported",true).apply();toast("Eski kayıtlar aktarıldı. Yeni numaraları kontrol edin.");numberList(snapshot(),0);}else a.openPieceInventory(back);});
+    }catch(Exception error){toast("Eski kayıtlar okunamadı; hiçbir kayıt silinmedi.");}
+   }).show();
  }
  private void show(boolean cutTab){
   inventoryPage=0;
@@ -156,7 +186,7 @@ final class PieceInventoryWorkshop {
     .setMessage(item.profile+" · "+item.color+" · "+ShopDimensions.mm(item.length)+" mm × "+item.quantity+" adet silinsin mi?")
     .setNegativeButton("Vazgeç",null).setPositiveButton("Sil",(d,w)->{
      List<PieceInventory> next=new ArrayList<>(items);next.remove(item);
-     if(save(next))show(cutTab);
+     save(next,ok->{if(ok)show(cutTab);else a.openPieceInventory(back);});
     }).show());
   }
   int pages=Math.max(1,(count+49)/50);
@@ -167,9 +197,7 @@ final class PieceInventoryWorkshop {
  }
  private void markCut(PieceInventory item,int amount){
   try{
-   if(save(PieceInventory.consume(items,java.util.Collections.singletonMap(item.id,amount)))){
-    toast(amount+" adet Kesilen parçalar bölümüne taşındı.");show(false);
-   }
+   save(PieceInventory.consume(items,java.util.Collections.singletonMap(item.id,amount)),ok->{if(ok){toast(amount+" adet Kesilen parçalar bölümüne taşındı.");show(false);}else a.openPieceInventory(back);});
   }catch(IllegalArgumentException error){toast(error.getMessage());}
  }
  private void chooseCutQuantity(PieceInventory item){
@@ -190,7 +218,7 @@ final class PieceInventoryWorkshop {
   new AlertDialog.Builder(a).setTitle("Kesildi işaretini geri al?")
    .setMessage("Yalnızca yanlışlıkla işaretlenen, fiziksel olarak hâlâ mevcut "+item.quantity+" adet parçayı stok listesine döndürün. Tekrar önerilebilir.")
    .setNegativeButton("Vazgeç",null).setPositiveButton("Mevcut stoğa geri al",(d,w)->{
-    try{if(save(PieceInventory.restore(items,item.id))){toast("Parçalar mevcut stoğa geri alındı.");show(true);}}
+    try{save(PieceInventory.restore(items,item.id),ok->{if(ok){toast("Parçalar mevcut stoğa geri alındı.");show(true);}else a.openPieceInventory(back);});}
     catch(IllegalArgumentException error){toast(error.getMessage());}
    }).show();
  }
@@ -216,13 +244,13 @@ final class PieceInventoryWorkshop {
     if(old!=null&&!old.number.isEmpty()&&item.quantity!=1)throw new IllegalArgumentException("Numaralı parçanın adedi 1 olmalı; yeni parçaları ayrı ekleyin.");
     List<PieceInventory> added=old==null?StockNumbering.individualize(java.util.Collections.singletonList(typed)):java.util.Collections.singletonList(typed);
     if(old==null)next.addAll(added);else next.set(next.indexOf(old),typed);
-    if(save(next))numberList(findAdded(added),0);
+    save(next,ok->{if(ok)numberList(findAdded(added),0);else a.openPieceInventory(back);});
    }catch(IllegalArgumentException error){toast(error.getMessage());}
   });
   a.button("Vazgeç",this::show);
  }
  private java.util.SortedSet<String> racks(){
-  java.util.SortedSet<String> result=new java.util.TreeSet<>(prefs.getStringSet("racks",java.util.Collections.emptySet()));
+  java.util.SortedSet<String> result=new java.util.TreeSet<>();JSONArray stored=session.doc.optJSONArray("racks");if(stored!=null)for(int i=0;i<stored.length();i++)result.add(stored.optString(i));
   for(PieceInventory item:items)if(!item.rack.isEmpty())result.add(item.rack);return result;
  }
  private void chooseRack(EditText target){
@@ -238,7 +266,7 @@ final class PieceInventoryWorkshop {
    dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{
     String name=value(field).trim();if(name.isEmpty()||name.length()>60){field.setError("Raf adı 1–60 karakter olmalı.");return;}
     java.util.Set<String> next=new java.util.HashSet<>(racks());next.add(name);
-    if(prefs.edit().putStringSet("racks",next).commit()){dialog.dismiss();rackMenu();}else toast("Raf kaydedilemedi.");
+    try{JSONObject doc=new JSONObject(session.doc.toString()).put("racks",new JSONArray(next));dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);a.companyStock().save(session,doc,result->{session=result;dialog.dismiss();rackMenu();},error->{toast(error);dialog.dismiss();a.openPieceInventory(back);});}catch(JSONException error){toast("Raf kaydedilemedi.");}
    }));dialog.show();
   });
   a.button("Tüm raf QR etiketleri · A4",()->{List<StockQr.Label> labels=new ArrayList<>();for(String r:racks())labels.add(StockQr.rackLabel(r));StockQr.print(a,labels);});
@@ -268,6 +296,9 @@ final class PieceInventoryWorkshop {
   new Thread(()->{try{String label=StockQr.read(a,uri);a.runOnUiThread(()->openQr(label));}catch(Exception e){a.runOnUiThread(()->readNumberPhoto(uri));}},"stock-qr-read").start();
  }
  private void openQr(String label){
+  a.companyStock().load(account,result->{if(!result.company.equals(session.company)){toast("Firma yetkisi değişti.");a.openPieceInventory(back);return;}new PieceInventoryWorkshop(a,back,account,result).openLocalQr(label);},error->{toast(error);a.openPieceInventory(back);});
+ }
+ private void openLocalQr(String label){
   if(label.startsWith(StockQr.RACK)){
    String rack=android.net.Uri.decode(label.substring(StockQr.RACK.length()));
    if(!racks().contains(rack)){toast("Bu raf kayıtlı değil.");return;}rackFilter=rack;show(false);return;
@@ -313,7 +344,7 @@ final class PieceInventoryWorkshop {
  private void confirmBatch(List<PieceInventory> added){
   long count=0;for(PieceInventory item:added)count+=item.quantity;
   new AlertDialog.Builder(a).setTitle("Stok kaydını onayla").setMessage(added.size()+" stok kaydı · "+count+" parça eklenecek. Mevcut kayıtlar değişmez.")
-   .setNegativeButton("Kontrole dön",null).setPositiveButton("Kaydet",(d,w)->{List<PieceInventory> next=new ArrayList<>(items);next.addAll(added);if(save(next)){toast("Stok kaydedildi.");numberList(findAdded(added),0);}}).show();
+   .setNegativeButton("Kontrole dön",null).setPositiveButton("Kaydet",(d,w)->{List<PieceInventory> next=new ArrayList<>(items);next.addAll(added);save(next,ok->{if(ok){toast("Stok kaydedildi.");numberList(findAdded(added),0);}else a.openPieceInventory(back);});}).show();
  }
  private void tableImport(){
   a.page("Excel / CSV toplu aktar");a.pageBack=this::hub;
@@ -339,7 +370,7 @@ final class PieceInventoryWorkshop {
   int unnumbered=0;long qty=0;for(PieceInventory i:items)if(!i.cut){qty+=i.quantity;if(i.number.isEmpty()||i.quantity>1)unnumbered++;}
   final int pending=unnumbered;
   new AlertDialog.Builder(a).setTitle("Fiziksel sayımı onayla").setMessage(qty+" mevcut parça · "+pending+" numarasız/toplu kayıt. Gerçek adedi kontrol ettiyseniz her parçaya kalıcı numara verilecek. Eski grup QR etiketi ilk parçayı temsil eder; diğerlerine yeni numaraları yazın.")
-   .setNegativeButton("Vazgeç",null).setPositiveButton("Numaraları hazırla",(d,w)->{try{if(save(StockNumbering.individualize(items))){List<PieceInventory> active=snapshot();numberList(active,0);}}catch(IllegalArgumentException e){toast(e.getMessage());}}).show();
+   .setNegativeButton("Vazgeç",null).setPositiveButton("Numaraları hazırla",(d,w)->{try{save(StockNumbering.individualize(items),ok->{if(ok)numberList(snapshot(),0);else a.openPieceInventory(back);});}catch(IllegalArgumentException e){toast(e.getMessage());}}).show();
  }
  private void numberList(List<PieceInventory> numbered,int page){
   a.page("Numaralı stok etiketleri");a.pageBack=this::hub;
@@ -361,13 +392,12 @@ final class PieceInventoryWorkshop {
    reader.process(image).addOnSuccessListener(result->{String num=StockNumbering.fromText(result.getText());if(num.isEmpty())toast("Tek bir stok numarası okunamadı. Elle girin veya yeniden çekin.");else openQr(num);}).addOnFailureListener(e->toast("Numara okunamadı. Elle girin.")).addOnCompleteListener(done->reader.close());
   }catch(Exception e){toast("Etiket açılamadı.");}
  }
- String remnantLabel(String source){return prefs.getString("remnant:"+source,"");}
- String addRemnant(String source,String brand,String system,String code,String name,String color,String rack,int length){
+ String remnantLabel(String source){return session==null?"":session.doc.optJSONObject("remnants").optString(source,"");}
+ void addRemnant(String source,String brand,String system,String code,String name,String color,String rack,int length,java.util.function.Consumer<String> done){
   if(!account.equals(a.historyAccount())||!readable)throw new IllegalStateException("Stok erişimi yok.");
-  String existing=remnantLabel(source);if(!existing.isEmpty())return existing;
+  String existing=remnantLabel(source);if(!existing.isEmpty()){done.accept(existing);return;}
   PieceInventory item=new PieceInventory(PaintCutPlan.required(code,"Profil kodu"),PaintCutPlan.required(color,"Renk"),length,1,UUID.randomUUID().toString(),false,PaintCutPlan.required(brand,"Marka"),PaintCutPlan.required(system,"Sistem"),name,rack);
   List<PieceInventory> next=new ArrayList<>(items);next.add(item);
-  if(!save(next,source,item.id))throw new IllegalStateException("Artan parça kaydedilemedi.");
-  return remnantLabel(source);
+  save(next,source,item.id,ok->done.accept(ok?remnantLabel(source):""));
  }
 }
