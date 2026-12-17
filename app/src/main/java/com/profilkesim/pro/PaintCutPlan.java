@@ -136,6 +136,13 @@ final class PaintCutPlan {
   if(v.length()>100) throw new IllegalArgumentException(label+" en fazla 100 karakter olabilir.");
   return v;
  }
+ /** Change only planned new full stock; inventory lots retain manufactured lengths. */
+ static int applyStockPreset(List<Order> orders,int mm){
+  StockPresets.require(mm);
+  int count=0;
+  for(Order order:orders)for(Row row:order.rows){row.stock=mm*ShopDimensions.PER_MM;count++;}
+  return count;
+ }
  static void validate(Row row) {
   required(row.code,"Profil kodu");
   if(row.code.trim().matches("[0-9]{3}")) throw new IllegalArgumentException("Poz yerine gerçek profil kodunu girin.");

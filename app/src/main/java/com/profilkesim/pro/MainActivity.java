@@ -102,6 +102,7 @@ public class MainActivity extends Activity {
   boolean optimizationOnly, paintPreparation;
   int manualPosition, reviewPage;
   String manualProfile="";
+  int defaultStock=DEFAULT_PROFILE_STOCK;
   final Set<Integer> confirmedSources = new HashSet<>();
 
   PhotoReview(String title, TemaCatalog.Series series, PhotoResult<Map<Integer, List<CutRow>>> accept, Runnable back) {
@@ -1275,6 +1276,7 @@ public class MainActivity extends Activity {
  private void openOptimizationSetup() {
   PhotoReview review = new PhotoReview("Kesim Optimizasyonu Yap", null, null, this::home);
   review.optimizationOnly = true;
+  review.defaultStock=optimizationStockPreset();
   photoReview = review;
   showDetected();
  }
@@ -3761,7 +3763,7 @@ public class MainActivity extends Activity {
     if (photoReview.optimizationOnly) {
      if (row.draft == null) row.draft = new String[]{row.length < 0 ? "" : ShopDimensions.mm(row.length),
       row.qty < 0 ? "" : String.valueOf(row.qty), row.position, row.leftAngle, row.rightAngle};
-     photoReview.stockDrafts.putIfAbsent(profileStockKey(row), String.valueOf(DEFAULT_PROFILE_STOCK));
+     photoReview.stockDrafts.putIfAbsent(profileStockKey(row), String.valueOf(photoReview.defaultStock));
     }
    }
   }
@@ -3800,6 +3802,24 @@ public class MainActivity extends Activity {
    addPhotoButtons(() -> { if (savePhotoReview != null) savePhotoReview.run(); });
   }
   if (photoReview.optimizationOnly) {
+   note("Tüm profillerin ham stok boyu · Tek tek değiştirilebilir");
+   LinearLayout presetRow=new LinearLayout(this);presetRow.setOrientation(LinearLayout.HORIZONTAL);body.addView(presetRow);
+   TextView selected=text("Yeni profiller: "+photoReview.defaultStock+" mm",14);
+   selected.setTextColor(0xffdff5ff);
+   for(int mm:new int[]{6000,7000}){
+    Button choose=button(presetRow,mm+" mm",()->{
+     String value=String.valueOf(mm);
+     photoReview.defaultStock=mm;
+     storeOptimizationStockPreset(mm);
+     // All pages and all sources, including profiles hidden by pagination.
+     StockPresets.apply(photoReview.stockDrafts,mm);
+     for(List<EditText> group:stocks.values())for(EditText field:group)
+      if(!value.contentEquals(field.getText()))field.setText(value);
+     selected.setText("Tüm profiller: "+mm+" mm");
+    });
+    LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(54),1);p.setMargins(dp(3),dp(4),dp(3),dp(4));choose.setLayoutParams(p);
+   }
+   body.addView(selected);
    note("Hızlı elle giriş · Tek profil adı, çok sayıda ölçü");
    EditText commonProfile=input("TÜM ELLE GİRİLEN KESİMLERİN PROFİL ADI / KODU",photoReview.manualProfile);
    commonProfile.setSingleLine(true);
@@ -3820,7 +3840,7 @@ public class MainActivity extends Activity {
      if(added.isEmpty()&&(manual==null||manual.isEmpty()))throw new IllegalArgumentException("En az bir kesim ölçüsü girin.");
      CutRow identity=new CutRow("",name,0,0,null);
      String oldKey=manual==null||manual.isEmpty()?"":profileStockKey(manual.get(0));
-     String stock=photoReview.stockDrafts.getOrDefault(oldKey,String.valueOf(DEFAULT_PROFILE_STOCK));
+     String stock=photoReview.stockDrafts.getOrDefault(oldKey,String.valueOf(photoReview.defaultStock));
      photoReview.stockDrafts.putIfAbsent(profileStockKey(identity),stock);
      photoReview.manualProfile=name;
      photoReview.sourceNames.put(0,"Elle girilen kesimler");
@@ -4283,7 +4303,7 @@ public class MainActivity extends Activity {
  }
 
  void addProfileStockInput(LinearLayout card, String code, Map<String, List<EditText>> stocks) {
-  int saved = photoReview.optimizationOnly ? DEFAULT_PROFILE_STOCK : getPreferences(MODE_PRIVATE).getInt("stock_" + code, DEFAULT_PROFILE_STOCK);
+  int saved = photoReview.optimizationOnly ? photoReview.defaultStock : getPreferences(MODE_PRIVATE).getInt("stock_" + code, DEFAULT_PROFILE_STOCK);
   String length = photoReview.stockDrafts.get(code);
   if (length == null) length = String.valueOf(saved);
   EditText stock = card.getOrientation() == LinearLayout.HORIZONTAL ? compactCutInput(card, "Stok boyu (mm)", length) : input(card, "PROFİL STOK BOYU (mm)", length);
@@ -4846,13 +4866,25 @@ public class MainActivity extends Activity {
   });
  }
 
+ private int optimizationStockPreset(){
+  return StockPresets.normalize(getPreferences(MODE_PRIVATE).getInt("optimization_stock_preset",DEFAULT_PROFILE_STOCK));
+ }
+ private void storeOptimizationStockPreset(int mm){
+  getPreferences(MODE_PRIVATE).edit().putInt("optimization_stock_preset",mm).apply();
+ }
+
  void opt() {
   page("Profil kesim optimizasyonu");
   button("Fotoğrafla tara", () -> showPhotoActions(generalReview, this::opt));
   EditText profileName = input("PROFİL İSMİ", "");
   profileName.setSingleLine(true);
   note("Her satıra ölçü × adet girin. Stok boylarını noktalı virgülle ayırabilirsiniz. Testere payı her kesimde stok boyundan düşülür.");
-  EditText stock = input("HAM PROFİL BOYU (mm)", String.valueOf(DEFAULT_PROFILE_STOCK));
+  EditText stock = input("HAM PROFİL BOYU (mm)", String.valueOf(optimizationStockPreset()));
+  LinearLayout presetRow=new LinearLayout(this);presetRow.setOrientation(LinearLayout.HORIZONTAL);body.addView(presetRow);
+  for(int mm:new int[]{6000,7000}){
+   Button choose=button(presetRow,mm+" mm",()->{stock.setText(String.valueOf(mm));storeOptimizationStockPreset(mm);});
+   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(54),1);p.setMargins(dp(3),dp(4),dp(3),dp(4));choose.setLayoutParams(p);
+  }
   EditText kerf = input("TESTERE PAYI (mm / kesim)", String.valueOf(DEFAULT_KERF));
   kerf.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
   EditText cuts = new EditText(this);
