@@ -32,7 +32,7 @@ final class PieceInventoryWorkshop {
    for(int i=0;i<data.length();i++){
     JSONObject row=data.getJSONObject(i);
     String legacy=UUID.nameUUIDFromBytes(("legacy-"+i+"-"+row.toString()).getBytes(StandardCharsets.UTF_8)).toString();
-    items.add(new PieceInventory(row.getString("profile"),row.getString("color"),row.getInt("length"),row.getInt("quantity"),row.optString("id",legacy),row.optBoolean("cut",false)));
+    items.add(new PieceInventory(row.getString("profile"),row.getString("color"),row.getInt("length"),row.getInt("quantity"),row.optString("id",legacy),row.optBoolean("cut",false),row.optString("brand",""),row.optString("system",""),row.optString("name","")));
    }
   }catch(JSONException|IllegalArgumentException error){readable=false;items.clear();}
  }
@@ -46,7 +46,7 @@ final class PieceInventoryWorkshop {
   java.util.Map<String,Integer> used=new java.util.HashMap<>();
   for(PaintCutPlan.Reuse reuse:accepted){
    boolean matches=false;
-   for(PieceInventory item:items)if(item.id.equals(reuse.item.id)&&!item.cut&&item.length==reuse.item.length&&item.profile.equals(reuse.item.profile)&&item.color.equals(reuse.item.color)){matches=true;break;}
+   for(PieceInventory item:items)if(item.id.equals(reuse.item.id)&&!item.cut&&item.length==reuse.item.length&&item.profile.equals(reuse.item.profile)&&item.color.equals(reuse.item.color)&&item.brand.equals(reuse.item.brand)&&item.system.equals(reuse.item.system)){matches=true;break;}
    if(!matches)throw new IllegalArgumentException("Stok bilgisi değişmiş. Optimizasyonu tekrar başlatın.");
    used.merge(reuse.item.id,1,Integer::sum);
   }
@@ -55,7 +55,7 @@ final class PieceInventoryWorkshop {
  private boolean save(List<PieceInventory> next) {
   try{
    JSONArray data=new JSONArray();
-   for(PieceInventory item:next)data.put(new JSONObject().put("profile",item.profile).put("color",item.color).put("length",item.length).put("quantity",item.quantity).put("id",item.id).put("cut",item.cut));
+   for(PieceInventory item:next)data.put(new JSONObject().put("profile",item.profile).put("color",item.color).put("length",item.length).put("quantity",item.quantity).put("id",item.id).put("cut",item.cut).put("brand",item.brand).put("system",item.system).put("name",item.name));
    if(!prefs.edit().putString("pieces",data.toString()).commit())throw new IllegalStateException();
    items=next;return true;
   }catch(JSONException|IllegalStateException error){toast("Kayıt güncellenemedi. Tekrar deneyin.");return false;}
@@ -93,18 +93,18 @@ final class PieceInventoryWorkshop {
   String term=query.trim().toLowerCase(new Locale("tr","TR"));
   for(PieceInventory item:items){
    if(item.cut!=cutTab)continue;
-   if(!term.isEmpty()&&!(item.profile+" "+item.color).toLowerCase(new Locale("tr","TR")).contains(term))continue;
+   if(!term.isEmpty()&&!(item.profile+" "+item.color+" "+item.brand+" "+item.system+" "+item.name).toLowerCase(new Locale("tr","TR")).contains(term))continue;
    count++;quantity+=item.quantity;
    LinearLayout card=a.planCard(list,0xff14243b,0xff26455e,0xff578c9e);
-   a.planLabel(card,item.profile,18,0xffe0f5ff);
+   a.planLabel(card,item.profile+" · "+item.name,18,0xffe0f5ff);
+   a.planLabel(card,item.system.isEmpty()?"Sistem doğrulanmalı · Otomatik önerilmez":item.brand+" · "+item.system,14,0xffdff5ff);
    a.planLabel(card,"Renk: "+item.color,15,0xfff7d7a1);
    a.planLabel(card,ShopDimensions.mm(item.length)+" mm · "+item.quantity+" adet",17,0xff85e6b8);
    if(cutTab){
     a.planLabel(card,"KESİLDİ · Arşiv",14,0xfff7b4a5);
     a.button(card,"Yanlış işaretlendi · Geri al",()->restore(item));
    }else{
-    a.button(card,item.quantity==1?"Kesildi olarak işaretle":"1 adet kesildi",()->markCut(item,1));
-    if(item.quantity>1)a.button(card,"Kesilen adedi seç (1–"+item.quantity+")",()->chooseCutQuantity(item));
+    a.button(card,"Kesildi olarak işaretle",()->{if(item.quantity==1)markCut(item,1);else chooseCutQuantity(item);});
     a.button(card,"Düzenle",()->edit(item));
    }
    a.button(card,cutTab?"Arşiv kaydını sil":"Stok kaydını sil",()->new AlertDialog.Builder(a)
@@ -149,7 +149,11 @@ final class PieceInventoryWorkshop {
  }
  private void edit(PieceInventory old){
   a.page(old==null?"Parça malzeme ekle":"Parça malzemeyi düzenle");a.pageBack=this::show;
-  EditText profile=a.input("Profil adı / kodu",old==null?"":old.profile);profile.setSingleLine(true);
+  EditText brand=a.input("Marka",old==null?"":old.brand);
+  EditText system=a.input("Sistem (eşikli / eşiksiz)",old==null?"":old.system);
+  EditText profile=a.input("Profil kodu",old==null?"":old.profile);profile.setSingleLine(true);
+  EditText name=a.input("Profil adı",old==null?"":old.name);
+  a.button("Geçmişten profil seç",()->PaintProfileHistory.choose(a,brand,system,profile,name));
   EditText color=a.input("Renk adı / RAL / özel renk kodu",old==null?"":old.color);color.setSingleLine(true);
   EditText length=a.input("Parça boyu (mm)",old==null?"":ShopDimensions.mm(old.length));
   length.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
@@ -159,7 +163,8 @@ final class PieceInventoryWorkshop {
    try{
     PieceInventory item=PieceInventory.parse(value(profile),value(color),value(length),value(quantity));
     List<PieceInventory> next=new ArrayList<>(items);
-    if(old==null)next.add(item);else next.set(next.indexOf(old),new PieceInventory(item.profile,item.color,item.length,item.quantity,old.id,false));
+    PieceInventory typed=new PieceInventory(item.profile,item.color,item.length,item.quantity,old==null?item.id:old.id,false,PaintCutPlan.required(value(brand),"Marka"),PaintCutPlan.required(value(system),"Sistem"),value(name).trim());
+    if(old==null)next.add(typed);else next.set(next.indexOf(old),typed);
     if(save(next))show();
    }catch(IllegalArgumentException error){toast(error.getMessage());}
   });

@@ -4519,27 +4519,30 @@ public class MainActivity extends Activity {
     net += bar.used - saw;
     if (group != null && allBars >= firstBar && allBars < endBar) {
      LinearLayout card=planBar(group, i + 1, bar.pieces, plan.stock, barKerf, waste, false, ShopDimensions.PER_MM, details.get(bar));
-     planLabel(card,"Kesim takibi",15,0xffdff5ff);
-     for(CutProgress.Row row:tracked.get(bar)){
+     List<CutProgress.Row> barRows=tracked.get(bar);
+     TextView barStatus=planLabel(card,"",16,0xffdff5ff);
+     Button all=button(card,"Bu çubuğu tamamla",()->{
+      boolean reset=true;for(CutProgress.Row row:barRows)if(row.done!=row.total)reset=false;
+      String old=tracker.state();for(CutProgress.Row row:barRows)tracker.change(row,reset?0:row.total);
+      if(!tracking.edit().putString(entry.id,tracker.state()).commit()){tracker.restore(old);Toast.makeText(this,"Kesim durumu kaydedilemedi.",Toast.LENGTH_LONG).show();}
+      refresh.run();
+     });
+     updates.add(()->{int done=0,total=0;for(CutProgress.Row row:barRows){done+=row.done;total+=row.total;}barStatus.setText("Bu çubuk: "+done+"/"+total+" parça kesildi");all.setText(done==total?"✓ Çubuk tamamlandı · Geri al":"Bu çubuğu tamamla");});
+     for(CutProgress.Row row:barRows){
       String label=ShopDimensions.mm(Integer.parseInt(row.identity.get(1)))+" mm · "+row.identity.get(2)+(row.identity.get(3).isEmpty()?"":" · "+row.identity.get(3));
       planLabel(card,label,13,0xffdff5ff);
-      TextView status=planLabel(card,"",14,0xff6af5c0);
-      LinearLayout controls=compactCutPair(card);
-      Button minus=new Button(this),plus=new Button(this),complete=new Button(this);
-      for(Button b:new Button[]{minus,plus,complete}){
-       WorkshopActions.style(this,b,WorkshopActions.Tone.NAVIGATION);
-       controls.addView(b,new LinearLayout.LayoutParams(0,dp(52),1f));
+      if(row.total==1){
+       Button done=button(card,"Kesildi olarak işaretle",()->change.accept(row,row.done==0?1:0));
+       updates.add(()->done.setText(row.done==1?"✓ Kesildi · Geri al":"Kesildi olarak işaretle"));
+      }else{
+       TextView status=planLabel(card,"",14,0xff6af5c0);
+       LinearLayout controls=compactCutPair(card);
+       Button minus=new Button(this),plus=new Button(this);
+       for(Button b:new Button[]{minus,plus}){WorkshopActions.style(this,b,WorkshopActions.Tone.NAVIGATION);controls.addView(b,new LinearLayout.LayoutParams(0,dp(52),1f));}
+       minus.setText("−1 geri al");plus.setText("+1 kesildi");
+       minus.setOnClickListener(v->change.accept(row,row.done-1));plus.setOnClickListener(v->change.accept(row,row.done+1));
+       updates.add(()->{status.setText(row.done+"/"+row.total+" adet kesildi");minus.setEnabled(row.done>0);plus.setEnabled(row.done<row.total);});
       }
-      minus.setText("−1");plus.setText("+1 kesildi");complete.setText("Tümü");
-      minus.setOnClickListener(v->change.accept(row,row.done-1));
-      plus.setOnClickListener(v->change.accept(row,row.done+1));
-      complete.setOnClickListener(v->change.accept(row,row.done==row.total?0:row.total));
-      updates.add(()->{
-       int total=tracker.groupTotal(row),done=tracker.groupDone(row);
-       status.setText((done==total?"Kesildi":done==0?"Bekliyor":"Kısmen kesildi")+" · "+done+"/"+total+" adet · Kalan "+(total-done)+"\nBu çubuk: "+row.done+"/"+row.total);
-       minus.setEnabled(row.done>0);plus.setEnabled(row.done<row.total);
-       complete.setText(row.done==row.total?"Geri al":"Tümü");
-      });
      }
     }
     allBars++;
@@ -4555,7 +4558,7 @@ public class MainActivity extends Activity {
   TextView trackingSummary=planLabel(body,"",19,0xff85e6b8);
   updates.add(()->trackingSummary.setText((tracker.done()==tracker.total()?"Kesim tamamlandı":"Kesim takibi")+" · "+tracker.done()+"/"+tracker.total()+" adet · Kalan "+(tracker.total()-tracker.done())));
   refresh.run();
-  note("Kesildikçe +1'e, çubuktaki tüm eş parçalar kesildiyse Tümü'ne dokunun. Takip bu cihazda Geçmiş'teki plana bağlı saklanır.");
+  note("Her parçayı ayrı işaretleyin veya çubuğu tek seferde tamamlayın. Takip bu cihazda Geçmiş'teki plana bağlı saklanır.");
   if (back == null) {
    EditText folder = input("Klasör adı (isteğe bağlı)", entry.folder);
    folder.setSingleLine(true);
@@ -4735,8 +4738,8 @@ public class MainActivity extends Activity {
   LinearLayout card = planCard(parent, 0xff121c33, 0xff203453, 0xff557b9b);
   planLabel(card, "Stok profil " + number + "  ·  " + formatMm(length, unitsPerMm) + " mm", 17, Color.WHITE)
    .setTypeface(null, Typeface.BOLD);
-  StockBar bar = new StockBar(cuts, length, kerf);
-  LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(27));
+  StockBar bar = new StockBar(cuts, length, kerf, unitsPerMm);
+  LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(33));
   params.setMargins(0, dp(9), 0, dp(9));
   card.addView(bar, params);
   StringBuilder sizes = new StringBuilder();
@@ -4767,7 +4770,7 @@ public class MainActivity extends Activity {
  final class StockBar extends android.view.View {
   private final List<Integer> cuts;
   private final int length;
-  private final int kerf;
+  private final int kerf, unitsPerMm;
   private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
   private final android.graphics.RectF bounds = new android.graphics.RectF();
   private final android.graphics.Path outline = new android.graphics.Path();
@@ -4775,11 +4778,12 @@ public class MainActivity extends Activity {
   private float fill = 1f;
   private ValueAnimator animator;
 
-  StockBar(List<Integer> cuts, int length, int kerf) {
+  StockBar(List<Integer> cuts, int length, int kerf, int unitsPerMm) {
    super(MainActivity.this);
    this.cuts = cuts;
    this.length = length;
    this.kerf = kerf;
+   this.unitsPerMm=unitsPerMm;
    setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
   }
 
@@ -4839,6 +4843,9 @@ public class MainActivity extends Activity {
    paint.setShader(bevel);
    canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
    paint.setShader(null);
+   offset=0;
+   paint.setColor(0xff082d25);paint.setTypeface(Typeface.DEFAULT_BOLD);paint.setTextAlign(android.graphics.Paint.Align.CENTER);
+   for(int cut:cuts){String label=formatMm(cut,unitsPerMm)+" mm";float width=cut*scale;paint.setTextSize(dp(13));if(paint.measureText(label)>width-dp(4))paint.setTextSize(dp(10));if(paint.measureText(label)<=width-dp(4))canvas.drawText(label,(offset+cut/2f)*scale,getHeight()/2f-(paint.ascent()+paint.descent())/2f,paint);offset+=cut+kerf;}
    if (fill > 0f && fill < 1f) {
     float endpoint = getWidth() * fill;
     paint.setColor(0x64fbfff6);
