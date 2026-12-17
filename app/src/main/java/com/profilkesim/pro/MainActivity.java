@@ -1702,6 +1702,11 @@ public class MainActivity extends Activity {
     openSavedWorkshop(selected);
     temaWorkshop.startDrawing();
    }));
+  homeButton("El yazısı çizimi tara", android.R.drawable.ic_menu_camera, WorkshopActions.Tone.DOCUMENT,
+   family.accent, () -> chooseBrand(family, selected -> {
+    openSavedWorkshop(selected);
+    temaWorkshop.openHandwrittenScan();
+   }));
   planLabel(body, "Marka ve seri", 16, 0xffdff5ff);
   for (TemaCatalog.Series choice : joineryDrawingChoices(c60 ? "c60" : "aldox"))
    homeButton(choice.displayTitle(), android.R.drawable.ic_menu_manage, WorkshopActions.Tone.DOCUMENT,
@@ -4483,6 +4488,13 @@ public class MainActivity extends Activity {
  void showPaintOptimization(Collection<ProfileCutPlan> profiles, int kerf, String source, Runnable back,String[] docs) {
   if(!profiles.isEmpty())profiles.iterator().next().archiveDocs=docs;
   renderPhotoOptimization(profiles,kerf,source,back);
+ }
+
+ void showJoineryTrackedOptimization(Collection<ProfileCutPlan> profiles, int kerf, String source, Runnable back, String folder, String[] docs) {
+  if (!profiles.isEmpty()) profiles.iterator().next().archiveDocs=docs;
+  if (historyAccount()!=null && profiles.stream().anyMatch(p -> !ProfileIdentity.unknown(p.code)))
+   reviewNormalStock(profiles,kerf,source,back,folder);
+  else renderPhotoOptimization(profiles,kerf,source,back,null,folder);
  }
 
  private void renderPhotoOptimization(Collection<ProfileCutPlan> profiles, int kerf, String source, Runnable back) {

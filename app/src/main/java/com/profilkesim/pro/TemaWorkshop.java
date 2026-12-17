@@ -56,7 +56,7 @@ final class TemaWorkshop {
  private TemaPosition activePosition;
  private Runnable saveOpenEditor;
  private String stockText, kerfText;
- private boolean drawingReading;
+ private boolean drawingReading, handwrittenCamera;
  private int corner, sashCorner, continuous, photoRequest;
  private Uri cameraUri;
  private Uri drawingUri;
@@ -189,7 +189,8 @@ final class TemaWorkshop {
 
   LinearLayout jobs = section("Doğrama pozları");
   chooseButton(jobs, series.insulated || series.balcony != null ? "Kendin Çiz" : "+ Yeni poz çiz", () -> newPosition(null));
-  chooseButton(jobs, "Gemini ile çizim tara", this::pickGeminiDrawing);
+  if (MainActivity.joineryManufacturingFamily(series)!=null) chooseButton(jobs, "El yazısı çizimi tara ve imalata hazırla", this::openHandwrittenScan);
+  else chooseButton(jobs, "Gemini ile çizim tara", this::pickGeminiDrawing);
   if (series.balcony != null) {
    chooseButton(jobs, "Fotoğraftan çizim oku", this::pickDrawingPhoto);
    chooseButton(jobs, "Üretici teknik dokümanı", () -> openUrl(series.url));
@@ -2041,6 +2042,9 @@ final class TemaWorkshop {
  private void createPosition(DrawingDimensions imported, int[] selectedProfiles, TemaDrawingTemplate template, BalconyPlan balcony) {
   positionName("Yeni doğrama pozu", nextPositionName(java.util.Collections.emptyList()), null, name -> {
    TemaPosition position = new TemaPosition(name);
+   if (imported != null && MainActivity.joineryManufacturingFamily(series)!=null) {
+    position.source="Taranan el çizimi"; position.photoPreview=ArchiveDocuments.captureBitmap(drawing);
+   }
    if (template != null) {
     loadDraft(null);
     try {
@@ -2540,6 +2544,7 @@ final class TemaWorkshop {
   for (Map.Entry<Integer, List<MainActivity.CutRow>> photo : photos.entrySet()) {
    TemaPosition position = new TemaPosition(nextPositionName(added));
    position.source = app.cutSourceName(photo.getKey());
+   if(MainActivity.joineryManufacturingFamily(series)!=null)position.photoPreview=app.archiveDocument(photo.getKey());
    List<TemaCutBatch.Line> lines = new ArrayList<>();
    for (MainActivity.CutRow row : photo.getValue()) {
     String code = TemaCatalog.normalizeCode(row.code);
@@ -2563,7 +2568,7 @@ final class TemaWorkshop {
   if (added.isEmpty()) throw new IllegalArgumentException("Bu listede aktarılacak profil kesimi yok.");
   positions.addAll(added);
   savePositions();
-  openOptimization(added.get(added.size() - 1));
+  openOptimization(MainActivity.joineryManufacturingFamily(series)!=null ? null : added.get(added.size() - 1));
  }
 
  private Map<String, List<TemaCutBatch.Line>> readyCuts() {
@@ -2594,6 +2599,9 @@ final class TemaWorkshop {
  }
 
  private void addOptimizationLink(LinearLayout card, TemaPosition position) {
+  if(MainActivity.joineryManufacturingFamily(series)!=null){
+   chooseButton(card,"Firma stoğu ve kesim takibi",()->reviewTrackedJoinery(position));return;
+  }
   try {
    TemaCutBatch.Result result = optimize();
    app.planLabel(card, readyCuts().size() + " poz · " + result.barCount + " çubuk · " + result.pieceCount + " kesim", 15, Color.WHITE);
@@ -2902,12 +2910,74 @@ final class TemaWorkshop {
  }
 
  private void openOptimization(TemaPosition recent) {
+  if(MainActivity.joineryManufacturingFamily(series)!=null){reviewTrackedJoinery(recent);return;}
   try {
    showOptimization(optimize(), recent);
   } catch (IllegalArgumentException error) {
    if (recent != null) openPositionSheet(recent);
    else toast(error.getMessage());
   }
+ }
+
+ private void reviewTrackedJoinery(TemaPosition recent) {
+  app.page(series.displayTitle()+" · İmalat ve kesim hazırlığı");
+  app.pageBack=this::open;
+  Map<String,List<TemaCutBatch.Line>> ready=readyCuts();
+  if(ready.isEmpty()){app.note("Önce çizimi kontrol edin ve kesim listesini oluşturun.");app.button("Pozlara dön",this::open);return;}
+  LinearLayout settings=section("Kesim ayarları");
+  EditText stock=app.input(settings,"Stok boyu (mm)",stockText);stock.setInputType(DECIMAL);
+  EditText kerf=app.input(settings,"Testere payı (mm)",kerfText);kerf.setInputType(DECIMAL);
+  EditText folder=app.input(settings,"İmalat / müşteri adı",recent==null?"":recent.name);
+  Map<TemaPosition,CheckBox> selections=new LinkedHashMap<>();
+  Map<TemaPosition,EditText> colors=new LinkedHashMap<>();
+  for(TemaPosition position:positions){
+   if(!ready.containsKey(position.name))continue;
+   LinearLayout card=section(position.name);
+   CheckBox select=new CheckBox(app);select.setText("Bu pozu kesim planına ekle");select.setTextColor(Color.WHITE);
+   select.setChecked(recent==position);card.addView(select);selections.put(position,select);
+   EditText color=app.input(card,"Profil rengi / RAL",position.color);colors.put(position,color);
+   if(!position.source.isEmpty())app.planLabel(card,position.source,13,0xffc9dbe3);
+   for(TemaCutBatch.Line line:ready.get(position.name)){
+    if(line.quantity==0&&line.length==0)continue;
+    app.planLabel(card,line.key+" · "+line.label+" · "+mm(line.length)+" mm × "+line.quantity+" adet "+line.ends,14,Color.WHITE);
+   }
+  }
+  CheckBox confirmed=new CheckBox(app);confirmed.setTextColor(Color.WHITE);
+  confirmed.setText("Çizimi, kasa ve bölme ölçülerini, profil seçimini, rengi, adetleri ve kesim açılarını kontrol ettim.");
+  app.body.addView(confirmed);
+  app.button("Stoğu kontrol et ve optimize et",()->{
+   try{
+    if(!confirmed.isChecked())throw new IllegalArgumentException("Önce kesim listesini çizimle karşılaştırıp onaylayın.");
+    int stockMm=JoineryStockCuts.exactMm(ShopDimensions.tenths(stock.getText().toString(),"Stok boyu"));
+    int kerfMm=JoineryStockCuts.exactMm(ShopDimensions.tenths(kerf.getText().toString(),"Testere payı"));
+    Map<String,List<TemaCutBatch.Line>> selected=new LinkedHashMap<>();
+    Map<String,String> chosenColors=new LinkedHashMap<>();
+    List<String> docs=new ArrayList<>();
+    for(Map.Entry<TemaPosition,CheckBox> item:selections.entrySet()){
+     TemaPosition p=item.getKey();if(!item.getValue().isChecked())continue;
+     selected.put(p.name,ready.get(p.name));chosenColors.put(p.name,colors.get(p).getText().toString().trim());docs.add(p.photoPreview);
+    }
+    List<JoineryStockCuts.Group> groups=JoineryStockCuts.group(selected,chosenColors,stockMm,kerfMm);
+    String[] identity=series.displayTitle().split(" · ",2);
+    List<MainActivity.ProfileCutPlan> plans=new ArrayList<>();
+    for(JoineryStockCuts.Group group:groups){
+     TemaCatalog.Profile known=series.find(group.key);
+     String code=known!=null?known.code:group.key.startsWith("NAME:")?"@UNKNOWN":group.key;
+     Bitmap icon=known==null||known.image==0?null:BitmapFactory.decodeResource(app.getResources(),known.image);
+     MainActivity.ProfileCutPlan plan=new MainActivity.ProfileCutPlan(code,series.displayTitle()+" · "+group.label+" · Renk "+group.color,stockMm,icon);
+     plan.stockBrand=identity[0];plan.stockSystem=identity.length>1?identity[1]:series.displayTitle();plan.stockName=known==null?group.label:known.name;plan.stockColor=group.color;
+     for(TemaCutBatch.Piece piece:group.pieces){plan.pieces.add(piece.length);plan.details.add(piece);}
+     plans.add(plan);
+    }
+    for(TemaPosition p:selections.keySet())if(selections.get(p).isChecked())p.color=chosenColors.get(p.name);
+    savePositions();
+    stockText=stock.getText().toString();kerfText=kerf.getText().toString();
+    preferences.edit().putString(batchKey("stock"),stockText).putString(batchKey("kerf"),kerfText).apply();
+    String title=folder.getText().toString().trim();
+    app.showJoineryTrackedOptimization(plans,kerfMm,series.displayTitle()+" · İmalat kesimi",()->reviewTrackedJoinery(recent),title,ArchiveDocuments.bounded(docs));
+   }catch(IllegalArgumentException error){toast(error.getMessage());}
+  });
+  app.button("Pozlara dön",this::open);
  }
 
  private void showOptimization(TemaCutBatch.Result result, TemaPosition recent) {
@@ -3449,13 +3519,23 @@ final class TemaWorkshop {
   }
  }
 
+ void openHandwrittenScan() {
+  new AlertDialog.Builder(app).setTitle("El yazısı çiziminden imalat")
+   .setItems(new String[]{"Galeriden seç ve yapay zekâ ile tara", "Kamerayla çek ve yapay zekâ ile tara", "PDF veya yerel tarama"}, (dialog,index)->{
+    handwrittenCamera=false;
+    if(index==0)pickGeminiDrawing();
+    else if(index==1){handwrittenCamera=true;takePhoto();}
+    else pickDrawingPhoto();
+   }).show();
+ }
+
  void pickGeminiDrawing() {
   app.pickGeminiPhoto(uri -> app.scanGeminiDrawingWithPhoto(uri, null, this::reviewGeminiDimensions));
  }
 
  void importDrawing(DrawingDimensions dimensions, Bitmap photo) {
   open();
-  if (photo != null) drawing = photo;
+  drawing = photo;
   drawingUri = null;
   recognized = dimensions;
   if (photoCard != null && app.body == form) showPhotoCard();
@@ -3597,6 +3677,8 @@ final class TemaWorkshop {
 
  boolean handlePhotoResult(int request, int result, Intent data) {
   if (request != DRAWING_FILE && request != DRAWING_CAMERA) return false;
+  boolean aiCamera=request==DRAWING_CAMERA && handwrittenCamera;
+  handwrittenCamera=false;
   if (result != Activity.RESULT_OK) return true;
   Uri uri = request == DRAWING_CAMERA ? cameraUri : data == null ? null : data.getData();
   if (uri == null) return true;
@@ -3607,7 +3689,8 @@ final class TemaWorkshop {
     // The provider may only offer temporary access for the current activity.
    }
   }
-  if (request == DRAWING_FILE) loadDrawingDocument(uri);
+  if (aiCamera) app.scanGeminiDrawingWithPhoto(uri,null,this::reviewGeminiDimensions);
+  else if (request == DRAWING_FILE) loadDrawingDocument(uri);
   else loadDrawing(uri, true);
   return true;
  }

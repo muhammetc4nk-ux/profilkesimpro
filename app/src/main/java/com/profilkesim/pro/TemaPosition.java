@@ -14,6 +14,7 @@ final class TemaPosition {
  final String id;
  String name;
  String source = "";
+ String color = "", photoPreview = "";
  Bundle drawing;
  List<TemaCutBatch.Line> cuts = Collections.emptyList();
 
@@ -25,7 +26,7 @@ final class TemaPosition {
  }
 
  JSONObject toJson() throws JSONException {
-  JSONObject saved = new JSONObject().put("id", id).put("name", name).put("source", source);
+  JSONObject saved = new JSONObject().put("id", id).put("name", name).put("source", source).put("color", color).put("photoPreview", photoPreview);
   if (drawing != null) {
    Parcel parcel = Parcel.obtain();
    try {
@@ -45,6 +46,8 @@ final class TemaPosition {
  static TemaPosition fromJson(JSONObject saved, ClassLoader loader) throws JSONException {
   TemaPosition position = new TemaPosition(saved.getString("id"), saved.getString("name"));
   position.source = saved.optString("source");
+  position.color = saved.optString("color");
+  position.photoPreview = saved.optString("photoPreview");
   if (saved.has("drawing")) {
    byte[] bytes = Base64.decode(saved.getString("drawing"), Base64.DEFAULT);
    Parcel parcel = Parcel.obtain();
