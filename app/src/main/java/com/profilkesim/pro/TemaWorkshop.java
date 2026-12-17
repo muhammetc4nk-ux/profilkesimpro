@@ -428,7 +428,8 @@ final class TemaWorkshop {
    sizes[i].setInputType(DECIMAL);
    sizes[i].setSingleLine(true);
   }
-  field(column(dimensions), "qty", "Adet", "1", InputType.TYPE_CLASS_NUMBER);
+  EditText scannedQty=field(column(dimensions), "qty", "Adet", "1", InputType.TYPE_CLASS_NUMBER);
+  if(imported!=null&&imported.quantity>0)scannedQty.setText(String.valueOf(imported.quantity));
   TemaCatalog.Profile[][] groups = {series.frames,series.mullions,series.sashes};
   Map<String,Integer> lineProfiles = new LinkedHashMap<>();
   int[] picks = profileIndices.clone();
@@ -1599,6 +1600,7 @@ final class TemaWorkshop {
   ribbon.addView(pdf, 0, pdfSize);
   pdf.setOnClickListener(v -> {
    try {
+    if(scanNeedsReview&&!scanVerified.isChecked())throw new IllegalArgumentException("Kesim listesi için çizimin altındaki fotoğraf kontrol kutusunu işaretleyin.");
     if (!frameAdded[0]) throw new IllegalArgumentException("Önce kasa ekleyin.");
     if (pendingRecord[0] != null) throw new IllegalArgumentException("PDF için kaydın ikinci ucunu seçin.");
     saveDraft.run();
@@ -1630,6 +1632,23 @@ final class TemaWorkshop {
      toast(error.getMessage());
     }
    });
+  }
+  CheckBox scanVerified=new CheckBox(app);
+  scanVerified.setText("Fotoğraftaki tüm kanat yönlerini, orta kayıtları, net bölme ölçülerini ve adetleri kontrol ettim.");
+  scanVerified.setTextColor(Color.WHITE);
+  boolean scanNeedsReview=MainActivity.joineryManufacturingFamily(series)!=null&&("Taranan el çizimi".equals(editingPosition.source)||imported!=null);
+  if(scanNeedsReview){
+   if(!editingPosition.photoPreview.isEmpty())chooseButton(workspace,"Kaynak el çizimini göster",()->{
+    try{
+     byte[] data=android.util.Base64.decode(editingPosition.photoPreview,android.util.Base64.DEFAULT);
+     Bitmap original=BitmapFactory.decodeByteArray(data,0,data.length);
+     if(original!=null){
+      ImageView preview=new ImageView(app);preview.setImageBitmap(original);preview.setAdjustViewBounds(true);preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+      new AlertDialog.Builder(app).setTitle("Kaynak çizim · "+editingPosition.name).setView(preview).setPositiveButton("Kapat",null).show();
+     }
+    }catch(RuntimeException ignored){toast("Kaynak fotoğraf açılamadı.");}
+   });
+   workspace.addView(scanVerified);
   }
   boolean[] handled = {false};
   AlertDialog dialog = new AlertDialog.Builder(app).setTitle(editingPosition.name + " · " + series.displayTitle())
@@ -2040,7 +2059,8 @@ final class TemaWorkshop {
  }
 
  private void createPosition(DrawingDimensions imported, int[] selectedProfiles, TemaDrawingTemplate template, BalconyPlan balcony) {
-  positionName("Yeni doğrama pozu", nextPositionName(java.util.Collections.emptyList()), null, name -> {
+  String suggested=imported!=null&&!imported.position.isEmpty()&&!hasPositionName(positions,imported.position,null)?imported.position:nextPositionName(java.util.Collections.emptyList());
+  positionName("Yeni doğrama pozu", suggested, null, name -> {
    TemaPosition position = new TemaPosition(name);
    if (imported != null && MainActivity.joineryManufacturingFamily(series)!=null) {
     position.source="Taranan el çizimi"; position.photoPreview=ArchiveDocuments.captureBitmap(drawing);
@@ -3626,7 +3646,6 @@ final class TemaWorkshop {
    return;
   }
   boolean hasLayout = scanned.sketch != null && scanned.sketch.frames == 1
-   && (!scanned.sketch.records.isEmpty() || !scanned.sketch.panels.isEmpty())
    || !scanned.xRecords.isEmpty() || !scanned.yRecords.isEmpty();
   LinearLayout fields = new LinearLayout(app);
   fields.setOrientation(LinearLayout.VERTICAL);
@@ -3635,6 +3654,15 @@ final class TemaWorkshop {
   EditText height = app.input(fields, "Dış boy (mm)", scanned.height > 0 ? mm(scanned.height) : "");
   width.setInputType(DECIMAL);
   height.setInputType(DECIMAL);
+  boolean joinery=MainActivity.joineryManufacturingFamily(series)!=null;
+  if(joinery){
+   if(!scanned.position.isEmpty())app.planLabel(fields,"Okunan poz: "+scanned.position,14,0xffdff5ff);
+   if(!scanned.rawWidth.isEmpty()||!scanned.rawHeight.isEmpty()){
+    app.planLabel(fields,"El yazısı: "+scanned.rawWidth+" × "+scanned.rawHeight+" · Birim yazılmadıysa seçin",14,0xffdff5ff);
+    chooseButton(fields,"cm olarak kullan",()->applyRawDimensions(scanned,width,height,10));
+    chooseButton(fields,"mm olarak kullan",()->applyRawDimensions(scanned,width,height,1));
+   }
+  }
   if (drawing != null) {
    fields.addView(new PhotoScanView(app, CutPhotoReader.thumbnail(drawing, 800), null, false),
     new LinearLayout.LayoutParams(-1, app.dp(125)));
@@ -3644,8 +3672,9 @@ final class TemaWorkshop {
    ? "Dış ölçüleri, kanat adedini ve toplama yönünü doğrulayın."
    : referenceOnly ? "Kayıt ve kanat yerleri okunamadı. Alanı Gemini ile yeniden seçebilir veya fotoğrafı referans alarak çizebilirsiniz."
    : "Okunan kayıt ve kanat yerleri taslak olarak aktarılır. Fotoğrafla karşılaştırıp dış ölçüleri doğrulayın.";
+  ScrollView reviewScroll=new ScrollView(app);reviewScroll.addView(fields);
   AlertDialog.Builder builder = new AlertDialog.Builder(app).setTitle("Çizime aktar").setMessage(hint)
-   .setView(fields).setNegativeButton("Vazgeç", null)
+   .setView(reviewScroll).setNegativeButton("Vazgeç", null)
    .setPositiveButton(referenceOnly ? "Referansla aç" : "Aktar", null);
   if (referenceOnly) builder.setNeutralButton("Gemini ile oku", (dialog, which) -> {
    if (drawing == null) pickGeminiDrawing();
@@ -3658,12 +3687,67 @@ final class TemaWorkshop {
     int h = ShopDimensions.tenths(height.getText().toString(), "Dış boy");
     if (w <= 0 || h <= 0) throw new IllegalArgumentException("Dış ölçüler sıfırdan büyük olmalı.");
     dialog.dismiss();
-    newPosition(scanned.withOuterSize(w, h));
+    DrawingDimensions checked=scanned.withOuterSize(w,h);
+    if(joinery&&checked.sketch!=null&&checked.sketch.frames==1)reviewScannedBays(checked);
+    else newPosition(checked);
    } catch (IllegalArgumentException error) {
     toast(error.getMessage());
    }
   }));
   dialog.show();
+ }
+
+ private void applyRawDimensions(DrawingDimensions scanned,EditText width,EditText height,int factor){
+  try{
+   if(scanned.width<=0&&!scanned.rawWidth.isEmpty())width.setText(new java.math.BigDecimal(scanned.rawWidth.replace(',','.')).multiply(java.math.BigDecimal.valueOf(factor)).stripTrailingZeros().toPlainString());
+   if(scanned.height<=0&&!scanned.rawHeight.isEmpty())height.setText(new java.math.BigDecimal(scanned.rawHeight.replace(',','.')).multiply(java.math.BigDecimal.valueOf(factor)).stripTrailingZeros().toPlainString());
+  }catch(NumberFormatException e){toast("El yazısı ölçüsünü elle doğrulayın.");}
+ }
+
+ private void reviewScannedBays(DrawingDimensions scanned){
+  List<int[]> ordered=TemaRecordPlacement.orderScannedSegments(scanned.sketch.records,DRAWING_SCALE,0);
+  List<int[]> bays=TemaRecordPlacement.bays(java.util.Collections.emptySortedSet(),java.util.Collections.emptySortedSet(),ordered,DRAWING_SCALE);
+  List<DrawingDimensions.Panel> resolved=new ArrayList<>();
+  java.util.List<android.widget.Spinner> choices=new ArrayList<>();
+  LinearLayout box=new LinearLayout(app);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(app.dp(16),app.dp(8),app.dp(16),app.dp(8));
+  if(drawing!=null)box.addView(new PhotoScanView(app,CutPhotoReader.thumbnail(drawing,1000),null,false),new LinearLayout.LayoutParams(-1,app.dp(190)));
+  app.planLabel(box,"Okunan "+ordered.size()+" orta kayıt · "+bays.size()+" bölme. Tüm ölçü ve kayıt konumlarını çizim ekranında doğrulayın.",15,0xff607d8b);
+  if(ordered.size()!=scanned.sketch.records.size())app.planLabel(box,"Bazı kayıtlar bağlanamadı; çizim ekranında eksik kayıtları tamamlayın.",14,0xffffce83);
+  String[] kinds={"unknown","fixed","left","right","empty"};
+  String[] options={"Seçin / belirsiz","Sabit cam","Sol menteşe kanat","Sağ menteşe kanat","Boş bölme"};
+  for(int index=0;index<bays.size();index++){
+   int[] bay=bays.get(index);
+   String kind=scanBayKind(bay,scanned.sketch.panels);
+   int cx=bay[0]+(bay[2]-bay[0])/2,cy=bay[1]+(bay[3]-bay[1])/2;
+   app.planLabel(box,"Bölme "+(index+1)+" · "+(cx*100/DRAWING_SCALE)+"% soldan, "+(cy*100/DRAWING_SCALE)+"% üstten"+("opening_unknown".equals(kind)?" · Kanat var, yönü belirsiz":""),14,0xff607d8b);
+   android.widget.Spinner choice=new android.widget.Spinner(app);
+   android.widget.ArrayAdapter<String> adapter=new android.widget.ArrayAdapter<>(app,android.R.layout.simple_spinner_dropdown_item,options);
+   choice.setAdapter(adapter);int selected=java.util.Arrays.asList(kinds).indexOf(kind);choice.setSelection(Math.max(0,selected));box.addView(choice);choices.add(choice);
+  }
+  ScrollView scroll=new ScrollView(app);scroll.addView(box);
+  AlertDialog dialog=new AlertDialog.Builder(app).setTitle("Kanat ve kayıt kontrolü").setView(scroll)
+   .setNegativeButton("Geri",(d,w)->reviewDrawingImport()).setNeutralButton("Tekrar tara",(d,w)->{if(drawing==null)pickGeminiDrawing();else app.scanGeminiDrawingWithPhoto(null,drawing,this::reviewGeminiDimensions);})
+   .setPositiveButton("Çizime aktar",null).create();
+  dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+   resolved.clear();
+   for(int index=0;index<bays.size();index++){
+    int selected=choices.get(index).getSelectedItemPosition();
+    if(selected<=0){toast("Bölme "+(index+1)+" için sabit, kanat yönü veya boş seçin.");return;}
+    int[] bay=bays.get(index);resolved.add(new DrawingDimensions.Panel(bay[0]+(bay[2]-bay[0])/2,bay[1]+(bay[3]-bay[1])/2,kinds[selected]));
+   }
+   dialog.dismiss();newPosition(scanned.withSketch(new DrawingDimensions.Sketch(1,scanned.sketch.records,resolved)));
+  }));dialog.show();
+ }
+
+ static String scanBayKind(int[] bay,List<DrawingDimensions.Panel> panels){
+  String result="unknown";
+  for(DrawingDimensions.Panel p:panels){
+   if(p.x<=bay[0]||p.x>=bay[2]||p.y<=bay[1]||p.y>=bay[3])continue;
+   if("unknown".equals(p.kind))continue;
+   if("unknown".equals(result))result=p.kind;
+   else if(!result.equals(p.kind))return "unknown";
+  }
+  return result;
  }
 
  private void takePhoto() {

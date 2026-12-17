@@ -723,7 +723,7 @@ SKETCH_LAYOUT_SCHEMA = {
         'panels': {'type': 'array', 'maxItems': 48, 'items': {
             'type': 'object', 'required': ['x', 'y', 'kind'], 'additionalProperties': False,
             'properties': {'x': {'type': 'integer'}, 'y': {'type': 'integer'},
-                           'kind': {'type': 'string', 'enum': ['left', 'right', 'fixed', 'empty']}},
+                           'kind': {'type': 'string', 'enum': ['left', 'right', 'fixed', 'empty', 'opening_unknown', 'unknown']}},
         }},
     },
 }
@@ -747,6 +747,41 @@ one point safely inside its bay with kind left/right (hinge side), fixed (explic
 or empty (explicitly empty). Leave ambiguous symbols out and mention them in the summary.
 """
 DRAWING_VISION_PROMPT += SKETCH_LAYOUT_PROMPT
+# Dedicated sketch scan keeps the original dimension labels separate from validated millimetres.
+DRAWING_DETAIL_SCHEMA = {
+    **DRAWING_VISION_SCHEMA,
+    'required': [*DRAWING_VISION_SCHEMA['required'], 'raw_width', 'raw_height', 'position', 'quantity'],
+    'properties': {
+        **DRAWING_VISION_SCHEMA['properties'],
+        'raw_width': {'type': 'string'}, 'raw_height': {'type': 'string'},
+        'position': {'type': 'string'}, 'quantity': {'type': ['integer', 'null']},
+    },
+}
+DRAWING_DETAIL_PROMPT = DRAWING_VISION_PROMPT + """
+Detailed hand-written joinery task (C60, Aldox and similar):
+First inspect the complete original, then the enlarged overlapping bands of that SAME image.
+Identify the individual outer frame; count distinct frames, not inner sash rectangles.
+Transcribe raw_width and raw_height as the actual numeric strings (e.g. 89,5 and 244)
+even if no unit is written. Omit raw values if illegible; NEVER invent units. Only set
+width_tenths_mm / height_tenths_mm if the actual unit is explicit. A written 89.5 cm is
+8950 tenths-mm, 244 cm is 24400. Do not confuse P7 (position), 90° (angle), quantity,
+inner glass or partial dimensions with outside dimensions. Read handwritten position (P7,
+P10 etc.) and quantity only if explicit. Ignore logos and neighboring drawings.
+For geometry: inspect every bay, including upper transoms, lower panels, and unequal
+vertical or horizontal middle records. A complete inner sash rectangle with a V/chevron
+or triangle is an opening sash, NOT a fixed pane or another outer frame. A chevron pointing
+right generally denotes hinges on the LEFT (opposite the tip), and vice versa, in the
+depicted view. If convention/direction is unclear return opening_unknown, not fixed.
+An X alone may be a fixed marker; if uncertain return unknown. For every actual bay emit
+one interior point and kind; use unknown for any unclassified bay, never omit it.
+Avoid interpreting a sash's inner border or opening symbol as an internal divider.
+A separate horizontal line across the full frame above a sash is a possible transom;
+record it if it joins the frame. Use written cumulative divider offsets or a complete
+dimension chain for normalized geometry wherever unambiguous, rather than pixel ratios.
+Otherwise preserve proportions only as a draft and explicitly flag missing divider measurements
+in the Turkish summary. Never compute manufacturing cut lengths from a rough sketch.
+Mention all uncertain dimensions, counts, hinges, and junctions in the summary.
+"""
 AUTO_VISION_PROMPT += SKETCH_LAYOUT_PROMPT
 DRAWING_CUTS_PROMPT += SKETCH_LAYOUT_PROMPT
 
@@ -779,7 +814,7 @@ def validate_sketch_layout(value):
         if not isinstance(panel, dict):
             continue
         x, y, kind = panel.get('x'), panel.get('y'), panel.get('kind')
-        if type(x) is int and type(y) is int and 0 < x < 1000 and 0 < y < 1000 and kind in ('left', 'right', 'fixed', 'empty'):
+        if type(x) is int and type(y) is int and 0 < x < 1000 and 0 < y < 1000 and kind in ('left', 'right', 'fixed', 'empty', 'opening_unknown', 'unknown'):
             result['panels'].append({'x': x, 'y': y, 'kind': kind})
     return result
 
@@ -791,6 +826,16 @@ def validate_drawing_output(value):
     for key in ('width_tenths_mm', 'height_tenths_mm'):
         item = value.get(key)
         result[key] = item if type(item) is int and 0 < item <= 1_000_000 else None
+    for key in ('raw_width', 'raw_height'):
+        label = value.get(key)
+        if isinstance(label, str) and re.fullmatch(r'[0-9]{1,6}(?:[.,][0-9]{1,2})?', label.strip()):
+            result[key] = label.strip()
+    pos = value.get('position')
+    if isinstance(pos, str) and re.fullmatch(r'[Pp]\s*0?[0-9]{1,3}[A-Za-z]?', pos.strip()):
+        result['position'] = pos.strip().upper().replace(' ', '')
+    qty = value.get('quantity')
+    if type(qty) is int and 1 <= qty <= 1000:
+        result['quantity'] = qty
     layout = validate_sketch_layout(value.get('layout'))
     if layout is not None:
         result['layout'] = layout
@@ -798,7 +843,9 @@ def validate_drawing_output(value):
 
 
 def scan_drawing_photo(photo, api_key):
-    return validate_drawing_output(gemini_photo(photo, api_key, DRAWING_VISION_PROMPT, DRAWING_VISION_SCHEMA))
+    return validate_drawing_output(gemini_inline(
+        photo, 'image/jpeg', api_key, DRAWING_DETAIL_PROMPT, DRAWING_DETAIL_SCHEMA,
+        detail_images=cut_detail_images(photo)))
 
 
 def cut_detail_images(photo):

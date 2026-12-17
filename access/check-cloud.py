@@ -361,3 +361,15 @@ assert geometry['panels'] == layout['panels']
 assert validate_drawing_output({
     'summary': 'İki kasa', 'layout': {**layout, 'frame_count': 2},
 })['layout'] == {'frame_count': 2, 'records': [], 'panels': []}
+
+# Unitless handwritten dimensions remain separate until the operator selects cm or mm.
+handwritten = validate_drawing_output({
+    'summary':'P7 kroki', 'width_tenths_mm':None, 'height_tenths_mm':None,
+    'raw_width':'89,5', 'raw_height':'244', 'position':'P7', 'quantity':None,
+    'layout':{'frame_count':1,'records':[[0,180,1000,180]],
+              'panels':[{'x':500,'y':90,'kind':'unknown'}, {'x':500,'y':600,'kind':'opening_unknown'}]},
+})
+assert handwritten['raw_width']=='89,5' and handwritten['raw_height']=='244'
+assert handwritten['width_tenths_mm'] is None and handwritten['position']=='P7'
+assert handwritten['layout']['panels'][1]['kind']=='opening_unknown'
+assert 'raw_width' not in validate_drawing_output({'summary':'x','raw_width':'P7'})

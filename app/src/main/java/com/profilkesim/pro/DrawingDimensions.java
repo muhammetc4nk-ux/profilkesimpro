@@ -40,6 +40,10 @@ final class DrawingDimensions {
  final String sourceText;
  final boolean outlineDetected;
  final Sketch sketch;
+ String rawWidth="", rawHeight="", position="";
+ int quantity=-1;
+ DrawingDimensions withReading(String widthLabel,String heightLabel,String pos,int qty){rawWidth=widthLabel;rawHeight=heightLabel;position=pos;quantity=qty;return this;}
+ private DrawingDimensions carryReading(DrawingDimensions next){return next.withReading(rawWidth,rawHeight,position,quantity);}
 
  static final class Sketch {
   final int frames;
@@ -104,12 +108,12 @@ final class DrawingDimensions {
  }
 
  DrawingDimensions withOuterSize(int width, int height) {
-  return new DrawingDimensions(width, height, vertical, horizontal, fixed, false, false, sourceText, xRecords, yRecords, outlineDetected, sketch);
+  return carryReading(new DrawingDimensions(width, height, vertical, horizontal, fixed, false, false, sourceText, xRecords, yRecords, outlineDetected, sketch));
  }
 
  DrawingDimensions withSketch(Sketch layout) {
-  return new DrawingDimensions(width, height, vertical, horizontal, fixed, widthConflict, heightConflict,
-   sourceText, xRecords, yRecords, outlineDetected, layout);
+  return carryReading(new DrawingDimensions(width, height, vertical, horizontal, fixed, widthConflict, heightConflict,
+   sourceText, xRecords, yRecords, outlineDetected, layout));
  }
 
  boolean hasValues() { return width > 0 || height > 0 || vertical >= 0 || horizontal >= 0 || fixed >= 0; }

@@ -113,7 +113,8 @@ final class CutVisionClient {
 
  private static DrawingDimensions drawingDimensions(JSONObject report) {
   DrawingDimensions result = new DrawingDimensions(report.optInt("width_tenths_mm", -1), report.optInt("height_tenths_mm", -1))
-   .withSource(report.optString("summary"), java.util.Collections.emptyList(), java.util.Collections.emptyList());
+   .withSource(report.optString("summary"), java.util.Collections.emptyList(), java.util.Collections.emptyList())
+   .withReading(report.optString("raw_width",""),report.optString("raw_height",""),report.optString("position",""),report.optInt("quantity",-1));
   JSONObject layout = report.optJSONObject("layout");
   if (layout == null) return result;
   List<int[]> records = new ArrayList<>();
@@ -123,7 +124,7 @@ final class CutVisionClient {
    JSONArray line = lines.optJSONArray(i);
    if (line == null || line.length() != 4) continue;
    int x1 = line.optInt(0, -1), y1 = line.optInt(1, -1), x2 = line.optInt(2, -1), y2 = line.optInt(3, -1);
-   if (x1 < 0 || y1 < 0 || x2 > 1000 || y2 > 1000) continue;
+   if (x1 < 0 || y1 < 0 || x2 < 0 || y2 < 0 || x1 > 1000 || y1 > 1000 || x2 > 1000 || y2 > 1000) continue;
    if (x1 == x2 && x1 > 0 && x1 < 1000 && y1 < y2
     || y1 == y2 && y1 > 0 && y1 < 1000 && x1 < x2)
     records.add(new int[]{x1 * 1000, y1 * 1000, x2 * 1000, y2 * 1000});
