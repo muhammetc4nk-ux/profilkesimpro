@@ -47,3 +47,14 @@ class CompanyStockTests(unittest.TestCase):
         self.assertEqual(stock.update(self.db,"a",a["company"],0,doc)[0],200)
         doc["pieces"].append(dict(id="other",profile="X",color="RAL",length=1000,quantity=1,cut=False,brand="",system="",name="",rack="",number="P0001"))
         with self.assertRaises(ValueError):stock.update(self.db,"a",a["company"],1,doc)
+
+    def test_unknown_profile_requires_name(self):
+        a=stock.snapshot(stock.membership(self.db,"a"));doc=copy.deepcopy(a["stock"])
+        doc["number_sequence"]=1
+        doc["pieces"].append(dict(id="unknown",profile="@UNKNOWN",color="RAL",length=1000,quantity=1,cut=False,brand="Albert",system="Twin",name="",rack="",number="P0001"))
+        with self.assertRaises(ValueError):stock.update(self.db,"a",a["company"],0,doc)
+        doc["pieces"][0]["name"]="Kasa alt"
+        self.assertEqual(stock.update(self.db,"a",a["company"],0,doc)[0],200)
+        doc["pieces"][0]["profile"]="B15082"
+        self.assertEqual(stock.update(self.db,"b",a["company"],1,doc)[0],200)
+        self.assertEqual(stock.snapshot(stock.membership(self.db,"a"))["stock"]["pieces"][0]["number"],"P0001")

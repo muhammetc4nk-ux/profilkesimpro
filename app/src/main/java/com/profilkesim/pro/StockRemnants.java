@@ -35,9 +35,9 @@ final class StockRemnants {
   EditText length=field(panel,"Gerçek kalan boy (mm)",ShopDimensions.mm(expected));length.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
   EditText rack=field(panel,"Raf / sıra (isteğe bağlı)",defaults[5]);
   LinearLayout detail=new LinearLayout(a);detail.setOrientation(LinearLayout.VERTICAL);panel.addView(detail);
-  EditText brand=field(detail,"Marka",defaults[0]),system=field(detail,"Sistem",defaults[1]),code=field(detail,"Profil kodu",defaults[2]),name=field(detail,"Profil adı",defaults[3]),color=field(detail,"Mevcut renk",defaults[4]);
+  EditText brand=field(detail,"Marka",defaults[0]),system=field(detail,"Sistem",defaults[1]),code=field(detail,"Profil kodu (bilinmiyorsa boş)",ProfileIdentity.input(defaults[2])),name=field(detail,"Profil adı",defaults[3]),color=field(detail,"Mevcut renk",defaults[4]);
   Button history=new Button(a);history.setText("Geçmişten profil seç");detail.addView(history);history.setOnClickListener(v->PaintProfileHistory.choose(a,brand,system,code,name));
-  boolean known=!defaults[0].isEmpty()&&!defaults[1].isEmpty()&&!defaults[2].isEmpty()&&!defaults[4].isEmpty();
+  boolean known=!defaults[0].isEmpty()&&!defaults[1].isEmpty()&&!ProfileIdentity.unknown(defaults[2])&&!defaults[4].isEmpty();
   if(known){detail.setVisibility(android.view.View.GONE);Button edit=new Button(a);edit.setText("Profil / renk bilgilerini kontrol et");panel.addView(edit);edit.setOnClickListener(v->detail.setVisibility(detail.getVisibility()==android.view.View.GONE?android.view.View.VISIBLE:android.view.View.GONE));}
   CheckBox raw=new CheckBox(a);if(plan.existingRaw){raw.setText("Kullanılan ham boyu eski stok kaydından düşürdüm");panel.addView(raw);}
   ScrollView scroll=new ScrollView(a);scroll.addView(panel);

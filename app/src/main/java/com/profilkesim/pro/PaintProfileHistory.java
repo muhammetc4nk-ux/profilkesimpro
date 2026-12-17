@@ -37,4 +37,87 @@ final class PaintProfileHistory {
   search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int after){}public void onTextChanged(CharSequence s,int st,int before,int c){filter.run();}public void afterTextChanged(Editable e){}});
   filter.run();dialog.show();
  }
+
+ static void chooseStock(MainActivity a,EditText brand,EditText system,EditText code,EditText name,android.net.Uri photo){
+  List<String[]> all=new ArrayList<>();
+  for(String[] r:load(a))if(!ProfileIdentity.unknown(r[2]))all.add(new String[]{r[0],r[1],r[2],r[3],"Tarama geçmişi",""});
+  CompanyStockSync.Session session=a.companyStock().current();
+  if(session!=null){
+   JSONArray arr=session.doc.optJSONArray("pieces");
+   if(arr!=null)for(int i=0;i<arr.length();i++){JSONObject r=arr.optJSONObject(i);if(r==null)continue;String c=r.optString("profile");if(!ProfileIdentity.unknown(c)&&!r.optString("brand").isEmpty()&&!r.optString("system").isEmpty())all.add(new String[]{r.optString("brand"),r.optString("system"),c,r.optString("name"),"Firma stok hafızası",""});}
+  }
+  for(TemaCatalog.Series series:TemaCatalog.Series.values()){
+   String b="",sys="";
+   switch(series.name()){
+    case "ASAS_RW60":b="ASAŞ";sys="RW60";break;
+    case "ASAS_ALDOKS":b="ASAŞ";sys="Düz Aldoks";break;
+    case "SARAY_C60":b="Saray";sys="C60";break;
+    case "SARAY_ALDOKS":b="Saray";sys="Aldoks";break;
+    case "ASISTAL_C60":b="Asistal";sys="C60";break;
+    case "ASISTAL_AL45":b="Asistal";sys="AL45";break;
+    case "C60":b="Tema";sys="C60";break;
+    case "ALDOKS":b="Tema";sys="Aldoks";break;
+    case "ASAS_RST116":b="ASAŞ / Rescara";sys="RST116";break;
+    case "ASAS_RWT55":b="ASAŞ / Rescara";sys="RWT55";break;
+    case "ASAS_RWT64":b="ASAŞ / Rescara";sys="RWT64";break;
+    default:continue;
+   }
+   for(TemaCatalog.Profile[] collection:new TemaCatalog.Profile[][]{series.frames,series.mullions,series.sashes,series.beads})
+    for(TemaCatalog.Profile r:collection)if(r.code.matches(".*[0-9].*"))all.add(new String[]{b,sys,r.code,r.name,"Uygulama kataloğu",r.image==0?"":String.valueOf(r.image)});
+  }
+  for(OptimizationCatalog.Entry r:OptimizationCatalog.entries()){
+   for(String sys:r.system.split(" / "))all.add(new String[]{"ASAŞ / Rescara",sys,r.code,r.name,"Kesit kataloğu",r.file});
+  }
+  for(TamBalkon.Profile r:TamBalkon.PROFILES)if(!r.code.isEmpty())all.add(new String[]{"Albert Genau","Vertiflex Clean Twin",r.code,r.name,"Tam Balkon kataloğu",""});
+  Map<String,String[]> unique=new LinkedHashMap<>();
+  for(String[] r:all){String k=PaintCutPlan.key(r[0])+"|"+PaintCutPlan.key(r[1])+"|"+PaintCutPlan.key(r[2])+"|"+PaintCutPlan.key(r[3]);String[] old=unique.get(k);if(old==null||old[5].isEmpty()&&!r[5].isEmpty())unique.put(k,r);}
+  all=new ArrayList<>(unique.values());
+  final List<String[]> rows=all;
+  LinearLayout panel=new LinearLayout(a);panel.setOrientation(LinearLayout.VERTICAL);
+  if(photo!=null){
+   ImageView picture=new ImageView(a);picture.setAdjustViewBounds(true);picture.setScaleType(ImageView.ScaleType.FIT_CENTER);picture.setImageURI(photo);panel.addView(picture,new LinearLayout.LayoutParams(-1,a.dp(130)));
+  }
+  TextView explanation=new TextView(a);explanation.setText(photo==null?"İsim, kod, marka veya sistemle ara. Benzer isimler kesin eşleşme değildir.":"Fotoğrafı katalog kesitiyle karşılaştırın. Üzerindeki yazı okunursa adaylar üste çıkar; yazısız kesit otomatik tanınmaz.");panel.addView(explanation);
+  EditText search=new EditText(a);search.setHint("Profil adı / kod / marka / sistem");search.setSingleLine(true);search.setText(name.getText().toString());panel.addView(search);
+  ListView list=new ListView(a);panel.addView(list,new LinearLayout.LayoutParams(-1,a.dp(260)));
+  ArrayAdapter<String> adapter=new ArrayAdapter<>(a,android.R.layout.simple_list_item_1,new ArrayList<String>());list.setAdapter(adapter);
+  List<String[]> visible=new ArrayList<>();final String[] ocr={""};
+  Runnable filter=()->{
+   visible.clear();adapter.setNotifyOnChange(false);adapter.clear();
+   String term=ProfileIdentity.normalized(search.getText().toString()), b=PaintCutPlan.key(brand.getText().toString()), sy=PaintCutPlan.key(system.getText().toString());
+   List<String[]> sorted=new ArrayList<>(rows);
+   sorted.sort(Comparator.comparingInt((String[] r)->score(r,term,b,sy,ocr[0])).reversed());
+   for(String[] r:sorted){int rank=score(r,term,b,sy,ocr[0]);if(!term.isEmpty()&&rank<1)continue;if(visible.size()>=150)break;visible.add(r);adapter.add(r[2]+" · "+r[3]+"\n"+r[0]+" · "+r[1]+" · "+r[4]);}
+   adapter.notifyDataSetChanged();
+  };
+  AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Profil eşleştirme").setView(panel).setNegativeButton("Kod bilinmiyor",null).create();
+  list.setOnItemClickListener((parent,v,index,id)->{
+   String[] r=visible.get(index);LinearLayout confirm=new LinearLayout(a);confirm.setOrientation(LinearLayout.VERTICAL);
+   TextView desc=new TextView(a);desc.setText(r[2]+" · "+r[3]+"\n"+r[0]+" · "+r[1]+"\nKesitin ve sistemin aynı olduğunu fiziksel olarak kontrol edin. Eşikli ve eşiksiz birbirinden farklıdır.");confirm.addView(desc);
+   if(!r[5].isEmpty()){
+    ImageView preview=new ImageView(a);preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    try{if(r[5].matches("[0-9]+"))preview.setImageResource(Integer.parseInt(r[5]));else try(java.io.InputStream in=a.getAssets().open(r[5])){preview.setImageBitmap(android.graphics.BitmapFactory.decodeStream(in));}confirm.addView(preview,new LinearLayout.LayoutParams(-1,a.dp(130)));}catch(Exception ignored){}
+   }
+   if(photo!=null){ImageView actual=new ImageView(a);actual.setScaleType(ImageView.ScaleType.FIT_CENTER);actual.setImageURI(photo);confirm.addView(actual,new LinearLayout.LayoutParams(-1,a.dp(130)));}
+   new AlertDialog.Builder(a).setTitle("Profil kodunu doğrula").setView(confirm).setNegativeButton("Geri",null).setPositiveButton("Doğruladım",(d,w)->{brand.setText(r[0]);system.setText(r[1]);code.setText(r[2]);if(name.getText().toString().trim().isEmpty())name.setText(r[3]);dialog.dismiss();}).show();
+  });
+  search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int after){}public void onTextChanged(CharSequence s,int st,int before,int c){filter.run();}public void afterTextChanged(Editable e){}});
+  filter.run();dialog.show();
+  if(photo!=null)try{
+   com.google.mlkit.vision.text.TextRecognizer reader=com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
+   reader.process(com.google.mlkit.vision.common.InputImage.fromFilePath(a,photo)).addOnSuccessListener(result->{ocr[0]=ProfileIdentity.normalized(result.getText()).replace(" ","");if(dialog.isShowing()){explanation.setText("Fotoğraf yazısı tarandı. Adayı fiziksel kesitle doğrulayın; otomatik kod ataması yapılmaz.");filter.run();}}).addOnCompleteListener(result->reader.close());
+  }catch(Exception ignored){}
+ }
+ private static int score(String[] r,String term,String brand,String system,String ocr){
+  String label=ProfileIdentity.normalized(r[0]+" "+r[1]+" "+r[2]+" "+r[3]);
+  String code=ProfileIdentity.normalized(r[2]).replace(" ","");
+  boolean photo=!ocr.isEmpty()&&code.length()>=4&&ocr.contains(code);
+  int match=term.isEmpty()?1:label.contains(term)?100:ProfileIdentity.nameScore(term,r[3]);
+  if(photo)match+=500;
+  if(match<=0)return 0;
+  if(!brand.isEmpty()&&PaintCutPlan.key(r[0]).equals(brand))match+=30;
+  if(!system.isEmpty()&&PaintCutPlan.key(r[1]).equals(system))match+=50;
+  return match;
+ }
+
 }

@@ -65,6 +65,7 @@ def validate(doc):
             raise ValueError("piece dimensions")
         for key,limit in (("brand",100),("system",100),("name",500),("rack",60)):
             if not text(item[key],limit): raise ValueError("piece metadata")
+        if item["profile"].upper()=="@UNKNOWN" and not text(item["name"],100,True): raise ValueError("unknown profile requires name")
         ids.add(item["id"])
         n=item["number"]
         if not isinstance(n,str): raise ValueError("number")
