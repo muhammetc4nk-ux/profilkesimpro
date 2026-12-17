@@ -78,7 +78,7 @@ final class PaintPreparationWorkshop {
   a.page("Boyaya hazırlanacak malzemeler"); a.pageBack=a::home;
   a.note("50 mm boyama payı / parça · 5 mm testere payı / kesim. Ölçüleri boyama payı eklemeden girin.");
   LinearLayout mode=card();
-  check(mode,"Aynı ham profil boyunda farklı renkleri birleştir (az fire)",mix,b->{mix=b;save();});
+  check(mode,"Aynı sistem ve profilde farklı renkleri birleştir (az fire)",mix,b->{mix=b;save();});
   label(mode,"Tüm listelerin yeni ham stok boyu",17);
   label(mode,"Varsayılan: "+defaultStock+" mm · Eldeki gerçek stok boyları değişmez.",14);
   LinearLayout presetRow=new LinearLayout(a);presetRow.setOrientation(LinearLayout.HORIZONTAL);mode.addView(presetRow);
@@ -171,10 +171,7 @@ final class PaintPreparationWorkshop {
  }
  private void editRow(PaintCutPlan.Order o,PaintCutPlan.Row old) {
   a.page("Boyama kesim ölçüsü"); a.pageBack=()->detail(o);
-  EditText system=a.input("Sistem (eşikli / eşiksiz)",old==null?"":old.system);
   EditText code=a.input("Profil kodu",old==null?"":old.code);
-  EditText name=a.input("Profil adı",old==null?"":old.name);
-  a.button("Geçmişten profil seç",()->PaintProfileHistory.choose(a,brand,system,code,name));
   EditText name=a.input("Profil adı",old==null?"":old.name);
   EditText net=a.input("Net ölçü (mm) · boyama payı hariç",old==null?"":ShopDimensions.mm(old.net));
   EditText qty=a.input("Kesim adedi",old==null?"1":String.valueOf(old.qty));
@@ -243,7 +240,10 @@ final class PaintPreparationWorkshop {
  private void editStock(PaintCutPlan.Stock old) {
   a.page("Eldeki ham profil kaydı");a.pageBack=this::showInventory;
   EditText brand=a.input("Marka",old==null?"":old.brand);
+  EditText system=a.input("Sistem (eşikli / eşiksiz)",old==null?"":old.system);
   EditText code=a.input("Profil kodu",old==null?"":old.code);
+  EditText name=a.input("Profil adı",old==null?"":old.name);
+  a.button("Geçmişten profil seç",()->PaintProfileHistory.choose(a,brand,system,code,name));
   EditText length=a.input("Kullanılabilir uzunluk (mm)",old==null?"":ShopDimensions.mm(old.length));
   EditText qty=a.input("Kaç boy / parça var?",old==null?"1":String.valueOf(old.qty));
   EditText note=a.input("Not / raf / depo konumu",old==null?"":old.note);
