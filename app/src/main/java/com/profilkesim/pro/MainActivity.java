@@ -3848,7 +3848,7 @@ public class MainActivity extends Activity {
      EditText left = compactCutInput(angleRow, "Sol açı (°)", row.leftAngle);
      EditText right = compactCutInput(angleRow, "Sağ açı (°)", row.rightAngle);
      if (row.leftAngleFromOutline || row.rightAngleFromOutline)
-      planLabel(profile, "Düz uç çiziminden 90° önerildi (" +
+      planLabel(profile, "Düz uç çiziminden testere 0° önerildi (" +
        (row.leftAngleFromOutline && row.rightAngleFromOutline ? "iki uç" : row.leftAngleFromOutline ? "sol" : "sağ") +
        "). Föy ve testere açı ayarını doğrulayın.", 13, 0xffffcc8b);
      for (EditText angle : new EditText[]{left, right}) {

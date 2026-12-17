@@ -271,4 +271,12 @@ public class LogikalLocalReaderTest {
   for(int y=21;y<30;y++){data[y][20]=255;data[y][20+y-20]=0;}
   assertFalse(LogikalLocalReader.squareEnd(pixels,100,80,region,true));
  }
+
+ @Test public void repeatedSquareEndsUseWorkshopZeroWithoutChangingPrintedAngles() {
+  List<LogikalLocalReader.Piece> pieces=Arrays.asList(
+   new LogikalLocalReader.Piece(22030,1,"003","25G37",false,new int[]{80,100,90,120},"0","45",true,false),
+   new LogikalLocalReader.Piece(22030,1,"003","25G37",false,new int[]{150,100,160,120},"0","45",true,false));
+  LogikalLocalReader.Piece p=LogikalLocalReader.measuredEvidence(pieces,22030,"003","25G37",null);
+  assertEquals("0",p.leftAngle);assertTrue(p.leftOutline);assertEquals("45",p.rightAngle);assertFalse(p.rightOutline);
+ }
 }

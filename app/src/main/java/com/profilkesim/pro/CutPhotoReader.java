@@ -796,7 +796,7 @@ final class CutPhotoReader {
      conflict=!raw.isEmpty()&&!enhanced.isEmpty()&&angle.isEmpty();
      }
      boolean outline=!conflict && angle.isEmpty() && LogikalLocalReader.squareEnd(pixels(ink),w,h,end,isLeft);
-     if (outline) angle="90";
+     if (outline) angle="0";
      if (isLeft) {left=angle;leftOutline=outline;}else {right=angle;rightOutline=outline;}
     }
     result.add(new LogikalLocalReader.Piece(p.length,p.quantity,p.position,p.code,p.continuation,p.positionBox,left,right,leftOutline,rightOutline));
@@ -844,7 +844,7 @@ final class CutPhotoReader {
   if (left) { row.leftAngle=angle; row.leftAngleFromOutline=false; }
   else { row.rightAngle=angle; row.rightAngleFromOutline=false; }
   String label=left?"Sol":"Sağ";
-  row.readNote=row.readNote.replace(label+" 90°: düz uç çiziminden; kesmeden önce doğrulayın.","").trim();
+  row.readNote=row.readNote.replace(label+" 90°: düz uç çiziminden; kesmeden önce doğrulayın.","").replace(label+" 0°: düz uç çiziminden; kesmeden önce doğrulayın.","").trim();
  }
 
  private static String recoveredAngle(String first, String second) {

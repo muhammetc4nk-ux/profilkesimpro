@@ -300,8 +300,8 @@ final class LogikalLocalReader {
   boolean leftConflict=false,rightConflict=false,allLeftOutline=true,allRightOutline=true;
   for (Piece p:pool) {
    if (!LogikalHeaders.sameCode(first.code,p.code) || !first.position.equals(p.position)) return null;
-   allLeftOutline &= p.leftOutline && p.leftAngle.equals("90");
-   allRightOutline &= p.rightOutline && p.rightAngle.equals("90");
+   allLeftOutline &= p.leftOutline && p.leftAngle.equals("0");
+   allRightOutline &= p.rightOutline && p.rightAngle.equals("0");
    if (!p.leftAngle.isEmpty() && !p.leftOutline) {
     if (!left.isEmpty() && !left.equals(p.leftAngle)) leftConflict=true;
     left=p.leftAngle;
@@ -311,7 +311,7 @@ final class LogikalLocalReader {
     right=p.rightAngle;
    }
   }
-  return new Piece(length,-1,first.position,first.code,false,null,leftConflict?"":allLeftOutline?"90":left,rightConflict?"":allRightOutline?"90":right,allLeftOutline,allRightOutline);
+  return new Piece(length,-1,first.position,first.code,false,null,leftConflict?"":allLeftOutline?"0":left,rightConflict?"":allRightOutline?"0":right,allLeftOutline,allRightOutline);
  }
 
  /** Score horizontal, upright report evidence rather than relying on page aspect alone. */
