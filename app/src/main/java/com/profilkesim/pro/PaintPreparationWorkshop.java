@@ -74,6 +74,13 @@ final class PaintPreparationWorkshop {
   CheckBox c=new CheckBox(a); c.setText(label); c.setTextColor(0xffeafaff); c.setButtonTintList(android.content.res.ColorStateList.valueOf(0xff5af4ca)); c.setChecked(checked);
   c.setOnCheckedChangeListener((v,b)->listener.accept(b)); card.addView(c);
  }
+ private void applyNewStockLength(int mm){
+  StockPresets.require(mm);
+  int changed=PaintCutPlan.applyStockPreset(orders,mm);
+  defaultStock=mm;
+  save();show();
+  toast(changed+" profil satırına "+mm+" mm ham stok boyu uygulandı.");
+ }
  void show() {
   a.page("Boyaya hazırlanacak malzemeler"); a.pageBack=a::home;
   a.note("50 mm boyama payı / parça · 5 mm testere payı / kesim. Ölçüleri boyama payı eklemeden girin.");
@@ -84,13 +91,13 @@ final class PaintPreparationWorkshop {
   LinearLayout presetRow=new LinearLayout(a);presetRow.setOrientation(LinearLayout.HORIZONTAL);mode.addView(presetRow);
   for(int mm:new int[]{6000,7000}){
    android.widget.Button choose=a.button(presetRow,mm+" mm",()->{
-    defaultStock=mm;
-    int changed=PaintCutPlan.applyStockPreset(orders,mm);
-    save();show();
-    toast(changed+" profil satırına "+mm+" mm ham stok boyu uygulandı.");
+    applyNewStockLength(mm);
    });
    LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,a.dp(54),1);p.setMargins(a.dp(3),a.dp(4),a.dp(3),a.dp(4));choose.setLayoutParams(p);
   }
+  EditText customStock=a.input(mode,"Özel ham stok boyu (mm)",String.valueOf(defaultStock));
+  customStock.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+  a.button(mode,"Özel boyu tüm listelere uygula",()->{try{applyNewStockLength(StockPresets.parse(value(customStock)));}catch(IllegalArgumentException error){customStock.setError(error.getMessage());}});
   a.button("Elimizdeki ham malzemeler · "+inventory.size()+" stok kaydı",this::showInventory);
   a.button("Elimizdeki Parça Malzemeler",()->a.openPieceInventory(this::show));
   a.button("Belgelerden müşteri listeleri oluştur (çoklu fotoğraf / PDF)",()->a.openPaintCutReview(this::importDocuments,this::show));

@@ -5,9 +5,12 @@ import java.util.Map;
 /** A global full-length stock choice is separate from finite measured inventory. */
 final class StockPresets {
  private StockPresets(){}
- static int normalize(int mm){return mm==7000?7000:6000;}
+ static int normalize(int mm){return mm>0&&mm<=ShopDimensions.MAX_TENTHS/ShopDimensions.PER_MM?mm:6000;}
  static void require(int mm){
-  if(mm!=6000&&mm!=7000)throw new IllegalArgumentException("Stok boyu 6000 veya 7000 mm olmalıdır.");
+  if(mm<=0||mm>ShopDimensions.MAX_TENTHS/ShopDimensions.PER_MM)throw new IllegalArgumentException("Stok boyu 1 ile 100000 mm arasında olmalıdır.");
+ }
+ static int parse(String text){
+  try{int mm=Integer.parseInt(text.trim());require(mm);return mm;}catch(NumberFormatException e){throw new IllegalArgumentException("Stok boyunu tam sayı olarak mm cinsinden girin.");}
  }
  static void apply(Map<String,String> drafts,int mm){
   require(mm);

@@ -25,4 +25,20 @@ public final class StockPresetsTest {
   PaintCutPlan.applyStockPreset(Arrays.asList(a,b),6000);
   assertEquals(60000,a.rows.get(0).stock);assertEquals(60000,b.rows.get(0).stock);
  }
+ @Test public void customStockLengthPersistsAndAppliesToEveryProfile(){
+  assertEquals(6450,StockPresets.parse("6450"));
+  assertEquals(6450,StockPresets.normalize(6450));
+  Map<String,String> stock=new LinkedHashMap<>();stock.put("B15082","6000");stock.put("B15099","7000");
+  StockPresets.apply(stock,6450);
+  assertEquals(Arrays.asList("6450","6450"),new ArrayList<>(stock.values()));
+  PaintCutPlan.Order order=new PaintCutPlan.Order();order.rows.add(new PaintCutPlan.Row("B15082","A",20000,2,60000));
+  PaintCutPlan.applyStockPreset(Collections.singletonList(order),6450);
+  assertEquals(64500,order.rows.get(0).stock);
+  assertEquals(20000,order.rows.get(0).net);
+ }
+ @Test public void rejectsInvalidCustomLengths(){
+  for(String invalid:Arrays.asList("","0","-1","100001","abc","6000.5")){
+   try{StockPresets.parse(invalid);fail("Accepted "+invalid);}catch(IllegalArgumentException expected){}
+  }
+ }
 }
