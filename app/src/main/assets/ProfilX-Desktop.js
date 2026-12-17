@@ -219,6 +219,76 @@ const ProfilXDesktop=(()=>{
   }
   return data;
  }
+ function pieceInventory(){
+  show('Elimizdeki Parça Malzemeler',parent=>{
+   el(parent,'p','Renkli hazır profil parçaları, ham boyama stoklarından ayrı tutulur. Kayıtlar bu tarayıcıda hesabınıza özel saklanır.');
+   const panel=el(parent,'section'),notice=status(panel);
+   notice.textContent='Malzeme kayıtları yükleniyor…';
+   const normalize=v=>String(v).trim().toLocaleLowerCase('tr-TR');
+   const validate=(profile,color,length,quantity)=>{
+    profile=String(profile).trim();color=String(color).trim();
+    if(!profile||!color)throw Error('Profil adı ve renk boş bırakılamaz.');
+    if(profile.length>100||color.length>100)throw Error('Profil adı ve renk en fazla 100 karakter olabilir.');
+    const raw=String(length).trim().replace(',','.');
+    if(!/^[0-9]+(?:\.[0-9]{1,2})?$/.test(raw))throw Error('Parça boyunu mm olarak girin.');
+    const len=number(raw,.1,100000,'Parça boyu');
+    if(Math.abs(len*10-Math.round(len*10))>1e-6)throw Error('Parça boyu 0,1 mm hassasiyetinde olmalı.');
+    if(!/^[0-9]+$/.test(String(quantity).trim()))throw Error('Adet pozitif tam sayı olmalı.');
+    return {profile,color,length:Math.round(len*10)/10,quantity:number(quantity,1,2147483647,'Adet',true)};
+   };
+   (async()=>{
+    try{
+     const response=await fetch('/api/project-share',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'identity'})});
+     if(!response.ok)throw Error('Hesabınız doğrulanamadı.');
+     const {owner}=await response.json();
+     if(typeof owner!=='string'||!owner)throw Error('Hesabınız doğrulanamadı.');
+     const key='optiprofil.colored-pieces.v1.'+owner;
+     const saved=JSON.parse(localStorage.getItem(key)||'[]');
+     if(!Array.isArray(saved))throw Error('Mevcut kayıtlar okunamadı.');
+     let items=saved.map(row=>validate(row.profile,row.color,row.length,row.quantity));
+     if(panel.parentElement!==parent)return;
+     notice.textContent='';
+     const form=el(panel,'section'),search=field(panel,'Profil adı veya renk ile ara','','text'),summary=el(panel,'p'),list=el(panel,'div');
+     function persist(next){localStorage.setItem(key,JSON.stringify(next));items=next;}
+     function render(){
+      list.replaceChildren();
+      const shown=items.map((item,index)=>({item,index})).filter(({item})=>normalize(item.profile+' '+item.color).includes(normalize(search.value)));
+      summary.textContent=shown.length+' stok kaydı · '+format(shown.reduce((sum,{item})=>sum+item.quantity,0))+' adet parça';
+      if(!shown.length){el(list,'p',items.length?'Aramanıza uyan parça bulunamadı.':'Henüz parça malzeme eklenmedi.');return;}
+      for(const {item,index} of shown){
+       const card=el(list,'section');card.className='studio-stock-card';
+       el(card,'h3',item.profile);el(card,'p','Renk: '+item.color+' · '+format(item.length)+' mm × '+format(item.quantity)+' adet');
+       button(card,'Düzenle',()=>edit(index));
+       button(card,'Sil',()=>{
+        if(!window.confirm(item.profile+' · '+item.color+' · '+format(item.length)+' mm × '+item.quantity+' adet silinsin mi?'))return;
+        try{persist(items.filter((_,i)=>i!==index));edit();render();notice.textContent='Kayıt silindi.';}
+        catch(error){notice.textContent='Kayıt silinemedi: '+error.message;}
+       });
+      }
+     }
+     function edit(index=-1){
+      form.replaceChildren();
+      const old=items[index];
+      el(form,'h3',old?'Parça malzemeyi düzenle':'Yeni parça malzeme');
+      const grid=box(form);
+      const profile=field(grid,'Profil adı / kodu',old?.profile||'','text');
+      const color=field(grid,'Renk adı / RAL / özel renk kodu',old?.color||'','text');
+      const length=field(grid,'Parça boyu (mm)',old?.length??'','text');length.inputMode='decimal';
+      const qty=field(grid,'Mevcut adet',old?.quantity??1);qty.min=1;qty.step='1';
+      button(form,'Kaydet',()=>{
+       try{
+        const item=validate(profile.value,color.value,length.value,qty.value);
+        const next=items.slice();if(old)next[index]=item;else next.push(item);
+        persist(next);edit();render();notice.textContent='Parça kaydedildi.';
+       }catch(error){notice.textContent=error.message;}
+      });
+      if(old)button(form,'Vazgeç',()=>edit());
+     }
+     search.oninput=render;edit();render();
+    }catch(error){notice.textContent='Malzeme kayıtları açılamadı. '+error.message;}
+   })();
+  });
+ }
  function cuts(fromPhoto=false,saved={},fromFolder=false){
   show('Kesim Optimizasyonu Yap',parent=>{
    el(parent,'p','Fotoğraftan kesim listesi tara veya elle ölçü ekle. Taranan satırları hesaplamadan önce kontrol edin.');
@@ -517,7 +587,7 @@ const ProfilXDesktop=(()=>{
    ['production','Çizimden İmalata',[$('drawingToProductionTab')]],
    ['aldox','Aldox İmalat',[button(menu,'Çizim yap · Aldox',()=>actions.openJoinery('aldox'))]],
    ['c60','C60 İmalat',[button(menu,'Çizim yap · C60',()=>actions.openJoinery('c60'))]],
-   ['optimization','Kesim Optimizasyonu Yap',[button(menu,'Kesim optimizasyonunu aç',actions.openOptimizationSetup)]],
+   ['optimization','Kesim Optimizasyonu Yap',[button(menu,'Kesim optimizasyonunu aç',actions.openOptimizationSetup),button(menu,'Elimizdeki Parça Malzemeler',pieceInventory)]],
    ['projects','Projeler ve kayıtlar',[button(menu,'Geçmiş',recent)]],
    ['tools','Hesap ve atölye araçları',[
     button(menu,'Ölçü Al',actions.measure),button(menu,'Katalog ve Atölye Araçları',actions.tools),
@@ -549,5 +619,5 @@ const ProfilXDesktop=(()=>{
   directories.append(directory);
   menu.after(directories);
  }
- return {init,openCutOptimization:fromPhoto=>cuts(fromPhoto,{},true)};
+ return {init,openCutOptimization:fromPhoto=>cuts(fromPhoto,{},true),openPieceInventory:pieceInventory};
 })();
