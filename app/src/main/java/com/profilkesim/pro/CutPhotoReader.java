@@ -105,7 +105,7 @@ final class CutPhotoReader {
  static Result scanPaintDocument(Bitmap image, TextRecognizer recognizer) throws InterruptedException {
   if(image==null)return null;
   int longest=Math.max(image.getWidth(),image.getHeight());
-  float scale=Math.min(2f,2400f/longest);
+  float scale=Math.min(2.5f,2800f/longest);
   Bitmap probe=Bitmap.createScaledBitmap(image,Math.max(1,Math.round(image.getWidth()*scale)),Math.max(1,Math.round(image.getHeight()*scale)),true),bestImage=probe;
   Words bestWords=null;int best=-1;
   try {
@@ -152,9 +152,25 @@ final class CutPhotoReader {
    PaintDocumentReader.Header header=scan.header.recognized()?scan.header:second.header;
    PaintDocumentReader.Header other=scan.header.recognized()?second.header:scan.header;
    if(header.customer.isEmpty())header.customer=other.customer;
+   boolean colorConflict=!header.color.isEmpty()&&!other.color.isEmpty()&&!header.color.equals(other.color);
    if(header.color.isEmpty())header.color=other.color;
-   else if(!other.color.isEmpty()&&!header.color.equals(other.color))header.color="";
+   else if(colorConflict)header.color="";
    if(header.system.isEmpty())header.system=other.system;
+   if(header.color.isEmpty()&&!colorConflict){
+    // Handwritten RAL often sits along the right edge of the photographed sheet.
+    // Inspect original colour margins separately; never infer a code from arbitrary digits.
+    java.util.Set<String> colors=new java.util.HashSet<>();
+    int w=bestImage.getWidth(),h=bestImage.getHeight();
+    for(CutSheet.Bounds margin:new CutSheet.Bounds[]{
+      new CutSheet.Bounds(w*2/3,0,w,h),
+      new CutSheet.Bounds(0,h*3/4,w,h),
+      new CutSheet.Bounds(0,0,w/3,h)}){
+     List<CutSheet.Word> rawMargin=extract(bestImage,pixels(bestImage),null,margin,1.3f,recognizer);
+     String color=PaintDocumentReader.readColor(rawMargin,h);
+     if(!color.isEmpty())colors.add(color);
+    }
+    if(colors.size()==1)header.color=colors.iterator().next();
+   }
    // Prefer the perspective-corrected six-column form, including merged pair rows.
    Result form=null;
    if(header.form){
@@ -181,26 +197,28 @@ final class CutPhotoReader {
     }
    }
    merged.sort(java.util.Comparator.comparingInt(r->r.identity.y()));
-   Result result=form!=null&&form.rows.size()>=merged.size()?form:result(new Candidate(merged,null),thumbnail(bestImage,2000),bestImage,recognizer);
-   if(form!=null&&result==form){
-    java.util.Map<String,Integer> known=new java.util.HashMap<>();
-    for(MainActivity.CutRow row:result.rows){
-     known.put(row.code,known.getOrDefault(row.code,0)+1);
-     CutSheet.Row independent=null;int matches=0;
-     for(CutSheet.Row r:merged)if(r.code.equals(row.code)){independent=r;matches++;}
-     if(matches==1&&independent!=null){
-      if(independent.length>=0&&row.length>=0&&independent.length!=row.length){row.length=-1;row.readNote=(row.readNote+" Ölçü okumaları uyuşmadı.").trim();}
-      if(independent.quantity>=0&&row.qty>=0&&independent.quantity!=row.qty){row.qty=-1;row.readNote=(row.readNote+" Adet okumaları uyuşmadı.").trim();}
+   Result independently=paintResult(merged,bestImage,recognizer);
+   Result result=form!=null?form:independently;
+   if(form!=null){
+    java.util.Map<String,Integer> formCounts=new java.util.HashMap<>(),independentCounts=new java.util.HashMap<>();
+    for(MainActivity.CutRow row:form.rows)formCounts.merge(row.code,1,Integer::sum);
+    for(MainActivity.CutRow row:independently.rows)independentCounts.merge(row.code,1,Integer::sum);
+    for(MainActivity.CutRow row:form.rows){
+     // Only cross-fill a unique profile row; a merged code can describe two distinct cuts.
+     if(formCounts.getOrDefault(row.code,0)!=1||independentCounts.getOrDefault(row.code,0)!=1)continue;
+     for(MainActivity.CutRow otherRow:independently.rows)if(otherRow.code.equals(row.code)){
+      int length=agreement(row.length,otherRow.length),quantity=agreement(row.qty,otherRow.qty);
+      if(row.length>=0&&otherRow.length>=0&&length<0)row.readNote=(row.readNote+" Ölçü okumaları uyuşmadı.").trim();
+      if(row.qty>=0&&otherRow.qty>=0&&quantity<0)row.readNote=(row.readNote+" Adet okumaları uyuşmadı.").trim();
+      // A conflict in either pass must stay unresolved.
+      if(!row.readNote.contains("Ölçü okumaları uyuşmadı")&&!row.readNote.contains("Kesim ölçüsü taramalarda farklı")&&!row.readNote.contains("Ölçü ve adet taramalarda")&&!otherRow.readNote.contains("Kesim ölçüsü taramalarda farklı")&&!otherRow.readNote.contains("Ölçü ve adet taramalarda"))row.length=length;else row.length=-1;
+      if(!row.readNote.contains("Adet okumaları uyuşmadı")&&!row.readNote.contains("Kesim adedi taramalarda farklı")&&!row.readNote.contains("Ölçü ve adet taramalarda")&&!otherRow.readNote.contains("Kesim adedi taramalarda farklı")&&!otherRow.readNote.contains("Ölçü ve adet taramalarda"))row.qty=quantity;else row.qty=-1;
+      break;
      }
     }
-    List<CutSheet.Row> missing=new ArrayList<>();
-    for(CutSheet.Row row:merged){
-     int count=known.getOrDefault(row.code,0);
-     if(count>0)known.put(row.code,count-1);else missing.add(row);
-    }
-    if(!missing.isEmpty()){
-     Result supplemental=result(new Candidate(missing,null),result.original,bestImage,recognizer);
-     for(MainActivity.CutRow row:supplemental.rows){row.readNote=(row.readNote+" Ek okumada bulunan satır; belgeden kontrol edin.").trim();result.rows.add(row);}
+    // Add absent codes, not ambiguous extra subrows of a code already present in the grid.
+    for(MainActivity.CutRow row:independently.rows)if(!formCounts.containsKey(row.code)){
+     row.readNote=(row.readNote+" Ek okumada bulunan satır; belgeden kontrol edin.").trim();result.rows.add(row);
     }
    }
    result.paintHeader=header;
@@ -214,6 +232,20 @@ final class CutPhotoReader {
    // Result may retain the upright bitmap as its source/preview; do not recycle it here.
    if(probe!=image&&probe!=bestImage)probe.recycle();
   }
+ }
+
+ private static Result paintResult(List<CutSheet.Row> rows,Bitmap image,TextRecognizer recognizer) throws InterruptedException {
+  Result result=result(new Candidate(rows,null),thumbnail(image,2000),image,recognizer);
+  Bitmap contrast=localContrast(image,true);
+  try{
+   CutTableGrid.Pixels pixels=pixels(contrast);
+   for(int i=0;i<rows.size();i++){
+    CutSheet.Row source=rows.get(i);MainActivity.CutRow target=result.rows.get(i);
+    if(target.length<0&&!source.lengthConflict)target.length=retryFormNumber(contrast,pixels,source.lengthCell,false,recognizer);
+    if(target.qty<0&&!source.quantityConflict)target.qty=retryFormNumber(contrast,pixels,source.quantityCell,true,recognizer);
+   }
+  }finally{contrast.recycle();}
+  return result;
  }
 
  static Result scan(Bitmap original, InputImage file, RectF crop, TextRecognizer recognizer) throws InterruptedException {
@@ -366,6 +398,8 @@ final class CutPhotoReader {
    for (CutSheet.Row row : rows) {
     int length = row.length >= 0 ? row.length : retryFormNumber(cleaned, pixels, row.lengthCell, false, recognizer);
     int quantity = row.quantity >= 0 ? row.quantity : retryFormNumber(cleaned, pixels, row.quantityCell, true, recognizer);
+    if(length<0)length=retryFormNumber(form,pixels(form),row.lengthCell,false,recognizer);
+    if(quantity<0)quantity=retryFormNumber(form,pixels(form),row.quantityCell,true,recognizer);
     Bitmap icon = valid(row.section, form) ? thumbnail(Bitmap.createBitmap(form, row.section.left, row.section.top,
      row.section.right - row.section.left, row.section.height()), 720) : null;
     if (icon != null) highlights.add(normalized(row.section, form));

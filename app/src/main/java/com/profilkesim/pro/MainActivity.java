@@ -2828,6 +2828,7 @@ public class MainActivity extends Activity {
   if (rows != null) {
    int missing = 0;
    for (CutRow row : rows) {
+    if(photoReview.paintPreparation&&(row.draft==null?row.qty==0:"0".equals(row.draft[1].trim())))continue;
     if (row.draft == null ? row.length < 0 || row.qty < 0
      : row.draft[0].trim().isEmpty() || row.draft[1].trim().isEmpty()) missing++;
    }
@@ -3902,7 +3903,7 @@ public class MainActivity extends Activity {
     }
     measure.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
     quantity.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-    if (values[0].trim().isEmpty()) measure.setError("Kesim ölçüsü okunamadı");
+    if (values[0].trim().isEmpty() && !(photoReview.paintPreparation && "0".equals(values[1].trim()))) measure.setError("Kesim ölçüsü okunamadı");
     if (values[1].trim().isEmpty()) quantity.setError("Kesim adedi okunamadı");
     if (row.qty == 0) planLabel(profile, "Adedi 0 olan satırlar kesime katılmaz.", 14, REMAIN_GREEN);
     android.text.TextWatcher invalidateConfirmation = new android.text.TextWatcher() {
@@ -3934,7 +3935,16 @@ public class MainActivity extends Activity {
      buttonOnProfileRemove(profile, number, row);
     } else {
      fields.put(row, new EditText[]{measure, quantity});
-     if (photoReview.paintPreparation) buttonOnProfileRemove(profile,number,row);
+     if (photoReview.paintPreparation) {
+      if(values[0].trim().isEmpty()||values[1].trim().isEmpty()){
+       photoSelectionButton(profile,"Belgede kullanım yok (0 adet)",()->new AlertDialog.Builder(this)
+        .setMessage("Bu satırın belgede 0 adet olduğunu doğruladınız mı? Kesim planına alınmayacak.")
+        .setNegativeButton("Vazgeç",null).setPositiveButton("0 adet", (dialog,which)->{
+         measure.setText("0");quantity.setText("0");measure.setError(null);quantity.setError(null);
+        }).show());
+      }
+      buttonOnProfileRemove(profile,number,row);
+     }
     }
    }
    if (!visible) {
