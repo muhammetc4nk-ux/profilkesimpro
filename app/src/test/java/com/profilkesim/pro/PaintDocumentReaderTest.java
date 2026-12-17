@@ -44,4 +44,29 @@ public class PaintDocumentReaderTest {
   assertEquals(6340,r.rows.get(1).length);assertEquals(2,r.rows.get(1).quantity);
   assertEquals(16000,r.rows.get(2).length);assertEquals("B15083",r.rows.get(2).code);assertEquals("",r.header.color);
  }
+ @Test public void printedZeroRowsAndPositiveRowsRemainDistinct(){
+  line(30,"ALBERTGENAU",30,"SLIDEMASTER",500,"TWIN",650);
+  line(400,"PROFİL",300,"KESİM",360,"ÖLÇÜLERİ",425);
+  line(440,"PROFİL",230,"ÖLÇÜ",630,"MİKTAR",820);
+  line(500,"B15082--",145,"KASA",250,"3287",630,"mm",720,"2",830,"ADET",920);
+  line(550,"B15081--",145,"AYAR",250,"0",630,"mm",720,"0",830,"ADET",920);
+  line(600,"B15088--",145,"ORTA",250,"0",630,"mm",720,"0",830,"ADET",920);
+  line(650,"B15099--",145,"KİLİT",250,"2212",630,"mm",720,"2",830,"ADET",920);
+  line(700,"B15092--",145,"RAY",250,"mm",720,"ADET",920);
+  line(900,"Rol",550,"9016",650);
+  PaintDocumentReader.Scan result=PaintDocumentReader.parse(words,1000,1200);
+  assertTrue(result.header.form);assertEquals("9016",result.header.color);
+  assertEquals(5,result.rows.size());
+  assertEquals(32870,result.rows.get(0).length);assertEquals(2,result.rows.get(0).quantity);
+  assertEquals(0,result.rows.get(1).length);assertEquals(0,result.rows.get(1).quantity);
+  assertEquals(0,result.rows.get(2).length);assertEquals(0,result.rows.get(2).quantity);
+  assertEquals(22120,result.rows.get(3).length);assertEquals(2,result.rows.get(3).quantity);
+  assertEquals(-1,result.rows.get(4).length);assertEquals(-1,result.rows.get(4).quantity);
+ }
+ @Test public void mergedHandwrittenColorTokenIsAcceptedButConflictsAreNot(){
+  line(800,"ROL9016",600);
+  assertEquals("9016",PaintDocumentReader.readColor(words,1000));
+  line(900,"RAL",600,"7016",700);
+  assertEquals("",PaintDocumentReader.readColor(words,1000));
+ }
 }

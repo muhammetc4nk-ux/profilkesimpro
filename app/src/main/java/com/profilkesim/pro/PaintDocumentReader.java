@@ -7,7 +7,7 @@ import java.util.regex.*;
  * Never reads glass, external dimensions, hardware or angle columns as profile cuts. */
 final class PaintDocumentReader {
  private static final Pattern CODE=Pattern.compile("(?i)^B[0-9]{5}(?:[-–—:].*)?$");
- private static final Pattern RAL=Pattern.compile("(?i)\\b(?:RAL|ROL)\\s*[:.-]?\\s*([0-9]{4})\\b");
+ private static final Pattern RAL=Pattern.compile("(?i)\\b(?:RAL|ROL|R0L)\\s*[:.-]?\\s*([0-9]{4})\\b");
  static final class Header {
   String brand="",customer="",system="",color="";
   boolean form,report;
@@ -59,7 +59,7 @@ final class PaintDocumentReader {
     for(CutSheet.Word x:line(words,w,Math.max(w.box.height()*2,height/100))){
      if(x.box.left<=w.box.right)continue;
      String v=key(x.text);
-     if(v.matches("ADI|SOYADI|SOYADT|SOYAD|AD|TARIH")||v.isEmpty()||x.confidence<.5f)continue;
+     if(v.matches("ADI|S{1,2}OYADI|SOYADT|SOYAD|AD|TARIH")||v.isEmpty()||x.confidence<.5f)continue;
      if(x.text.matches(".*[0-9]{2}\\.[0-9]{2}\\.[0-9]{4}.*"))continue;
      if(x.box.left<w.box.right+width*.02&&v.length()<3)continue;
      right.add(x);
@@ -72,14 +72,29 @@ final class PaintDocumentReader {
   if(caption==null)caption=CutSheet.unitFormHeading(words);
   h.form=caption!=null&&(albert||codeCount>0);
   h.report=!h.form&&(albert||codeCount>0)&&(text.contains("DIKEY PROFIL")||text.contains("KANAT PROFIL")||text.contains("UZUNLUK")||text.contains("IS EMRI"));
-  // A handwritten color is only suggested when a four-digit code follows explicit RAL.
+  h.color=readColor(words,height);
+  return h;
+ }
+ static String readColor(List<CutSheet.Word> words,int height){
   Set<String> colors=new HashSet<>();
-  for(CutSheet.Word w:words)if(key(w.text).matches("RAL|ROL|RAL[0-9]{4}")){
-   Matcher m=RAL.matcher(join(line(words,w,Math.max(w.box.height(),height/120))));
+  for(CutSheet.Word w:words)if(key(w.text).matches("(?:RAL|ROL|R0L)[0-9]{0,4}")){
+   Matcher m=RAL.matcher(join(line(words,w,Math.max(w.box.height()*2,height/90))));
    while(m.find())colors.add(m.group(1));
   }
-  if(colors.size()==1)h.color=colors.iterator().next();
-  return h;
+  return colors.size()==1?colors.iterator().next():"";
+ }
+ // A unit token gives the numeric row's baseline even if the profile description wraps.
+ private static CutSheet.Word unit(List<CutSheet.Word> words,String token,int y,int vertical,int left,int right){
+  CutSheet.Word best=null;int gap=vertical+1;
+  for(CutSheet.Word w:words)if(key(w.text).equals(token)&&w.box.x()>left&&w.box.x()<right){
+   int d=Math.abs(w.box.y()-y);if(d<gap){best=w;gap=d;}
+  }
+  return best;
+ }
+ private static int medianUnitX(List<CutSheet.Word> words,String token,int top,int bottom,int left,int right){
+  List<Integer> values=new ArrayList<>();
+  for(CutSheet.Word w:words)if(key(w.text).equals(token)&&w.box.y()>top&&w.box.y()<bottom&&w.box.x()>left&&w.box.x()<right)values.add(w.box.x());
+  if(values.size()<2)return -1;Collections.sort(values);return values.get(values.size()/2);
  }
  private static CutSheet.Word nearest(List<CutSheet.Word> words,String pattern,int y,int maxGap){
   CutSheet.Word best=null;int gap=maxGap;
@@ -126,9 +141,21 @@ final class PaintDocumentReader {
    if(qtyHeader==null||lenHeader==null||qtyHeader.box.x()<=lenHeader.box.x()||h.form&&(lenHeader.box.y()<caption.bottom||qtyHeader.box.y()<caption.bottom)) {rows.add(new CutSheet.Row("",code(c),-1,-1,c.box));continue;}
    int lenX=lenHeader.box.x(),qtyX=qtyHeader.box.x();
    int tolerance=Math.max(c.box.height()*2,width/22);
+   int lenY=y,qtyY=y,cellVertical=vertical;
+   if(h.form){
+    CutSheet.Word mm=unit(words,"MM",y,vertical,lenX,qtyX);
+    CutSheet.Word adet=unit(words,"ADET",y,vertical,qtyX,width);
+    int mmX=medianUnitX(words,"MM",caption.bottom,stop,lenX,qtyX);
+    int adetX=medianUnitX(words,"ADET",caption.bottom,stop,qtyX,width);
+    if(mm!=null){lenY=mm.box.y();if(mmX>=0)lenX+=mm.box.x()-mmX;}
+    if(adet!=null){qtyY=adet.box.y();if(adetX>=0)qtyX+=adet.box.x()-adetX;}
+    if(mm!=null&&adet!=null&&Math.abs(lenY-qtyY)>vertical){lenY=y;qtyY=y;}
+    // Avoid adjoining rows and table rules when isolating small printed numeric cells.
+    cellVertical=Math.max(5,Math.min(vertical,Math.max(c.box.height(),height/150)));
+   }
    // Printed order reports have external and internal length columns. Use the larger verified
    // value for raw paint blank; do not substitute the saw-angle or quantity.
-   int n=numeric(words,lenX,tolerance,y,vertical,false);
+   int n=numeric(words,lenX,tolerance,lenY,cellVertical,false);
    if(h.report){
     List<CutSheet.Word> lengths=new ArrayList<>();
     for(CutSheet.Word w:words)if(key(w.text).equals("UZUNLUK")&&Math.abs(w.box.y()-lenHeader.box.y())<Math.max(w.box.height(),height/150)&&w.box.x()<qtyX)lengths.add(w);
@@ -138,13 +165,13 @@ final class PaintDocumentReader {
      n=complete?max:-1;
     }
    }
-   int qty=numeric(words,qtyX,tolerance,y,vertical,true);
+   int qty=numeric(words,qtyX,tolerance,qtyY,cellVertical,true);
    List<CutSheet.Word> name=new ArrayList<>();
    for(CutSheet.Word w:line(words,c,Math.max(c.box.height(),height/180)))if(w.box.left>=c.box.right&&w.box.right<lenX-tolerance)name.add(w);
    String label=join(name).replaceFirst("^[-–—: ]+","").trim();
    CutSheet.Row row=new CutSheet.Row(label,code(c),n,qty,c.box);
-   if(!h.report)row.lengthCell=new CutSheet.Bounds(Math.max(0,lenX-tolerance),Math.max(0,y-vertical),Math.min(width,lenX+tolerance),Math.min(height,y+vertical));
-   row.quantityCell=new CutSheet.Bounds(Math.max(0,qtyX-tolerance),Math.max(0,y-vertical),Math.min(width,qtyX+tolerance),Math.min(height,y+vertical));
+   if(!h.report)row.lengthCell=new CutSheet.Bounds(Math.max(0,lenX-tolerance),Math.max(0,lenY-cellVertical),Math.min(width,lenX+tolerance),Math.min(height,lenY+cellVertical));
+   row.quantityCell=new CutSheet.Bounds(Math.max(0,qtyX-tolerance),Math.max(0,qtyY-cellVertical),Math.min(width,qtyX+tolerance),Math.min(height,qtyY+cellVertical));
    rows.add(row);
    if(h.report){
     int limit=Math.min(stop,i+1<codes.size()?codes.get(i+1).box.y()-vertical:y+height/12);
