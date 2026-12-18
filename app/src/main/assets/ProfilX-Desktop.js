@@ -625,15 +625,15 @@ const ProfilXDesktop=(()=>{
   window.addEventListener('afterprint',()=>{print.hidden=true;document.body.classList.remove('desktop-print');});
   button($('drawingToProduction'),'Albert Genau · Tam Balkon imalat',dealer);
   const folders=[
-   ['production','Çizimden İmalata',[$('drawingToProductionTab')]],
+   ['production','Çizim ve 3B',[$('drawingToProductionTab')]],
    ['aldox','Aldox İmalat',[button(menu,'Çizim yap · Aldox',()=>actions.openJoinery('aldox'))]],
    ['c60','C60 İmalat',[button(menu,'Çizim yap · C60',()=>actions.openJoinery('c60'))]],
    ['optimization','Kesim Optimizasyonu Yap',[button(menu,'Kesim optimizasyonunu aç',actions.openOptimizationSetup),button(menu,'Elimizdeki Parça Malzemeler',pieceInventory)]],
    ['projects','Projeler ve kayıtlar',[button(menu,'Geçmiş',recent)]],
    ['tools','Hesap ve atölye araçları',[
-    button(menu,'Ölçü Al',actions.measure),button(menu,'Katalog ve Atölye Araçları',actions.tools),
+    button(menu,'Katalog ve Atölye Araçları',actions.tools),
     button(menu,'Cam m² hesaplama',()=>glass()),
-    button(menu,'Motor kumanda tanıtımları',()=>motorGuides())]]
+    button(menu,'Gelişmiş Hesap Makinesi',actions.calculator)]]
   ];
   for(const [kind,title,items] of folders){
    const section=el(menu,'section');section.className='module-group module-group--'+kind;
