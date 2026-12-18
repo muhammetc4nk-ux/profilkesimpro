@@ -19,5 +19,24 @@ public class StockNumberingTest {
   assertEquals("",StockNumbering.fromText("P0042 P0043"));
   assertEquals("",StockNumbering.fromText("B15082 1490"));
   assertEquals("P0042",StockNumbering.manual("42"));
+  assertEquals("P0001",StockNumbering.fromText("P001"));
+  assertEquals("P0001",StockNumbering.fromText("POO1"));
+  assertEquals("P0001",StockNumbering.fromText("P 0 0 1"));
+  assertEquals("P0042",StockNumbering.fromText("P O O 4 2"));
+  assertEquals("",StockNumbering.fromText("P001 P002"));
+  assertEquals("",StockNumbering.fromText("P001\nP 0 0 2"));
+  assertEquals("",StockNumbering.fromText("POOL"));
+  assertEquals("",StockNumbering.fromText("XP001"));
+  assertEquals("",StockNumbering.fromText("P001ABC"));
+ }
+ @Test public void separatedHandwrittenInkFallback(){
+  int w=240,h=80;boolean[] ink=new boolean[w*h];
+  // P ring and stem; two isolated zeros; a narrow one.
+  for(int y=7;y<42;y++)for(int x=10;x<43;x++)if(y<14||y>=35||x<17||x>=36)ink[y*w+x]=true;
+  for(int y=7;y<68;y++)for(int x=10;x<18;x++)ink[y*w+x]=true;
+  for(int offset:new int[]{57,117})for(int y=16;y<64;y++)for(int x=offset;x<offset+45;x++)if(y<23||y>=57||x<offset+7||x>=offset+38)ink[y*w+x]=true;
+  for(int y=8;y<69;y++)for(int x=187;x<198;x++)ink[y*w+x]=true;
+  assertEquals("P0001",StockNumbering.fromInk(ink,w,h));
+  assertEquals("",StockNumbering.fromInk(new boolean[w*h],w,h));
  }
 }
