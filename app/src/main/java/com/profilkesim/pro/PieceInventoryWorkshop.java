@@ -320,7 +320,7 @@ final class PieceInventoryWorkshop {
  }
  private void scanMenu(){
   a.page("Numara / QR okut");a.pageBack=this::hub;
-  a.note("Parçaya yazılan P0001 gibi numarayı veya QR kodunu net çekin.");
+  a.note("P001, P0001 veya QR etiketi kameraya gösterin. El yazısı kısa numaralar stok numarasına çevrilir ve kayıt doğrudan açılır.");
   EditText number=a.input("Parça numarası (ör. P0042)","");
   a.button("Numarayı aç",()->openQr(StockNumbering.manual(value(number))));
   a.button("Kamera ile numara / QR oku",()->a.captureProjectPhoto(this::readQr));
@@ -328,7 +328,8 @@ final class PieceInventoryWorkshop {
   a.button("Geri dön",this::hub);
  }
  private void readQr(android.net.Uri uri){
-  new Thread(()->{try{String label=StockQr.read(a,uri);a.runOnUiThread(()->openQr(label));}catch(Exception e){a.runOnUiThread(()->readNumberPhoto(uri));}},"stock-qr-read").start();
+  LinearLayout target=a.body;toast("Etiket taranıyor…");
+  new Thread(()->{try{String label=StockQr.read(a,uri);a.runOnUiThread(()->{if(a.body==target)openQr(label);});}catch(Exception e){a.runOnUiThread(()->{if(a.body==target)readNumberPhoto(uri);});}},"stock-qr-read").start();
  }
  private void openQr(String label){
   a.companyStock().load(account,result->{if(!result.company.equals(session.company)){toast("Firma yetkisi değişti.");a.openPieceInventory(back);return;}new PieceInventoryWorkshop(a,back,account,result).openLocalQr(label);},error->{toast(error);a.openPieceInventory(back);});
@@ -422,11 +423,41 @@ final class PieceInventoryWorkshop {
   a.button("Stok menüsüne dön",this::hub);
  }
  private void readNumberPhoto(android.net.Uri uri){
+  LinearLayout target=a.body;
+  com.google.mlkit.vision.text.TextRecognizer reader=com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
   try{
    com.google.mlkit.vision.common.InputImage image=com.google.mlkit.vision.common.InputImage.fromFilePath(a,uri);
-   com.google.mlkit.vision.text.TextRecognizer reader=com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
-   reader.process(image).addOnSuccessListener(result->{String num=StockNumbering.fromText(result.getText());if(num.isEmpty())toast("Tek bir stok numarası okunamadı. Elle girin veya yeniden çekin.");else openQr(num);}).addOnFailureListener(e->toast("Numara okunamadı. Elle girin.")).addOnCompleteListener(done->reader.close());
-  }catch(Exception e){toast("Etiket açılamadı.");}
+   reader.process(image).addOnSuccessListener(result->{
+    if(a.body!=target){reader.close();return;}
+    java.util.Set<String> found=StockNumbering.readCandidates(result.getText());
+    if(found.size()==1){reader.close();openQr(found.iterator().next());}
+    else if(found.size()>1){reader.close();toast("Birden fazla parça numarası görüldü. Tek etiketi kameraya gösterin.");}
+    else enhanceNumberPhoto(uri,target,reader);
+   }).addOnFailureListener(e->{if(a.body==target)enhanceNumberPhoto(uri,target,reader);else reader.close();});
+  }catch(Exception e){enhanceNumberPhoto(uri,target,reader);}
+ }
+ private void enhanceNumberPhoto(android.net.Uri uri,LinearLayout target,com.google.mlkit.vision.text.TextRecognizer reader){
+  new Thread(()->{
+   StockLabelPhoto.Result enhanced=null;
+   try{enhanced=StockLabelPhoto.enhance(a,uri);}catch(Exception ignored){}
+   final StockLabelPhoto.Result result=enhanced;
+   a.runOnUiThread(()->{
+    if(a.body!=target||result==null){reader.close();if(result!=null)result.bitmap.recycle();if(a.body==target)toast("Numara okunamadı. Tek etiketi yakından ve ışıklı ortamda çekin.");return;}
+    try{
+     reader.process(com.google.mlkit.vision.common.InputImage.fromBitmap(result.bitmap,0))
+      .addOnSuccessListener(text->{
+       if(a.body!=target)return;
+       java.util.Set<String> ids=StockNumbering.readCandidates(text.getText());
+       if(ids.size()>1){toast("Birden fazla numara görüldü. Tek etiketi çekin.");return;}
+       String number=ids.isEmpty()?result.shape:ids.iterator().next();
+       if(!result.shape.isEmpty()&&!ids.isEmpty()&&!result.shape.equals(number)){toast("Numara kesin okunamadı. Yeniden çekin veya elle doğrulayın.");return;}
+       if(number.isEmpty())toast("Numara okunamadı. Tek etiketi yakından çekin.");
+       else openQr(number);
+      }).addOnFailureListener(e->{if(a.body==target){if(result.shape.isEmpty())toast("Numara okunamadı.");else openQr(result.shape);}})
+      .addOnCompleteListener(done->{result.bitmap.recycle();reader.close();});
+    }catch(RuntimeException e){result.bitmap.recycle();reader.close();if(a.body==target)toast("Etiket okunamadı.");}
+   });
+  },"stock-label-ink").start();
  }
  String remnantLabel(String source){return session==null?"":session.doc.optJSONObject("remnants").optString(source,"");}
  void addRemnant(String source,String brand,String system,String code,String name,String color,String rack,int length,java.util.function.Consumer<String> done){
