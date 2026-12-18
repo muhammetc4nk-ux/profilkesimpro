@@ -141,6 +141,11 @@ final class CutVisionClient {
   return result.withSketch(new DrawingDimensions.Sketch(layout.optInt("frame_count"), records, panels));
  }
 
+ static String scanStockLabel(Bitmap image,String cookies)throws IOException,JSONException{
+  String number=request(image,cookies,"stock-label").optString("number","");
+  return number.matches("P[0-9]{1,9}")?StockNumbering.manual(number):"";
+ }
+
  private static JSONObject request(Bitmap original, String cookies, String mode) throws IOException, JSONException {
   if (original == null) throw new IOException("Fotoğraf açılamadı.");
   byte[] image;
