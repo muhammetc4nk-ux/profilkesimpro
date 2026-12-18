@@ -329,6 +329,32 @@ const ProfilXDesktop=(()=>{
    })();
   });
  }
+
+ // Dictated cuts remain editable until confirmed.
+ function voiceBatch(speech){
+  const ones=['','bir','iki','uc','dort','bes','alti','yedi','sekiz','dokuz'],tens=['','on','yirmi','otuz','kirk','elli','altmis','yetmis','seksen','doksan'];
+  function words(n){if(!n)return 'sifir';let out=[];if(n>=1000){const k=Math.floor(n/1000);if(k>1)out.push(words(k));out.push('bin');n%=1000;}if(n>=100){const k=Math.floor(n/100);if(k>1)out.push(ones[k]);out.push('yuz');n%=100;}if(n>=10)out.push(tens[Math.floor(n/10)]);if(n%10)out.push(ones[n%10]);return out.join(' ');}
+  function wordNum(phrase){let total=0,part=0;for(const w of phrase.split(' ')){if(w==='bin'){total+=(part||1)*1000;part=0;}else if(w==='yuz')part=(part||1)*100;else if(w==='sifir'){}else if(ones.includes(w))part+=ones.indexOf(w);else if(tens.includes(w))part+=10*tens.indexOf(w);else throw Error('Sayı anlaşılmadı.');}const n=total+part;if(n>100000||words(n)!==phrase)throw Error('Sayıyı açık şekilde tekrar söyleyin.');return String(n);}
+  if(!speech||speech.length>1000)throw Error('Kısa bir ölçü grubu söyleyin.');
+  let s=speech.toLocaleLowerCase('tr-TR').replace(/ı/g,'i').normalize('NFD').replace(/\p{M}/gu,'');
+  s=s.replace(/(?<!\d),(?!\d)|,(?=\s)|[.!?]+$/g,';').replace(/\b(?:ve|sonra|yeni satir|noktali virgul)\b/g,';').replace(/\bcarpi\b/g,'x').replace(/\b(?:milimetre|milim)\b/g,'mm').replace(/\b(?:tane|parca)\b/g,'adet');
+  const vocab=[...ones.slice(1),...tens.slice(1),'sifir','yuz','bin'].join('|');
+  s=s.replace(new RegExp('\\b(?:'+vocab+')(?:\\s+(?:'+vocab+'))*\\b','g'),phrase=>wordNum(phrase.replace(/\s+/g,' '))).replace(/(\d)\s+virgul\s+(\d)/g,'$1.$2').replace(/(\d),(\d)/g,'$1.$2');
+  let count=0;
+  const rows=s.split(/[;\r\n]+/).map(v=>v.trim()).filter(Boolean).map(line=>{
+   let len,qty,m;
+   if(m=line.match(/^(\d+)\s*adet\s+(\d+(?:\.\d+)?)\s*(?:mm)?$/)){len=m[2];qty=m[1];}
+   else if(m=line.match(/^(\d+(?:\.\d+)?)\s*(?:mm)?\s*(?:x|×|\*)?\s+(\d+)\s*(?:adet)?$/)){len=m[1];qty=m[2];}
+   else if(m=line.match(/^(\d+(?:\.\d+)?)\s*(?:mm)?\s*[x×*]\s*(\d+)\s*(?:adet)?$/)){len=m[1];qty=m[2];}
+   else if(m=line.match(/^(\d+(?:\.\d+)?)\s*(?:mm)?$/)){len=m[1];qty='1';}
+   else throw Error('Örnek: 1200 milimetre 4 adet, sonra 850 milimetre 2 adet.');
+   number(len,.1,30000,'Kesim boyu');count+=number(qty,1,1000,'Adet',true);
+   if(count>3000)throw Error('En fazla 3000 parça.');
+   return len+' x '+qty;
+  });
+  if(!rows.length)throw Error('Ölçü anlaşılmadı.');
+  return rows.join('\n');
+ }
  function cuts(fromPhoto=false,saved={},fromFolder=false){
   show('Kesim Optimizasyonu Yap',parent=>{
    el(parent,'p','Fotoğraftan kesim listesi tara veya elle ölçü ekle. Taranan satırları hesaplamadan önce kontrol edin.');
@@ -367,6 +393,26 @@ const ProfilXDesktop=(()=>{
      parsed.forEach(([l,q,a,b])=>add(common.value.trim(),l,q,null,a,b,'','',{manual:true}));
      batch.value='';notice.textContent=parsed.length+' ölçü satırı eklendi.';
     }catch(error){notice.textContent=error.message;}
+   });
+   el(parent,'small','Sesli örnek: 1200 milimetre 4 adet, sonra 850 milimetre 2 adet.');
+   let recognition=null;
+   const mic=button(batchActions,'🎙 Sesli ölçü gir',()=>{
+    const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
+    if(!Speech){notice.textContent='Bu tarayıcı ses tanımayı desteklemiyor. Klavye veya sistem diktesiyle toplu ölçü alanını kullanın.';batch.focus();return;}
+    if(recognition){recognition.stop();return;}
+    try{
+     recognition=new Speech();recognition.lang='tr-TR';recognition.continuous=false;recognition.interimResults=false;
+     mic.textContent='Dinleniyor… Durdur';notice.textContent='Ölçü ve adetleri söyleyin.';
+     recognition.onresult=event=>{
+      if(!batch.isConnected)return;
+      const spoken=Array.from(event.results).map(r=>r[0].transcript).join(' ');
+      try{const parsed=voiceBatch(spoken);batch.value=[batch.value.trim(),parsed].filter(Boolean).join('\n');notice.textContent='Sesli ölçüler hazır. Kontrol edip toplu ölçüleri ekleyin.';}
+      catch(error){notice.textContent='Tanınan metin: '+spoken+' · '+error.message;batch.value=[batch.value.trim(),spoken].filter(Boolean).join('\n');}
+     };
+     recognition.onerror=()=>{if(batch.isConnected)notice.textContent='Ses tanıma açılamadı. Mikrofon iznini kontrol edin veya elle giriş yapın.';};
+     recognition.onend=()=>{recognition=null;mic.textContent='🎙 Sesli ölçü gir';};
+     recognition.start();
+    }catch(error){recognition=null;mic.textContent='🎙 Sesli ölçü gir';notice.textContent='Ses tanıma kullanılamıyor.';}
    });
    const read=button(parent,'Yapay zekâ ile fotoğrafı tara',async()=>{
     const files=[...photo.files];
@@ -628,7 +674,7 @@ const ProfilXDesktop=(()=>{
    ['production','Çizim ve 3B',[$('drawingToProductionTab')]],
    ['aldox','Aldox İmalat',[button(menu,'Çizim yap · Aldox',()=>actions.openJoinery('aldox'))]],
    ['c60','C60 İmalat',[button(menu,'Çizim yap · C60',()=>actions.openJoinery('c60'))]],
-   ['optimization','Kesim Optimizasyonu Yap',[button(menu,'Kesim optimizasyonunu aç',actions.openOptimizationSetup),button(menu,'Elimizdeki Parça Malzemeler',pieceInventory)]],
+   ['optimization','Kesim Optimizasyonu Yap',[button(menu,'Kesim optimizasyonunu aç',actions.openOptimizationSetup),button(menu,'Kompozit Fire Optimizasyonu · Derz Çizimi',actions.composite),button(menu,'Elimizdeki Parça Malzemeler',pieceInventory)]],
    ['projects','Projeler ve kayıtlar',[button(menu,'Geçmiş',recent)]],
    ['tools','Hesap ve atölye araçları',[
     button(menu,'Katalog ve Atölye Araçları',actions.tools),
