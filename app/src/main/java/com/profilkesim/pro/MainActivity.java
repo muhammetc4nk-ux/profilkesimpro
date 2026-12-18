@@ -1051,6 +1051,9 @@ public class MainActivity extends Activity {
   homeButton("Kesim Optimizasyonu Yap", android.R.drawable.ic_menu_sort_by_size,
    WorkshopActions.Tone.PRIMARY, 0xffffce8f, this::openOptimizationSetup);
 
+  homeButton("Kompozit Fire Optimizasyonu · Derz Çizimi", android.R.drawable.ic_menu_crop,
+   WorkshopActions.Tone.PRIMARY, 0xfff6b8ff, this::openCompositeWorkspace);
+
   homeButton("Boyaya Hazırlanacak Malzemeler", android.R.drawable.ic_menu_sort_by_size,
    WorkshopActions.Tone.PRIMARY, 0xff85e6b8, this::openPaintPreparation);
 
@@ -1373,18 +1376,18 @@ public class MainActivity extends Activity {
   body.addView(results);
   String[] labels = {"Çizimi 3B Görsele Çevir", "Aldox İmalat · Çizim yap", "C60 İmalat · Çizim yap", "ALDOX · Çizim fotoğrafı tara",
    "C60 · Çizim fotoğrafı tara", "Kesim Optimizasyonu Yap",
-   "Cam m² hesaplama", "Geçmiş", "Gelişmiş Hesap Makinesi", "Albert Genau imalat", "Boyaya Hazırlanacak Malzemeler", "Stok ve Raf Yönetimi"};
+   "Cam m² hesaplama", "Geçmiş", "Gelişmiş Hesap Makinesi", "Albert Genau imalat", "Boyaya Hazırlanacak Malzemeler", "Stok ve Raf Yönetimi", "Kompozit Fire Optimizasyonu · Derz Çizimi"};
   String drawingKeywords = "kasa kanat profil açı derece 45 90 imalat pdf çizim tema asistal saray asaş etek";
   String scanKeywords = "fotoğrafla kağıt resim el yazısı eskiz ölçü al kamera tema asistal saray asaş";
   String[] keywords = {drawingKeywords + " aldoks al45 c60 rw60 ısı yalıtımlı doğrama pvc cam balkon sürme sineklik zip giyotin pergola tambalkon",
    drawingKeywords + " aldox aldoks al45", drawingKeywords + " c60 rw60",
    scanKeywords + " aldoks al45", scanKeywords + " rw60",
-   "profil çubuk kompozit levha fotoğraf liste tarama kamera ocr fire stok testere hesap", "cam metrekare alan", "kayıt geçmiş işlem klasör arama",
-   "hesap makinesi matematik bilimsel metrekare alan köşegen çevre uzunluk birim dönüşüm", "albert albertgenau bayi kesim listesi motor kumanda limit ayarı ayarları eski yeni güncel", "boyama boya ral ham profil müşteri renk optimizasyon", "parça artık malzeme stok boy adet renk ral profil depo envanter"};
+   "profil çubuk fotoğraf liste tarama kamera ocr fire stok testere hesap sesli mikrofon", "cam metrekare alan", "kayıt geçmiş işlem klasör arama",
+   "hesap makinesi matematik bilimsel metrekare alan köşegen çevre uzunluk birim dönüşüm", "albert albertgenau bayi kesim listesi motor kumanda limit ayarı ayarları eski yeni güncel", "boyama boya ral ham profil müşteri renk optimizasyon", "parça artık malzeme stok boy adet renk ral profil depo envanter", "kompozit derz levha panel plaka çizim ızgara fire optimizasyon"};
   Runnable[] routes = {this::openDrawingSetup, () -> openJoineryManufacturingFolder(TemaCatalog.Series.ALDOKS),
    () -> openJoineryManufacturingFolder(TemaCatalog.Series.C60), () -> openSearchTema(TemaCatalog.Series.ALDOKS, true),
    () -> openSearchTema(TemaCatalog.Series.C60, true), this::openOptimizationSetup,
-   this::glass, this::history, this::openAdvancedCalculator, this::openDealerGate, this::openPaintPreparation, this::openPieceInventory};
+   this::glass, this::history, this::openAdvancedCalculator, this::openDealerGate, this::openPaintPreparation, this::openPieceInventory, this::openCompositeWorkspace};
   List<Runnable> matches = new ArrayList<>();
   search.addTextChangedListener(new android.text.TextWatcher() {
    @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -3886,6 +3889,28 @@ public class MainActivity extends Activity {
    batch.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(155)));
    batch.setHint("1200 x 4\n850 x 2\n1000 x 1 45 0");
    note("Ölçü tek başına yazılırsa 1 adet; açılar yazılmazsa sol ve sağ 0°. Excel'den ölçü ve adet sütunlarını da yapıştırabilirsiniz.");
+   note("Sesli giriş örneği: 1200 milimetre 4 adet, sonra 850 milimetre 2 adet. Tanınan satırları kontrol edip toplu ekleyin.");
+   final PhotoReview activeReview=photoReview;
+   button("🎙 Sesli ölçü gir", () -> openStockSpeech(words -> {
+    if(photoReview!=activeReview||!batch.isAttachedToWindow())return;
+    try{
+     String spoken=ManualCutInput.speechBatch(words);
+     String previous=batch.getText().toString().trim();
+     String combined=previous.isEmpty()?spoken:previous+"\n"+spoken;
+     ManualCutInput.parse(combined);
+     batch.setText(combined);
+     batch.setSelection(batch.length());
+     Toast.makeText(this,"Sesli ölçüler hazır. Kontrol edip toplu ekleyin.",Toast.LENGTH_SHORT).show();
+    }catch(IllegalArgumentException error){
+     new android.app.AlertDialog.Builder(this).setTitle("Sesli ölçüyü kontrol edin")
+      .setMessage("Tanınan metin: "+words+"\n"+error.getMessage())
+      .setPositiveButton("Metni düzenle",(dialog,which)->{
+       String previous=batch.getText().toString().trim();
+       batch.setText(previous.isEmpty()?words:previous+"\n"+words);
+       batch.setSelection(batch.length());batch.requestFocus();
+      }).setNegativeButton("Vazgeç",null).show();
+    }
+   }));
    button("Toplu ölçüleri ekle / ortak profili uygula", () -> {
     if(savePhotoReview!=null)savePhotoReview.run();
     try {
