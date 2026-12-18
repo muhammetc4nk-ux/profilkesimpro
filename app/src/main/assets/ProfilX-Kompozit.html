@@ -1994,7 +1994,7 @@ if(!nativeWorkspace){
   ProfilXDesktop.init({
    openRoute(title){activeWorkshop=null;showRoute('desktop');desktopTitle=$('pageTitle').textContent=title;},
    openJoinery,openProject,openDrawing:window.openProfilXDrawing,restoreHistory:(mode,state)=>window.restoreProfilXHistory(mode,JSON.stringify(state)),
-   openOptimizationSetup,
+   openOptimizationSetup,composite:()=>tab(false),
    tools:()=>showRoute('tools'),calculator:()=>showRoute('calculator')
   });
  }
