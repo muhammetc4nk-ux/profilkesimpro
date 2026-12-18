@@ -437,27 +437,62 @@ final class PieceInventoryWorkshop {
   }catch(Exception e){enhanceNumberPhoto(uri,target,reader);}
  }
  private void enhanceNumberPhoto(android.net.Uri uri,LinearLayout target,com.google.mlkit.vision.text.TextRecognizer reader){
+  toast("Etiket farklı açılardan taranıyor…");
   new Thread(()->{
-   StockLabelPhoto.Result enhanced=null;
-   try{enhanced=StockLabelPhoto.enhance(a,uri);}catch(Exception ignored){}
-   final StockLabelPhoto.Result result=enhanced;
-   a.runOnUiThread(()->{
-    if(a.body!=target||result==null){reader.close();if(result!=null)result.bitmap.recycle();if(a.body==target)toast("Numara okunamadı. Tek etiketi yakından ve ışıklı ortamda çekin.");return;}
-    try{
-     reader.process(com.google.mlkit.vision.common.InputImage.fromBitmap(result.bitmap,0))
-      .addOnSuccessListener(text->{
-       if(a.body!=target)return;
-       java.util.Set<String> ids=StockNumbering.readCandidates(text.getText());
-       if(ids.size()>1){toast("Birden fazla numara görüldü. Tek etiketi çekin.");return;}
-       String number=ids.isEmpty()?result.shape:ids.iterator().next();
-       if(!result.shape.isEmpty()&&!ids.isEmpty()&&!result.shape.equals(number)){toast("Numara kesin okunamadı. Yeniden çekin veya elle doğrulayın.");return;}
-       if(number.isEmpty())toast("Numara okunamadı. Tek etiketi yakından çekin.");
-       else openQr(number);
-      }).addOnFailureListener(e->{if(a.body==target){if(result.shape.isEmpty())toast("Numara okunamadı.");else openQr(result.shape);}})
-      .addOnCompleteListener(done->{result.bitmap.recycle();reader.close();});
-    }catch(RuntimeException e){result.bitmap.recycle();reader.close();if(a.body==target)toast("Etiket okunamadı.");}
-   });
+   java.util.List<android.graphics.Bitmap> images=new java.util.ArrayList<>();
+   String shape="";
+   android.graphics.Bitmap source=null;
+   try{
+    StockLabelPhoto.Result strong=StockLabelPhoto.enhance(a,uri);
+    if(strong!=null){images.add(strong.bitmap);shape=strong.shape;}
+    source=StockLabelPhoto.decode(a,uri);
+    if(source!=null){
+     android.graphics.Bitmap center=StockLabelPhoto.center(source);
+     images.add(center);
+     images.add(StockLabelPhoto.paleInk(center));
+     if(source!=center){images.add(source);source=null;}else source=null;
+    }
+   }catch(Exception ignored){}finally{if(source!=null&&!images.contains(source))source.recycle();}
+   final String fallback=shape;
+   a.runOnUiThread(()->scanLabelPass(uri,target,reader,images,0,new java.util.LinkedHashSet<>(),fallback));
   },"stock-label-ink").start();
+ }
+ private void scanLabelPass(android.net.Uri uri,LinearLayout target,com.google.mlkit.vision.text.TextRecognizer reader,
+    java.util.List<android.graphics.Bitmap> images,int pass,java.util.Set<String> ids,String shape){
+  // Each bitmap is tried upright and in all right-angle rotations. Collect conflicts instead of guessing.
+  if(a.body!=target||pass>=images.size()*4){
+   for(android.graphics.Bitmap image:images)if(!image.isRecycled())image.recycle();
+   reader.close();
+   if(a.body!=target)return;
+   if(!shape.isEmpty())ids.add(shape);
+   if(ids.size()==1){openQr(ids.iterator().next());return;}
+   offerLabelVision(uri,target,ids.size()>1);
+   return;
+  }
+  int[] rotations={0,90,270,180};
+  try{
+   reader.process(com.google.mlkit.vision.common.InputImage.fromBitmap(images.get(pass/4),rotations[pass%4]))
+    .addOnSuccessListener(result->ids.addAll(StockNumbering.readCandidates(result.getText())))
+    .addOnCompleteListener(done->scanLabelPass(uri,target,reader,images,pass+1,ids,shape));
+  }catch(RuntimeException e){scanLabelPass(uri,target,reader,images,pass+1,ids,shape);}
+ }
+ private void offerLabelVision(android.net.Uri uri,LinearLayout target,boolean conflict){
+  new AlertDialog.Builder(a).setTitle(conflict?"Birden fazla olası numara":"El yazısı net okunamadı")
+   .setMessage("Gemini ile ayrıntılı etiket okuma yapalım mı? Fotoğrafın orta alanı güvenli tarama sunucusuna gönderilir.")
+   .setNegativeButton("Elle gir",null).setPositiveButton("Yapay zekâ ile oku",(d,w)->{
+    toast("Yapay zekâ etiketi tarıyor…");
+    String cookies=android.webkit.CookieManager.getInstance().getCookie(CutVisionClient.ENDPOINT);
+    new Thread(()->{
+     android.graphics.Bitmap photo=null,crop=null;
+     try{
+      photo=StockLabelPhoto.decode(a,uri);if(photo==null)throw new java.io.IOException();
+      crop=StockLabelPhoto.center(photo);
+      String number=CutVisionClient.scanStockLabel(crop,cookies);
+      a.runOnUiThread(()->{if(a.body==target){if(number.isEmpty())toast("Tek bir kesin parça numarası bulunamadı.");else openQr(number);}});
+     }catch(Exception e){a.runOnUiThread(()->{if(a.body==target)toast("Yapay zekâ taraması tamamlanamadı. Tek etiketi yeniden çekin veya elle girin.");});}
+     finally{if(crop!=null&&crop!=photo)crop.recycle();if(photo!=null)photo.recycle();}
+    },"stock-label-vision").start();
+   }).show();
  }
  String remnantLabel(String source){return session==null?"":session.doc.optJSONObject("remnants").optString(source,"");}
  void addRemnant(String source,String brand,String system,String code,String name,String color,String rack,int length,java.util.function.Consumer<String> done){
