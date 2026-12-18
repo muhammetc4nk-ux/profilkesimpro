@@ -1046,7 +1046,7 @@ public class MainActivity extends Activity {
 
   homeSearch();
   planLabel(body, "Çalışma alanları", 16, 0xffdff5ff);
-  homeButton("Sistem çizimi yap ve imalat raporu al", android.R.drawable.ic_menu_edit,
+  homeButton("Çizimi 3B Görsele Çevir", android.R.drawable.ic_menu_edit,
    WorkshopActions.Tone.PRIMARY, 0xff70e7e0, this::openDrawingSetup);
   homeButton("Kesim Optimizasyonu Yap", android.R.drawable.ic_menu_sort_by_size,
    WorkshopActions.Tone.PRIMARY, 0xffffce8f, this::openOptimizationSetup);
@@ -1062,8 +1062,6 @@ public class MainActivity extends Activity {
   temaMenu(TemaCatalog.Series.C60);
 
   planLabel(body, "Projeler ve kayıtlar", 16, 0xffdff5ff);
-  homeButton("Ölçü Al", android.R.drawable.ic_menu_edit, WorkshopActions.Tone.DOCUMENT,
-   0xff78ddae, () -> openDrawingWorkspace("Ölçü Al", "measure", this::home));
   homeButton("Geçmiş", android.R.drawable.ic_menu_recent_history, WorkshopActions.Tone.NAVIGATION,
    0xffa9c4e1, this::history);
 
@@ -1071,8 +1069,8 @@ public class MainActivity extends Activity {
   homeButton("Katalog ve Atölye Araçları", android.R.drawable.ic_menu_manage, WorkshopActions.Tone.NAVIGATION,
    0xff70eadd, () -> openDrawingWorkspace("Katalog ve Atölye Araçları", "tools", this::home));
   homeButton("Cam m² hesaplama", android.R.drawable.ic_menu_crop, WorkshopActions.Tone.EDIT, 0xffd7b7ff, this::glass);
-  homeButton("Motor kumanda tanıtımları", android.R.drawable.ic_menu_agenda,
-   WorkshopActions.Tone.DOCUMENT, 0xffffd192, this::openMotorGuides);
+  homeButton("Gelişmiş Hesap Makinesi", android.R.drawable.ic_menu_manage,
+   WorkshopActions.Tone.PRIMARY, 0xffa78bfa, this::openAdvancedCalculator);
  }
 
  private void openPhoneContacts() {
@@ -1317,7 +1315,7 @@ public class MainActivity extends Activity {
  }
 
  private void openDrawingSetup() {
-  openDrawingWorkspace("Çizimden İmalata", "drawing-setup", this::home);
+  openDrawingWorkspace("Çizimi 3B Görsele Çevir", "drawing-setup", this::home);
  }
 
  void openConfiguredJoineryDrawing(String system, String brand) {
@@ -1336,6 +1334,10 @@ public class MainActivity extends Activity {
   if ("aldox".equals(system)) return new TemaCatalog.Series[]{TemaCatalog.Series.ALDOKS,
    TemaCatalog.Series.ASISTAL_AL45, TemaCatalog.Series.SARAY_ALDOKS, TemaCatalog.Series.ASAS_ALDOKS};
   return new TemaCatalog.Series[0];
+ }
+
+ private void openAdvancedCalculator() {
+  openDrawingWorkspace("Gelişmiş Hesap Makinesi", "calculator", this::home);
  }
 
  private void openCompositeWorkspace() {
@@ -1369,20 +1371,20 @@ public class MainActivity extends Activity {
   LinearLayout results = new LinearLayout(this);
   results.setOrientation(LinearLayout.VERTICAL);
   body.addView(results);
-  String[] labels = {"Sistem çizimi yap ve imalat raporu al", "Aldox İmalat · Çizim yap", "C60 İmalat · Çizim yap", "ALDOX · Çizim fotoğrafı tara",
+  String[] labels = {"Çizimi 3B Görsele Çevir", "Aldox İmalat · Çizim yap", "C60 İmalat · Çizim yap", "ALDOX · Çizim fotoğrafı tara",
    "C60 · Çizim fotoğrafı tara", "Kesim Optimizasyonu Yap",
-   "Cam m² hesaplama", "Geçmiş", "Motor kumanda tanıtımları", "Albert Genau imalat", "Boyaya Hazırlanacak Malzemeler", "Stok ve Raf Yönetimi"};
+   "Cam m² hesaplama", "Geçmiş", "Gelişmiş Hesap Makinesi", "Albert Genau imalat", "Boyaya Hazırlanacak Malzemeler", "Stok ve Raf Yönetimi"};
   String drawingKeywords = "kasa kanat profil açı derece 45 90 imalat pdf çizim tema asistal saray asaş etek";
   String scanKeywords = "fotoğrafla kağıt resim el yazısı eskiz ölçü al kamera tema asistal saray asaş";
   String[] keywords = {drawingKeywords + " aldoks al45 c60 rw60 ısı yalıtımlı doğrama pvc cam balkon sürme sineklik zip giyotin pergola tambalkon",
    drawingKeywords + " aldox aldoks al45", drawingKeywords + " c60 rw60",
    scanKeywords + " aldoks al45", scanKeywords + " rw60",
    "profil çubuk kompozit levha fotoğraf liste tarama kamera ocr fire stok testere hesap", "cam metrekare alan", "kayıt geçmiş işlem klasör arama",
-   "motor kumanda somfy mosel limit ayarı", "albert albertgenau bayi kesim listesi motor kumanda limit ayarı ayarları eski yeni güncel", "boyama boya ral ham profil müşteri renk optimizasyon", "parça artık malzeme stok boy adet renk ral profil depo envanter"};
+   "hesap makinesi matematik bilimsel metrekare alan köşegen çevre uzunluk birim dönüşüm", "albert albertgenau bayi kesim listesi motor kumanda limit ayarı ayarları eski yeni güncel", "boyama boya ral ham profil müşteri renk optimizasyon", "parça artık malzeme stok boy adet renk ral profil depo envanter"};
   Runnable[] routes = {this::openDrawingSetup, () -> openJoineryManufacturingFolder(TemaCatalog.Series.ALDOKS),
    () -> openJoineryManufacturingFolder(TemaCatalog.Series.C60), () -> openSearchTema(TemaCatalog.Series.ALDOKS, true),
    () -> openSearchTema(TemaCatalog.Series.C60, true), this::openOptimizationSetup,
-   this::glass, this::history, this::openMotorGuides, this::openDealerGate, this::openPaintPreparation, this::openPieceInventory};
+   this::glass, this::history, this::openAdvancedCalculator, this::openDealerGate, this::openPaintPreparation, this::openPieceInventory};
   List<Runnable> matches = new ArrayList<>();
   search.addTextChangedListener(new android.text.TextWatcher() {
    @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}

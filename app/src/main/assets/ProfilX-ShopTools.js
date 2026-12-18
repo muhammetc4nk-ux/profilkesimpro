@@ -2,8 +2,7 @@
 
 const ShopTools=(()=>{
  const tools=[
-  ['recognize','Profil Tanıma'],['catalog','Katalog Sayfasını Bul'],
-  ['measure','Ölçü Al']
+  ['recognize','Profil Tanıma'],['catalog','Katalog Sayfasını Bul']
  ];
  const fmt=new Intl.NumberFormat('tr-TR',{maximumFractionDigits:2});
  const mm=x=>fmt.format(x)+' mm';

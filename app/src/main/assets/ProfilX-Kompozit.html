@@ -333,6 +333,25 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
 #optimizationForm select{margin-top:5px}
 #optimizationForm :is(select,button){min-height:44px}
 @media(max-width:460px){#optimizationForm{grid-template-columns:minmax(0,1fr)}}
+
+#advancedCalculator{max-width:740px;margin:0 auto 16px;border-color:#5b55a7;background:linear-gradient(145deg,#131c35,#091625);box-shadow:0 0 23px #7765ff33}
+.calc-rgb{height:5px;border-radius:12px;background:linear-gradient(90deg,#ff398f,#a56bff,#00eaff,#41ffd3,#ffcb59,#ff398f);background-size:200% 100%;animation:flow 5s linear infinite;box-shadow:0 0 calc(10px + var(--beat)*18px) #5cdfff}
+.calc-display{margin:13px 0;padding:12px;border:1px solid #3bb5b9;background:#071b29;border-radius:12px;box-shadow:inset 0 0 14px #137e8840}
+#calcExpression{font-size:19px;font-variant-numeric:tabular-nums;text-align:right;border:0;background:transparent;color:#b6e4f4}
+#calcResult{display:block;text-align:right;font-size:clamp(25px,6vw,42px);font-weight:700;color:#a2fff1;overflow-wrap:anywhere;min-height:1.5em}
+#calcMemory{color:#bfaeff;font-size:13px}
+#calcKeys{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+#calcKeys button{padding:8px 0;min-height:46px;border-color:#5362aa;background:#192a49;box-shadow:0 0 8px #8074ff25;font-weight:700;touch-action:manipulation}
+#calcKeys .calc-op{border-color:#39d9dc;color:#99f8f3;background:#123642}
+#calcKeys .calc-equals{background:#77f7ce;color:#071e2b;border-color:#77f7ce;box-shadow:0 0 15px #4fff9970}
+#calcKeys button:active{background:#414a86;box-shadow:0 0 19px #6ee7ff}
+#calcKeys button:focus-visible{outline:2px solid #d3baff}
+#calcStatus{min-height:24px;margin:5px 0;color:#ffd19a}
+.calc-helpers{margin-top:16px;padding-top:12px;border-top:1px solid #4a5374}
+#calcHistory{display:grid;gap:6px;max-height:210px;overflow:auto}
+#calcHistory button{text-align:right;overflow-wrap:anywhere}
+#calcWorkshopResult{font-size:18px;color:#9bffe7;font-weight:700;min-height:25px;overflow-wrap:anywhere}
+@media(prefers-reduced-motion:reduce){.calc-rgb{animation:none}}
 </style>
 <script src="ProfilX-Sections.js"></script>
 <script src="ProfilX-ExtraSections.js"></script>
@@ -373,13 +392,35 @@ dialog.measure-fullscreen::backdrop{background:#08121e}
  </header>
  <details id="shopTools" class="sheet controls"><summary>Katalog ve atölye araçları</summary><div id="shopToolsBody"></div></details>
  <nav id="modulePicker" class="module-picker" aria-label="Modüller" hidden>
-  <button id="drawingToProductionTab" class="primary" type="button">Sistem çizimi yap ve imalat raporu al</button>
+  <button id="drawingToProductionTab" class="primary" type="button">Çizimi 3B Görsele Çevir</button>
  </nav>
+
+ <section id="advancedCalculator" class="controls" hidden>
+  <div class="calc-rgb" aria-hidden="true"></div>
+  <div class="calc-display">
+   <div id="calcMemory">M: 0</div>
+   <input id="calcExpression" type="text" inputmode="none" aria-label="Matematiksel işlem" autocomplete="off" maxlength="180" placeholder="0">
+   <output id="calcResult" aria-live="polite">0</output>
+  </div>
+  <div id="calcKeys" aria-label="Hesap makinesi tuşları"></div>
+  <p id="calcStatus" role="status"></p>
+  <details class="calc-helpers">
+   <summary>İşlem geçmişi</summary>
+   <div id="calcHistory"></div><button id="calcHistoryClear" type="button">Geçmişi temizle</button>
+  </details>
+  <div class="calc-helpers">
+   <h2>Atölye ölçü hesapları</h2>
+   <label>İşlem<select id="calcWorkshopMode"><option value="area">Alan (m²)</option><option value="diagonal">Köşegen (mm)</option><option value="perimeter">Çevre (mm)</option><option value="length">mm → cm / m / inç</option></select></label>
+   <div class="grid"><label><span id="calcWorkshopALabel">Genişlik (mm)</span><input id="calcWorkshopA" type="number" min="0" step="any" inputmode="decimal"></label><label id="calcWorkshopBLabel">Yükseklik (mm)<input id="calcWorkshopB" type="number" min="0" step="any" inputmode="decimal"></label></div>
+   <div class="actions"><button id="calcWorkshopRun" class="primary" type="button">Hesapla</button></div>
+   <output id="calcWorkshopResult" aria-live="polite"></output>
+  </div>
+ </section>
  <section id="optimizationSetup" class="controls" hidden>
   <p id="optimizationStatus" class="status" role="status"></p>
  </section>
  <section id="drawingToProduction" class="controls" hidden>
-  <h2>Sistem çizimi yap ve imalat raporu al</h2>
+  <h2>Çizimi 3B Görsele Çevir</h2>
   <div id="drawingDealerTools" class="actions" hidden><button id="drawingDealerReport" type="button">Albert Genau · Tam Balkon imalat</button></div>
   <p id="drawingSetupOptimizationNote" hidden>Markayı seç, çizimin ölçülerini gir ve imalat raporundan kesim planını al.</p>
   <form id="drawingSetup">
@@ -1311,7 +1352,7 @@ $('workspaceDirectoryNav').hidden=nativeWorkspace;
 for(const id of ['optFolderLabel','drawFolderLabel','saveDrawingHistory'])$(id).hidden=!nativeWorkspace;
 $('workshopHistoryActions').hidden=false;
 if(!nativeWorkspace)$('saveWorkshopHistory').textContent='Kayıtlı çizimlere ekle';
-const routeTitles={desktop:'OptiProfil',aldox:'Aldox imalat',c60:'C60 imalat',feedback:'Bildirimler',customers:'Müşterilerimiz',project:'Projeler ve Montaj 3B Çizim',tools:'Katalog ve Atölye Araçları',modules:'OptiProfil',drawingSetup:'Çizimden İmalata',optimizationSetup:'Kesim Optimizasyonu Yap',opt:'Kompozit Fire Optimizasyonu',
+const routeTitles={desktop:'OptiProfil',aldox:'Aldox imalat',c60:'C60 imalat',feedback:'Bildirimler',customers:'Müşterilerimiz',project:'Projeler ve Montaj 3B Çizim',tools:'Katalog ve Atölye Araçları',modules:'OptiProfil',calculator:'Gelişmiş Hesap Makinesi',drawingSetup:'Çizimi 3B Görsele Çevir',optimizationSetup:'Kesim Optimizasyonu Yap',opt:'Kompozit Fire Optimizasyonu',
  draw:'Kompozit Çizimi',balcony:'Cam Balkon Çizimi',pvc:'PVC Doğrama Çizimi',thermal:'Isı Yalıtımlı Doğrama'};
 let directoryReturn=null;
 const routeStack=[];
@@ -1341,8 +1382,9 @@ function showRoute(route,track=true) {
  $('customers').hidden=route!=='customers';
  $('project').hidden=route!=='project';
  $('drawingToProduction').hidden=route!=='drawingSetup';
+ $('advancedCalculator').hidden=route!=='calculator';
  $('optimizationSetup').hidden=route!=='optimizationSetup';
- $('shopTools').hidden=['project','customers','feedback','desktop','drawingSetup','optimizationSetup'].includes(route);
+ $('shopTools').hidden=['project','customers','feedback','desktop','drawingSetup','optimizationSetup','calculator'].includes(route);
  if(route==='tools')$('shopTools').open=true;
  $('optTab').setAttribute('aria-selected',String(route==='opt'));
  $('drawTab').setAttribute('aria-selected',String(route==='draw'));
@@ -1807,6 +1849,118 @@ connectDrawingSetup('drawingScene',$('drawingSceneForm'),async(system,brand,seri
  drawingSceneDialog.close();
  await ProfilXProjects.addConfiguredSystem(system,series,ProfilXFabrication.get(brand),ProfilXSystemCatalog.get(brand,system));
 },false);
+
+// Restricted expression parser: accepts only calculator tokens, never executable code.
+function calculateExpression(source,degrees=true){
+ const s=String(source).replace(/\s+/g,'').replace(/,/g,'.').replace(/×/g,'*').replace(/÷/g,'/').replace(/−/g,'-').replace(/π/g,'pi');
+ if(!s||s.length>180)throw Error('Geçerli bir işlem girin.');
+ const tokens=s.match(/(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|[a-z]+|[()+*/^%\-]/gi)||[];
+ if(tokens.join('')!==s)throw Error('Geçersiz karakter.');
+ let i=0;
+ const take=t=>tokens[i]===t&&(i++,true);
+ const angle=x=>degrees?x*Math.PI/180:x;
+ const functions={sqrt:Math.sqrt,sin:x=>Math.sin(angle(x)),cos:x=>Math.cos(angle(x)),tan:x=>{const a=angle(x);if(Math.abs(Math.cos(a))<1e-12)throw Error('Tanımsız açı.');return Math.tan(a);},log:Math.log10,ln:Math.log,abs:Math.abs};
+ function atom(){
+  if(take('(')){const n=sum();if(!take(')'))throw Error('Parantezi kapatın.');return n;}
+  const t=tokens[i++];
+  if(t==='pi')return Math.PI;
+  if(t==='e')return Math.E;
+  if(Object.hasOwn(functions,t)){if(!take('('))throw Error('Parantez gerekli.');const n=sum();if(!take(')'))throw Error('Parantezi kapatın.');return functions[t](n);}
+  if(t&&/^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(t))return Number(t);
+  throw Error('Eksik veya hatalı işlem.');
+ }
+ function postfix(){let n=atom();while(take('%'))n/=100;return n;}
+ function power(){let n=postfix();if(take('^'))n=Math.pow(n,unary());return n;}
+ function unary(){if(take('+'))return unary();if(take('-'))return -unary();return power();}
+ function product(){let n=unary();while(i<tokens.length){if(take('*'))n*=unary();else if(take('/'))n/=unary();else break;}return n;}
+ function sum(){let n=product();while(i<tokens.length){if(take('+'))n+=product();else if(take('-'))n-=product();else break;}return n;}
+ const n=sum();if(i!==tokens.length||!Number.isFinite(n))throw Error('Tanımsız veya hatalı işlem.');
+ return Object.is(n,-0)?0:n;
+}
+function initAdvancedCalculator(){
+ const root=$('advancedCalculator'), expression=$('calcExpression'), result=$('calcResult'), status=$('calcStatus'), history=$('calcHistory');
+ let memory=0,last=null,degrees=true,entries=[],finished=false;
+ const fmt=n=>String(Number(n.toPrecision(12)));
+ function setStatus(message){status.textContent=message;}
+ function current(){return calculateExpression(expression.value,degrees);}
+ function renderHistory(){
+  history.replaceChildren();
+  for(const item of entries){
+   const b=document.createElement('button');b.type='button';b.textContent=item.expression+' = '+item.result;
+   b.onclick=()=>{expression.value=item.result;result.textContent=item.result;last=Number(item.result);setStatus('');};history.append(b);
+  }
+  $('calcHistoryClear').disabled=!entries.length;
+ }
+ function equals(){
+  try{const n=current(), shown=fmt(n);entries.unshift({expression:expression.value,result:shown});entries=entries.slice(0,20);
+   last=n;result.textContent=shown;expression.value=shown;expression.setSelectionRange(shown.length,shown.length);finished=true;setStatus('');renderHistory();
+  }catch(e){setStatus(e.message);}
+ }
+ function memoryChange(key){
+  try{
+   if(key==='MC')memory=0;
+   if(key==='MR'){insert('('+fmt(memory)+')');return;}
+   if(key==='M+')memory+=current();
+   if(key==='M−')memory-=current();
+   if(!Number.isFinite(memory)){memory=0;throw Error('Hafıza sınırı aşıldı.');}
+   $('calcMemory').textContent='M: '+fmt(memory);setStatus('');
+  }catch(e){setStatus(e.message);}
+ }
+ function insert(value){
+  if(finished&&!/^[+−×÷*/^%]/.test(value)){expression.value='';}
+  finished=false;
+  const a=expression.selectionStart??expression.value.length,b=expression.selectionEnd??a;
+  const next=expression.value.slice(0,a)+value+expression.value.slice(b);
+  if(next.length>180){setStatus('İşlem çok uzun.');return;}
+  expression.value=next;expression.setSelectionRange(a+value.length,a+value.length);setStatus('');
+ }
+ const keys=[
+  ['MC','MC'],['MR','MR'],['M+','M+'],['M−','M−'],['DEG','angle'],
+  ['sin','sin('],['cos','cos('],['tan','tan('],['√','sqrt('],['xʸ','^'],
+  ['ln','ln('],['log','log('],['π','π'],['e','e'],['|x|','abs('],
+  ['AC','clear'],['⌫','back'],['(', '('],[')',')'],['%','%'],
+  ['7','7'],['8','8'],['9','9'],['÷','÷'],['±','sign'],
+  ['4','4'],['5','5'],['6','6'],['×','×'],['x²','^2'],
+  ['1','1'],['2','2'],['3','3'],['−','−'],['Ans','ans'],
+  ['0','0'],['00','00'],[',',','],['+','+'],['=','equals']
+ ];
+ for(const [label,key] of keys){
+  const b=document.createElement('button');b.type='button';b.textContent=label;
+  if(key==='equals')b.className='calc-equals';
+  else if(['÷','×','−','+','clear','back','angle'].includes(key))b.className='calc-op';
+  if(key==='back')b.setAttribute('aria-label','Son karakteri sil');
+  b.onclick=()=>{
+   if(key==='equals')return equals();
+   if(key==='clear'){finished=false;expression.value='';result.textContent='0';setStatus('');return;}
+   if(key==='back'){finished=false;const a=expression.selectionStart,b=expression.selectionEnd;if(a!==b||a>0){const start=a===b?a-1:a;expression.value=expression.value.slice(0,start)+expression.value.slice(b);expression.setSelectionRange(start,start);}setStatus('');return;}
+   if(key==='angle'){degrees=!degrees;b.textContent=degrees?'DEG':'RAD';return;}
+   if(key==='sign'){finished=false;expression.value=expression.value?'-('+expression.value+')':'-';expression.setSelectionRange(expression.value.length,expression.value.length);return;}
+   if(key==='ans'){if(last!==null)insert('('+fmt(last)+')');return;}
+   if(['MC','MR','M+','M−'].includes(key))return memoryChange(key);
+   insert(key);
+  };$('calcKeys').append(b);
+ }
+ expression.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();equals();}});
+ expression.addEventListener('input',()=>{finished=false;setStatus('');});
+ $('calcHistoryClear').onclick=()=>{entries=[];renderHistory();};renderHistory();
+ const mode=$('calcWorkshopMode'), a=$('calcWorkshopA'), b=$('calcWorkshopB'), note=$('calcWorkshopResult');
+ function setup(){
+  const length=mode.value==='length';
+  $('calcWorkshopALabel').textContent=length?'Uzunluk (mm)':'Genişlik (mm)';
+  $('calcWorkshopBLabel').hidden=length;b.hidden=length;note.textContent='';
+ }
+ mode.onchange=setup;setup();
+ $('calcWorkshopRun').onclick=()=>{
+  const x=Number(a.value),y=Number(b.value);
+  if(!a.value||!Number.isFinite(x)||x<=0||x>1e9||(mode.value!=='length'&&(!b.value||!Number.isFinite(y)||y<=0||y>1e9))){note.textContent='Pozitif ölçüleri girin.';return;}
+  if(mode.value==='length')note.textContent=fmt(x/10)+' cm · '+fmt(x/1000)+' m · '+fmt(x/25.4)+' inç';
+  else if(mode.value==='area')note.textContent='Alan: '+fmt(x*y/1e6)+' m²';
+  else if(mode.value==='perimeter')note.textContent='Çevre: '+fmt(2*(x+y))+' mm';
+  else note.textContent='Köşegen: '+fmt(Math.hypot(x,y))+' mm';
+ };
+}
+
+initAdvancedCalculator();
 function openDrawingSetup(systemType='',forOptimization=false){
  activeWorkshop=null;showRoute('drawingSetup');
  $('drawingSetupOptimizationNote').hidden=!forOptimization;
@@ -1841,7 +1995,7 @@ if(!nativeWorkspace){
    openRoute(title){activeWorkshop=null;showRoute('desktop');desktopTitle=$('pageTitle').textContent=title;},
    openJoinery,openProject,openDrawing:window.openProfilXDrawing,restoreHistory:(mode,state)=>window.restoreProfilXHistory(mode,JSON.stringify(state)),
    openOptimizationSetup,
-   tools:()=>showRoute('tools'),measure:()=>window.openProfilXWorkspace('measure')
+   tools:()=>showRoute('tools'),calculator:()=>showRoute('calculator')
   });
  }
 }
@@ -1868,6 +2022,7 @@ window.restoreProfilXHistory = (mode,json)=>{
 window.openProfilXWorkspace = type=>{
  if(Object.hasOwn(formerDrawingRoutes,type))openDrawingSetup(formerDrawingRoutes[type]);
  else if(type==='project')openProject();
+ else if(type==='calculator')showRoute('calculator');
  else if(type==='drawing-setup')openDrawingSetup();
  else if(type==='optimization-setup')openOptimizationSetup();
  else if(type==='feedback')openFeedback();
