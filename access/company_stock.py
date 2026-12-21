@@ -61,8 +61,62 @@ def text(value, max_len, required=False):
 def integer(value, low, high):
     return type(value) is int and low <= value <= high
 
+FACTORY_EMPTY = {"groups": [], "jobs": []}
+FACTORY_STAGES = ("Bekliyor","Malzeme hazırlanıyor","Kesim","İmalat","Cam bekleniyor","Kalite kontrol","Montaja hazır","Tamamlandı")
+
+def validate_factory(value):
+    if not isinstance(value,dict) or set(value)!={"groups","jobs"}:raise ValueError("factory format")
+    for kind,limit in (("groups",250),("jobs",1000)):
+        rows=value[kind]
+        if not isinstance(rows,list) or len(rows)>limit:raise ValueError("factory bounds")
+        ids=set()
+        for row in rows:
+            if not isinstance(row,dict):raise ValueError("factory row")
+            common={"id","brand","system","code","name","color","rack"}
+            fields=common|({"qty","photo","note"} if kind=="groups" else {"customer","worker","length","qty","done","angle","stage","updated_by"})
+            if set(row)!=fields or not text(row["id"],100,True) or row["id"] in ids:raise ValueError("factory identity")
+            ids.add(row["id"])
+            for key,maxlen in (("brand",100),("system",100),("code",100),("name",150),("color",100),("rack",60)):
+                if not text(row[key],maxlen,key in ("name","rack") if kind=="groups" else key in ("brand","system","code","name","color")):raise ValueError("factory profile")
+            if kind=="groups":
+                if not integer(row["qty"],0,20000) or not text(row["note"],300):raise ValueError("group quantity")
+                photo=row["photo"]
+                if not text(photo,120000):raise ValueError("rack photo")
+                if photo:
+                    try:
+                        payload=base64.b64decode(photo,validate=True)
+                        if not payload.startswith(b"\xff\xd8") or not payload.endswith(b"\xff\xd9"):raise ValueError("photo format")
+                    except (ValueError,binascii.Error):raise ValueError("photo format")
+            else:
+                if not text(row["customer"],150,True) or not text(row["worker"],254,True) or not text(row["updated_by"],254) or not text(row["angle"],80):raise ValueError("job details")
+                if not integer(row["length"],1,1000000) or not integer(row["qty"],1,20000) or not integer(row["done"],0,row["qty"]) or row["stage"] not in FACTORY_STAGES:raise ValueError("job progress")
+                if FACTORY_STAGES.index(row["stage"])>=3 and row["done"]!=row["qty"]:raise ValueError("cut incomplete")
+
+def check_factory_change(db,email,company,old,new,reason):
+    before=old.get("factory",FACTORY_EMPTY)
+    after=new.get("factory",before)
+    if "factory" in old or "factory" in new:new["factory"]=after
+    validate_factory(after)
+    if reason!="factory":
+        if before!=after:raise ValueError("factory action")
+        return
+    owner=company_owner(db,company)==email
+    members={r["email"] for r in db.execute("SELECT email FROM stock_company_members WHERE company=?",(company,)).fetchall()}
+    previous={j["id"]:j for j in before["jobs"]}
+    updated={j["id"]:j for j in after["jobs"]}
+    if not owner and set(previous)!=set(updated):raise ValueError("job creation requires owner")
+    for id,j in updated.items():
+        oldj=previous.get(id)
+        if oldj==j:continue
+        if not owner:
+            if oldj["worker"]!=email or any(j[k]!=oldj[k] for k in j if k not in ("done","stage","updated_by")):raise ValueError("assigned worker only")
+        if j["worker"] not in members:raise ValueError("worker not in company")
+        j["updated_by"]=email
+    # Unmeasured groups are shared observations, never optimizer stock until measured.
+    # Only group conversion writes may add measured pieces; stock numbering invariants still apply.
+
 def validate(doc):
-    if not isinstance(doc, dict) or not set(EMPTY) <= set(doc) <= set(EMPTY) | {"minimums"}:
+    if not isinstance(doc, dict) or not set(EMPTY) <= set(doc) <= set(EMPTY) | {"minimums","factory"}:
         raise ValueError("stock format")
     if not integer(doc["number_sequence"], 0, 999999999):
         raise ValueError("sequence")
@@ -106,6 +160,7 @@ def validate(doc):
         if key=="DEFAULT":continue
         parts=key.split(chr(31))
         if len(parts)!=4 or parts[2] not in ("CODE","NAME") or not all(text(parts[i],100,True) for i in (0,1,3)): raise ValueError("remnant profile key")
+    if "factory" in doc:validate_factory(doc["factory"])
     return doc
 
 def rule_part(value):
@@ -122,7 +177,7 @@ def snapshot(row):
     return {"company":row["id"], "name":row["name"], "revision":row["revision"], "stock":json.loads(row["payload"])}
 
 def update(db, email, company, revision, document, reason="stock"):
-    if reason not in ("stock","cut","restore","allocation"):raise ValueError("stock reason")
+    if reason not in ("stock","cut","restore","allocation","factory"):raise ValueError("stock reason")
     row=membership(db,email)
     if row is None or row["id"]!=company:
         return 403,None
@@ -130,6 +185,8 @@ def update(db, email, company, revision, document, reason="stock"):
         return 409,snapshot(row)
     old=json.loads(row["payload"])
     if isinstance(document,dict) and "minimums" not in document and "minimums" in old:document["minimums"]=old["minimums"]
+    if not isinstance(document,dict):raise ValueError("stock format")
+    check_factory_change(db,email,company,old,document,reason)
     validate(document)
     if document["number_sequence"]<old["number_sequence"]:
         raise ValueError("sequence cannot decrease")
@@ -186,6 +243,9 @@ def api(request):
             else:
                 if not text(data.get("company"),32,True) or not integer(data.get("revision"),0,2**53-1):raise ValueError("revision")
                 status,result=update(db,email,data["company"],data["revision"],data["stock"],data.get("reason","stock"))
+            if result is not None and status in (200,409):
+                result["factory_owner"]=company_owner(db,result["company"])==email
+                result["factory_members"]=[r["email"] for r in db.execute("SELECT email FROM stock_company_members WHERE company=? ORDER BY email",(result["company"],)).fetchall()] if result["factory_owner"] else []
         body=json.dumps(result,ensure_ascii=False).encode() if result is not None else b""
         request.reply(status,body,"application/json; charset=utf-8",cookies=cookies,account=email)
     except (ValueError,TypeError,KeyError,RecursionError,OSError):
@@ -206,7 +266,7 @@ def archive_stock_changes(db,company,old,new,reason):
     previous={p["id"]:p for p in old["pieces"]}
     for p in new["pieces"]:
         prior=previous.get(p["id"])
-        is_cut=p["cut"] and (prior is not None and not prior["cut"] or reason=="cut" and prior is None)
+        is_cut=p["cut"] and (prior is not None and not prior["cut"] or reason in ("cut","factory") and prior is None)
         restored=reason=="restore" and prior is not None and prior["cut"] and not p["cut"]
         if not is_cut and not restored:continue
         data={"name":p["name"] or p["profile"],"code":p["profile"],"brand":p["brand"],
