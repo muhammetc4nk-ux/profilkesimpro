@@ -180,11 +180,39 @@ final class FactoryWorkshop {
   a.button("Geri dön",()->job(j));
  }
  private int minimum(JSONObject d,JSONObject x){JSONObject rules=d.optJSONObject("minimums");if(rules==null)return 3000;String sep=Character.toString((char)31),base=key(s(x,"brand"))+sep+key(s(x,"system"))+sep;return rules.optInt(base+"CODE"+sep+key(s(x,"profile")),rules.optInt(base+"NAME"+sep+key(s(x,"name")),rules.optInt("DEFAULT",3000)));}
+ private String matchKey(JSONObject j,String codeKey){return key(s(j,"brand"))+"\u001f"+key(s(j,"system"))+"\u001f"+key(s(j,codeKey))+"\u001f"+key(s(j,"color"));}
+ private static final class Bin {final JSONObject stock;final int unit;int remaining;final List<String> cuts=new ArrayList<>();Bin(JSONObject stock,int unit){this.stock=stock;this.unit=unit;remaining=stock.optInt("length");}}
+ private void combinedPlan(int kerf){
+  page("Birleşik kesim planı · önizleme",this::needs);
+  a.note("En uzun parça önce, sığdığı en kısa kalan boy tercih edilir. Bu bir öneridir; stok ayırmaz ve fiziksel kesimi doğrulamaz. Testere payı: "+mm(kerf));
+  JSONArray js=rows("jobs"),ps=session.doc.optJSONArray("pieces");List<JSONObject> demand=new ArrayList<>();
+  for(int i=0;i<js.length();i++){JSONObject j=js.optJSONObject(i);int n=j.optInt("qty")-j.optInt("done");if(n>0&&!ProfileIdentity.unknown(s(j,"code")))demand.add(j);}
+  demand.sort((x,y)->Integer.compare(y.optInt("length"),x.optInt("length")));long requested=0;for(JSONObject j:demand)requested+=j.optInt("qty")-j.optInt("done");
+  if(requested>5000){a.note("Tek planda en fazla 5.000 kesim. Önce küçük bir imalat grubunu tamamlayın.");a.button("Geri",this::needs);return;}
+  Map<String,Integer> needs=new HashMap<>();for(JSONObject j:demand)needs.merge(matchKey(j,"code"),j.optInt("qty")-j.optInt("done"),Integer::sum);
+  Map<String,TreeMap<Integer,ArrayDeque<Bin>>> bins=new HashMap<>();
+  // Measured lots stay compact until requested. At most 5000 physical pieces will be opened by the planner.
+  Map<String,TreeMap<Integer,ArrayDeque<int[]>>> unopened=new HashMap<>();
+  for(int i=0;i<ps.length();i++){JSONObject p=ps.optJSONObject(i);String k=matchKey(p,"profile");if(p.optBoolean("cut")||ProfileIdentity.unknown(s(p,"profile"))||!needs.containsKey(k))continue;unopened.computeIfAbsent(k,x->new TreeMap<>()).computeIfAbsent(p.optInt("length"),x->new ArrayDeque<>()).add(new int[]{i,p.optInt("quantity"),0});}
+  List<Bin> used=new ArrayList<>();Map<String,Integer> missing=new LinkedHashMap<>();int placed=0;
+  for(JSONObject j:demand){String k=matchKey(j,"code");TreeMap<Integer,ArrayDeque<Bin>> available=bins.computeIfAbsent(k,x->new TreeMap<>());TreeMap<Integer,ArrayDeque<int[]>> fresh=unopened.computeIfAbsent(k,x->new TreeMap<>());
+   for(int i=j.optInt("done");i<j.optInt("qty");i++){int needed=j.optInt("length")+kerf;Integer live=available.ceilingKey(needed),newLen=fresh.ceilingKey(needed);Bin b;
+    if(live!=null&&(newLen==null||live<=newLen)){ArrayDeque<Bin> queue=available.get(live);b=queue.removeFirst();if(queue.isEmpty())available.remove(live);}
+    else if(newLen!=null){ArrayDeque<int[]> q=fresh.get(newLen);int[] lot=q.peekFirst();b=new Bin(ps.optJSONObject(lot[0]),++lot[2]);if(--lot[1]==0)q.removeFirst();if(q.isEmpty())fresh.remove(newLen);used.add(b);}
+    else{missing.merge(s(j,"customer")+" · "+s(j,"name")+" · "+mm(j.optInt("length")),1,Integer::sum);continue;}
+    b.remaining-=needed;b.cuts.add(s(j,"customer")+" · "+mm(j.optInt("length"))+" · "+s(j,"angle")+" · "+s(j,"worker"));placed++;if(b.remaining>0)available.computeIfAbsent(b.remaining,x->new ArrayDeque<>()).add(b);
+   }
+  }
+  a.note(placed+" / "+requested+" kesim yerleşti · "+used.size()+" stok boyu · "+(requested-placed)+" eksik parça");
+  int shown=0;for(Bin b:used){if(++shown>100){a.note("İlk 100 stok boyu gösteriliyor.");break;}LinearLayout card=a.planCard(a.body,0xff14243b,0xff26455e,0xff578c9e);a.planLabel(card,"📍 "+s(b.stock,"rack")+" · "+s(b.stock,"profile")+" · "+s(b.stock,"number")+" · "+mm(b.stock.optInt("length"))+" (parça "+b.unit+")",17,0xff8df4c9);for(String line:b.cuts)a.planLabel(card,line,14,0xffe0f5ff);a.planLabel(card,"Planlanan kalan: "+mm(b.remaining),15,0xffffd48a);}
+  for(String k:missing.keySet())a.note("Eksik: "+k+" × "+missing.get(k));
+  a.button("İş emirlerine dön",()->jobs(false));a.button("Geri",this::needs);
+ }
  private void needs(){
   page("Toplu imalat ihtiyaçları",this::open);a.note("Aynı marka, sistem, profil ve renk için kalan işlerin toplam boyu. Testere payı ve profil yerleşimi için mevcut kesim optimizasyonunu kullanın.");
   Map<String,Long> total=new LinkedHashMap<>();Map<String,JSONObject> examples=new LinkedHashMap<>();JSONArray js=rows("jobs");
   for(int i=0;i<js.length();i++){JSONObject j=js.optJSONObject(i);int left=j.optInt("qty")-j.optInt("done");if(left<=0)continue;String k=key(s(j,"brand"))+"|"+key(s(j,"system"))+"|"+key(s(j,"code"))+"|"+key(s(j,"color"));total.merge(k,(long)left*j.optInt("length"),Long::sum);examples.put(k,j);}
   for(String k:total.keySet()){JSONObject j=examples.get(k);long stock=0;JSONArray ps=session.doc.optJSONArray("pieces");for(int i=0;i<ps.length();i++){JSONObject p=ps.optJSONObject(i);if(!p.optBoolean("cut")&&profile(j,p,"profile"))stock+=(long)p.optInt("length")*p.optInt("quantity");}a.note(label(j)+"\nİhtiyaç: "+ShopDimensions.roundedMm(total.get(k))+" mm · kayıtlı toplam: "+ShopDimensions.roundedMm(stock)+" mm · "+(stock<total.get(k)?"En az "+ShopDimensions.roundedMm(total.get(k)-stock)+" mm eksik (fire hariç)":"Boy yerleşimini kontrol et"));}
-  if(total.isEmpty())a.note("Bekleyen kesim ihtiyacı yok.");a.button("Geri dön",this::open);
+  if(total.isEmpty())a.note("Bekleyen kesim ihtiyacı yok.");else{EditText kerf=a.input("Testere payı (mm)","5");a.button("Tüm işleri birlikte planla",()->{try{int k=ShopDimensions.tenths(v(kerf),"Testere payı");if(k<0||k>1000)throw new IllegalArgumentException();combinedPlan(k);}catch(Exception error){toast("Geçerli testere payı girin.");}});}a.button("Geri dön",this::open);
  }
 }
