@@ -146,10 +146,6 @@ final class CutVisionClient {
   return number.matches("P[0-9]{1,9}")?StockNumbering.manual(number):"";
  }
 
- static JSONObject scanProfileVideo(Bitmap image,String cookies)throws IOException,JSONException{
-  return request(image,cookies,"profile-video");
- }
-
  private static JSONObject request(Bitmap original, String cookies, String mode) throws IOException, JSONException {
   if (original == null) throw new IOException("Fotoğraf açılamadı.");
   byte[] image;
