@@ -42,6 +42,7 @@ final class FactoryWorkshop {
   for(int i=0;i<jobs.length();i++){JSONObject j=jobs.optJSONObject(i);if("Tamamlandı".equals(s(j,"stage")))done++;else{active++;if(session.account.equals(s(j,"worker")))mine++;}}
   a.note(session.name+" · "+(session.owner?"Firma yöneticisi":"Usta"));
   a.note(groups.length()+" ölçülmemiş profil grubu · "+active+" açık iş · "+mine+" benim işim · "+done+" tamamlanan");
+  a.button("360° video ile profil / raf tara",()->groupForm(null,true));
   a.button("Dijital depo / fotoğraflı raflar",()->groups(""));
   a.button("Barkodsuz hızlı grup kaydı",()->groupForm(null));
   a.button("Malzeme bul · sesli / yazılı arama",()->search());
@@ -70,6 +71,7 @@ final class FactoryWorkshop {
    a.planLabel(card,"📍 "+s(g,"rack")+" · "+s(g,"name"),21,0xff8df4c9);
    a.planLabel(card,label(g)+" · "+(g.optInt("qty")==0?"Adet bilinmiyor":"Yaklaşık "+g.optInt("qty")+" adet")+" · Boy ölçülmedi",15,0xffe0f5ff);
    if(!s(g,"photo").isEmpty())try{byte[] bytes=Base64.decode(s(g,"photo"),Base64.DEFAULT);Bitmap b=BitmapFactory.decodeByteArray(bytes,0,bytes.length);if(b!=null){ImageView image=new ImageView(a);image.setImageBitmap(b);image.setAdjustViewBounds(true);image.setMaxHeight(a.dp(160));card.addView(image);}}catch(RuntimeException ignored){}
+   if(ProfileVideoScan.isSaved(s(g,"photo")))a.button(card,"360° kayıtlı profil görüntüleri",()->ProfileVideoScan.showSaved(a,s(g,"photo")));
    a.button(card,"Rafı bul / ölçülen parçayı kaydet",()->measure(g));
    a.button(card,"Grubu düzenle / fotoğraf yenile",()->groupForm(g));
    a.button(card,"Raf için QR yazdır",()->StockQr.print(a,Collections.singletonList(StockQr.rackLabel(s(g,"rack")))));
@@ -90,13 +92,17 @@ final class FactoryWorkshop {
    final String data=result;a.runOnUiThread(()->{if(a.body==target){if(data.isEmpty())toast("Fotoğraf hazırlanamadı.");else done.accept(data);}});
   },"factory-photo").start();
  }
- private void groupForm(JSONObject old){
+ private void groupForm(JSONObject old){groupForm(old,false);}
+ private void groupForm(JSONObject old,boolean startVideo){
   page(old==null?"Yeni raf grubu":"Raf grubunu düzenle",()->groups(""));
   JSONObject g=old==null?new JSONObject():old;EditText rack=a.input("Raf no (A01, B02...) ",s(g,"rack")),brand=a.input("Marka (bilinmiyorsa boş)",s(g,"brand")),system=a.input("Sistem (bilinmiyorsa boş)",s(g,"system")),code=a.input("Profil kodu (bilinmiyorsa boş)",s(g,"code")),name=a.input("Profil adı / grup tarifi",s(g,"name")),color=a.input("Renk",s(g,"color")),qty=a.input("Yaklaşık adet (0 = bilinmiyor)",String.valueOf(g.optInt("qty"))),note=a.input("Raf tarifi / not",s(g,"note"));
   a.button("Katalogdan profil bul",()->PaintProfileHistory.chooseStock(a,brand,system,code,name,null));
   a.button("Kesit fotoğrafıyla profil adaylarını karşılaştır",()->a.captureProjectPhoto(uri->PaintProfileHistory.chooseStock(a,brand,system,code,name,uri)));
   final String[] picture={s(g,"photo")};final TextView status=a.planLabel(a.body,picture[0].isEmpty()?"Raf fotoğrafı yok":"Raf fotoğrafı kayıtlı",15,0xffdff5ff);LinearLayout target=a.body;
   java.util.function.Consumer<Uri> pick=uri->photo(uri,target,encoded->{picture[0]=encoded;status.setText("Raf fotoğrafı hazır");});
+  Runnable scanVideo=()->ProfileVideoScan.start(a,(video,selected)->{if(a.body!=target)return;String image=ProfileVideoScan.capturedViews(video);if(!image.isEmpty()){picture[0]=image;status.setText(video.frames.size()+" farklı video karesi hazır");}else{toast("Video kareleri kayda sığmadı; katalog karşılaştırması açık.");}PaintProfileHistory.chooseVideo(a,brand,system,code,name,selected,video.evidence);});
+  a.note("360° tarama: tek profilin etrafını, uç kesitini ve varsa kodunu 8–25 saniye çekin.");
+  a.button("360° video çek / galeriden tara",scanVideo);a.button("Kaydedilen açılara bak",()->ProfileVideoScan.showSaved(a,picture[0]));
   a.button("Raf fotoğrafı çek",()->a.captureProjectPhoto(uri->pick.accept(uri)));a.button("Galeriden raf fotoğrafı",()->a.pickGeminiPhoto(uri->pick.accept(uri)));
   a.button("Kaydet · boy ölçmeden",()->{try{
    JSONObject d=doc(),j=new JSONObject().put("id",old==null?UUID.randomUUID().toString():s(g,"id")).put("rack",required(rack)).put("brand",v(brand)).put("system",v(system)).put("code",v(code)).put("name",required(name)).put("color",v(color)).put("qty",whole(qty,0,20000)).put("note",v(note)).put("photo",picture[0]);
@@ -105,7 +111,7 @@ final class FactoryWorkshop {
    save(d,()->groups(""));
   }catch(Exception e){toast("Raf adı, profil tarifi ve geçerli adet girin.");}});
   if(old!=null)a.button("Grubu kaldır",()->new AlertDialog.Builder(a).setTitle("Raf grubunu kaldır?").setMessage("Ölçülmüş stoklar silinmez.").setNegativeButton("Vazgeç",null).setPositiveButton("Kaldır",(d,w)->{try{JSONObject next=doc();JSONArray list=rows(next,"groups");for(int i=0;i<list.length();i++)if(s(list.getJSONObject(i),"id").equals(s(g,"id"))){list.remove(i);break;}save(next,()->groups(""));}catch(Exception e){toast("Kayıt değiştirilemedi.");}}).show());
-  a.button("Geri dön",()->groups(""));
+  a.button("Geri dön",()->groups(""));if(startVideo)scanVideo.run();
  }
  private void replace(JSONArray array,JSONObject value)throws JSONException{for(int i=0;i<array.length();i++)if(s(array.getJSONObject(i),"id").equals(s(value,"id"))){array.put(i,value);return;}throw new IllegalArgumentException("Kayıt bulunamadı.");}
  private void addPiece(JSONObject d,JSONObject source,int len,int quantity)throws JSONException{
