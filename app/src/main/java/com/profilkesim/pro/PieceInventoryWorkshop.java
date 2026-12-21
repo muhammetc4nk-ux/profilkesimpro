@@ -111,6 +111,7 @@ final class PieceInventoryWorkshop {
   a.note("Firma: "+session.name);a.button("Firma ve stok paylaşımı",()->new CompanyMembershipWorkshop(a,back).open());a.button("Firma İmalat ve Kesim Arşivi",()->new CompanyArchiveWorkshop(a,()->a.openPieceInventory(back)).open());a.button("Ortak stoğu yenile",()->a.openPieceInventory(back));
   long unknown=0;for(PieceInventory item:items)if(!item.cut&&ProfileIdentity.unknown(item.profile))unknown+=item.quantity;
   a.note(stock+" mevcut parça · "+cut+" kesilen parça · "+racks().size()+" raf");
+  a.button("Factory 360 · Akıllı Atölye",()->new FactoryWorkshop(a,()->a.openPieceInventory(back),session).open());
   a.button("Akıllı Kesim Takibi",()->a.openSmartCutStation(this));
   if(unknown>0)a.button("Kod doğrulaması bekleyenler ("+unknown+")",this::unknownList);
   a.button("Profil bazlı kalan parça sınırları",()->new RemnantRuleWorkshop(a,()->a.openPieceInventory(back)).open());
@@ -337,7 +338,7 @@ final class PieceInventoryWorkshop {
  private void openLocalQr(String label){
   if(label.startsWith(StockQr.RACK)){
    String rack=android.net.Uri.decode(label.substring(StockQr.RACK.length()));
-   if(!racks().contains(rack)){toast("Bu raf kayıtlı değil.");return;}rackFilter=rack;show(false);return;
+   if(!racks().contains(rack)){toast("Bu raf kayıtlı değil.");return;}new FactoryWorkshop(a,()->{rackFilter=rack;show(false);},session).openRack(rack);return;
   }
   String id=label.startsWith(StockQr.PIECE)?label.substring(StockQr.PIECE.length()):"";String num=StockNumbering.manual(label);
   for(PieceInventory item:items)if((!id.isEmpty()&&item.id.equals(id))||(!num.isEmpty()&&item.number.equals(num))){pieceDetail(item);return;}toast("Numara / QR mevcut kayıtlarda bulunamadı.");
