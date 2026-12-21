@@ -71,7 +71,7 @@ final class FactoryWorkshop {
    a.planLabel(card,"📍 "+s(g,"rack")+" · "+s(g,"name"),21,0xff8df4c9);
    a.planLabel(card,label(g)+" · "+(g.optInt("qty")==0?"Adet bilinmiyor":"Yaklaşık "+g.optInt("qty")+" adet")+" · Boy ölçülmedi",15,0xffe0f5ff);
    if(!s(g,"photo").isEmpty())try{byte[] bytes=Base64.decode(s(g,"photo"),Base64.DEFAULT);Bitmap b=BitmapFactory.decodeByteArray(bytes,0,bytes.length);if(b!=null){ImageView image=new ImageView(a);image.setImageBitmap(b);image.setAdjustViewBounds(true);image.setMaxHeight(a.dp(160));card.addView(image);}}catch(RuntimeException ignored){}
-   if(g.optJSONArray("views")!=null&&g.optJSONArray("views").length()>0)a.button(card,"360° kayıtlı profil görüntüleri",()->ProfileVideoScan.showSaved(a,g.optJSONArray("views")));
+   if(ProfileVideoScan.isSaved(s(g,"photo")))a.button(card,"360° kayıtlı profil görüntüleri",()->ProfileVideoScan.showSaved(a,s(g,"photo")));
    a.button(card,"Rafı bul / ölçülen parçayı kaydet",()->measure(g));
    a.button(card,"Grubu düzenle / fotoğraf yenile",()->groupForm(g));
    a.button(card,"Raf için QR yazdır",()->StockQr.print(a,Collections.singletonList(StockQr.rackLabel(s(g,"rack")))));
@@ -98,14 +98,14 @@ final class FactoryWorkshop {
   JSONObject g=old==null?new JSONObject():old;EditText rack=a.input("Raf no (A01, B02...) ",s(g,"rack")),brand=a.input("Marka (bilinmiyorsa boş)",s(g,"brand")),system=a.input("Sistem (bilinmiyorsa boş)",s(g,"system")),code=a.input("Profil kodu (bilinmiyorsa boş)",s(g,"code")),name=a.input("Profil adı / grup tarifi",s(g,"name")),color=a.input("Renk",s(g,"color")),qty=a.input("Yaklaşık adet (0 = bilinmiyor)",String.valueOf(g.optInt("qty"))),note=a.input("Raf tarifi / not",s(g,"note"));
   a.button("Katalogdan profil bul",()->PaintProfileHistory.chooseStock(a,brand,system,code,name,null));
   a.button("Kesit fotoğrafıyla profil adaylarını karşılaştır",()->a.captureProjectPhoto(uri->PaintProfileHistory.chooseStock(a,brand,system,code,name,uri)));
-  final String[] picture={s(g,"photo")};final JSONArray[] views={g.optJSONArray("views")==null?new JSONArray():g.optJSONArray("views")};final TextView status=a.planLabel(a.body,picture[0].isEmpty()?"Raf fotoğrafı yok":"Raf fotoğrafı kayıtlı",15,0xffdff5ff);LinearLayout target=a.body;
+  final String[] picture={s(g,"photo")};final TextView status=a.planLabel(a.body,picture[0].isEmpty()?"Raf fotoğrafı yok":"Raf fotoğrafı kayıtlı",15,0xffdff5ff);LinearLayout target=a.body;
   java.util.function.Consumer<Uri> pick=uri->photo(uri,target,encoded->{picture[0]=encoded;status.setText("Raf fotoğrafı hazır");});
-  Runnable scanVideo=()->ProfileVideoScan.start(a,(video,selected)->{if(a.body!=target)return;views[0]=video.views();String image=ProfileVideoScan.selectedPhoto(selected);if(!image.isEmpty())picture[0]=image;status.setText(views[0].length()+" farklı video karesi hazır");PaintProfileHistory.chooseVideo(a,brand,system,code,name,selected,video.evidence);});
+  Runnable scanVideo=()->ProfileVideoScan.start(a,(video,selected)->{if(a.body!=target)return;String image=ProfileVideoScan.capturedViews(video);if(!image.isEmpty()){picture[0]=image;status.setText(video.frames.size()+" farklı video karesi hazır");}else{toast("Video kareleri kayda sığmadı; katalog karşılaştırması açık.");}PaintProfileHistory.chooseVideo(a,brand,system,code,name,selected,video.evidence);});
   a.note("360° tarama: tek profilin etrafını, uç kesitini ve varsa kodunu 8–25 saniye çekin.");
-  a.button("360° video çek / galeriden tara",scanVideo);if(views[0].length()>0)a.button("Kaydedilen açılara bak",()->ProfileVideoScan.showSaved(a,views[0]));
+  a.button("360° video çek / galeriden tara",scanVideo);a.button("Kaydedilen açılara bak",()->ProfileVideoScan.showSaved(a,picture[0]));
   a.button("Raf fotoğrafı çek",()->a.captureProjectPhoto(uri->pick.accept(uri)));a.button("Galeriden raf fotoğrafı",()->a.pickGeminiPhoto(uri->pick.accept(uri)));
   a.button("Kaydet · boy ölçmeden",()->{try{
-   JSONObject d=doc(),j=new JSONObject().put("id",old==null?UUID.randomUUID().toString():s(g,"id")).put("rack",required(rack)).put("brand",v(brand)).put("system",v(system)).put("code",v(code)).put("name",required(name)).put("color",v(color)).put("qty",whole(qty,0,20000)).put("note",v(note)).put("photo",picture[0]).put("views",views[0]);
+   JSONObject d=doc(),j=new JSONObject().put("id",old==null?UUID.randomUUID().toString():s(g,"id")).put("rack",required(rack)).put("brand",v(brand)).put("system",v(system)).put("code",v(code)).put("name",required(name)).put("color",v(color)).put("qty",whole(qty,0,20000)).put("note",v(note)).put("photo",picture[0]);
    JSONArray list=rows(d,"groups");if(old==null)list.put(j);else replace(list,j);
    JSONArray racks=d.getJSONArray("racks");boolean exists=false;for(int i=0;i<racks.length();i++)if(racks.optString(i).equals(v(rack)))exists=true;if(!exists)racks.put(v(rack));
    save(d,()->groups(""));
