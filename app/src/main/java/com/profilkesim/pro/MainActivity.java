@@ -48,6 +48,13 @@ public class MainActivity extends Activity {
   paintPreparation.show();
  }
  private static final int STOCK_IMPORT_FILE=7541, STOCK_SPEECH=7542;
+ private static final int PROFILE_VIDEO=7544;
+ private PhotoResult<Uri> pendingProfileVideo;
+ void openProfileVideo(boolean camera,PhotoResult<Uri> callback){
+  if(pendingProfileVideo!=null)return;pendingProfileVideo=callback;
+  Intent intent=camera?new Intent(android.provider.MediaStore.ACTION_VIDEO_CAPTURE).putExtra(android.provider.MediaStore.EXTRA_DURATION_LIMIT,25).putExtra(android.provider.MediaStore.EXTRA_VIDEO_QUALITY,1):new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+  try{startActivityForResult(intent,PROFILE_VIDEO);}catch(RuntimeException e){pendingProfileVideo=null;Toast.makeText(this,"Video açılamadı. Galeriden kısa video seçin.",Toast.LENGTH_LONG).show();}
+ }
  private PhotoResult<Uri> pendingStockImport;
  private PhotoResult<String> pendingStockSpeech;
  void openStockImport(PhotoResult<Uri> callback){
@@ -2456,6 +2463,7 @@ public class MainActivity extends Activity {
 
  @Override protected void onActivityResult(int request, int result, Intent data) {
   super.onActivityResult(request, result, data);
+  if(request==PROFILE_VIDEO){PhotoResult<Uri> callback=pendingProfileVideo;pendingProfileVideo=null;if(result==RESULT_OK&&callback!=null&&data!=null&&data.getData()!=null)callback.accept(data.getData());else if(result==RESULT_OK)Toast.makeText(this,"Video alınamadı. Galeriden seçin.",Toast.LENGTH_LONG).show();return;}
   if (request==STOCK_IMPORT_FILE){PhotoResult<Uri> callback=pendingStockImport;pendingStockImport=null;if(callback!=null&&result==RESULT_OK&&data!=null&&data.getData()!=null)callback.accept(data.getData());return;}
   if(request==STOCK_SPEECH){PhotoResult<String> callback=pendingStockSpeech;pendingStockSpeech=null;if(callback!=null&&result==RESULT_OK&&data!=null){ArrayList<String> words=data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);if(words!=null&&!words.isEmpty())callback.accept(words.get(0));}return;}
   if (AccessGate.onActivityResult(this, request, result, data)) return;
