@@ -38,7 +38,9 @@ final class PaintProfileHistory {
   filter.run();dialog.show();
  }
 
- static void chooseStock(MainActivity a,EditText brand,EditText system,EditText code,EditText name,android.net.Uri photo){
+ static void chooseStock(MainActivity a,EditText brand,EditText system,EditText code,EditText name,android.net.Uri photo){chooseStock(a,brand,system,code,name,photo,null,"");}
+ static void chooseVideo(MainActivity a,EditText brand,EditText system,EditText code,EditText name,android.graphics.Bitmap frame,String evidence){chooseStock(a,brand,system,code,name,null,frame,evidence);}
+ private static void chooseStock(MainActivity a,EditText brand,EditText system,EditText code,EditText name,android.net.Uri photo,android.graphics.Bitmap frame,String evidence){
   List<String[]> all=new ArrayList<>();
   for(String[] r:load(a))if(!ProfileIdentity.unknown(r[2]))all.add(new String[]{r[0],r[1],r[2],r[3],"Tarama geçmişi",""});
   CompanyStockSync.Session session=a.companyStock().current();
@@ -74,14 +76,14 @@ final class PaintProfileHistory {
   all=new ArrayList<>(unique.values());
   final List<String[]> rows=all;
   LinearLayout panel=new LinearLayout(a);panel.setOrientation(LinearLayout.VERTICAL);
-  if(photo!=null){
-   ImageView picture=new ImageView(a);picture.setAdjustViewBounds(true);picture.setScaleType(ImageView.ScaleType.FIT_CENTER);picture.setImageURI(photo);panel.addView(picture,new LinearLayout.LayoutParams(-1,a.dp(130)));
+  if(photo!=null||frame!=null){
+   ImageView picture=new ImageView(a);picture.setAdjustViewBounds(true);picture.setScaleType(ImageView.ScaleType.FIT_CENTER);if(frame!=null)picture.setImageBitmap(frame);else picture.setImageURI(photo);panel.addView(picture,new LinearLayout.LayoutParams(-1,a.dp(130)));
   }
-  TextView explanation=new TextView(a);explanation.setText(photo==null?"İsim, kod, marka veya sistemle ara. Benzer isimler kesin eşleşme değildir.":"Fotoğrafı katalog kesitiyle karşılaştırın. Üzerindeki yazı okunursa adaylar üste çıkar; yazısız kesit otomatik tanınmaz.");panel.addView(explanation);
+  TextView explanation=new TextView(a);explanation.setText(frame!=null?"Video karelerinden okunan metin katalog adaylarını sıralar. Kesit görselini fiziksel olarak doğrulayın.":photo==null?"İsim, kod, marka veya sistemle ara. Benzer isimler kesin eşleşme değildir.":"Fotoğrafı katalog kesitiyle karşılaştırın. Üzerindeki yazı okunursa adaylar üste çıkar; yazısız kesit otomatik tanınmaz.");panel.addView(explanation);
   EditText search=new EditText(a);search.setHint("Profil adı / kod / marka / sistem");search.setSingleLine(true);search.setText(name.getText().toString());panel.addView(search);
   ListView list=new ListView(a);panel.addView(list,new LinearLayout.LayoutParams(-1,a.dp(260)));
   ArrayAdapter<String> adapter=new ArrayAdapter<>(a,android.R.layout.simple_list_item_1,new ArrayList<String>());list.setAdapter(adapter);
-  List<String[]> visible=new ArrayList<>();final String[] ocr={""};
+  List<String[]> visible=new ArrayList<>();final String[] ocr={ProfileIdentity.normalized(evidence).replace(" ","")};
   Runnable filter=()->{
    visible.clear();adapter.setNotifyOnChange(false);adapter.clear();
    String term=ProfileIdentity.normalized(search.getText().toString()), b=PaintCutPlan.key(brand.getText().toString()), sy=PaintCutPlan.key(system.getText().toString());
@@ -98,8 +100,8 @@ final class PaintProfileHistory {
     ImageView preview=new ImageView(a);preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
     try{if(r[5].matches("[0-9]+"))preview.setImageResource(Integer.parseInt(r[5]));else try(java.io.InputStream in=a.getAssets().open(r[5])){preview.setImageBitmap(android.graphics.BitmapFactory.decodeStream(in));}confirm.addView(preview,new LinearLayout.LayoutParams(-1,a.dp(130)));}catch(Exception ignored){}
    }
-   if(photo!=null){ImageView actual=new ImageView(a);actual.setScaleType(ImageView.ScaleType.FIT_CENTER);actual.setImageURI(photo);confirm.addView(actual,new LinearLayout.LayoutParams(-1,a.dp(130)));}
-   new AlertDialog.Builder(a).setTitle("Profil kodunu doğrula").setView(confirm).setNegativeButton("Geri",null).setPositiveButton("Doğruladım",(d,w)->{brand.setText(r[0]);system.setText(r[1]);code.setText(r[2]);if(name.getText().toString().trim().isEmpty())name.setText(r[3]);dialog.dismiss();}).show();
+   if(photo!=null||frame!=null){ImageView actual=new ImageView(a);actual.setScaleType(ImageView.ScaleType.FIT_CENTER);if(frame!=null)actual.setImageBitmap(frame);else actual.setImageURI(photo);confirm.addView(actual,new LinearLayout.LayoutParams(-1,a.dp(130)));}
+   new AlertDialog.Builder(a).setTitle("Profil kodunu doğrula").setView(confirm).setNegativeButton("Geri",null).setPositiveButton("Doğruladım",(d,w)->{brand.setText(r[0]);system.setText(r[1]);code.setText(r[2]);if(frame!=null||name.getText().toString().trim().isEmpty())name.setText(r[3]);dialog.dismiss();}).show();
   });
   search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int after){}public void onTextChanged(CharSequence s,int st,int before,int c){filter.run();}public void afterTextChanged(Editable e){}});
   filter.run();dialog.show();
