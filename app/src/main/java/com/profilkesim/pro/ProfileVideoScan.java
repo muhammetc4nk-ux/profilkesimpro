@@ -62,7 +62,7 @@ final class ProfileVideoScan {
      final int n=i+1;a.runOnUiThread(()->status.setText(n+"/"+SAMPLES+" açı tarandı…"));
     }
     if(frames.isEmpty())throw new IllegalArgumentException("Videodan görüntü alınamadı.");
-    String evidence=String.join("\n",observed);if(evidence.length()>6000)evidence=evidence.substring(0,6000);
+    String evidence=android.text.TextUtils.join("\n",observed);if(evidence.length()>6000)evidence=evidence.substring(0,6000);
     Result result=new Result(frames,times,evidence);
     a.runOnUiThread(()->{wait.dismiss();if(a.body==target&&!a.isFinishing())inspect(a,result,selected);else for(Bitmap b:frames)b.recycle();});
    }catch(Exception e){for(Bitmap b:frames)b.recycle();a.runOnUiThread(()->{wait.dismiss();if(a.body==target)Toast.makeText(a,"Video taranamadı. Daha kısa video deneyin.",Toast.LENGTH_LONG).show();});}
@@ -81,11 +81,12 @@ final class ProfileVideoScan {
  private static void inspect(MainActivity a,Result r,Selected selected){
   int[] position={0};LinearLayout box=viewer(a,r.frames,r.timestamps,position);
   TextView details=new TextView(a);details.setMaxLines(5);details.setText(r.evidence.isEmpty()?"Görünen kod okunamadı. Profilin kesitini katalogdan karşılaştırın.":"Videodan okunan yazılar:\n"+r.evidence);box.addView(details);
-  new AlertDialog.Builder(a).setTitle("360° profil kareleri").setView(box).setNegativeButton("Geri",null).setPositiveButton("Katalog / kaydet",(d,w)->selected.accept(r,r.frames.get(position[0]))).show();
+  AlertDialog dialog=new AlertDialog.Builder(a).setTitle("360° profil kareleri").setView(box).setNegativeButton("Geri",null).setNeutralButton("3B kesit",null).setPositiveButton("Katalog / kaydet",(d,w)->selected.accept(r,r.frames.get(position[0]))).create();
+  dialog.show();dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->ProfileSectionPreview.show(a,r.frames.get(position[0])));
  }
  static void showSaved(MainActivity a,String encoded){
   Bitmap strip=decode(encoded);if(strip==null||!isStrip(strip)){if(strip!=null)strip.recycle();Toast.makeText(a,"Çok açılı görüntü bulunamadı.",Toast.LENGTH_LONG).show();return;}
   List<Bitmap> frames=new ArrayList<>();for(int i=0;i<strip.getWidth()/TILE;i++)frames.add(Bitmap.createBitmap(strip,i*TILE,HEADER,TILE,TILE));strip.recycle();
-  AlertDialog d=new AlertDialog.Builder(a).setTitle("Kaydedilen 360° profil kareleri").setView(viewer(a,frames,Collections.emptyList(),new int[]{0})).setPositiveButton("Kapat",null).create();d.setOnDismissListener(v->{for(Bitmap b:frames)b.recycle();});d.show();
+  int[] position={0};AlertDialog d=new AlertDialog.Builder(a).setTitle("Kaydedilen 360° profil kareleri").setView(viewer(a,frames,Collections.emptyList(),position)).setNeutralButton("3B kesit",null).setPositiveButton("Kapat",null).create();d.setOnDismissListener(v->{for(Bitmap b:frames)b.recycle();});d.show();d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->ProfileSectionPreview.show(a,frames.get(position[0])));
  }
 }
