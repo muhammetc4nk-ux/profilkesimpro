@@ -73,6 +73,11 @@ public class MainActivity extends Activity {
  CompanyStockSync companyStock(){return companyStock;}
  private final CompanyArchiveSync companyArchive=new CompanyArchiveSync(this);
  CompanyArchiveSync companyArchive(){return companyArchive;}
+ private void openFactoryWorkshop() {
+  String account=historyAccount();if(account==null){openPieceInventory(this::home);return;}
+  page("Akıllı Atölye yükleniyor");pageBack=this::home;note("Firma kayıtları yükleniyor…");LinearLayout target=body;
+  companyStock.load(account,session->{if(body==target)new FactoryWorkshop(this,this::home,session).open();},error->{if(body==target){page("Akıllı Atölye");pageBack=this::home;note(error);button("Firma ve stok yönetimi",this::openPieceInventory);button("Tekrar dene",this::openFactoryWorkshop);button("Geri dön",this::home);}});
+ }
  private void openPieceInventory() { openPieceInventory(this::home); }
  void openPieceInventory(Runnable back) {
   String account=historyAccount();
@@ -1057,6 +1062,8 @@ public class MainActivity extends Activity {
   homeButton("Boyaya Hazırlanacak Malzemeler", android.R.drawable.ic_menu_sort_by_size,
    WorkshopActions.Tone.PRIMARY, 0xff85e6b8, this::openPaintPreparation);
 
+  homeButton("Factory 360 · Akıllı Atölye", android.R.drawable.ic_menu_compass,
+   WorkshopActions.Tone.PRIMARY, 0xff80f4c8, this::openFactoryWorkshop);
   homeButton("Stok ve Raf Yönetimi", android.R.drawable.ic_menu_agenda,
    WorkshopActions.Tone.PRIMARY, 0xff91d5ff, this::openPieceInventory);
 
@@ -1376,18 +1383,18 @@ public class MainActivity extends Activity {
   body.addView(results);
   String[] labels = {"Çizimi 3B Görsele Çevir", "Aldox İmalat · Çizim yap", "C60 İmalat · Çizim yap", "ALDOX · Çizim fotoğrafı tara",
    "C60 · Çizim fotoğrafı tara", "Kesim Optimizasyonu Yap",
-   "Cam m² hesaplama", "Geçmiş", "Gelişmiş Hesap Makinesi", "Albert Genau imalat", "Boyaya Hazırlanacak Malzemeler", "Stok ve Raf Yönetimi", "Kompozit Fire Optimizasyonu · Derz Çizimi"};
+   "Cam m² hesaplama", "Geçmiş", "Gelişmiş Hesap Makinesi", "Albert Genau imalat", "Boyaya Hazırlanacak Malzemeler", "Stok ve Raf Yönetimi", "Kompozit Fire Optimizasyonu · Derz Çizimi", "Factory 360 · Akıllı Atölye"};
   String drawingKeywords = "kasa kanat profil açı derece 45 90 imalat pdf çizim tema asistal saray asaş etek";
   String scanKeywords = "fotoğrafla kağıt resim el yazısı eskiz ölçü al kamera tema asistal saray asaş";
   String[] keywords = {drawingKeywords + " aldoks al45 c60 rw60 ısı yalıtımlı doğrama pvc cam balkon sürme sineklik zip giyotin pergola tambalkon",
    drawingKeywords + " aldox aldoks al45", drawingKeywords + " c60 rw60",
    scanKeywords + " aldoks al45", scanKeywords + " rw60",
    "profil çubuk fotoğraf liste tarama kamera ocr fire stok testere hesap sesli mikrofon", "cam metrekare alan", "kayıt geçmiş işlem klasör arama",
-   "hesap makinesi matematik bilimsel metrekare alan köşegen çevre uzunluk birim dönüşüm", "albert albertgenau bayi kesim listesi motor kumanda limit ayarı ayarları eski yeni güncel", "boyama boya ral ham profil müşteri renk optimizasyon", "parça artık malzeme stok boy adet renk ral profil depo envanter", "kompozit derz levha panel plaka çizim ızgara fire optimizasyon"};
+   "hesap makinesi matematik bilimsel metrekare alan köşegen çevre uzunluk birim dönüşüm", "albert albertgenau bayi kesim listesi motor kumanda limit ayarı ayarları eski yeni güncel", "boyama boya ral ham profil müşteri renk optimizasyon", "parça artık malzeme stok boy adet renk ral profil depo envanter", "kompozit derz levha panel plaka çizim ızgara fire optimizasyon","dijital depo raf profil usta iş emri sesli fabrika imalat atölye"};
   Runnable[] routes = {this::openDrawingSetup, () -> openJoineryManufacturingFolder(TemaCatalog.Series.ALDOKS),
    () -> openJoineryManufacturingFolder(TemaCatalog.Series.C60), () -> openSearchTema(TemaCatalog.Series.ALDOKS, true),
    () -> openSearchTema(TemaCatalog.Series.C60, true), this::openOptimizationSetup,
-   this::glass, this::history, this::openAdvancedCalculator, this::openDealerGate, this::openPaintPreparation, this::openPieceInventory, this::openCompositeWorkspace};
+   this::glass, this::history, this::openAdvancedCalculator, this::openDealerGate, this::openPaintPreparation, this::openPieceInventory, this::openCompositeWorkspace,this::openFactoryWorkshop};
   List<Runnable> matches = new ArrayList<>();
   search.addTextChangedListener(new android.text.TextWatcher() {
    @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
