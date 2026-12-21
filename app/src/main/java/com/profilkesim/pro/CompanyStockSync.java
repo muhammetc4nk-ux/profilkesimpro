@@ -17,9 +17,9 @@ final class CompanyStockSync {
  private int generation;
  CompanyStockSync(MainActivity a){this.a=a;}
  static final class Session {
-  final String account,company,name; final long revision; final JSONObject doc;
+  final String account,company,name; final long revision; final JSONObject doc; final boolean owner; final org.json.JSONArray members;
   Session(String account,JSONObject result)throws org.json.JSONException{
-   this.account=account;company=result.getString("company");name=result.getString("name");revision=result.getLong("revision");doc=result.getJSONObject("stock");
+   this.account=account;company=result.getString("company");name=result.getString("name");revision=result.getLong("revision");doc=result.getJSONObject("stock");owner=result.optBoolean("factory_owner");members=result.optJSONArray("factory_members")==null?new org.json.JSONArray():result.optJSONArray("factory_members");
   }
  }
  void clear(){++generation;current=null;}
